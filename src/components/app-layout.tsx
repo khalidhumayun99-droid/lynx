@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
+import { ThemeToggle } from '@/components/theme-toggle'
 import {
   BarChart3,
   ChevronDown,
@@ -55,44 +56,44 @@ export function AppLayout() {
   const [dockOpen, setDockOpen] = useState(false)
 
   return (
-    <div className="min-h-dvh bg-[#f7f7f5] text-[#1c1917]">
+    <div className="min-h-dvh bg-background text-foreground transition-colors duration-200">
       {/* Main application content */}
       <div className="min-w-0 pb-24">
         <Outlet />
       </div>
 
+      {/* Dark / light mode toggle */}
+      <div className="fixed bottom-4 right-4 z-50">
+        <ThemeToggle />
+      </div>
+
       {/* Bottom floating navigation */}
       <div className="pointer-events-none fixed inset-x-0 bottom-[-1px] z-50 flex justify-center px-4">
         <div className="pointer-events-auto flex flex-col-reverse items-center gap-2">
-
           {/* Arrow control */}
           <button
             type="button"
             onClick={() => setDockOpen((prev) => !prev)}
             aria-expanded={dockOpen}
-            aria-label={
-              dockOpen
-                ? 'Close navigation'
-                : 'Open navigation'
-            }
+            aria-label={dockOpen ? 'Close navigation' : 'Open navigation'}
             className="
               flex size-10 items-center justify-center
               rounded-full
-              border border-[#e7e5e4]
-              bg-white/95
-              text-[#57534e]
+              border border-border
+              bg-card/95
+              text-muted-foreground
               shadow-[0_8px_24px_rgba(28,25,23,0.10)]
               backdrop-blur-xl
               transition-all
               duration-200
               ease-out
               hover:-translate-y-0.5
-              hover:bg-[#fafaf9]
-              hover:text-[#1c1917]
+              hover:bg-accent
+              hover:text-foreground
               hover:shadow-[0_10px_28px_rgba(28,25,23,0.13)]
               focus-visible:outline-none
               focus-visible:ring-2
-              focus-visible:ring-[#78716c]/30
+              focus-visible:ring-ring/30
             "
           >
             {dockOpen ? (
@@ -117,8 +118,8 @@ export function AppLayout() {
                 origin-bottom
                 overflow-hidden
                 rounded-2xl
-                border border-[#e7e5e4]
-                bg-white/95
+                border border-border
+                bg-card/95
                 shadow-[0_18px_50px_rgba(28,25,23,0.14)]
                 backdrop-blur-xl
                 transition-all
@@ -171,15 +172,15 @@ export function AppLayout() {
                         `,
                         isActive
                           ? `
-                              bg-[#292524]
-                              text-white
+                              bg-primary
+                              text-primary-foreground
                               shadow-sm
                             `
                           : `
-                              text-[#78716c]
+                              text-muted-foreground
                               hover:-translate-y-0.5
-                              hover:bg-[#f5f5f4]
-                              hover:text-[#1c1917]
+                              hover:bg-accent
+                              hover:text-foreground
                             `,
                       ].join(' ')
                     }
@@ -188,9 +189,7 @@ export function AppLayout() {
                       <>
                         <Icon
                           className="size-4"
-                          strokeWidth={
-                            isActive ? 2 : 1.7
-                          }
+                          strokeWidth={isActive ? 2 : 1.7}
                           aria-hidden="true"
                         />
 

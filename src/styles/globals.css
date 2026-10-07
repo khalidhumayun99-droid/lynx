@@ -32,24 +32,33 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
+
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
+
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
+
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
+
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -58,6 +67,10 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
 }
+
+/* =========================
+   LIGHT THEME
+   ========================= */
 
 :root {
   color-scheme: light;
@@ -97,7 +110,7 @@
 
   --radius: 0.5rem;
 
-  /* legacy sidebar variables - neutralized */
+  /* Sidebar compatibility */
   --sidebar: #ffffff;
   --sidebar-foreground: #1c1917;
   --sidebar-muted: #78716c;
@@ -108,7 +121,7 @@
   --sidebar-border: #e7e5e4;
   --sidebar-ring: #a8a29e;
 
-  /* status colors */
+  /* Status colors */
   --status-new: #15803d;
   --status-new-bg: #f0fdf4;
 
@@ -122,12 +135,90 @@
   --status-qbo-bg: #fffbeb;
 }
 
+/* =========================
+   DARK THEME
+   ========================= */
+
+.dark {
+  color-scheme: dark;
+
+  --background: #111110;
+  --foreground: #f5f5f4;
+
+  --card: #1c1b1a;
+  --card-foreground: #f5f5f4;
+
+  --popover: #1c1b1a;
+  --popover-foreground: #f5f5f4;
+
+  --primary: #f5f5f4;
+  --primary-foreground: #1c1917;
+
+  --secondary: #292827;
+  --secondary-foreground: #f5f5f4;
+
+  --muted: #292827;
+  --muted-foreground: #a8a29e;
+
+  --accent: #302e2c;
+  --accent-foreground: #fafaf9;
+
+  --destructive: #f87171;
+
+  --border: #393735;
+  --input: #44413e;
+  --ring: #78716c;
+
+  --chart-1: #f5f5f4;
+  --chart-2: #94a3b8;
+  --chart-3: #a8a29e;
+  --chart-4: #f59e0b;
+  --chart-5: #78716c;
+
+  /* Sidebar compatibility */
+  --sidebar: #1c1b1a;
+  --sidebar-foreground: #f5f5f4;
+  --sidebar-muted: #a8a29e;
+  --sidebar-primary: #f5f5f4;
+  --sidebar-primary-foreground: #1c1917;
+  --sidebar-accent: #292827;
+  --sidebar-accent-foreground: #fafaf9;
+  --sidebar-border: #393735;
+  --sidebar-ring: #78716c;
+
+  /* Status colors */
+  --status-new: #4ade80;
+  --status-new-bg: #16351f;
+
+  --status-existing: #cbd5e1;
+  --status-existing-bg: #1e293b;
+
+  --status-dnp: #f87171;
+  --status-dnp-bg: #3b1717;
+
+  --status-qbo: #fbbf24;
+  --status-qbo-bg: #3a2a0a;
+}
+
+/* =========================
+   BASE STYLES
+   ========================= */
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+
+  html {
+    @apply bg-background;
+  }
+
   body {
     @apply bg-background text-foreground font-sans;
+    min-height: 100vh;
     font-feature-settings: 'cv11', 'ss01';
+    transition:
+      background-color 200ms ease,
+      color 200ms ease;
   }
 }
