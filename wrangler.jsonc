@@ -3,8 +3,22 @@
   "name": "lynx",
   "account_id": "9516a6377e8b5eee2c559fff3f69dd5c",
   "compatibility_date": "2026-10-01",
+  "main": "src/worker.ts",
+
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*"
+    ]
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "chuck-intel-db",
+      "database_id": "06d52dc1-a159-4bcc-98c5-12b6900475b1"
+    }
+  ]
 }

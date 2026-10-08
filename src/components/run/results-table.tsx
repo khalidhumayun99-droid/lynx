@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowUpRight,
   Ban,
@@ -20,6 +20,10 @@ import {
   type ResultRow,
 } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import {
+  getDomainIntel,
+  type DomainIntelResult,
+} from '@/lib/api'
 
 export function ResultsTable({
   rows,
@@ -43,6 +47,78 @@ export function ResultsTable({
   const [query, setQuery] = useState('')
   const [industry, setIndustry] = useState('all')
 
+  /*
+   * Feature 2:
+   * Holds the Company Commodity Dictionary result for each domain.
+   *
+   * Possible states:
+   * loading = request in progress
+   * error = Intel API unavailable
+   * DomainIntelResult = lookup completed
+   */
+  const [intelByDomain, setIntelByDomain] = useState<
+    Record<
+      string,
+      DomainIntelResult | 'loading' | 'error'
+    >
+  >({})
+
+  /*
+   * Look up every result domain against chuck-intel-db.
+   *
+   * This is intentionally the simple V1 implementation.
+   * Later we will replace this with one batch API request
+   * instead of one request per domain.
+   */
+  useEffect(() => {
+    let cancelled = false
+
+    if (rows.length === 0) {
+      setIntelByDomain({})
+      return
+    }
+
+    setIntelByDomain(
+      Object.fromEntries(
+        rows.map((row) => [row.domain, 'loading']),
+      ),
+    )
+
+    const loadIntel = async () => {
+      const results = await Promise.all(
+        rows.map(async (row) => {
+          const result = await getDomainIntel(row.domain)
+
+          return {
+            domain: row.domain,
+            result,
+          }
+        }),
+      )
+
+      if (cancelled) return
+
+      const next: Record<
+        string,
+        DomainIntelResult | 'loading' | 'error'
+      > = {}
+
+      for (const item of results) {
+        next[item.domain] = item.result.ok
+          ? item.result.data
+          : 'error'
+      }
+
+      setIntelByDomain(next)
+    }
+
+    void loadIntel()
+
+    return () => {
+      cancelled = true
+    }
+  }, [rows])
+
   const industries = useMemo(
     () => [...new Set(rows.map((r) => r.industry))].sort(),
     [rows],
@@ -64,13 +140,19 @@ export function ResultsTable({
   }, [rows, filter, industry, query])
 
   const pendingNew = rows
-    .filter((r) => r.status === 'new' && !added.has(r.domain))
+    .filter(
+      (r) =>
+        r.status === 'new' &&
+        !added.has(r.domain),
+    )
     .map((r) => r.domain)
 
   const exportCsv = () => {
     const header = [
       'domain',
       'status',
+      'intel_status',
+      'evidence_confidence',
       'previous_client',
       'last_touched',
       'industry',
@@ -81,10 +163,32 @@ export function ResultsTable({
     const escape = (value: string | null) =>
       `"${(value ?? '').replace(/"/g, '""')}"`
 
-    const lines = visible.map((r) =>
-      [
+    const lines = visible.map((r) => {
+      const intel = intelByDomain[r.domain]
+
+      let intelStatus = 'Unknown'
+      let evidenceConfidence: string | null = null
+
+      if (
+        intel &&
+        intel !== 'loading' &&
+        intel !== 'error'
+      ) {
+        intelStatus = intel.verified
+          ? 'Verified'
+          : 'No Intel'
+
+        evidenceConfidence =
+          intel.intel?.evidence_confidence ?? null
+      } else if (intel === 'error') {
+        intelStatus = 'Unavailable'
+      }
+
+      return [
         r.domain,
         STATUS_META[r.status].label,
+        intelStatus,
+        evidenceConfidence,
         r.previousClient,
         r.lastTouched,
         r.industry,
@@ -92,12 +196,14 @@ export function ResultsTable({
         r.note,
       ]
         .map(escape)
-        .join(','),
-    )
+        .join(',')
+    })
 
     const blob = new Blob(
       [[header.join(','), ...lines].join('\n')],
-      { type: 'text/csv' },
+      {
+        type: 'text/csv',
+      },
     )
 
     const url = URL.createObjectURL(blob)
@@ -135,7 +241,10 @@ export function ResultsTable({
       {/* Toolbar */}
       <div className="border-b bg-card">
         <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-          <h2 id="results-heading" className="sr-only">
+          <h2
+            id="results-heading"
+            className="sr-only"
+          >
             Results
           </h2>
 
@@ -151,7 +260,9 @@ export function ResultsTable({
                 role="tab"
                 type="button"
                 aria-selected={filter === tab.key}
-                onClick={() => onFilterChange(tab.key)}
+                onClick={() =>
+                  onFilterChange(tab.key)
+                }
                 className={cn(
                   'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[11.5px] font-medium transition-all',
                   filter === tab.key
@@ -193,7 +304,9 @@ export function ResultsTable({
               id="results-search"
               type="search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) =>
+                setQuery(e.target.value)
+              }
               placeholder="Search domain, client, industry, product…"
               className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-[12px] outline-none transition-all placeholder:text-muted-foreground/60 focus-visible:border-primary/50 focus-visible:ring-4 focus-visible:ring-primary/10"
             />
@@ -210,10 +323,14 @@ export function ResultsTable({
           <select
             id="industry-filter"
             value={industry}
-            onChange={(e) => setIndustry(e.target.value)}
+            onChange={(e) =>
+              setIndustry(e.target.value)
+            }
             className="h-8 rounded-md border border-input bg-background px-2.5 text-[12px] outline-none transition-all focus-visible:border-primary/50 focus-visible:ring-4 focus-visible:ring-primary/10"
           >
-            <option value="all">All industries</option>
+            <option value="all">
+              All industries
+            </option>
 
             {industries.map((item) => (
               <option
@@ -247,7 +364,9 @@ export function ResultsTable({
 
             <button
               type="button"
-              onClick={() => onAddMany(pendingNew)}
+              onClick={() =>
+                onAddMany(pendingNew)
+              }
               disabled={pendingNew.length === 0}
               className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[11.5px] font-semibold text-primary-foreground shadow-sm transition-all hover:-translate-y-px hover:bg-primary/95 hover:shadow-md disabled:pointer-events-none disabled:opacity-40"
             >
@@ -255,6 +374,7 @@ export function ResultsTable({
                 className="size-3.5"
                 aria-hidden="true"
               />
+
               Add all new
 
               <span className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[9.5px] tabular-nums">
@@ -267,7 +387,7 @@ export function ResultsTable({
 
       {/* Table */}
       <div className="max-h-[580px] overflow-auto">
-        <table className="w-full min-w-[940px] border-collapse text-[12px]">
+        <table className="w-full min-w-[1040px] border-collapse text-[12px]">
           <thead className="sticky top-0 z-10 bg-muted/90 backdrop-blur-md">
             <tr className="text-left text-[9.5px] font-semibold uppercase tracking-[0.075em] text-muted-foreground">
               <th
@@ -289,6 +409,14 @@ export function ResultsTable({
                 className="border-b px-3 py-2.5 font-semibold"
               >
                 Status
+              </th>
+
+              {/* Feature 2 */}
+              <th
+                scope="col"
+                className="border-b px-3 py-2.5 font-semibold"
+              >
+                Intel
               </th>
 
               <th
@@ -350,7 +478,18 @@ export function ResultsTable({
 
                 {/* Status */}
                 <td className="px-3 py-2">
-                  <StatusBadge status={row.status} />
+                  <StatusBadge
+                    status={row.status}
+                  />
+                </td>
+
+                {/* Feature 2: Company Intelligence */}
+                <td className="px-3 py-2">
+                  <IntelBadge
+                    intel={
+                      intelByDomain[row.domain]
+                    }
+                  />
                 </td>
 
                 {/* Previous client */}
@@ -364,7 +503,9 @@ export function ResultsTable({
 
                         {row.lastTouched && (
                           <span className="shrink-0 font-mono text-[9.5px] text-muted-foreground">
-                            {formatDate(row.lastTouched)}
+                            {formatDate(
+                              row.lastTouched,
+                            )}
                           </span>
                         )}
                       </div>
@@ -387,7 +528,8 @@ export function ResultsTable({
                   <span
                     className={cn(
                       'text-[11.5px]',
-                      row.industry === 'Unclassified' &&
+                      row.industry ===
+                        'Unclassified' &&
                         'text-muted-foreground',
                     )}
                   >
@@ -412,8 +554,12 @@ export function ResultsTable({
                 <td className="px-3 py-2 text-right">
                   <RowAction
                     row={row}
-                    added={added.has(row.domain)}
-                    onAdd={() => onAdd(row.domain)}
+                    added={added.has(
+                      row.domain,
+                    )}
+                    onAdd={() =>
+                      onAdd(row.domain)
+                    }
                   />
                 </td>
               </tr>
@@ -449,6 +595,111 @@ export function ResultsTable({
         )}
       </div>
     </section>
+  )
+}
+
+/* ----------------------------------------
+   FEATURE 2:
+   COMPANY INTELLIGENCE BADGE
+----------------------------------------- */
+
+function IntelBadge({
+  intel,
+}: {
+  intel:
+    | DomainIntelResult
+    | 'loading'
+    | 'error'
+    | undefined
+}) {
+  /*
+   * Lookup hasn't completed yet.
+   */
+  if (!intel || intel === 'loading') {
+    return (
+      <span className="inline-flex h-6 items-center gap-1.5 rounded-md border bg-muted/30 px-2 text-[10.5px] font-medium text-muted-foreground">
+        <span className="size-1.5 animate-pulse rounded-full bg-muted-foreground/60" />
+        Checking…
+      </span>
+    )
+  }
+
+  /*
+   * API could not be reached.
+   *
+   * This is deliberately different from "No Intel".
+   * No Intel means the API worked but the domain was
+   * not present in the dictionary.
+   */
+  if (intel === 'error') {
+    return (
+      <span
+        className="
+          inline-flex h-6 items-center gap-1.5
+          rounded-md
+          border border-amber-500/20
+          bg-amber-500/5
+          px-2
+          text-[10.5px]
+          font-medium
+          text-amber-600
+          dark:text-amber-400
+        "
+      >
+        <span className="size-1.5 rounded-full bg-amber-500" />
+        Unavailable
+      </span>
+    )
+  }
+
+  /*
+   * Domain exists in Company Commodity Dictionary.
+   *
+   * Per current business rule:
+   * Dictionary match = Verified.
+   */
+  if (intel.verified) {
+    return (
+      <span
+        className="
+          inline-flex h-6 items-center gap-1.5
+          rounded-md
+          border border-status-new/20
+          bg-status-new-bg
+          px-2
+          text-[10.5px]
+          font-semibold
+          text-status-new
+        "
+        title={
+          intel.intel?.evidence_confidence
+            ? `Verified · Evidence confidence: ${intel.intel.evidence_confidence}`
+            : 'Verified by Company Commodity Dictionary'
+        }
+      >
+        <Check
+          className="size-3"
+          aria-hidden="true"
+        />
+
+        Verified
+      </span>
+    )
+  }
+
+  /*
+   * API worked, but domain does not exist
+   * in the Commodity Dictionary.
+   *
+   * IMPORTANT:
+   * This does NOT mean the company is invalid.
+   * It only means the dictionary has no Intel yet.
+   */
+  return (
+    <span className="inline-flex h-6 items-center gap-1.5 rounded-md border bg-muted/25 px-2 text-[10.5px] font-medium text-muted-foreground">
+      <span className="size-1.5 rounded-full bg-muted-foreground/45" />
+      No Intel
+    </span>
   )
 }
 
@@ -560,12 +811,11 @@ function EmptyState({
 }
 
 function formatDate(iso: string) {
-  return new Date(`${iso}T00:00:00`).toLocaleDateString(
-    'en-US',
-    {
-      month: 'short',
-      day: 'numeric',
-      year: '2-digit',
-    },
-  )
+  return new Date(
+    `${iso}T00:00:00`,
+  ).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: '2-digit',
+  })
 }
