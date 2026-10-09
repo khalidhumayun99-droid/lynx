@@ -11,6 +11,7 @@ import {
   Megaphone,
   Plus,
   ShieldOff,
+  TrendingUp,
 } from 'lucide-react'
 
 const NAV_ITEMS = [
@@ -49,6 +50,11 @@ const NAV_ITEMS = [
     label: 'Analytics',
     to: '/analytics',
     icon: BarChart3,
+  },
+  {
+    label: 'Market Analytics',
+    to: '/market-analytics',
+    icon: TrendingUp,
   },
 ]
 
