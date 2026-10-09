@@ -1,0 +1,58 @@
+name: Deploy LYNX assets preserving live Worker
+
+on:
+  push:
+    branches:
+      - deploy/market-analytics-live-assets
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lynx-live-assets
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 9516a6377e8b5eee2c559fff3f69dd5c
+      CLOUDFLARE_WORKER_NAME: lynx
+      ASSETS_DIRECTORY: dist
+
+    steps:
+      - name: Checkout deployment branch
+        uses: actions/checkout@v4
+
+      - name: Validate Cloudflare credential
+        shell: bash
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN is not configured in this repository."
+            exit 1
+          fi
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build LYNX frontend
+        run: npm run build
+
+      - name: Confirm Market Analytics asset exists in build
+        shell: bash
+        run: |
+          grep -R -q "Market Analytics" dist || {
+            echo "Market Analytics was not found in the compiled frontend."
+            exit 1
+          }
+
+      - name: Deploy assets without replacing live backend
+        run: node scripts/deploy-live-assets-preserve-worker.mjs
