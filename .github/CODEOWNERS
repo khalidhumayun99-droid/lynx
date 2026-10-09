@@ -1,0 +1,12 @@
+# LYNX ownership boundaries
+# These entries request the right reviewers. Enforcement requires branch protection.
+
+/src/features/karan/ @KaranBarua01
+/src/integrations/chuck-phase2/ @KaranBarua01
+
+# Shared runtime/deployment files require both sides to review.
+/src/worker.ts @khalidhumayun99-droid @KaranBarua01
+/wrangler.jsonc @khalidhumayun99-droid @KaranBarua01
+/.github/workflows/deploy-lynx.yml @khalidhumayun99-droid @KaranBarua01
+/.github/workflows/deploy-chuck-phase2.yml @khalidhumayun99-droid @KaranBarua01
+/docs/PARALLEL_DEVELOPMENT.md @khalidhumayun99-droid @KaranBarua01
