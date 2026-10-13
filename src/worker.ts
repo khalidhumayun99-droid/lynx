@@ -3,12 +3,29 @@ interface Env {
   DOMAIN_ENGINE: Fetcher
 }
 
+// Keep this list explicit: new backend Workers can be connected independently.
+const DOMAIN_ENGINE_ROUTES = new Set([
+  '/api/domain-intel',
+  '/api/verification-queue',
+  '/api/health',
+])
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url)
-    if (url.pathname.startsWith('/api/')) {
+    const { pathname } = new URL(request.url)
+
+    if (DOMAIN_ENGINE_ROUTES.has(pathname)) {
       return env.DOMAIN_ENGINE.fetch(request)
     }
+
+    // Do not forward other APIs to Domain Engine.
+    if (pathname.startsWith('/api/')) {
+      return Response.json(
+        { ok: false, error: 'API endpoint not configured.' },
+        { status: 404 },
+      )
+    }
+
     return env.ASSETS.fetch(request)
   },
 }
