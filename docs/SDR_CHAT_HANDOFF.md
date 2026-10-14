@@ -1,6 +1,6 @@
 # SDR Chat / CQI — Humayun handoff and change ledger
 
-**Status:** PREPARATION ONLY — 2026-10-14. No Lynx SDR Chat implementation or Cloudflare runtime configuration changed in this PR. Do **not** deploy from this branch.
+**Status:** BINDING PREPARATION ONLY — 2026-10-14. The CQI_ECHO Service Binding is proposed in GitHub only; no API endpoint, browser connection, authentication, or live client access is enabled. **Not deployed.**
 
 **Product and code owner:** Humayun (`@khalidhumayun99-droid`)  
 **CQI backend and integration counterpart:** Karan (`@KaranBarua01`)  
@@ -13,6 +13,7 @@ The dedicated **SDR Chat - Validate and Handoff** GitHub Action blocks scoped co
 
 | Date / PR | Actual files changed | What changed | What was intentionally untouched | Test/rollback state |
 | --- | --- | --- | --- | --- |
+| 2026-10-14 / CQI_ECHO binding PR | `wrangler.jsonc` and this handoff | Add **only** `CQI_ECHO` → `chuck-conversation-engine` private Service Binding beside existing `DOMAIN_ENGINE`; leaves all API routing and React UI unchanged | SIR UI, SDR Chat frontend mock, `/api/*` routing, Domain Engine target, VAULT and D1, all production Workers | Code-only branch; build and Wrangler dry-run through SDR Chat workflow; **NO production deployment** |
 | 2026-10-14 / draft SDR Chat workflow PR | `.github/workflows/sdr-chat-validate.yml`, `.github/workflows/sdr-chat-deploy.yml`, `.github/CODEOWNERS`, and this handoff document | Created SDR Chat-specific validation, scoped-change guard, required Humayun handoff, and a separately named full-Lynx **manual gated** release workflow | Existing SDR Chat code, SIR UI, Domain Engine routes, Cloudflare bindings, D1, ECHO/VAULT deployments, production Lynx Worker | Source branch only; production deploy **NOT RUN**; CI status tracked in draft PR |
 
 **For each follow-up PR:** record behavior before/after, routes and request/response changes, added/removed permissions, any new Cloudflare secrets/bindings, tests, screenshots (redacted), Cloudflare deployment ID if deployed, and rollback commit. Assign shared Worker/config review to both owners.
@@ -23,7 +24,7 @@ The dedicated **SDR Chat - Validate and Handoff** GitHub Action blocks scoped co
 - `src/components/sdr-chat.tsx`: messages are stored in `useState` **only while the page/component remains mounted**; sending any message appends the user's text and a hard-coded assistant reply: *The SDR chat interface is live. The assistant backend will be connected next.*
 - New chat clears that state. The displayed Search conversations box does **not** search stored sessions. The paperclip button does **not** upload files. Quick prompts call the same mock response.
 - `src/worker.ts`: `/api/domain-intel`, `/api/verification-queue`, `/api/health` forward to `DOMAIN_ENGINE`; other `/api/*` return 404. No `/api/cqi/*` routing currently exists.
-- `wrangler.jsonc`: the existing private Service Binding `DOMAIN_ENGINE` points to `chuck-domain-engine`; no ECHO binding yet.
+- `wrangler.jsonc`: `DOMAIN_ENGINE` continues to point at `chuck-domain-engine`. The **proposed** `CQI_ECHO` binding points at `chuck-conversation-engine`; it has **not** been deployed or consumed by the existing Worker code.
 - `docs/PARALLEL_DEVELOPMENT.md` warns that the **live Cloudflare Lynx Worker may contain newer verification/R2 code than GitHub main**. The Cloudflare screenshot available on 2026-10-14 confirms the `DOMAIN_ENGINE` binding but does **not** verify source parity.
 
 ## 3. DECIDED user-facing behavior (not yet implemented in Lynx)
@@ -39,6 +40,8 @@ Lynx SDR Chat experience:
 6. On **Send for Review**, call a dedicated idempotent confirmation API. VAULT assigns/reuses the question ID and queues a single private Slack review root. The original SDR sees `Awaiting ATL question approval` and later status updates.
 7. In the review thread: `@CHUCK Question Approved` from ATL authorizes Viktor's manual client email; `@CHUCK Answer: ...` from Viktor creates only an unapproved draft; `@CHUCK Answer Approved` from ATL publishes reusable knowledge. There are **no automatic deadlines**.
 8. No unverified answer is shown as fact, and every browser request is authorized for the requested client.
+
+**User decision for the current milestone:** Authentication and saved chat history are **deferred**. Because Lynx has no verified user identity, do not enable any real client-knowledge API to unauthenticated browsers; limit the integration to disabled/controlled or synthetic test paths until a separately approved access control exists.
 
 **Backend prerequisite:** current ECHO `POST /v1/conversation/ask` automatically captures unknown questions. Never use it as a read-only preview. Introduce and separately test ECHO/VAULT read-only preview plus explicit handoff confirmation APIs **before** switching Lynx to actual chat.
 
@@ -56,6 +59,7 @@ Browser <---same-origin HTTPS---> lynx Worker
 ```
 
 - Add CQI-only frontend API code under `src/integrations/cqi/` (and `src/lib/cqi-*.ts` for types/helpers). Limit view edits to `src/components/sdr-chat.tsx`.
+- Declaring the `CQI_ECHO` binding alone **does not authorize ECHO requests**, establish a user identity, or create a chat API route. The existing `src/worker.ts` continues to return 404 for `/api/cqi/*`. Do not add an unauthenticated pass-through.
 - Only the Lynx Worker holds the server-side auth material needed to call ECHO. **NEVER embed `CQI_INGRESS_TOKEN`, `CQI_SERVICE_TOKEN`, `CQI_ATL_APPROVER_TOKEN`, or reviewer relay credentials in Vite, React, URLs, Local Storage, browser bundles or logs.**
 - Access enforcement must check the real logged-in user (Cloudflare Access or an approved identity integration), not the untrusted SDR/SIR toggle or actor IDs submitted by a browser.
 - Do not connect Lynx directly to D1, VAULT admin/review endpoints, Slack tokens or Domain Engine client data.
@@ -101,7 +105,7 @@ For genuinely independent *partial* deployment of SDR UI without rebuilding all 
 
 ## 7. Current task state
 
-**Done:** workflows, handoff ledger, Code Owner review request.  
-**Not done:** React SDR Chat integration, ECHO preview/confirm API, genuine user authentication, new Cloudflare Service Binding, code parity verification, tests of live chat, deployment.
+**Done:** SDR Chat workflows, CODEOWNERS, running handoff; `CQI_ECHO` Service Binding declared in GitHub on an isolated branch (pending review).  
+**Not done:** React SDR Chat integration, ECHO preview/confirm API, any `/api/cqi/*` route, service-auth secret wiring, deployed binding, live tests or deployment. **User authentication and persistent chat history are explicitly deferred.**
 
-**Release status: HOLD.** This PR is exclusively an administrative workflow/handoff preparation. No production secrets, routes, tables or Workers were changed.
+**Release status: HOLD.** This PR changes only deployment configuration in GitHub; no production secrets, routes, tables, or Workers were changed. Even after merging, a GitHub Actions deployment still releases the entire Lynx Worker. Confirm Humayun's approval and source parity before a deployment.

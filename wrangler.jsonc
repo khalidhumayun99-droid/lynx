@@ -16,6 +16,10 @@
     {
       "binding": "DOMAIN_ENGINE",
       "service": "chuck-domain-engine"
+    },
+    {
+      "binding": "CQI_ECHO",
+      "service": "chuck-conversation-engine"
     }
   ]
 }
