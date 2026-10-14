@@ -46,6 +46,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       RELEASE_PHRASE: ${{ inputs.explicit_release_phrase }}
+      CQI_DIAGNOSTICS_TOKEN: ${{ secrets.CQI_DIAGNOSTICS_TOKEN }}
 
     steps:
       - name: Verify explicit human approval and release target
@@ -64,6 +65,10 @@ jobs:
             echo "::error::Missing CLOUDFLARE_ACCOUNT_ID."
             exit 1
           }
+          if [ "${#CQI_DIAGNOSTICS_TOKEN}" -lt 32 ] || [ "${#CQI_DIAGNOSTICS_TOKEN}" -gt 256 ]; then
+            echo "::error::Missing or invalid GitHub Actions CQI_DIAGNOSTICS_TOKEN secret (32-256 characters required)."
+            exit 1
+          fi
 
       - name: Checkout reviewed production branch
         uses: actions/checkout@v4
@@ -98,14 +103,26 @@ jobs:
       - name: Install exact locked dependencies
         run: npm ci
 
+      - name: Re-run CQI diagnostic security and route isolation tests
+        run: node --experimental-strip-types --test src/integrations/cqi/*.test.mjs
+
       - name: Typecheck and build complete Lynx UI
         run: npm run build
 
       - name: Wrangler full Worker dry run
         run: npx --yes wrangler@latest deploy --dry-run
 
-      - name: Deploy complete Lynx Worker and assets (not an SDR-only upload)
-        run: npx --yes wrangler@latest deploy
+      - name: Deploy complete Lynx Worker and assets with GitHub-held diagnostic secret
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Temporary file is runner-local and removed immediately after deployment.
+          # Cloudflare preserves existing secrets not present in --secrets-file.
+          umask 077
+          secret_file="$RUNNER_TEMP/lynx-cqi-diagnostics-secrets.json"
+          trap 'rm -f "$secret_file"' EXIT
+          jq -n --arg token "$CQI_DIAGNOSTICS_TOKEN" '{CQI_DIAGNOSTICS_TOKEN: $token}' > "$secret_file"
+          npx --yes wrangler@latest deploy --secrets-file "$secret_file"
 
       - name: Record production handoff
         run: |
@@ -113,4 +130,6 @@ jobs:
           echo "- GitHub SHA: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           echo "- Entire lynx Worker and assets deployed; SDR-only deployment is not technically supported here." >> "$GITHUB_STEP_SUMMARY"
           echo "- Verify SIR, Domain Engine, SDR Chat, and bindings after release." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Diagnostics access token supplied by encrypted GitHub Actions secret (never committed)." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Client-question APIs remain disabled; no SDR login or chat history added." >> "$GITHUB_STEP_SUMMARY"
           echo "- Record observed live Cloudflare deployment ID in docs/SDR_CHAT_HANDOFF.md." >> "$GITHUB_STEP_SUMMARY"
