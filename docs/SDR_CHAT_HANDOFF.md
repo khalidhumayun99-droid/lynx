@@ -1,6 +1,6 @@
 # SDR Chat / CQI — Humayun handoff and change ledger
 
-**Status:** PROTECTED CONNECTION DIAGNOSTIC IN REVIEW — 2026-10-14. PR #5 merged the private `CQI_ECHO` binding into GitHub main. This next PR adds an operator-only read-only diagnostic; no SDR browser chat API, authentication, or client-data access is enabled. **Not deployed.**
+**Status:** GITHUB-ONLY DIAGNOSTIC RELEASE PREPARATION — 2026-10-14. PRs #5 and #6 have merged the private `CQI_ECHO` binding and protected readiness route into GitHub main. This PR prepares secure GitHub Actions secret injection for a separately approved full-Lynx deployment; no SDR question APIs, auth, or history are enabled. **Not deployed.**
 
 **Product and code owner:** Humayun (`@khalidhumayun99-droid`)  
 **CQI backend and integration counterpart:** Karan (`@KaranBarua01`)  
@@ -13,6 +13,7 @@ The dedicated **SDR Chat - Validate and Handoff** GitHub Action blocks scoped co
 
 | Date / PR | Actual files changed | What changed | What was intentionally untouched | Test/rollback state |
 | --- | --- | --- | --- | --- |
+| 2026-10-14 / GitHub-only guarded diagnostic release PR | `.github/workflows/sdr-chat-deploy.yml`, `wrangler.jsonc`, this handoff | Run CQI security tests before release; supply only `CQI_DIAGNOSTICS_TOKEN` securely from encrypted GitHub Actions secret using an ephemeral 0600-permission `--secrets-file`; set Wrangler `keep_vars: true` to preserve dashboard-managed vars | SDR Chat React component, SIR UI, Domain Engine routes, ECHO/VAULT code and policies, D1, production | CI build and Wrangler dry run; **no Worker deployment**, secret is not provisioned automatically |
 | 2026-10-14 / protected readiness PR | `src/worker.ts`, `src/integrations/cqi/diagnostics.ts`, `src/integrations/cqi/diagnostics.test.mjs`, `.github/workflows/sdr-chat-validate.yml`, and this document | Add **only** operator-token-protected `GET /api/cqi/diagnostics/ready`; use private `CQI_ECHO` Service Binding to ECHO `GET /ready`; mask all upstream details; test auth and existing routes | SDR Chat mock UI, SIR UI, Domain Engine target/routes, ECHO and VAULT code/data, all live Worker code | Separate PR; only local/CI checks, **NO Cloudflare deployment**; client question APIs remain inaccessible |
 | 2026-10-14 / CQI_ECHO binding PR | `wrangler.jsonc` and this handoff | Add **only** `CQI_ECHO` → `chuck-conversation-engine` private Service Binding beside existing `DOMAIN_ENGINE`; leaves all API routing and React UI unchanged | SIR UI, SDR Chat frontend mock, `/api/*` routing, Domain Engine target, VAULT and D1, all production Workers | Code-only branch; build and Wrangler dry-run through SDR Chat workflow; **NO production deployment** |
 | 2026-10-14 / draft SDR Chat workflow PR | `.github/workflows/sdr-chat-validate.yml`, `.github/workflows/sdr-chat-deploy.yml`, `.github/CODEOWNERS`, and this handoff document | Created SDR Chat-specific validation, scoped-change guard, required Humayun handoff, and a separately named full-Lynx **manual gated** release workflow | Existing SDR Chat code, SIR UI, Domain Engine routes, Cloudflare bindings, D1, ECHO/VAULT deployments, production Lynx Worker | Source branch only; production deploy **NOT RUN**; CI status tracked in draft PR |
@@ -24,8 +25,8 @@ The dedicated **SDR Chat - Validate and Handoff** GitHub Action blocks scoped co
 - `src/App.tsx`: clicking SDR enters the `SdrChat` component; clicking SIR enters the existing domain/prospecting workspace. This is **client-side role selection**, not proof of an authenticated SDR identity.
 - `src/components/sdr-chat.tsx`: messages are stored in `useState` **only while the page/component remains mounted**; sending any message appends the user's text and a hard-coded assistant reply: *The SDR chat interface is live. The assistant backend will be connected next.*
 - New chat clears that state. The displayed Search conversations box does **not** search stored sessions. The paperclip button does **not** upload files. Quick prompts call the same mock response.
-- `src/worker.ts`: existing `/api/domain-intel`, `/api/verification-queue`, `/api/health` continue forwarding to `DOMAIN_ENGINE`. **This proposed PR** adds just a secret-guarded, read-only `/api/cqi/diagnostics/ready`. All `/api/cqi/ask`, `/preview`, `/submit`, etc. continue returning 404.
-- `wrangler.jsonc`: `DOMAIN_ENGINE` continues to point at `chuck-domain-engine`. The **proposed** `CQI_ECHO` binding points at `chuck-conversation-engine`; it has **not** been deployed or consumed by the existing Worker code.
+- `src/worker.ts`: existing `/api/domain-intel`, `/api/verification-queue`, `/api/health` continue forwarding to `DOMAIN_ENGINE`. The merged PR #6 added just a secret-guarded, read-only `/api/cqi/diagnostics/ready`. All `/api/cqi/ask`, `/preview`, `/submit`, etc. continue returning 404.
+- `wrangler.jsonc`: `DOMAIN_ENGINE` continues to point at `chuck-domain-engine`. The merged `CQI_ECHO` binding points at `chuck-conversation-engine`; the diagnostic route is in merged GitHub code but live Cloudflare deployment is still unverified.
 - `docs/PARALLEL_DEVELOPMENT.md` warns that the **live Cloudflare Lynx Worker may contain newer verification/R2 code than GitHub main**. The Cloudflare screenshot available on 2026-10-14 confirms the `DOMAIN_ENGINE` binding but does **not** verify source parity.
 
 ## 3. DECIDED user-facing behavior (not yet implemented in Lynx)
@@ -60,7 +61,7 @@ Browser <---same-origin HTTPS---> lynx Worker
 ```
 
 - Add CQI-only frontend API code under `src/integrations/cqi/` (and `src/lib/cqi-*.ts` for types/helpers). Limit view edits to `src/components/sdr-chat.tsx`.
-- The `CQI_ECHO` binding does not authorize real client queries. This PR only permits **operator-authenticated** connectivity checks; chat/preview/submit routes continue returning 404. Do not add an unauthenticated pass-through.
+- The `CQI_ECHO` binding does not authorize real client queries. The merged diagnostic only permits **operator-authenticated** connectivity checks; chat/preview/submit routes continue returning 404. Do not add an unauthenticated pass-through.
 - Only the Lynx Worker holds the server-side auth material needed to call ECHO. **NEVER embed `CQI_INGRESS_TOKEN`, `CQI_SERVICE_TOKEN`, `CQI_ATL_APPROVER_TOKEN`, or reviewer relay credentials in Vite, React, URLs, Local Storage, browser bundles or logs.**
 - Access enforcement must check the real logged-in user (Cloudflare Access or an approved identity integration), not the untrusted SDR/SIR toggle or actor IDs submitted by a browser.
 - Do not connect Lynx directly to D1, VAULT admin/review endpoints, Slack tokens or Domain Engine client data.
@@ -104,6 +105,23 @@ For genuinely independent *partial* deployment of SDR UI without rebuilding all 
 - **Do not enable a public client-knowledge endpoint:** Lynx lacks a verified user identity and client entitlements. Login and saved history remain deferred, as decided by the user. This diagnostic is not a substitute.
 - **Deploy caution:** Full Lynx Worker and assets deploy together. Before a manual production release, confirm Cloudflare/GitHub source parity, stored Worker secrets/bindings retention, operator access, and Humayun review. No deployment from this PR.
 
+## 5D. GitHub-only secret and full-Worker release preparation (this PR)
+
+The operator wants **all code editing and production deployments through GitHub Actions**, not direct Cloudflare dashboard code changes or secret deployments.
+
+1. Generate a unique random token of **32 to 256 characters** using a secure password generator (for example, `openssl rand -hex 32` produces a 64-character hex token). Do **not** paste it into a PR, GitHub issue, chat or logs. Keep a private copy in a password manager for the read-only diagnostic test.
+2. In `khalidhumayun99-droid/lynx` GitHub repository, go to **Settings > Secrets and variables > Actions > New repository secret**, name it **`CQI_DIAGNOSTICS_TOKEN`**, and paste the generated value. This is an **Actions secret**, not a plaintext repository variable and not an SDR user login. Verify `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` already exist as secrets without revealing their values.
+3. Ensure **Settings > Environments > `lynx-production`** has suitable approver rules and limits for production releases. The workflow references this environment, but its mere existence is not an enforced approval policy.
+4. Humayun reviews this PR, including `wrangler.jsonc` (`keep_vars: true`) and the full release workflow. Run the SDR Chat CI and complete the live Cloudflare/GitHub source parity review before merging/deploying.
+5. Only after approval and reconciliation, manually dispatch **Actions > SDR Chat - Deploy Lynx (Full Worker, Guarded)** from `main`. Confirm all three release checkboxes truthfully and type the exact release phrase displayed by the workflow. The workflow checks GitHub secrets, reruns security tests, builds the whole Lynx bundle, does a Wrangler dry-run, and deploys using a temporary JSON `--secrets-file`. The file is removed by a shell trap. The workflow does **not** echo the secret value.
+6. The Cloudflare docs state that secrets not included in the `--secrets-file` are preserved, while `keep_vars: true` prevents Wrangler from deleting dashboard-managed variables. Still inspect the resulting binding/secret names and Domain Engine service after release.
+7. Use a trusted terminal or REST client to send **`GET https://<YOUR_LYNX_HOST>/api/cqi/diagnostics/ready`** with HTTP header **`X-CQI-Diagnostics-Token: <YOUR_PRIVATE_TOKEN>`**. Do **not** put the token into query parameters. `200 {"ok":true,"status":"CONNECTED"}` means Lynx→ECHO→VAULT/D1 readiness works. `503 UNAVAILABLE` means investigate upstream/readiness. A `404` with the token means the secret is missing, disabled, wrong or the diagnostic code was not deployed. An unauthenticated request should always return `404`.
+8. Confirm SIR UI loads and existing `/api/domain-intel`, `/api/verification-queue` and `/api/health` behavior remains intact. Roll back the **entire** Lynx Worker to the prior verified deployed version if regressions appear. Record Cloudflare deployment ID and a redacted test summary here.
+
+**Strict boundaries:** No `/api/cqi/ask`, `/preview` or `/submit` is enabled in this release. ECHO's existing `CQI_ACCESS_POLICY_JSON={}` stays deny-all. User authentication and persistent chat history remain deferred. The operator diagnostic secret must **never** be reused as general browser chat authentication.
+
+**Rationale:** Deploying one React component is still impossible with the current single Lynx Worker architecture; even a workflow named SDR Chat deploys the entire Worker and assets.
+
 ## 6. Humayun review and acceptance checklist
 
 - [ ] Compare LIVE `lynx` Worker source, config, asset behavior and bindings with GitHub before any deployment. Preserve any newer R2/D1/Domain Engine logic.
@@ -118,7 +136,7 @@ For genuinely independent *partial* deployment of SDR UI without rebuilding all 
 
 ## 7. Current task state
 
-**Done:** SDR Chat workflows, CODEOWNERS and handoff; `CQI_ECHO` binding merged in GitHub main. This PR adds a narrow, operator-only read-only connection diagnostic and security tests.  
-**Not done:** React SDR Chat integration, ECHO preview/confirm API, actual `/api/cqi/ask`/`preview`/`submit` routes, diagnostic secret provisioning, real connectivity testing or deployment. **User authentication and persistent chat history remain explicitly deferred.**
+**Done:** SDR Chat workflows, CODEOWNERS and handoff; `CQI_ECHO` binding and operator-only read-only diagnostic are merged to GitHub main and the test pipeline passes. This PR prepares the secure GitHub Actions diagnostic-secret deployment path.  
+**Not done:** React SDR Chat integration, ECHO preview/confirm API, actual `/api/cqi/ask`/`preview`/`submit` routes, diagnostic GitHub Actions secret provisioning, live connectivity test or deployment. **User authentication and persistent chat history remain explicitly deferred.**
 
 **Release status: HOLD.** No production secrets, routes, tables, or Workers have been changed. GitHub Actions still releases the entire Lynx Worker when explicitly dispatched; verify and obtain Humayun approval before any release.
