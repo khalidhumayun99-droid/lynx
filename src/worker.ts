@@ -1,4 +1,4 @@
-import { checkCqiConnection } from './integrations/cqi/diagnostics'
+import { checkCqiConnection } from './integrations/cqi/diagnostics.ts'
 
 interface Env {
   ASSETS: Fetcher
