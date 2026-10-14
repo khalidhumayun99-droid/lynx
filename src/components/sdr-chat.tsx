@@ -74,7 +74,13 @@ export function SdrChat({
     <div className="flex min-h-dvh bg-background text-foreground">
       <aside className="hidden w-[270px] shrink-0 border-r bg-card/70 lg:flex lg:flex-col">
         <div className="border-b p-4">
-          <div className="mb-4 flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onBack}
+            className="mb-4 flex w-full items-center gap-2.5 rounded-lg p-1 text-left transition-colors hover:bg-accent"
+            aria-label="Switch workspace"
+            title="Switch workspace"
+          >
             <div className="flex size-8 items-center justify-center rounded-lg border bg-background">
               <Bot className="size-4" strokeWidth={1.8} aria-hidden="true" />
             </div>
@@ -82,7 +88,7 @@ export function SdrChat({
               <div className="text-sm font-semibold tracking-[-0.02em]">LYNX SDR</div>
               <div className="text-[10px] text-muted-foreground">Sales development copilot</div>
             </div>
-          </div>
+          </button>
 
           <button
             type="button"
