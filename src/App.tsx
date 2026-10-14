@@ -1,11 +1,8 @@
 import { useState } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
-import {
-  IdentityGate,
-  SdrPlaceholder,
-  type UserRole,
-} from '@/components/identity-gate'
+import { IdentityGate, type UserRole } from '@/components/identity-gate'
+import { SdrChat } from '@/components/sdr-chat'
 import { NewRunPage } from '@/pages/new-run'
 import { NotFoundPage } from '@/pages/not-found'
 import { SectionPage } from '@/pages/section-page'
@@ -20,7 +17,7 @@ export function App() {
   }
 
   if (role === 'sdr') {
-    return <SdrPlaceholder onBack={() => setRole(null)} />
+    return <SdrChat onBack={() => setRole(null)} />
   }
 
   return (
