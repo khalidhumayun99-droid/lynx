@@ -1,6 +1,6 @@
 # SDR Chat / CQI — Humayun handoff and change ledger
 
-**Status:** GITHUB-ONLY DIAGNOSTIC RELEASE PREPARATION — 2026-10-14. PRs #5 and #6 have merged the private `CQI_ECHO` binding and protected readiness route into GitHub main. This PR prepares secure GitHub Actions secret injection for a separately approved full-Lynx deployment; no SDR question APIs, auth, or history are enabled. **Not deployed.**
+**Status:** SDR REVIEW-PREVIEW UI DEVELOPMENT — 2026-10-14. GitHub successfully deployed the CQI_ECHO binding and operator-only readiness endpoint; read-only live Lynx → ECHO → VAULT/D1 connectivity was verified with `CONNECTED`. This new UI PR is **NOT DEPLOYED**. Its default mode creates only local review drafts, with real submission disabled.
 
 **Product and code owner:** Humayun (`@khalidhumayun99-droid`)  
 **CQI backend and integration counterpart:** Karan (`@KaranBarua01`)  
@@ -13,6 +13,7 @@ The dedicated **SDR Chat - Validate and Handoff** GitHub Action blocks scoped co
 
 | Date / PR | Actual files changed | What changed | What was intentionally untouched | Test/rollback state |
 | --- | --- | --- | --- | --- |
+| 2026-10-14 / SDR local review-preview UI PR | `src/components/sdr-chat.tsx`, `src/integrations/cqi/chat.ts`, `src/integrations/cqi/chat.test.mjs`, this document | Add Client ID, editable review-preview card with client/question, Send for Review/Edit/Cancel; default local-only preview, no network call, Send disabled; typed future same-origin preview/submit client and deny-by-default tests | Existing SIR pages and Domain Engine routes/worker bindings, ECHO/VAULT production code, D1, Slack, local-only chat state | PR tests/build/dry-run; **no deploy**; auth and history deferred |
 | 2026-10-14 / GitHub-only guarded diagnostic release PR | `.github/workflows/sdr-chat-deploy.yml`, `wrangler.jsonc`, this handoff | Run CQI security tests before release; supply only `CQI_DIAGNOSTICS_TOKEN` securely from encrypted GitHub Actions secret using an ephemeral 0600-permission `--secrets-file`; set Wrangler `keep_vars: true` to preserve dashboard-managed vars | SDR Chat React component, SIR UI, Domain Engine routes, ECHO/VAULT code and policies, D1, production | CI build and Wrangler dry run; **no Worker deployment**, secret is not provisioned automatically |
 | 2026-10-14 / protected readiness PR | `src/worker.ts`, `src/integrations/cqi/diagnostics.ts`, `src/integrations/cqi/diagnostics.test.mjs`, `.github/workflows/sdr-chat-validate.yml`, and this document | Add **only** operator-token-protected `GET /api/cqi/diagnostics/ready`; use private `CQI_ECHO` Service Binding to ECHO `GET /ready`; mask all upstream details; test auth and existing routes | SDR Chat mock UI, SIR UI, Domain Engine target/routes, ECHO and VAULT code/data, all live Worker code | Separate PR; only local/CI checks, **NO Cloudflare deployment**; client question APIs remain inaccessible |
 | 2026-10-14 / CQI_ECHO binding PR | `wrangler.jsonc` and this handoff | Add **only** `CQI_ECHO` → `chuck-conversation-engine` private Service Binding beside existing `DOMAIN_ENGINE`; leaves all API routing and React UI unchanged | SIR UI, SDR Chat frontend mock, `/api/*` routing, Domain Engine target, VAULT and D1, all production Workers | Code-only branch; build and Wrangler dry-run through SDR Chat workflow; **NO production deployment** |
@@ -23,7 +24,7 @@ The dedicated **SDR Chat - Validate and Handoff** GitHub Action blocks scoped co
 ## 2. CURRENT source behavior (verified from GitHub main, not inferred from screenshot)
 
 - `src/App.tsx`: clicking SDR enters the `SdrChat` component; clicking SIR enters the existing domain/prospecting workspace. This is **client-side role selection**, not proof of an authenticated SDR identity.
-- `src/components/sdr-chat.tsx`: messages are stored in `useState` **only while the page/component remains mounted**; sending any message appends the user's text and a hard-coded assistant reply: *The SDR chat interface is live. The assistant backend will be connected next.*
+- `src/components/sdr-chat.tsx`: **production** still has the placeholder response and in-memory message state. **This proposed UI PR** replaces the placeholder with a local review draft; messages, client selection and preview state remain in React memory and disappear on reset/reload. No persistent chat data.
 - New chat clears that state. The displayed Search conversations box does **not** search stored sessions. The paperclip button does **not** upload files. Quick prompts call the same mock response.
 - `src/worker.ts`: existing `/api/domain-intel`, `/api/verification-queue`, `/api/health` continue forwarding to `DOMAIN_ENGINE`. The merged PR #6 added just a secret-guarded, read-only `/api/cqi/diagnostics/ready`. All `/api/cqi/ask`, `/preview`, `/submit`, etc. continue returning 404.
 - `wrangler.jsonc`: `DOMAIN_ENGINE` continues to point at `chuck-domain-engine`. The merged `CQI_ECHO` binding points at `chuck-conversation-engine`; the diagnostic route is in merged GitHub code but live Cloudflare deployment is still unverified.
@@ -122,6 +123,18 @@ The operator wants **all code editing and production deployments through GitHub 
 
 **Rationale:** Deploying one React component is still impossible with the current single Lynx Worker architecture; even a workflow named SDR Chat deploys the entire Worker and assets.
 
+## 5E. SDR Chat review-preview UI milestone (this PR)
+
+- **SDR Chat scope only:** Updates `src/components/sdr-chat.tsx` and adds scoped client code/tests under `src/integrations/cqi/`. No change to `src/worker.ts`, `wrangler.jsonc`, any SIR view or Domain Engine routing.
+- Adds **Client ID** input (for example `DPI`). On submitting a question, the default, unauthenticated UI creates an **explicitly labeled LOCAL DRAFT** containing client ID and question. `Edit` restores the question and client ID to the composer. `Cancel` discards the draft and confirms nothing was sent.
+- The `Send for Review` button is **visibly disabled by default**, never pretends to submit. **No client question is sent to ECHO, VAULT, Slack or D1** in default mode.
+- The TypeScript adapter `src/integrations/cqi/chat.ts` defines the future `/api/cqi/preview` and `/api/cqi/submit` same-origin contract (including opaque confirmation token) and requires complete approval metadata before displaying an answer. It includes no actor assertions, API secrets or browser-held service tokens.
+- A future `VITE_CQI_SDR_ENABLED=true` UI build switch would enable browser **attempts** to call those routes, but is **NOT a security boundary**. `src/worker.ts` still returns 404 on both, and real access must remain blocked until the caller can be authenticated and authorized server-side. Do not set that flag in production now.
+- Browser-only drafts and messages are not saved. The left sidebar now accurately says history is not saved; the paperclip remains disabled. No fake AI or unverified client answer is presented.
+- New tests confirm payloads contain only client ID and question, unapproved/incomplete responses are rejected, no token produces no submit, and 404/missing access fails closed. Existing diagnostic route security tests and complete Lynx UI build must still pass.
+- Linked CQI backend PRs: VAULT #2 (preview without writes, confirmed submit) and ECHO #1 (HMAC-bound confirmation token). Neither is deployed. ATL-first Slack review PRs remain separate and unmerged.
+- **Full Worker deployment caveat:** Once this UI PR is reviewed and merged, GitHub Actions still deploys the entire `lynx` Worker. No deployment in this development PR. Humayun should verify SIR, Domain Engine and SDR states before any future deployment.
+
 ## 6. Humayun review and acceptance checklist
 
 - [ ] Compare LIVE `lynx` Worker source, config, asset behavior and bindings with GitHub before any deployment. Preserve any newer R2/D1/Domain Engine logic.
@@ -136,7 +149,7 @@ The operator wants **all code editing and production deployments through GitHub 
 
 ## 7. Current task state
 
-**Done:** SDR Chat workflows, CODEOWNERS and handoff; `CQI_ECHO` binding and operator-only read-only diagnostic are merged to GitHub main and the test pipeline passes. This PR prepares the secure GitHub Actions diagnostic-secret deployment path.  
-**Not done:** React SDR Chat integration, ECHO preview/confirm API, actual `/api/cqi/ask`/`preview`/`submit` routes, diagnostic GitHub Actions secret provisioning, live connectivity test or deployment. **User authentication and persistent chat history remain explicitly deferred.**
+**Done:** Private CQI_ECHO binding, protected readiness diagnostic, GitHub Actions deployment and live Lynx→ECHO→VAULT/D1 readiness confirmed. Proposed UI preview/edit/cancel with no live client access, tests and Humayun handoff prepared as this PR.  
+**Not done:** Verified SDR identity, real client-scoped proxy routes, ATL-first Slack final release, chat history, live approved-answer query or live Send for Review. **User authentication and persistent chat history remain explicitly deferred.**
 
-**Release status: HOLD.** No production secrets, routes, tables, or Workers have been changed. GitHub Actions still releases the entire Lynx Worker when explicitly dispatched; verify and obtain Humayun approval before any release.
+**Release status: HOLD on this UI PR.** It has not been deployed, and its default local-only mode sends no question outside the browser. Full Lynx Worker deployment requires review and authorization.
