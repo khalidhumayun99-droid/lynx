@@ -11,6 +11,7 @@ import {
   User,
 } from 'lucide-react'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { LynxLogo } from '@/components/lynx-logo'
 
 type ChatMessage = {
   id: number
@@ -77,17 +78,11 @@ export function SdrChat({
           <button
             type="button"
             onClick={onBack}
-            className="mb-4 flex w-full items-center gap-2.5 rounded-lg p-1 text-left transition-colors hover:bg-accent"
+            className="mb-4 flex w-full items-center rounded-lg p-1 text-left text-foreground transition-all hover:opacity-70"
             aria-label="Switch workspace"
             title="Switch workspace"
           >
-            <div className="flex size-8 items-center justify-center rounded-lg border bg-background">
-              <Bot className="size-4" strokeWidth={1.8} aria-hidden="true" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold tracking-[-0.02em]">LYNX SDR</div>
-              <div className="text-[10px] text-muted-foreground">Sales development copilot</div>
-            </div>
+            <LynxLogo className="h-7 w-auto" />
           </button>
 
           <button
