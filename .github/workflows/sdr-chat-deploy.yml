@@ -1,0 +1,116 @@
+name: SDR Chat - Deploy Lynx (Full Worker, Guarded)
+
+# The existing Lynx Worker serves both the SDR and SIR UI as ONE atomic deploy.
+# No per-component Cloudflare deployment is possible in the current topology.
+# This workflow MUST NOT run until live Cloudflare Worker source/config has been
+# reconciled into GitHub and both maintainers have approved the full release.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_humayun_review:
+        description: "Humayun reviewed SDR chat, SIR regression, and shared Worker changes"
+        required: true
+        default: false
+        type: boolean
+      confirm_live_source_synced:
+        description: "GitHub main matches the currently deployed Cloudflare Lynx Worker incl. D1/R2/bindings"
+        required: true
+        default: false
+        type: boolean
+      confirm_full_worker_release:
+        description: "I understand this replaces the ENTIRE lynx Worker and its UI assets"
+        required: true
+        default: false
+        type: boolean
+      explicit_release_phrase:
+        description: "Enter exactly: DEPLOY-SDR-CHAT-FULL-LYNX"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-lynx-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: SDR Chat - Human-Approved Full Lynx Deployment
+    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_humayun_review && inputs.confirm_live_source_synced && inputs.confirm_full_worker_release }}
+    runs-on: ubuntu-latest
+    # Configure environment protection in GitHub Settings -> Environments to
+    # require a maintainer's approval before enabling this optional gate.
+    environment: lynx-production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      RELEASE_PHRASE: ${{ inputs.explicit_release_phrase }}
+
+    steps:
+      - name: Verify explicit human approval and release target
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RELEASE_PHRASE" = "DEPLOY-SDR-CHAT-FULL-LYNX" || {
+            echo "::error::Exact release phrase was not supplied."
+            exit 1
+          }
+          test -n "$CLOUDFLARE_API_TOKEN" || {
+            echo "::error::Missing CLOUDFLARE_API_TOKEN."
+            exit 1
+          }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || {
+            echo "::error::Missing CLOUDFLARE_ACCOUNT_ID."
+            exit 1
+          }
+
+      - name: Checkout reviewed production branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Confirm expected target and preserve Domain Engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q '"name": "lynx"' wrangler.jsonc || {
+            echo "::error::Unexpected Worker name."
+            exit 1
+          }
+          grep -q '"binding": "DOMAIN_ENGINE"' wrangler.jsonc || {
+            echo "::error::Existing DOMAIN_ENGINE binding is missing."
+            exit 1
+          }
+          test -f docs/SDR_CHAT_HANDOFF.md || {
+            echo "::error::Humayun handoff is missing."
+            exit 1
+          }
+          echo "::warning::These preflight checks cannot prove Cloudflare/GitHub source parity. The operator must verify live source and bindings."
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install exact locked dependencies
+        run: npm ci
+
+      - name: Typecheck and build complete Lynx UI
+        run: npm run build
+
+      - name: Wrangler full Worker dry run
+        run: npx --yes wrangler@latest deploy --dry-run
+
+      - name: Deploy complete Lynx Worker and assets (not an SDR-only upload)
+        run: npx --yes wrangler@latest deploy
+
+      - name: Record production handoff
+        run: |
+          echo "## SDR Chat / Lynx full Worker release" >> "$GITHUB_STEP_SUMMARY"
+          echo "- GitHub SHA: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Entire lynx Worker and assets deployed; SDR-only deployment is not technically supported here." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Verify SIR, Domain Engine, SDR Chat, and bindings after release." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Record observed live Cloudflare deployment ID in docs/SDR_CHAT_HANDOFF.md." >> "$GITHUB_STEP_SUMMARY"
