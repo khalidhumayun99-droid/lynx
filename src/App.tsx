@@ -1,5 +1,11 @@
+import { useState } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
+import {
+  IdentityGate,
+  SdrPlaceholder,
+  type UserRole,
+} from '@/components/identity-gate'
 import { NewRunPage } from '@/pages/new-run'
 import { NotFoundPage } from '@/pages/not-found'
 import { SectionPage } from '@/pages/section-page'
@@ -7,6 +13,16 @@ import { SECTIONS } from '@/lib/sections'
 import { MarketAnalyticsPage } from '@/features/karan/market-analytics/page'
 
 export function App() {
+  const [role, setRole] = useState<UserRole | null>(null)
+
+  if (!role) {
+    return <IdentityGate onSelect={setRole} />
+  }
+
+  if (role === 'sdr') {
+    return <SdrPlaceholder onBack={() => setRole(null)} />
+  }
+
   return (
     <Routes>
       <Route element={<AppLayout />}>
