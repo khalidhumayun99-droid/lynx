@@ -19,9 +19,9 @@ type ChatMessage = {
 }
 
 const QUICK_PROMPTS = [
-  'Find relevant contacts for a prospect list',
-  'Review a prospecting batch',
-  'Map industry and product',
+  'Find the right buyers at these accounts',
+  'Prioritize accounts for outreach',
+  'Draft a strong first-touch message',
 ]
 
 export function SdrChat({
@@ -80,7 +80,7 @@ export function SdrChat({
             </div>
             <div>
               <div className="text-sm font-semibold tracking-[-0.02em]">LYNX SDR</div>
-              <div className="text-[10px] text-muted-foreground">Prospecting assistant</div>
+              <div className="text-[10px] text-muted-foreground">Sales development copilot</div>
             </div>
           </div>
 
@@ -147,7 +147,7 @@ export function SdrChat({
 
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold tracking-[-0.02em]">SDR Assistant</div>
-              <div className="text-[10px] text-muted-foreground">LYNX chatbot workspace</div>
+              <div className="text-[10px] text-muted-foreground">Sales development workspace</div>
             </div>
           </div>
 
@@ -172,10 +172,10 @@ export function SdrChat({
                   LYNX SDR
                 </p>
                 <h1 className="text-2xl font-semibold tracking-[-0.04em] sm:text-3xl">
-                  How can I help with prospecting?
+                  Who are we selling to today?
                 </h1>
                 <p className="mt-3 max-w-lg text-sm leading-6 text-muted-foreground">
-                  Use this workspace for SDR research, prospect review, contact work, and campaign support.
+                  Research accounts, identify the right buyers, prepare outreach, and move prospects toward real conversations.
                 </p>
 
                 <div className="mt-8 grid w-full gap-2 sm:grid-cols-3">
@@ -244,7 +244,7 @@ export function SdrChat({
                     }
                   }}
                   rows={2}
-                  placeholder="Message LYNX SDR..."
+                  placeholder="Ask LYNX SDR about accounts, buyers, outreach, or follow-ups..."
                   className="min-h-[64px] w-full resize-none bg-transparent px-4 pt-3 text-sm outline-none placeholder:text-muted-foreground"
                 />
 
@@ -270,7 +270,7 @@ export function SdrChat({
               </div>
 
               <p className="mt-2 text-center text-[10px] text-muted-foreground">
-                Interface only for now — SDR assistant backend connection comes next.
+                Built for SDR workflows — account research, buyer targeting, outreach, and follow-up.
               </p>
             </div>
           </div>
