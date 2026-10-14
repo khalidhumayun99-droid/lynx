@@ -1,0 +1,99 @@
+name: SDR Chat - Validate and Handoff
+
+on:
+  pull_request:
+    paths:
+      - "src/components/sdr-chat.tsx"
+      - "src/integrations/cqi/**"
+      - "src/lib/cqi-*.ts"
+      - "src/lib/cqi-*.tsx"
+      - "src/worker.ts"
+      - "wrangler.jsonc"
+      - "docs/SDR_CHAT_HANDOFF.md"
+      - ".github/CODEOWNERS"
+      - ".github/workflows/sdr-chat-*.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdr-chat-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: SDR Chat - Scoped Changes, Handoff, Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout proposed changes and baseline
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Enforce SDR Chat isolation and Humayun handoff
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git diff --name-only "$BASE_SHA" HEAD > /tmp/sdr-chat-changes.txt
+          cat /tmp/sdr-chat-changes.txt
+          changed_chat=0
+          changed_handoff=0
+          changed_runtime=0
+
+          while IFS= read -r file; do
+            case "$file" in
+              src/components/sdr-chat.tsx|src/integrations/cqi/*|src/lib/cqi-*.ts|src/lib/cqi-*.tsx|src/worker.ts|wrangler.jsonc|docs/SDR_CHAT_HANDOFF.md|.github/CODEOWNERS|.github/workflows/sdr-chat-*.yml)
+                ;;
+              *)
+                echo "::error file=$file::Outside the SDR Chat scope. Split this change into a separate PR for Humayun."
+                exit 1
+                ;;
+            esac
+
+            case "$file" in
+              src/components/sdr-chat.tsx|src/integrations/cqi/*|src/lib/cqi-*.ts|src/lib/cqi-*.tsx|src/worker.ts|wrangler.jsonc)
+                changed_chat=1
+                ;;
+            esac
+            case "$file" in
+              src/worker.ts|wrangler.jsonc) changed_runtime=1 ;;
+            esac
+            if [ "$file" = "docs/SDR_CHAT_HANDOFF.md" ]; then
+              changed_handoff=1
+            fi
+          done < /tmp/sdr-chat-changes.txt
+
+          if [ "$changed_chat" -eq 1 ] && [ "$changed_handoff" -ne 1 ]; then
+            echo "::error::Every SDR Chat code change must update docs/SDR_CHAT_HANDOFF.md for Humayun."
+            exit 1
+          fi
+          if [ "$changed_runtime" -eq 1 ]; then
+            echo "::warning::Worker/config changes are shared with SIR/Domain Engine. Both owners must review before deployment."
+          fi
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck and build the entire UI without deploying
+        run: npm run build
+
+      - name: Dry-run Cloudflare Worker bundle (no upload)
+        run: npx --yes wrangler@latest deploy --dry-run
+
+      - name: Record validation and non-deployment
+        run: |
+          echo "## SDR Chat validation" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Scope checked (for PR runs)." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Humayun handoff required for chat changes." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Entire Lynx TypeScript/Vite build and Wrangler bundle tested." >> "$GITHUB_STEP_SUMMARY"
+          echo "- **No Cloudflare Worker or static assets deployed.**" >> "$GITHUB_STEP_SUMMARY"
