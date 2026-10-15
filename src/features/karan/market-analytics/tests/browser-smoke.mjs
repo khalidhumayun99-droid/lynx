@@ -73,7 +73,7 @@ try {
   const desktopViolations = await isolate(page)
 
   await getStarted(page)
-  await page.getByRole('button', { name: 'Fictional sample' }).click()
+  await page.getByRole('button', { name: 'Fictional sample', exact: true }).click()
   await page.getByText('Fictional UI sample').waitFor()
   await page.getByRole('tab', { name: 'Research queue' }).click()
   await page.getByLabel('Search research tasks').waitFor()
@@ -169,7 +169,7 @@ try {
   mobilePage.setDefaultTimeout(timeLimit)
   const mobileViolations = await isolate(mobilePage)
   await getStarted(mobilePage)
-  await mobilePage.getByRole('button', { name: 'Fictional sample' }).click()
+  await mobilePage.getByRole('button', { name: 'Fictional sample', exact: true }).click()
   await screenshot(mobilePage, 'mobile-fictional-overview.png')
   await reviewNonProduction(mobilePage, 'Mobile overview')
   await mobilePage.getByRole('button', { name: 'Open navigation' }).click()
