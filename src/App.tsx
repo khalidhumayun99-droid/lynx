@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
-import { IdentityGate, type UserRole } from '@/components/identity-gate'
+import { IdentityGate, type SirDestination, type UserRole } from '@/components/identity-gate'
 import { SdrChat } from '@/components/sdr-chat'
 import { NewRunPage } from '@/pages/new-run'
 import { NotFoundPage } from '@/pages/not-found'
@@ -20,13 +20,14 @@ export function App() {
   const isDirectSdrChat = pathname.toLowerCase() === '/sdrchat'
   const isMarketIntelligence = pathname.toLowerCase() === '/marketintelligence'
   const isLegacyMarketAnalytics = pathname.toLowerCase() === '/market-analytics'
+  const isCoeOps = pathname.toLowerCase() === '/coeops'
   const isMarketRoute = isMarketIntelligence || isLegacyMarketAnalytics
 
   useEffect(() => {
     // A direct Market Intelligence link should also keep the SIR shell
     // available when the visitor later navigates to another SIR page.
-    if (isMarketRoute) setRole('sir')
-  }, [isMarketRoute])
+    if (isMarketRoute || isCoeOps) setRole('sir')
+  }, [isMarketRoute, isCoeOps])
 
   function switchWorkspace() {
     setRole(null)
@@ -38,13 +39,39 @@ export function App() {
     navigate(nextRole === 'sdr' ? '/SDRChat' : '/')
   }
 
-  if (!role && !isDirectSdrChat && !isMarketRoute) {
-    return <IdentityGate onSelect={selectWorkspace} />
+  function selectSirDestination(destination: SirDestination) {
+    setRole('sir')
+
+    if (destination === 'domain-engine') {
+      navigate('/')
+      return
+    }
+
+    if (destination === 'market-intelligence') {
+      navigate('/MarketIntelligence')
+      return
+    }
+
+    navigate('/COEOps')
+  }
+
+  if (!role && !isDirectSdrChat && !isMarketRoute && !isCoeOps) {
+    return (
+      <IdentityGate
+        onSelect={selectWorkspace}
+        onSelectSirDestination={selectSirDestination}
+      />
+    )
   }
 
   // Browser Back from /SDRChat must not leave an SDR-only view at '/'.
-  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute) {
-    return <IdentityGate onSelect={selectWorkspace} />
+  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute && !isCoeOps) {
+    return (
+      <IdentityGate
+        onSelect={selectWorkspace}
+        onSelectSirDestination={selectSirDestination}
+      />
+    )
   }
 
   return (
@@ -55,6 +82,19 @@ export function App() {
           <Route index element={<NewRunPage />} />
           <Route path="market-analytics" element={<MarketAnalyticsPage />} />
           <Route path="MarketIntelligence" element={<MarketAnalyticsPage />} />
+          <Route
+            path="COEOps"
+            element={
+              <SectionPage
+                section={{
+                  path: 'COEOps',
+                  group: 'SIR',
+                  title: 'COE OPS',
+                  body: 'COE operations workspace shell. Feature modules can be connected here without changing Domain Engine or Market Intelligence.',
+                }}
+              />
+            }
+          />
           {SECTIONS.map((section) => (
             <Route key={section.path} path={section.path} element={<SectionPage section={section} />} />
           ))}
