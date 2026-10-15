@@ -222,3 +222,55 @@ The hash is a stable internal pseudonym and **not** a secret or proof of identit
 7. Rollback: turn off \`CQI_SDR_ENABLED\`, then revert this narrowly scoped Worker PR/release if necessary. Keep Access policy restrictive and leave old SIR routes intact.
 
 **Important limit:** This is a secure *retrieval gateway*, not a crawler, AI-generated answer engine or finished automated client-onboarding pipeline. First approved DPI facts must still be source-verified and explicitly approved. The future line-card/website source adapters and Insidejob OS integration are separate CQI-08 and CQI-09 milestones.
+
+
+---
+
+## CQI-07 revised owner decision — **NO LOGIN**, PUBLIC-only pilot and ephemeral 15-minute SDR chat
+
+**2026-10-15 owner decision:** Do not create or configure login, Cloudflare Access, OTP, SSO or persistent chat storage now. PC/browser sessions may keep chat *UI state* separate, but are **not** a security or client-authorization boundary. This supersedes the earlier Cloudflare Access deployment instructions for the current milestone. The original Access-verified LYNX gateway merged from PR #9 remains default-OFF and untouched for possible later use. Session/login UI PR #10 was closed **unmerged**.
+
+### Advance change notice (scoped additive-first source-only)
+
+| File | Proposed change | Existing feature preserved |
+| --- | --- | --- |
+| \`src/worker.ts\` | Dispatch only \`GET /api/cqi/public/status\` and \`POST /api/cqi/public/answer\` to a separately flagged handler | SIR assets, Domain Engine, operator diagnostics, legacy Access-based \`/preview\` and \`/submit\` |
+| \`src/components/sdr-chat.tsx\` | Ask live approved PUBLIC-only knowledge when the new read-only status is ACTIVE; render unknown safely. Clear in-memory React chat every 15 min and on page hide. | Existing visual workspace and local draft fallback; no new storage or login UI |
+| \`src/integrations/cqi/public-read.ts\` | **New** isolated no-login Worker handler with a fixed nonprivileged ECHO actor, tenant allowlist and output filter | Never calls \`/submit\`, \`/ask\`, D1 or Slack; old private bridge unmodified |
+| \`src/integrations/cqi/public-chat.ts\`, \`ephemeral-chat.ts\` | **New** browser read adapter and no-storage 15-minute timer | No browser tokens/cookies, no cross-tab history |
+| \`src/integrations/cqi/public-read.test.mjs\`, \`public-chat.test.mjs\` | **New** security, contract, regression and timer tests | Synthetic only, no production access |
+| This handoff | Superseding no-login instructions and manual deployment gates | Prior records retained for reference |
+
+**No files outside the isolated SDR code/handoff scope, no existing ECHO/VAULT/CHUCK runtime edits, no Wrangler config changes, no D1 writes, no migrations, no Slack posts, and no Worker deployment from a source PR.** Humayun/owner review remains necessary before the shared full Worker is released. Rollback: turn off \`CQI_PUBLIC_READ_ENABLED\` and revert this isolated feature PR if needed.
+
+### Anonymous public-answer contract
+
+The publicly accessible \`https://lynx.injindiaops.workers.dev\` will never be treated as a logged-in user. Instead:
+
+1. The Worker uses \`CQI_PUBLIC_READ_ENABLED='true'\` **only after separate, reviewed deployment authorization**. Default unset/OFF yields 404 on new public routes.
+2. \`CQI_PUBLIC_CLIENTS_JSON='["DPI"]'\` lists publicly allowed client IDs, deliberately server-controlled rather than browser-controlled. Future public clients may be added by reviewed configuration after source-backed fact approval; no tenant may become publicly accessible merely because someone typed its ID.
+3. \`CQI_INGRESS_TOKEN\` is a **server-side-only secret** shared between LYNX Worker and ECHO; \`CQI_ECHO\` existing private Service Binding is reused. No \`VITE_*\` secret, browser JWT, login cookie or browser-supplied actor is used.
+4. LYNX sends \`POST /v1/conversation/preview\` only, with a fixed nonprivileged ECHO actor: \`T_LYNX_PUBLIC:U_PUBLIC_READ\`. ECHO **MUST** independently enforce \`CQI_ACCESS_POLICY_JSON\` with this key limited to \`clients:["DPI"]\` and \`visibilities:["PUBLIC"]\` — and retain any other existing policies in the same JSON. This is a backend service allowlist, **not an identity or login**. If ECHO policy is absent or wrong, deny.
+5. VAULT's approved-only \`/v1/knowledge/preview\` checks \`status='APPROVED'\`, nonexpired version and visibility; LYNX repeats the check for exact \`sensitivity='PUBLIC'\`, approval version, verification time, expiry and result/client/request identity.
+6. Unapproved, unknown, expired, or INTERNAL-only facts yield **the same** \`NO_APPROVED_ANSWER\` message where ECHO reports a non-answer. An upstream problem yields generic \`UNAVAILABLE\`; it never sends a draft or INTERNAL text. Browser sees only approved public answer text, approval version and verification timestamp. Private source locator strings, fact identifiers, confirmation tokens and D1 IDs are removed.
+7. Public route never exposes the HMAC review confirmation token, \`/submit\`, ticket-creation or Slack paths. The original Access-secured \`/api/cqi/preview\` and \`/submit\` stay OFF through \`CQI_SDR_ENABLED\` and are **not repurposed for anonymous traffic**. Unknown question text is displayed only locally; no automatic ticket.
+8. Responses are no-store, no-referrer and noindex. POST bodies only; no question in query strings, URLs or deliberately added application logs. **Cloudflare/network observability may still retain request metadata**; the no-history promise applies to *application chat history*, not necessarily all infrastructure logs.
+
+### Browser-tab session lifetime — fixed 15 minutes
+
+- Every mounted SDR chat has a **15-minute expiry**, regardless of whether the user is active. The UI clears conversation messages, typed input and pending previews without server persistence; it stays on the SDR workspace (soft refresh) rather than reloading SIR or changing the user's selected workspace.
+- \`New chat\` wipes prior messages immediately and renews the 15-minute clock. Leaving the SDR workspace unmounts its state. Closing the tab drops React memory. A \`pagehide\` handler clears state when navigating away, and a visibility check handles browsers that throttle background timers.
+- An \`epoch\` guard discards late asynchronous answers after a reset so expired chat content cannot reappear. The browser adapter sends no cookies or session ID. **No localStorage, sessionStorage, IndexedDB, Durable Object writes or conversation database.**
+- Different browser tabs/PCs do not share conversation React state. This is **not** authentication or a way to protect INTERNAL data. Browser restoration, extensions, browser caches or host/network logs are outside what an in-page timer can guarantee; do not market this as secure erasure of every copy.
+
+### Release checklist — NOT automatically authorized
+
+- Review the source PR and fully rerun old SIR/Domain Engine tests, public tenant/internal-data rejection, strict approved-answer response checks, no-ticket routing, fixed 15-minute refresh, browser-private cache controls.
+- Verify actual live D1 \`DPI\` status counts through the merged manual **read-only** GitHub inventory. The 20 selected DPI FAQ seed answers are currently **NOT_REVIEWED**, not automatically public or live.
+- ATL explicitly verifies which facts are suitable for **unrestricted public release**. No presentation-only/confidential line card facts may be published merely because they were uploaded. D1 write/import/approval is a separately authorized, reviewed GitHub operation.
+- Before enabling a public endpoint, configure **Cloudflare rate limiting and abuse controls** for \`/api/cqi/public/answer\` and check the allowed query volume; otherwise a public actor could impose load on ECHO/VAULT even without access to private answers. No new rate-limiting service is installed in this source PR.
+- Confirm ECHO and VAULT actually deployed compatible versions; configure narrow ECHO public actor allowlist and existing shared ingress secret by their guarded GitHub workflows. Never widen INTERNAL scopes for \`T_LYNX_PUBLIC:U_PUBLIC_READ\`.
+- The owner must explicitly authorize a guarded full-LYNX-Worker deployment and then feature activation only after config, access review, rate limits, test facts and rollback are ready. CHUCK's existing Data Engine and Slack review stay untouched.
+- First live acceptance: approved PUBLIC DPI question returns exact verified text; an INTERNAL or unapproved question returns no answer; \`/submit\` remains inaccessible; multiple tabs do not share chat; chat clears at 15 minutes; SIR/Domain Engine unchanged.
+
+**CQI-08 ONRAMP** (line card + website ingestion) and **CQI-09 OS-LINK** (Insidejob OS API) remain separate future onboarding/source-adapter tracks. New source material is always unapproved until an ATL explicitly authorizes the public claim.
