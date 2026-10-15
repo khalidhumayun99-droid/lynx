@@ -161,7 +161,8 @@ try {
   assert.match(await page.getByText('Fictional industrial precision equipment').first().textContent(),
     /Fictional industrial precision equipment/)
   await page.getByRole('tab', { name: 'Human activity' }).click()
-  await page.getByText('A fictional operator deferred review', { exact: false }).waitFor()
+  await page.getByRole('tabpanel', { name: 'Human activity' })
+    .getByText('A fictional operator deferred review', { exact: false }).waitFor()
   await page.getByRole('tab', { name: 'Blockers' }).click()
   await page.getByText('Unresolved evidence and publication gates').waitFor()
   await reviewNonProduction(page, 'Desktop blockers')
