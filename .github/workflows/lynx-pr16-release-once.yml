@@ -1,0 +1,202 @@
+name: LYNX PR16 One-Time Approved Production Release
+
+on:
+  push:
+    branches:
+      - karan/lynx-approved-prod-release-20261015
+    paths:
+      - ".github/workflows/lynx-pr16-release-once.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-lynx-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Verify, deploy merged LYNX, and smoke test all URLs
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      APPROVED_MAIN_SHA: "6a912bc3e26f78b56a89d06d5c38cb6b8ecefa8a"
+    steps:
+      - name: Checkout release guard
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify this workflow is the only release-branch change
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/karan/lynx-approved-prod-release-20261015"
+          test "$(git rev-parse HEAD^)" = "$APPROVED_MAIN_SHA"
+          test "$(git diff --name-only "$APPROVED_MAIN_SHA" HEAD)" = ".github/workflows/lynx-pr16-release-once.yml"
+          git fetch --no-tags origin main
+          test "$(git rev-parse origin/main)" = "$APPROVED_MAIN_SHA" || {
+            echo "::error::Main has changed since the approved integration merge"
+            exit 1
+          }
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || {
+            echo "::error::Missing Cloudflare production credentials"
+            exit 1
+          }
+
+      - name: Checkout exactly the merged, approved production source
+        uses: actions/checkout@v4
+        with:
+          ref: 6a912bc3e26f78b56a89d06d5c38cb6b8ecefa8a
+          fetch-depth: 1
+
+      - name: Capture current Worker for rollback and prove inherited source parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lynx-before-release"
+          curl --fail --show-error --silent --retry 2 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/lynx/content/v2" \
+            -o "$RUNNER_TEMP/lynx-before-release/live-script-multipart.txt"
+          curl --fail --show-error --silent --retry 2 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/lynx/settings" \
+            -o "$RUNNER_TEMP/lynx-before-release/live-settings.json"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          import path from 'node:path'
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID
+          const config=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'))
+          if(config.name!=='lynx'||config.account_id!==account||config.keep_vars!==true)
+            throw Error('Incorrect LYNX deployment target or missing keep_vars')
+          const folder=path.join(process.env.RUNNER_TEMP,'lynx-before-release')
+          const text=fs.readFileSync(path.join(folder,'live-script-multipart.txt'),'utf8')
+          const mapStart=text.indexOf('{"version":3')
+          if(mapStart<0)throw Error('Could not locate current Worker source map; stop deployment')
+          const after=text.slice(mapStart)
+          const mapEnd=after.indexOf('\r\n--')
+          const map=JSON.parse(mapEnd>=0?after.slice(0,mapEnd):after.trim())
+          if(map.version!==3||!Array.isArray(map.sources)||!Array.isArray(map.sourcesContent))
+            throw Error('Malformed live Worker source map')
+          const actual=map.sources.slice().sort()
+          const expected=['src/worker.ts','src/integrations/cqi/diagnostics.ts'].sort()
+          if(JSON.stringify(actual)!==JSON.stringify(expected))
+            throw Error('Live Worker has unexpected source modules; refuse to overwrite')
+          const source=n=>map.sourcesContent[map.sources.indexOf(n)]
+          const live=source('src/worker.ts')
+          const candidate=fs.readFileSync('src/worker.ts','utf8')
+          const diagnostics=fs.readFileSync('src/integrations/cqi/diagnostics.ts','utf8')
+          if(source('src/integrations/cqi/diagnostics.ts')!==diagnostics)
+            throw Error('Existing live CQI diagnostic module changed')
+          const statements=[
+            live.slice(live.indexOf('const DOMAIN_ENGINE_ROUTES'),live.indexOf('export default')),
+            live.match(/if \(DOMAIN_ENGINE_ROUTES\.has\(pathname\)\) \{\s+return env\.DOMAIN_ENGINE\.fetch\(request\)\s+\}/)?.[0],
+            live.match(/if \(pathname === '\/api\/cqi\/diagnostics\/ready'\) \{\s+return checkCqiConnection\(request, env\)\s+\}/)?.[0],
+            live.slice(live.indexOf('    // Do not forward other APIs to Domain Engine.')).trimEnd()
+          ]
+          for(const s of statements)if(!s||s.length<50||!candidate.includes(s.trim()))
+            throw Error('Production original handler logic does not match candidate')
+          const settings=JSON.parse(fs.readFileSync(path.join(folder,'live-settings.json'),'utf8'))
+          if(settings.success!==true)throw Error('Cloudflare live settings inspection failed')
+          const bindings=settings.result.bindings||[]
+          const liveServices=bindings.filter(x=>x.type==='service')
+            .map(x=>[x.name,x.service]).sort((a,b)=>a[0].localeCompare(b[0]))
+          const newServices=(config.services||[]).map(x=>[x.binding,x.service])
+            .sort((a,b)=>a[0].localeCompare(b[0]))
+          if(JSON.stringify(liveServices)!==JSON.stringify(newServices))
+            throw Error('Existing live service binding targets differ')
+          if(bindings.filter(x=>x.type==='assets').length!==1 ||
+             bindings.filter(x=>x.type==='secret_text').length!==1 ||
+             bindings.some(x=>!['assets','secret_text','service'].includes(x.type)))
+            throw Error('Unmodeled live resource binding detected; stop release')
+          console.log('PASS: exact inherited Worker handler blocks, diagnostics, service targets and secret preservation.')
+          NODE
+
+      - name: Preserve pre-deployment Worker source privately for rollback
+        uses: actions/upload-artifact@v4
+        with:
+          name: lynx-live-pre-pr16-backup
+          path: ${{ runner.temp }}/lynx-before-release
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Run full merged LYNX build and safe API tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          node --experimental-strip-types --test src/integrations/cqi/*.test.mjs
+          node --experimental-strip-types --test src/features/karan/market-analytics/lib/*.test.mjs
+          npx --yes wrangler@latest deploy --config wrangler.jsonc --dry-run
+
+      - name: Deploy the real LYNX Worker and assets (approved release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@latest deploy --config wrangler.jsonc
+
+      - name: Verify deployed LYNX pages and API safety
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const base='https://lynx.injindiaops.workers.dev'
+          const routes=['/SDRChat','/MarketIntelligence','/market-analytics']
+          const results=[]
+          for(const route of routes){
+            let ok=false
+            for(let attempt=0;attempt<10;attempt++){
+              const response=await fetch(base+route,{redirect:'error',cache:'no-store'})
+              const html=await response.text()
+              if(response.status===200&&response.headers.get('content-type')?.includes('text/html')&&
+                 html.includes('id="root"')){
+                results.push({route,status:response.status,html})
+                ok=true
+                break
+              }
+              await new Promise(resolve=>setTimeout(resolve,3000))
+            }
+            if(!ok)throw Error('LYNX production page did not load: '+route)
+          }
+          const html=results[0].html
+          const matches=[...html.matchAll(/<script[^>]+src="([^"]+\.js)"/g)]
+          if(!matches.length)throw Error('Vite app JavaScript not found in deployed HTML')
+          const js=(await Promise.all(matches.map(async m=>{
+            const url=new URL(m[1],base)
+            const response=await fetch(url,{redirect:'error',cache:'no-store'})
+            if(!response.ok)throw Error('Frontend asset JS missing: '+response.status)
+            return response.text()
+          }))).join('\n')
+          const markers=['SDRChat','MarketIntelligence','Build research','SDR Assistant']
+          const missing=markers.filter(x=>!js.includes(x))
+          if(missing.length)throw Error('Deployed frontend bundle missing routes or components: '+missing.join(','))
+          const status=await fetch(base+'/api/cqi/public/status',{redirect:'error'})
+          if(status.status!==404)throw Error('Anonymous public-answer gate unexpectedly active: '+status.status)
+          const unknown=await fetch(base+'/api/does-not-exist',{redirect:'error'})
+          if(unknown.status!==404||!unknown.headers.get('content-type')?.includes('application/json'))
+            throw Error('Unknown API safety refusal changed')
+          const domain=await fetch(base+'/api/health',{redirect:'error'})
+          if(domain.status>=500)throw Error('Existing Domain Engine health is returning a server error')
+          console.log('PASS: all 3 production SPA routes returned HTML and loaded the matching frontend bundle')
+          console.log('PASS: disabled public knowledge gate remains inaccessible; unconfigured API returns JSON 404')
+          console.log('DOMAIN ENGINE health status:',domain.status)
+          for(const item of results)console.log('LIVE:',base+item.route)
+          NODE
+
+      - name: Publish production release evidence
+        if: success()
+        run: |
+          echo "## LYNX production release completed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- GitHub source: 6a912bc3e26f78b56a89d06d5c38cb6b8ecefa8a" >> "$GITHUB_STEP_SUMMARY"
+          echo "- https://lynx.injindiaops.workers.dev/SDRChat" >> "$GITHUB_STEP_SUMMARY"
+          echo "- https://lynx.injindiaops.workers.dev/MarketIntelligence" >> "$GITHUB_STEP_SUMMARY"
+          echo "- https://lynx.injindiaops.workers.dev/market-analytics" >> "$GITHUB_STEP_SUMMARY"
+          echo "- CQI anonymous PUBLIC-answer feature remains OFF by default." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Existing Workers and server-side secrets preserved." >> "$GITHUB_STEP_SUMMARY"
