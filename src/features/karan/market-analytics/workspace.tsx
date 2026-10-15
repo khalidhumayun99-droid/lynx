@@ -214,7 +214,7 @@ export function MarketAnalyticsWorkspace() {
       <div hidden={view!=='build'}>
         <NativeOfflineResearch onReport={next=>{
           setReport(next)
-          setSource('local_entry')
+          setSource(next?'local_entry':null)
           setFilename(null)
           setError(null)
         }}/>
