@@ -153,3 +153,72 @@ The operator wants **all code editing and production deployments through GitHub 
 **Not done:** Verified SDR identity, real client-scoped proxy routes, ATL-first Slack final release, chat history, live approved-answer query or live Send for Review. **User authentication and persistent chat history remain explicitly deferred.**
 
 **Release status: HOLD on this UI PR.** It has not been deployed, and its default local-only mode sends no question outside the browser. Full Lynx Worker deployment requires review and authorization.
+
+
+---
+
+## CQI-07 IGNITION — Cloudflare Access protected approved-answer gateway (source-only)
+
+**Checkpoint 2026-10-15:** Scoped GitHub PR source changes only. **No deployment and no existing production routes or settings enabled.**
+
+### Advance owner/Humayun notice — existing behavior changed only as necessary
+
+| File | Change | Previously working behavior preserved |
+| --- | --- | --- |
+| \`src/worker.ts\` | Add only \`/api/cqi/preview\` and \`/api/cqi/submit\` dispatch into isolated handler, default OFF | \`DOMAIN_ENGINE\` routes, \`/api/cqi/diagnostics/ready\`, all non-CQI API 404s, SIR/SDR assets |
+| \`src/integrations/cqi/access-verify.ts\` | New, native-WebCrypto Cloudflare Access RS256 JWT verification with pinned team-domain JWKS | No existing code changed |
+| \`src/integrations/cqi/server-bridge.ts\` | New server-only ECHO Service Binding adapter; builds server-derived actor, validates status, filters output | No new public Worker, DB binding, third-party secrets or direct VAULT access |
+| \`src/integrations/cqi/access-bridge.test.mjs\` | New synthetic signed JWT, authorization, regression and mock ECHO tests | No real JWT, client question, Slack, Cloudflare API, database or deployment calls |
+| This handoff | Add source/identity/config instructions and rollback requirements | Prior operational and Humayun handoff sections retained |
+
+No edits to \`wrangler.jsonc\`, \`package.json\`, \`src/components/sdr-chat.tsx\`, existing chat parser or deploy workflows. Nothing on \`main\` or Cloudflare changes merely by opening this PR. **Humayun and Karan review of the shared Worker is required before merging/deploying.**
+
+### Why we validate a JWT inside LYNX
+
+Cloudflare Workers with Static Assets use an internal routing Worker and do **not** propagate \`ctx.access\` to the user Worker. Therefore the CQI handler requires a signed \`Cf-Access-Jwt-Assertion\` and explicitly verifies RSA-SHA256 (RS256) signature, correct Access team issuer, application audience, token issuance/expiry, and a verified email claim using a pinned HTTPS team JWKS. Untrusted browser \`actor\`, \`CF-Access-Authenticated-User-Email\`, \`client_id\` authorization claims and JWT-supplied key URLs are never accepted.
+
+Official Cloudflare references:
+- https://developers.cloudflare.com/workers/configuration/cloudflare-access/ (see *ctx.access limitations*)
+- https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/
+
+**Cloudflare Access must ALSO protect the exact production hostname/path for \`/api/cqi/preview\` and \`/api/cqi/submit\`**, with an allow policy restricted to named internal SDRs. Never turn on Access for the entire Lynx Worker just to enable CQI: that would change existing public SIR/Domain Engine access. A sibling URL, alternate hostname or preview URL that reaches the Worker must still fail without a correctly signed **matching app-AUD** token.
+
+### New Worker-only configuration (all absent / OFF until approval)
+
+| Setting | Purpose | Release ownership |
+| --- | --- | --- |
+| \`CQI_SDR_ENABLED\` | Explicit enable switch: only literal \`true\` opens new routes. Defaults 404 otherwise | Owner-approved GitHub release, not Vite |
+| \`CQI_ACCESS_TEAM_DOMAIN\` | Validated \`https://<team>.cloudflareaccess.com\` JWKS issuer (no trailing slash) | Cloudflare Access owner |
+| \`CQI_ACCESS_AUD\` | Application AUD tag; never infer from browser or user header | Cloudflare Access owner |
+| \`CQI_INGRESS_TOKEN\` | Server-only token matching ECHO's existing inbound secret; at least 32 characters | GitHub-protected secret deployment |
+| \`CQI_ECHO\` | Existing private ECHO Service Binding | Already in Wrangler; preserve |
+| \`VITE_CQI_SDR_ENABLED\` | Existing browser **UX switch**, built only after protected backend works; NOT authorization | Separate, reviewed frontend deployment release |
+| ECHO \`CQI_ACCESS_POLICY_JSON\` | Explicit actor->client visibility allowlist, deny all others | Separate ECHO protected configuration approval |
+| ECHO \`CQI_PREVIEW_SIGNING_KEY\` | Server-only random >=32 char HMAC key for unknown previews and confirmed handoff | Separate protected secret configuration |
+
+**Do not place any authentication/API/ingress token in \`VITE_*\` variables, React code, GitHub commits, response bodies or screenshots.** Do not use \`CQI_DIAGNOSTICS_TOKEN\` as the ECHO ingress credential.
+
+### Actor mapping and tenant isolation
+
+The validated Access email is lowercased before SHA-256, and only its deterministic 32-character hexadecimal prefix is used to derive:
+
+- ECHO actor \`team_id = T_LYNX\`
+- ECHO actor \`user_id = U_<first 32 hex digits>\`
+- ECHO actor \`channel_id = C_SDR_CHAT\`
+- ECHO actor \`thread_ts = thread_<first 32 hex digits>\`
+
+ECHO's \`CQI_ACCESS_POLICY_JSON\` must grant only actual pilot users. For each approved email, calculate SHA-256 of its lowercase form *offline* and configure \`"T_LYNX:U_<first 32 hex digits>":{"clients":["DPI"],"visibilities":["PUBLIC","INTERNAL"]}\` for specifically permitted users. Do **not** grant \`INTERNAL\` to users without internal clearance. New clients later receive explicit per-user client scopes without changing this generic LYNX bridge. Empty policy \`{}\` still denies all queries even when Access sign-in works.
+
+The hash is a stable internal pseudonym and **not** a secret or proof of identity by itself. The signed Access JWT and ECHO server policy remain required for each request. Both preview and submit derive the same stable actor from the verified JWT; no history is persisted by this integration.
+
+### Rollout tests / hold
+
+1. GitHub CI: JWT correct signature/issuer/AUD/expiry, forged email or token, no ingress without Access, wrong Origin, ECHO response field filtering, missing config, disabled default and existing SIR/Domain Engine/diagnostics regression.
+2. Have both owners review exact changes and compare currently deployed full LYNX Worker config and shared bindings. The existing deploy workflow requires explicit acknowledgments; do not claim GitHub source parity solely from CI.
+3. Configure a **path-scoped Cloudflare Access application** and deny-by-default named SDR policy; record its team domain, app AUD, hostname/path and verified session identity via a protected handoff (no real tokens in chat).
+4. Configure source-only ECHO/LYNX secrets and pilot allowlist by separately authorized GitHub workflows. Never turn on \`CQI_SDR_ENABLED\` or \`VITE_CQI_SDR_ENABLED\` until downstream ECHO/VAULT readiness and first ATL-approved DPI answer have been verified.
+5. Before first live use, use protected preview requests to confirm: known answer = \`ANSWERED\` with exact approved text/provenance; unknown = \`PREVIEW_REQUIRED\` and **no write**; authorized confirmation = \`HANDOFF\` with \`SAVED_AWAITING_REVIEW_ROUTING\` while Slack review remains disabled. Do not claim this is a delivered Slack ticket.
+6. Do not enable the pending VAULT PR #1 / CHUCK PR #25 or migration \`0003\` from this release.
+7. Rollback: turn off \`CQI_SDR_ENABLED\`, then revert this narrowly scoped Worker PR/release if necessary. Keep Access policy restrictive and leave old SIR routes intact.
+
+**Important limit:** This is a secure *retrieval gateway*, not a crawler, AI-generated answer engine or finished automated client-onboarding pipeline. First approved DPI facts must still be source-verified and explicitly approved. The future line-card/website source adapters and Insidejob OS integration are separate CQI-08 and CQI-09 milestones.

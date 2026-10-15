@@ -1,9 +1,9 @@
 import { checkCqiConnection } from './integrations/cqi/diagnostics.ts'
+import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
 
-interface Env {
+interface Env extends CqiSdrBridgeEnv {
   ASSETS: Fetcher
   DOMAIN_ENGINE: Fetcher
-  CQI_ECHO?: Fetcher
   CQI_DIAGNOSTICS_TOKEN?: string
 }
 
@@ -25,6 +25,12 @@ export default {
     // Operator-only, read-only ECHO readiness check. All other CQI routes remain disabled.
     if (pathname === '/api/cqi/diagnostics/ready') {
       return checkCqiConnection(request, env)
+    }
+
+    // CQI-07: exact API routes only; pilot OFF and Access JWT verification
+    // are enforced inside this server-only handler, never in browser code.
+    if (pathname === '/api/cqi/preview' || pathname === '/api/cqi/submit') {
+      return handleSdrCqiRequest(request, env)
     }
 
     // Do not forward other APIs to Domain Engine.
