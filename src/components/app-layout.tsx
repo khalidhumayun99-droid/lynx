@@ -9,6 +9,7 @@ import {
   History,
   Layers3,
   Megaphone,
+  MessageSquareText,
   Plus,
   ShieldOff,
   TrendingUp,
@@ -56,6 +57,11 @@ const NAV_ITEMS = [
     to: '/market-analytics',
     icon: TrendingUp,
   },
+  {
+    label: 'SDR Chat',
+    to: '/SDRChat',
+    icon: MessageSquareText,
+  },
 ]
 
 export function AppLayout() {
@@ -75,7 +81,7 @@ export function AppLayout() {
 
       {/* Bottom floating navigation */}
       <div className="pointer-events-none fixed inset-x-0 bottom-[-1px] z-50 flex justify-center px-4">
-        <div className="pointer-events-auto flex flex-col-reverse items-center gap-2">
+        <div className="pointer-events-auto flex min-w-0 max-w-full flex-col-reverse items-center gap-2">
           {/* Arrow control */}
           <button
             type="button"
@@ -122,7 +128,10 @@ export function AppLayout() {
             className={[
               `
                 origin-bottom
-                overflow-hidden
+                max-w-[calc(100vw-2rem)]
+                overflow-x-auto
+                overflow-y-hidden
+                overscroll-x-contain
                 rounded-2xl
                 border border-border
                 bg-card/95
@@ -149,7 +158,7 @@ export function AppLayout() {
           >
             <nav
               aria-label="Primary navigation"
-              className="flex items-center gap-1.5 p-2"
+              className="flex w-max items-center gap-1.5 p-2"
             >
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon
