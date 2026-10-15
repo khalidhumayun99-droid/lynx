@@ -1,7 +1,7 @@
-import {useState, type ReactNode} from 'react'
+import {useRef, useState, type ChangeEvent, type ReactNode} from 'react'
 import {
-  addNote, deleteReview, downloadLocalReview, ENTRY_SIGNALS, newCase,
-  removeNote, startReview, updateReview, viewDraft, viewReview,
+  addNote, deleteReview, downloadLocalReview, exportLocalEvidence, ENTRY_SIGNALS, newCase,
+  removeNote, restoreLocalResearch, restoreTaskForm, startReview, updateReview, viewDraft, viewReview,
   type EntryCase, type EntryCitation, type EntryDraft, type EntryNote,
   type EntryReview, type EntrySignal, type ReviewDraft,
 } from '../lib/offline-entry'
@@ -19,15 +19,13 @@ const blankNote=(angle:EntrySignal):EntryNote=>({
  methodologyId:'operator_notes',valueStatus:'not_applicable',value:'',
 })
 const blankCitation=():EntryCitation=>({url:'',title:'',section:'',publisherLabel:'',publishedOn:''})
-const blankReview=(id:string):EntryReview=>({
- taskId:id,outcome:'manual_deferred',checkedOn:currentDay(),notes:'',limitations:'',
- nextAction:'',citations:[],
-})
-type Props={onReport:(result:OfflineWorkspace)=>void}
+type Props={onReport:(result:OfflineWorkspace|null)=>void}
 function Label({title,children}:{title:string;children:ReactNode}){
  return <label className="block space-y-1.5 text-[11px] font-medium">{title}{children}</label>
 }
 export function NativeOfflineResearch({onReport}:Props){
+ const inputFile=useRef<HTMLInputElement|null>(null)
+ const [importing,setImporting]=useState(false)
  const [caseForm,setCaseForm]=useState<EntryCase>({
   origin:'operator_supplied',asOfDate:currentDay(),market:'',region:'',
   question:'',lookbackDays:90,signalTypes:['demand','capacity','risk'],
@@ -45,7 +43,6 @@ export function NativeOfflineResearch({onReport}:Props){
  }
  function begin(){
   try{
-   if(draft && !window.confirm('Replace the current unsaved local research?'))return
    const next=newCase(caseForm);const report=viewDraft(next)
    setDraft(next);setReview(null);setReviewForm(null)
    setNote(blankNote(caseForm.signalTypes[0]??'demand'));onReport(report)
@@ -55,15 +52,17 @@ export function NativeOfflineResearch({onReport}:Props){
  function add(){
   if(!draft)return
   try{
+   if(review?.reviews.length && !window.confirm('Adding evidence discards existing task-linked human reviews. Continue?'))return
    const next=addNote(draft,note);const report=viewDraft(next)
    setDraft(next);setReview(null);setReviewForm(null);onReport(report)
-   setNote(blankNote(caseForm.signalTypes[0]??'demand'))
+   setNote(blankNote(draft.brief.research.signalTypes[0]??'demand'))
    success('Unverified source note added; any previous task-linked review was cleared.')
   }catch(e){fail(e)}
  }
  function remove(id:string){
   if(!draft)return
   try{
+   if(review?.reviews.length && !window.confirm('Removing evidence discards existing task-linked human reviews. Continue?'))return
    const next=removeNote(draft,id);const report=viewDraft(next)
    setDraft(next);setReview(null);setReviewForm(null);onReport(report)
    success('Source removed; task-linked reviews cleared.')
@@ -72,7 +71,7 @@ export function NativeOfflineResearch({onReport}:Props){
  function prepare(){
   if(!draft)return
   try{
-   const next=startReview(draft);setReview(next);setReviewForm(null)
+   const next=review??startReview(draft);setReview(next);setReviewForm(null)
    onReport(viewReview(next));success('Research task queue prepared. Reviews remain unverified.')
   }catch(e){fail(e)}
  }
