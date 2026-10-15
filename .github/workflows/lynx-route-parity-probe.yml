@@ -1,0 +1,124 @@
+name: LYNX Production Route Parity Probe (read-only)
+on:
+  push:
+    branches:
+      - karan/lynx-pr16-preview-deploy-20261015
+    paths:
+      - ".github/workflows/lynx-route-parity-probe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  route-parity:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Compile current candidate for inspection without deployment
+        run: |
+          npm ci
+          npm run build
+          npx --yes wrangler@latest deploy --config wrangler.jsonc --dry-run --outdir="$RUNNER_TEMP/release-dry-run"
+      - name: Read live source and safely compare nonprivileged request routing
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          import path from 'node:path'
+          import crypto from 'node:crypto'
+          import { pathToFileURL } from 'node:url'
+          const base='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const res=await fetch(base+'/workers/scripts/lynx/content/v2',{
+            headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN},redirect:'error'
+          })
+          if(!res.ok) throw Error('GET live script failed: HTTP '+res.status)
+          const ct=res.headers.get('content-type')||''
+          const raw=await res.text()
+          console.log('Live source content type:',ct.split(';')[0])
+          const jsDir=path.join(process.env.RUNNER_TEMP,'release-dry-run')
+          function files(dir){
+            return fs.readdirSync(dir,{withFileTypes:true}).flatMap(x=>{
+              const filename=path.join(dir,x.name)
+              return x.isDirectory()?files(filename):x.isFile()&&filename.endsWith('.js')?[filename]:[]
+            })
+          }
+          const built=files(jsDir).map(f=>({file:f,code:fs.readFileSync(f,'utf8')}))
+            .sort((a,b)=>b.code.length-a.code.length)
+          const target=built.find(x=>x.code.includes('/api/domain-intel'))||built[0]
+          if(!target)throw Error('Compiled candidate worker missing')
+          let live=raw
+          const bound=ct.match(/boundary=(?:"([^"]+)"|([^;]+))/i)
+          if(bound) {
+            const pieces=raw.split('--'+(bound[1]||bound[2])).map(x=>{
+              const idx=x.indexOf('\r\n\r\n')
+              return idx<0?{data:'',head:''}:{head:x.slice(0,idx),data:x.slice(idx+4).replace(/\r\n$/,'')}
+            })
+            const body=pieces.filter(x=>/javascript|\.js|module/i.test(x.head))
+              .sort((a,b)=>b.data.length-a.data.length)[0]
+            if(!body)throw Error('Multipart live source did not contain JS script module')
+            live=body.data
+          }
+          const sha=s=>crypto.createHash('sha256').update(s).digest('hex').slice(0,16)
+          console.log('Live/candidate JS bytes:',Buffer.byteLength(live),Buffer.byteLength(target.code))
+          console.log('Live/candidate SHA-256 prefixes:',sha(live),sha(target.code))
+          const routeRx=new RegExp('/api/[A-Za-z0-9/_-]+','g')
+          const routes=s=>[...new Set(s.match(routeRx)||[])].sort()
+          console.log('Live routes:',JSON.stringify(routes(live)))
+          console.log('Candidate routes:',JSON.stringify(routes(target.code)))
+          const liveFile=path.join(process.env.RUNNER_TEMP,'lynx-live-readonly.mjs')
+          const candidateFile=path.join(process.env.RUNNER_TEMP,'lynx-candidate-readonly.mjs')
+          fs.writeFileSync(liveFile,live)
+          fs.writeFileSync(candidateFile,target.code)
+          const liveModule=await import(pathToFileURL(liveFile).href)
+          const candidateModule=await import(pathToFileURL(candidateFile).href)
+          const handlerOf=m=>m.default?.fetch||m.fetch
+          const oldHandler=handlerOf(liveModule),newHandler=handlerOf(candidateModule)
+          if(typeof oldHandler!=='function'||typeof newHandler!=='function')
+            throw Error('Worker module handler export is missing')
+          const probes=[
+            ['GET','/api/domain-intel'],
+            ['GET','/api/verification-queue'],
+            ['GET','/api/health'],
+            ['GET','/api/unknown'],
+            ['GET','/SDRChat'],
+            ['GET','/MarketIntelligence'],
+            ['GET','/market-analytics'],
+            ['GET','/api/cqi/diagnostics/ready']
+          ]
+          function makeEnv(calls) {
+            return {
+              ASSETS:{fetch:async req=>{calls.push('ASSETS');return new Response('ASSET_ROUTED',{status:200})}},
+              DOMAIN_ENGINE:{fetch:async req=>{calls.push('DOMAIN_ENGINE');return new Response('DOMAIN_ROUTED',{status:200})}},
+              CQI_ECHO:{fetch:async req=>{calls.push('ECHO');return new Response('{}',{status:200})}},
+              CQI_DIAGNOSTICS_TOKEN:''
+            }
+          }
+          async function probe(fn,method,path) {
+            const calls=[]
+            try {
+              const response=await fn(new Request('https://lynx.injindiaops.workers.dev'+path,{method}),makeEnv(calls))
+              const body=(await response.text()).slice(0,400)
+              return {status:response.status,calls,body}
+            }catch(e){return {exception:String(e).slice(0,400),calls}}
+          }
+          const results=[]
+          for (const [method,path] of probes){
+            const oldResult=await probe(oldHandler,method,path)
+            const newResult=await probe(newHandler,method,path)
+            results.push({path,same:JSON.stringify(oldResult)===JSON.stringify(newResult),
+              old:oldResult,new:newResult})
+          }
+          for(const x of results) console.log('Parity:',JSON.stringify(x))
+          const blocking=results.filter(x=>!x.same&&x.path!=='/api/cqi/diagnostics/ready')
+          console.log('Differences excluding diagnostic token:',blocking.length)
+          if(blocking.length)process.exitCode=1
+          console.log('Read-only routing smoke; no production mutation or deployment attempted.')
+          NODE
