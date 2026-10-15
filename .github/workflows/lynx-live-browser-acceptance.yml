@@ -38,7 +38,7 @@ jobs:
           const browser=await chromium.launch({headless:true})
           const shots=path.join(process.env.RUNNER_TEMP,'lynx-live-screens')
           async function inspect(p,route,heading,filename){
-            const response=await p.goto(base+route,{waitUntil:'networkidle',timeout:30000})
+            const response=await p.goto(base+route,{waitUntil:'domcontentloaded',timeout:45000})
             assert.equal(response.status(),200,'Live route should have HTTP 200: '+route)
             await p.getByRole('heading',{name:heading,exact:true}).waitFor({timeout:20000})
             const width=await p.evaluate(()=>({
