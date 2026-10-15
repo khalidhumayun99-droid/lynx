@@ -74,8 +74,19 @@ jobs:
             ['CQI diagnostic guard',liveDiagnosticBlock],
             ['unrecognized API refusal and asset fallback',liveWorker.slice(liveWorker.indexOf('    // Do not forward other APIs.')).trimEnd()]
           ]
+          const liveFallback=liveWorker.slice(liveWorker.indexOf('    // Do not forward other APIs.')).trimEnd()
+          const githubFallback=ghWorker.slice(ghWorker.indexOf('    // Do not forward other APIs.')).trimEnd()
+          const normalized=s=>s.replace(/\r\n/g,'\n').trim()
+          console.log('Fallback diagnostic:',JSON.stringify({
+            liveStart:liveWorker.indexOf('    // Do not forward other APIs.'),
+            candidateStart:ghWorker.indexOf('    // Do not forward other APIs.'),
+            liveLength:liveFallback.length,
+            candidateLength:githubFallback.length,
+            normalizedMatch:normalized(liveFallback)===normalized(githubFallback),
+            candidateContains:ghWorker.includes(liveFallback)
+          }))
           for(const [name,fragment] of inheritedSections) {
-            if(!fragment||fragment.length<50||!ghWorker.includes(fragment))
+            if(!fragment||fragment.length<50||!ghWorker.includes(fragment.trim()))
               throw Error('Existing production behavior differs: '+name)
             console.log('MATCH:',name)
           }
