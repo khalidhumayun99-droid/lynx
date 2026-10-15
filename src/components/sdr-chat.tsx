@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowUp,
@@ -12,7 +12,8 @@ import {
 } from 'lucide-react'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { LynxLogo } from '@/components/lynx-logo'
-import { cqiBrowserEnabled, previewClientQuestion, submitClientQuestion, type CqiResult } from '@/integrations/cqi/chat'
+import { previewClientQuestion, submitClientQuestion, type CqiResult } from '@/integrations/cqi/chat'
+import { checkSdrSession, type SdrSessionState } from '@/integrations/cqi/session-client'
 
 type ChatMessage = {
   id: number
@@ -36,10 +37,27 @@ export function SdrChat({
   const [clientId, setClientId] = useState('')
   const [reviewPreview, setReviewPreview] = useState<CqiResult | null>(null)
   const [busy, setBusy] = useState(false)
+  const [accessState, setAccessState] = useState<SdrSessionState | 'checking'>('checking')
   const epoch = useRef(0)
   const sequence = useRef(0)
 
-  const liveClientChatEnabled = cqiBrowserEnabled()
+  useEffect(() => {
+    let active = true
+    void checkSdrSession().then((status) => {
+      if (active) setAccessState(status)
+    })
+    return () => { active = false }
+  }, [])
+
+  async function refreshAccess() {
+    setAccessState('checking')
+    const result = await checkSdrSession()
+    setAccessState(result)
+  }
+
+  // Only the server's signed-Access session response can unlock live Q&A.
+  // No VITE-only switch or browser-provided client role grants permission.
+  const liveClientChatEnabled = accessState === 'authenticated'
   const canSend = input.trim().length > 0 && input.length <= 600 && !busy && !reviewPreview
 
   function appendAssistant(content: string) {
@@ -75,8 +93,8 @@ export function SdrChat({
     setInput('')
     setBusy(true)
 
-    // The public SDR selector is NOT authentication. Until genuine user
-    // permissions exist, questions remain local and never reach ECHO/VAULT.
+    // The public SDR selector is NOT authentication. Any Access challenge,
+    // missing config or disabled gateway keeps questions local-only.
     if (!liveClientChatEnabled) {
       setReviewPreview({
         status: 'PREVIEW_REQUIRED',
@@ -247,9 +265,30 @@ export function SdrChat({
           </div>
 
           <div className="flex items-center gap-2">
+            {accessState === 'login_required' && (
+              <>
+                <a
+                  href="/api/cqi/session"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-md border px-2 py-1 text-[11px] font-medium hover:bg-accent"
+                >
+                  Sign in to SDR
+                </a>
+                <button
+                  type="button"
+                  onClick={() => { void refreshAccess() }}
+                  className="rounded-md border px-2 py-1 text-[11px] font-medium hover:bg-accent"
+                >
+                  Check Access
+                </button>
+              </>
+            )}
             <span className="hidden items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-[10px] text-muted-foreground sm:inline-flex">
               <span className="size-1.5 rounded-full bg-status-new" aria-hidden="true" />
-              {liveClientChatEnabled ? 'Client review enabled' : 'Local drafts only'}
+              {liveClientChatEnabled ? 'Secure client answers' :
+                accessState === 'login_required' ? 'SDR sign-in needed' :
+                accessState === 'checking' ? 'Checking SDR access' : 'Local drafts only'}
             </span>
             <ThemeToggle />
           </div>
