@@ -6,6 +6,8 @@ import {createGuidedEvidenceCase, addGuidedEvidenceNote, removeGuidedEvidenceNot
 import {openLynxHumanReview, inspectLynxHumanReview, recordLynxHumanReview, removeLynxHumanReview} from '../chuck-core/lynxGuidedHumanReview.js'
 // @ts-expect-error Original accepted CHUCK JS has no TypeScript declaration file
 import {createOfflineHumanResearchDraft} from '../chuck-core/offlineHumanResearchReview.js'
+// @ts-expect-error Original 10K/10M browser-file helper is plain ESM JavaScript
+import {importOriginalResearchFile,exportOriginalEvidence,reviewFormForTask} from './offline-io.js'
 import {validateOfflineWorkspace, type OfflineWorkspace} from './offline-workspace'
 
 export const ENTRY_SIGNALS = ['demand','capacity','supply','cost','policy','technology','risk','confidence_context'] as const
@@ -31,11 +33,18 @@ export type EntryReview = {
 }
 export type EntryDraft = {
   version:string
-  brief:{origin:string;research:{signalTypes:string[]};cards:Array<{sourceId:string;title:string;publisher:string}>}
+  brief:{origin:'fictional_demo'|'operator_supplied';asOf:string;research:{
+    market:string;region:string;question:string;lookbackDays:number
+    signalTypes:EntrySignal[]
+  };cards:Array<{sourceId:string;title:string;publisher:string}>}
   annotations:unknown[]
 }
 export type ReviewDraft = {
-  version:string;evidence:EntryDraft;reviews:Array<{taskId:string;outcome:string}>
+  version:string;evidence:EntryDraft;reviews:Array<{
+    taskId:string;outcome:EntryReview['outcome'];checkedAt:string
+    notes:string;limitations:string;nextAction:string
+    citations:Array<EntryCitation & {publishedOn:string|null}>
+  }>
 }
 export function newCase(input:EntryCase):EntryDraft {return createGuidedEvidenceCase(input) as EntryDraft}
 export function addNote(draft:EntryDraft,input:EntryNote):EntryDraft {return addGuidedEvidenceNote(draft,input) as EntryDraft}
@@ -54,6 +63,21 @@ export function deleteReview(input:ReviewDraft,taskId:string):ReviewDraft {
 }
 export function viewReview(input:ReviewDraft):OfflineWorkspace {
  return validateOfflineWorkspace(inspectLynxHumanReview(input).workspace)
+}
+export function restoreLocalResearch(filename:string,content:string):{
+ draft:EntryDraft;review:ReviewDraft;workspace:OfflineWorkspace
+} {
+ const found=importOriginalResearchFile(filename,content) as {draft:EntryDraft;review:ReviewDraft}
+ return {draft:found.draft,review:found.review,workspace:viewReview(found.review)}
+}
+export function exportLocalEvidence(draft:EntryDraft):string {
+ return exportOriginalEvidence(draft) as string
+}
+export function restoreTaskForm(taskId:string,input:ReviewDraft):EntryReview {
+ // The displayed task must exist in the recomputed, accepted workspace.
+ if(!viewReview(input).tasks.some(t=>t.taskId===taskId))
+  throw new TypeError('Cannot edit a task outside the current evidence snapshot')
+ return reviewFormForTask(taskId,input,input.evidence.brief.asOf.slice(0,10)) as EntryReview
 }
 export function downloadLocalReview(input:ReviewDraft):string {
  viewReview(input)
