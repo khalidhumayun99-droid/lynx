@@ -153,6 +153,15 @@ test('public browser refuses INTERNAL, wrong-client, incomplete answers and deni
   })
 })
 
+test('public browser shows rate limiting without leaking backend details',async()=>{
+  const result=await askPublicClientQuestion({
+    clientId:'DPI',question:'Test question'
+  },async()=>Response.json({secret:'never leaked'},{status:429}))
+  assert.equal(result.status,'UNAVAILABLE')
+  assert.match(result.message,/try again in a minute/)
+  assert.ok(!JSON.stringify(result).includes('never leaked'))
+})
+
 test('public browser never sends invalid questions or client IDs and fails closed on outage',async()=>{
   let count=0
   const fake=async()=>{count++;throw Error('should not run')}
