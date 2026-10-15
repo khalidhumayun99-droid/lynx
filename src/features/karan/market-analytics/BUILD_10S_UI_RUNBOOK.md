@@ -51,3 +51,11 @@ The intended future backend boundary remains **server-side** `/api/chuck/*` → 
 Engineering acceptance requires passing the pull-request-scoped Node safety tests plus TypeScript/Vite build, verifying the diff changed only owned feature files and the new test workflow, and human review of the native desktop/mobile layout. An actual visual browser run against the hosted site is **not** established by CI. The source-only design does not remove BUILD_10J's outstanding Census 2023 original-byte, automated-access/robots, rights and historical-NAICS comparability gates.
 
 **Next safe step after source-only PR acceptance:** get the owners to review the new page design and decide whether to integrate the existing 10K/10M local forms directly into the native Market Analytics React surface (reusing original validated contracts, not a second, looser research engine). Do not change production or claim Phase 2 Part 2 70% merely because a page now renders. Part 2 engineering estimate remains approximately 65% pending operator usability and source-readiness.
+
+## CI-validated feature checkpoint — 2026-10-15
+
+- **Source-only initial feature SHA:** `4daffc9d0822d6b7081820636a718aed05e05e75`.
+- **Draft PR for code-owner review:** [Market Analytics / CHUCK Market Intelligence #11](https://github.com/khalidhumayun99-droid/lynx/pull/11).
+- **Passing test workflow:** [38741055765](https://github.com/khalidhumayun99-droid/lynx/actions/runs/38741055765), **SUCCESS**. The scoped diff guard, original offline BUILD_10N safety tests, TypeScript compilation and Vite production build all passed. Nothing was uploaded or deployed to Cloudflare.
+- No screenshots from a live Chrome/Edge visual acceptance session exist in this milestone. CI success establishes source-level integration only.
+- **Do not deploy** before reviewing the newer production Worker source and obtaining explicit permission. Review/merge is separate from production synchronization and deployment.

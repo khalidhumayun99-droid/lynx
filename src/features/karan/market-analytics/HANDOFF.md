@@ -296,3 +296,19 @@ A Market Analytics build is acceptable when:
 8. Evidence provenance is visible when evidence exists.
 9. New backend requirements are implemented in CHUCK, not embedded into the LYNX frontend.
 10. Karan can continue Phase 2 development in CHUCK without Humayun needing to modify that backend.
+
+---
+
+## BUILD_10S implementation checkpoint (source-only; 2026-10-15)
+
+The current LYNX `main` routed `/market-analytics` to a blank component even though the SIR bottom dock already displayed **Market Analytics**. The native presentation page is implemented within the Karan-owned feature folder in **draft PR #11**:
+
+- [Source-only LYNX PR #11](https://github.com/khalidhumayun99-droid/lynx/pull/11)
+- [Initial code feature SHA](https://github.com/khalidhumayun99-droid/lynx/commit/4daffc9d0822d6b7081820636a718aed05e05e75)
+- [Passing CI 38741055765](https://github.com/khalidhumayun99-droid/lynx/actions/runs/38741055765) — **SUCCESS**, full TypeScript/Vite build plus negative offline-report import tests, without deployment.
+
+The new React view reuses the shared `PageHeader`, existing dock, theme tokens and `market-analytics-root`. It has Overview, Evidence, Research queue, Human activity and Blockers, a strictly labeled FICTIONAL illustration, and inert browser-local original BUILD_10N report viewing. Files are rejected if they claim publisher-byte authentication, source approvals, a market verdict, model calls or production writes. The underlying source/market truth still belongs to CHUCK.
+
+**Source-only code CI is not human visual approval and is not a production deployment.** The live LYNX Worker may be newer than GitHub `src/worker.ts` and could be overwritten by a full deployment. Do not merge/deploy until the LYNX/Domain Engine owner reviews the diff, confirms production source parity, and obtains separate deployment authorization. No CHUCK data collection, API connection, new Cloudflare spend, actual market conclusion or Phase 2 completion-percentage increase is implied.
+
+Next safe step: review the draft UI PR and preview it in a non-production development environment; then decide whether to integrate original 10K/10M forms inside this native LYNX page after design feedback. Preserve all current restrictions.
