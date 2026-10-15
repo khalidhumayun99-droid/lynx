@@ -152,6 +152,8 @@ try {
   assert.match(await page.getByLabel('notes', { exact: true }).inputValue(), /fictional operator deferred/i)
 
   // A forged saved file must be rejected without overwriting the valid in-memory case.
+  // Accept the replacement confirmation so the *file validator* is actually exercised.
+  page.once('dialog', dialog => dialog.accept())
   await page.getByLabel('Select original CHUCK 10K or 10M JSON')
     .setInputFiles({ name: 'market.operator-human-review.json',
       mimeType: 'application/json', buffer: Buffer.from('{"version":"forged","sourceApproved":true}') })
