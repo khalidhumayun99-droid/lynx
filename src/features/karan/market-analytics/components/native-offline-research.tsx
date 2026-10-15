@@ -161,7 +161,7 @@ export function NativeOfflineResearch({onReport}:Props){
    <div className="grid gap-3 md:grid-cols-2">
     <Label title="Market"><input className={field} maxLength={120} value={caseForm.market} onChange={e=>setCaseForm(p=>({...p,market:e.target.value}))} placeholder="e.g., industrial casting"/></Label>
     <Label title="Region"><input className={field} maxLength={80} value={caseForm.region} onChange={e=>setCaseForm(p=>({...p,region:e.target.value}))} placeholder="e.g., United States"/></Label>
-    <div className="md:col-span-2"><Label title="Research question"><textarea rows={2} className={field} maxLength={500} value={caseForm.question} onChange={e=>setCaseForm(p=>({...p,question:e.target.value}))} placeholder="What evidence suggests changing demand, supply and risk?"/></Label></div>
+    <div className="md:col-span-2"><Label title="Research question"><textarea aria-label="Research question" rows={2} className={field} maxLength={500} value={caseForm.question} onChange={e=>setCaseForm(p=>({...p,question:e.target.value}))} placeholder="What evidence suggests changing demand, supply and risk?"/></Label></div>
     <Label title="Snapshot date (UTC)"><input type="date" className={field} max={currentDay()} value={caseForm.asOfDate} onChange={e=>setCaseForm(p=>({...p,asOfDate:e.target.value}))}/></Label>
     <Label title="Lookback days"><input type="number" min={1} max={365} className={field} value={caseForm.lookbackDays} onChange={e=>setCaseForm(p=>({...p,lookbackDays:Number(e.target.value)}))}/></Label>
     <Label title="Source origin"><select className={field} value={caseForm.origin} onChange={e=>setCaseForm(p=>({...p,origin:e.target.value as EntryCase['origin']}))}>
@@ -191,7 +191,7 @@ export function NativeOfflineResearch({onReport}:Props){
     </Label>)}
     <Label title="Research angle"><select className={field} value={note.signalType} onChange={e=>setNote(p=>({...p,signalType:e.target.value as EntrySignal}))}>{draft.brief.research.signalTypes.map(s=><option key={s} value={s}>{s.replaceAll('_',' ')}</option>)}</select></Label>
     <Label title="Operator interpretation"><select className={field} value={note.polarity} onChange={e=>setNote(p=>({...p,polarity:e.target.value as EntryNote['polarity']}))}>{['context_only','supports','contradicts','mixed'].map(v=><option key={v}>{v}</option>)}</select></Label>
-    <div className="md:col-span-2"><Label title="Observation (20–700 characters)"><textarea className={field} rows={3} maxLength={700} value={note.note} onChange={e=>setNote(p=>({...p,note:e.target.value}))}/></Label></div>
+    <div className="md:col-span-2"><Label title="Observation (20–700 characters)"><textarea aria-label="Observation (20–700 characters)" className={field} rows={3} maxLength={700} value={note.note} onChange={e=>setNote(p=>({...p,note:e.target.value}))}/></Label></div>
     <Label title="Original-family key (blank for independent operator note)"><input className={field} value={note.rootGroup} onChange={e=>setNote(p=>({...p,rootGroup:e.target.value}))} placeholder="original_report_a"/></Label>
     <Label title="Document role"><select className={field} value={note.sourceRole} onChange={e=>setNote(p=>({...p,sourceRole:e.target.value as EntryNote['sourceRole']}))}>{['operator_note','primary_release','secondary_report'].map(s=><option key={s}>{s}</option>)}</select></Label>
     <Label title="Indicator ID"><input className={field} value={note.indicatorId} onChange={e=>setNote(p=>({...p,indicatorId:e.target.value}))}/></Label>
@@ -225,7 +225,7 @@ export function NativeOfflineResearch({onReport}:Props){
        <option value="manual_document_checked">Document checked by operator</option><option value="manual_conflict_noted">Conflicting documents noted</option>
      </select></Label>
      <Label title="Reported check day"><input type="date" className={field} max={draft?.brief.asOf.slice(0,10)} value={reviewForm.checkedOn} onChange={e=>setReviewForm(p=>p?({...p,checkedOn:e.target.value}):p)}/></Label>
-     {(['notes','limitations','nextAction'] as const).map(k=><Label title={k} key={k}><textarea className={field} rows={2} minLength={30} maxLength={500} value={reviewForm[k]} onChange={e=>setReviewForm(p=>p?({...p,[k]:e.target.value}):p)}/></Label>)}
+     {(['notes','limitations','nextAction'] as const).map(k=><Label title={k} key={k}><textarea aria-label={k} className={field} rows={2} minLength={30} maxLength={500} value={reviewForm[k]} onChange={e=>setReviewForm(p=>p?({...p,[k]:e.target.value}):p)}/></Label>)}
      {(reviewForm.outcome==='manual_document_checked'||reviewForm.outcome==='manual_conflict_noted')&&<div className="space-y-3 border-t border-border pt-3">
       <h4 className="text-[12px] font-semibold">Human-claimed citation pointers (not fetched)</h4>
       <button className={button} type="button" disabled={reviewForm.citations.length>=3} onClick={()=>setReviewForm(p=>p?({...p,citations:[...p.citations,blankCitation()]}):p)}>Add citation (maximum 3)</button>
