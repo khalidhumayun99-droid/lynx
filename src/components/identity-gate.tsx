@@ -1,7 +1,17 @@
-import { ArrowLeft, BriefcaseBusiness, ShieldCheck } from 'lucide-react'
+import { useState } from 'react'
+import {
+  ArrowLeft,
+  BriefcaseBusiness,
+  ChevronRight,
+  Database,
+  Factory,
+  ShieldCheck,
+  TrendingUp,
+} from 'lucide-react'
 import { LynxLogo } from '@/components/lynx-logo'
 
 export type UserRole = 'sir' | 'sdr'
+export type SirDestination = 'coe-ops' | 'domain-engine' | 'market-intelligence'
 
 function ManufacturingBackdrop() {
   return (
@@ -72,11 +82,45 @@ function ManufacturingBackdrop() {
   )
 }
 
+const SIR_DESTINATIONS = [
+  {
+    id: 'coe-ops' as const,
+    label: 'COE OPS',
+    description: 'Operations workspace for COE workflows.',
+    icon: Factory,
+  },
+  {
+    id: 'domain-engine' as const,
+    label: 'DOMAIN ENGINE',
+    description: 'Open Prospecting Intelligence and domain operations.',
+    icon: Database,
+  },
+  {
+    id: 'market-intelligence' as const,
+    label: 'MARKET INTELLIGENCE',
+    description: 'Open the Market Intelligence workspace.',
+    icon: TrendingUp,
+  },
+]
+
 export function IdentityGate({
   onSelect,
+  onSelectSirDestination,
 }: {
   onSelect: (role: UserRole) => void
+  onSelectSirDestination?: (destination: SirDestination) => void
 }) {
+  const [sirOpen, setSirOpen] = useState(false)
+
+  function chooseSirDestination(destination: SirDestination) {
+    if (onSelectSirDestination) {
+      onSelectSirDestination(destination)
+      return
+    }
+
+    if (destination === 'domain-engine') onSelect('sir')
+  }
+
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-background px-5 py-10 text-foreground">
       <ManufacturingBackdrop />
@@ -117,17 +161,82 @@ export function IdentityGate({
 
           <button
             type="button"
-            onClick={() => onSelect('sir')}
+            onClick={() => setSirOpen((current) => !current)}
+            aria-expanded={sirOpen}
             className="group rounded-2xl border border-primary/30 bg-primary/95 p-5 text-left text-primary-foreground shadow-[0_16px_44px_rgba(15,23,42,0.16)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_20px_58px_rgba(15,23,42,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
           >
-            <div className="mb-6 flex size-10 items-center justify-center rounded-xl border border-white/15 bg-white/10">
-              <ShieldCheck className="size-4.5" strokeWidth={1.8} aria-hidden="true" />
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <div className="mb-6 flex size-10 items-center justify-center rounded-xl border border-white/15 bg-white/10">
+                  <ShieldCheck className="size-4.5" strokeWidth={1.8} aria-hidden="true" />
+                </div>
+                <div className="text-lg font-semibold tracking-[-0.02em]">SIR</div>
+                <p className="mt-1.5 text-[12px] leading-5 text-primary-foreground/70">
+                  Open intelligence and operations workspaces.
+                </p>
+              </div>
+
+              <div className="mt-auto flex size-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10">
+                <ChevronRight
+                  className={[
+                    'size-4 transition-transform duration-300 ease-out',
+                    sirOpen ? 'rotate-90' : 'rotate-0',
+                  ].join(' ')}
+                  aria-hidden="true"
+                />
+              </div>
             </div>
-            <div className="text-lg font-semibold tracking-[-0.02em]">SIR</div>
-            <p className="mt-1.5 text-[12px] leading-5 text-primary-foreground/70">
-              Open the current Prospecting Intelligence workspace.
-            </p>
           </button>
+        </div>
+
+        <div
+          className={[
+            'grid transition-[grid-template-rows,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            sirOpen
+              ? 'mt-3 grid-rows-[1fr] opacity-100'
+              : 'mt-0 grid-rows-[0fr] opacity-0',
+          ].join(' ')}
+        >
+          <div className="overflow-hidden">
+            <div className="grid gap-2 rounded-2xl border bg-card/85 p-2 shadow-[0_16px_44px_rgba(15,23,42,0.08)] backdrop-blur-xl sm:grid-cols-3">
+              {SIR_DESTINATIONS.map((destination, index) => {
+                const Icon = destination.icon
+
+                return (
+                  <button
+                    key={destination.id}
+                    type="button"
+                    onClick={() => chooseSirDestination(destination.id)}
+                    className={[
+                      'group flex min-h-[112px] flex-col rounded-xl border bg-background/75 p-3.5 text-left transition-all duration-200',
+                      'hover:-translate-y-0.5 hover:border-foreground/20 hover:bg-card hover:shadow-sm',
+                      sirOpen
+                        ? 'translate-y-0 opacity-100'
+                        : 'translate-y-2 opacity-0',
+                    ].join(' ')}
+                    style={{ transitionDelay: sirOpen ? `${index * 55}ms` : '0ms' }}
+                  >
+                    <div className="mb-5 flex items-center justify-between gap-3">
+                      <span className="flex size-8 items-center justify-center rounded-lg border bg-muted/45 text-muted-foreground transition-colors group-hover:text-foreground">
+                        <Icon className="size-4" strokeWidth={1.8} aria-hidden="true" />
+                      </span>
+                      <ChevronRight
+                        className="size-3.5 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </div>
+
+                    <div className="text-[12px] font-semibold tracking-[0.03em]">
+                      {destination.label}
+                    </div>
+                    <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
+                      {destination.description}
+                    </p>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         </div>
       </section>
     </main>
