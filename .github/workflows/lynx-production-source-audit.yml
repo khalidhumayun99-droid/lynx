@@ -1,0 +1,108 @@
+name: LYNX production Worker audit (read-only)
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/lynx-production-source-audit.yml"
+      - ".github/workflows/lynx-shared-shell-validate.yml"
+      - "wrangler.jsonc"
+      - "src/worker.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    name: Audit live LYNX Worker (NO DEPLOY)
+    if: github.event_name == 'pull_request' && github.head_ref == 'karan/lynx-unified-sdr-market-integration-20261015'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read Cloudflare live source, bindings and subdomain without writing
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          import crypto from 'node:crypto'
+          const config=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'))
+          const token=process.env.CLOUDFLARE_API_TOKEN
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID
+          if(!token||!account) {
+            console.error('BLOCKED: GitHub Cloudflare deploy credentials are not configured for this repository.')
+            process.exit(1)
+          }
+          if(account!==config.account_id) {
+            console.error('BLOCKED: GitHub Actions account ID and repo Wrangler target do not match.')
+            process.exit(1)
+          }
+          const base='https://api.cloudflare.com/client/v4/accounts/'+account
+          async function api(path,expectJson=true){
+            const res=await fetch(base+path,{headers:{Authorization:'Bearer '+token},redirect:'error'})
+            if(!res.ok) throw Error('Cloudflare read-only audit endpoint HTTP '+res.status+' for '+path.replace(account,'[ACCOUNT]'))
+            if(!expectJson) return res.text()
+            const payload=await res.json()
+            if(payload.success!==true) throw Error('Cloudflare API did not confirm success for '+path)
+            return payload.result
+          }
+          let live,settings,subdomain
+          try {
+            [live,settings,subdomain]=await Promise.all([
+              api('/workers/scripts/lynx/content/v2',false),
+              api('/workers/scripts/lynx/settings'),
+              api('/workers/subdomain')
+            ])
+          } catch(error) {
+            console.error('BLOCKED: Could not obtain authoritative Cloudflare Worker production metadata.')
+            console.error(String(error))
+            process.exit(1)
+          }
+          const digest=crypto.createHash('sha256').update(live).digest('hex')
+          const bindings=Array.isArray(settings.bindings)?settings.bindings:[]
+          const declared=new Set(['ASSETS',...(config.services||[]).map(x=>x.binding)])
+          const protectedTypes=new Set(['r2_bucket','d1','kv_namespace','durable_object_namespace','queue','browser','ai','vectorize','hyperdrive','dispatch_namespace'])
+          const undeclared=bindings.filter(x=>protectedTypes.has(x.type)&&!declared.has(x.name))
+          const local=fs.readFileSync('src/worker.ts','utf8')
+          const flags=[
+            ['verification-queue',/verification-queue/i],
+            ['r2-specific-code',/\\bR2\\b|r2bucket|r2_bucket|verification.?storage/i],
+            ['domain-intel',/domain-intel/i],
+            ['CQI routes',/api\\/cqi/i]
+          ].map(([label,regex])=>({label,live:regex.test(live),github_source:regex.test(local)}))
+          const actualSubdomain=typeof subdomain?.subdomain==='string'?subdomain.subdomain:'UNKNOWN'
+          const report=[
+            '## LYNX production Worker read-only audit',
+            '- Cloudflare Worker: lynx',
+            '- Deployed JS content SHA-256: '+digest,
+            '- Deployed JS bytes: '+Buffer.byteLength(live,'utf8'),
+            '- Cloudflare account workers.dev subdomain: '+actualSubdomain,
+            '- Expected URL subdomain: injindiaops',
+            '- Live binding types: '+JSON.stringify(bindings.reduce((a,x)=>{a[x.type]=(a[x.type]||0)+1;return a},{})),
+            '- Live vs current GitHub source marker scan: '+JSON.stringify(flags),
+            '- Non-secret resource bindings missing from Wrangler config: '+undeclared.length,
+            '- This metadata audit cannot prove entire source parity; owner source reconciliation is still required.'
+          ]
+          for(const line of report) console.log(line)
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY||'/dev/null', report.join('\\n')+'\\n')
+          if(actualSubdomain!=='injindiaops') {
+            console.error('BLOCKED: Requested production URL is not in this Cloudflare account subdomain.')
+            process.exitCode=1
+          }
+          if(undeclared.length){
+            console.error('BLOCKED: Live Worker has resource bindings absent from release configuration.')
+            process.exitCode=1
+          }
+          if(flags.some(f=>f.live&&!f.github_source&&f.label!=='CQI routes')) {
+            console.error('BLOCKED: Live Worker contains feature markers absent from GitHub src/worker.ts.')
+            process.exitCode=1
+          }
+          NODE
+      - name: No production mutation occurred
+        if: always()
+        run: echo 'This workflow uses Cloudflare GET only. No Worker source or bindings were changed.'
