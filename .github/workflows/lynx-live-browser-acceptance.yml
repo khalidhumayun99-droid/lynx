@@ -1,0 +1,98 @@
+name: LYNX Live Browser Acceptance (read-only)
+on:
+  push:
+    branches:
+      - karan/lynx-approved-prod-release-20261015
+    paths:
+      - ".github/workflows/lynx-live-browser-acceptance.yml"
+permissions:
+  contents: read
+jobs:
+  browser:
+    name: Verify three live routes in Chromium
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6a912bc3e26f78b56a89d06d5c38cb6b8ecefa8a
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install isolated local browser automation
+        run: |
+          npm ci
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Open each production URL and check existing API safety
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lynx-live-screens"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          import path from 'node:path'
+          import assert from 'node:assert/strict'
+          import { chromium } from 'playwright'
+          const base='https://lynx.injindiaops.workers.dev'
+          const browser=await chromium.launch({headless:true})
+          const shots=path.join(process.env.RUNNER_TEMP,'lynx-live-screens')
+          async function inspect(p,route,heading,filename){
+            const response=await p.goto(base+route,{waitUntil:'networkidle',timeout:30000})
+            assert.equal(response.status(),200,'Live route should have HTTP 200: '+route)
+            await p.getByRole('heading',{name:heading,exact:true}).waitFor({timeout:20000})
+            const width=await p.evaluate(()=>({
+              doc:document.documentElement.scrollWidth,
+              viewport:document.documentElement.clientWidth
+            }))
+            assert.ok(width.doc<=width.viewport+2,'Horizontal overflow at '+route)
+            await p.screenshot({path:path.join(shots,filename),animations:'disabled',fullPage:true})
+            console.log('PASS live route:',route,'heading:',heading,'viewport:',width.viewport)
+          }
+          try {
+            const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'})
+            const page=await context.newPage()
+            page.on('pageerror',err=>{throw Error('Browser runtime error: '+err.message)})
+            await inspect(page,'/SDRChat','Who are we selling to today?','sdr-desktop.png')
+            await page.getByText('Local drafts only',{exact:true}).waitFor()
+            await inspect(page,'/MarketIntelligence','Market Intelligence','market-desktop.png')
+            await page.getByRole('tab',{name:'Build research'}).waitFor()
+            await inspect(page,'/market-analytics','Market Intelligence','market-legacy.png')
+            await context.close()
+
+            const mobile=await browser.newContext({viewport:{width:390,height:844},
+              deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:'reduce'})
+            const mobilePage=await mobile.newPage()
+            await inspect(mobilePage,'/MarketIntelligence','Market Intelligence','market-mobile.png')
+            await mobilePage.getByRole('button',{name:'Open navigation'}).click()
+            await mobilePage.getByRole('navigation',{name:'Primary navigation'})
+              .getByRole('link',{name:'Market Analytics'}).click()
+            assert.equal(new URL(mobilePage.url()).pathname,'/market-analytics')
+            console.log('PASS mobile navigation: Market Analytics link is clickable at 390px')
+            await mobile.close()
+
+            const health=await fetch(base+'/api/health',{redirect:'error'})
+            const publicStatus=await fetch(base+'/api/cqi/public/status',{redirect:'error'})
+            const diagnostic=await fetch(base+'/api/cqi/diagnostics/ready',{redirect:'error'})
+            const unknown=await fetch(base+'/api/route-not-configured',{redirect:'error'})
+            console.log('API statuses:',JSON.stringify({
+              domainHealth:health.status,
+              publicCQI:publicStatus.status,
+              protectedDiagnostics:diagnostic.status,
+              unknownAPI:unknown.status
+            }))
+            assert.ok(health.status<500,'Domain Engine backend not healthy')
+            assert.equal(publicStatus.status,404,'PUBLIC CQI must remain disabled')
+            assert.equal(diagnostic.status,404,'CQI diagnostic must reject requests without operator token')
+            assert.equal(unknown.status,404,'Unknown API must stay denied')
+            console.log('PASS all production browser/UI/API acceptance checks')
+          } finally {await browser.close()}
+          NODE
+      - name: Attach sanitized production screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lynx-pr16-live-browser-checks
+          path: ${{ runner.temp }}/lynx-live-screens
+          retention-days: 5
+          if-no-files-found: ignore
