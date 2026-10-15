@@ -72,7 +72,7 @@ test('native market analytics editor remains strictly offline and wired to pinne
  const workspace=readFileSync(new URL('workspace.tsx',base),'utf8')
  assert.match(workspace,/NativeOfflineResearch/)
  assert.match(editor,/Build research/)
- assert.match(editor,/Download local 10M JSON/)
+ assert.match(editor,/Download original 10M JSON/)
  assert.match(adapter,/validateOfflineWorkspace/)
  assert.match(adapter,/recordLynxHumanReview/)
  for(const file of [editor,adapter]){
