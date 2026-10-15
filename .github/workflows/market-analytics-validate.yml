@@ -1,0 +1,59 @@
+name: Market Analytics - Source-only UI validation
+
+on:
+  pull_request:
+    paths:
+      - "src/features/karan/market-analytics/**"
+      - ".github/workflows/market-analytics-validate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Isolated Market Analytics / Typecheck / Browser safety
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout proposed source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Keep PR changes inside owned feature and validation only
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --name-only origin/main HEAD | while IFS= read -r changed; do
+            case "$changed" in
+              src/features/karan/market-analytics/*|.github/workflows/market-analytics-validate.yml)
+                ;;
+              *)
+                echo "::error file=$changed::Market Analytics PR must not alter shared application or production deployment."
+                exit 1
+                ;;
+            esac
+          done
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install existing frontend dependencies
+        run: npm ci
+
+      - name: Validate offline report safety and fictional sample
+        run: node --experimental-strip-types --test src/features/karan/market-analytics/lib/offline-workspace.test.mjs
+
+      - name: Typecheck and build LYNX without deployment
+        run: npm run build
+
+      - name: Record no-deployment result
+        run: |
+          echo "## Market Analytics source-only validation" >> "$GITHUB_STEP_SUMMARY"
+          echo "- LYNX Vite / React build passed." >> "$GITHUB_STEP_SUMMARY"
+          echo "- The UI reads only operator-selected local JSON; no API calls." >> "$GITHUB_STEP_SUMMARY"
+          echo "- **No live Worker, D1, publisher or Cloudflare resource was deployed or changed.**" >> "$GITHUB_STEP_SUMMARY"
