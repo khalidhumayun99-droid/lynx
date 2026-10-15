@@ -75,6 +75,13 @@ jobs:
             ['domain-intel',new RegExp('domain-intel','i')],
             ['CQI routes',new RegExp('api/cqi','i')]
           ].map(([label,regex])=>({label,live:regex.test(live),github_source:regex.test(local)}))
+          const liveRouteStrings=[...new Set(live.match(new RegExp('/api/[A-Za-z0-9_/-]+','g'))||[])].sort()
+          const routeChecks=[]
+          for (const path of ['/SDRChat','/MarketIntelligence','/market-analytics']) {
+            const response=await fetch('https://lynx.injindiaops.workers.dev'+path,{redirect:'manual'})
+            const body=await response.text()
+            routeChecks.push({path,status:response.status,html:response.headers.get('content-type')?.includes('text/html')??false,bytes:Buffer.byteLength(body,'utf8')})
+          }
           const actualSubdomain=typeof subdomain?.subdomain==='string'?subdomain.subdomain:'UNKNOWN'
           const report=[
             '## LYNX production Worker read-only audit',
@@ -85,6 +92,8 @@ jobs:
             '- Expected URL subdomain: injindiaops',
             '- Live binding types: '+JSON.stringify(bindings.reduce((a,x)=>{a[x.type]=(a[x.type]||0)+1;return a},{})),
             '- Live vs current GitHub source marker scan: '+JSON.stringify(flags),
+            '- Live Worker API route string inventory: '+JSON.stringify(liveRouteStrings),
+            '- Current live URL response probes: '+JSON.stringify(routeChecks),
             '- Non-secret resource bindings missing from Wrangler config: '+undeclared.length,
             '- This metadata audit cannot prove entire source parity; owner source reconciliation is still required.'
           ]
