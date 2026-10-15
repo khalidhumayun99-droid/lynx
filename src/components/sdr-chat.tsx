@@ -48,6 +48,7 @@ export function SdrChat({
   const epoch = useRef(0)
   const sequence = useRef(0)
   const tabSession = useRef<ReturnType<typeof startEphemeralChat> | null>(null)
+  const navigatedAway = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -69,8 +70,19 @@ export function SdrChat({
     const whenVisible = () => {
       if (document.visibilityState === 'visible') controller.ensureFresh()
     }
-    const whenRestored = () => { controller.ensureFresh() }
-    const whenPageHidden = () => { clearExpiredChat() }
+    const whenRestored = () => {
+      if (navigatedAway.current) {
+        navigatedAway.current = false
+        clearExpiredChat()
+        controller.renew()
+      } else {
+        controller.ensureFresh()
+      }
+    }
+    const whenPageHidden = () => {
+      navigatedAway.current = true
+      clearExpiredChat()
+    }
     document.addEventListener('visibilitychange', whenVisible)
     window.addEventListener('pageshow', whenRestored)
     window.addEventListener('pagehide', whenPageHidden)
