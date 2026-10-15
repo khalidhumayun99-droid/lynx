@@ -274,3 +274,29 @@ The publicly accessible \`https://lynx.injindiaops.workers.dev\` will never be t
 - First live acceptance: approved PUBLIC DPI question returns exact verified text; an INTERNAL or unapproved question returns no answer; \`/submit\` remains inaccessible; multiple tabs do not share chat; chat clears at 15 minutes; SIR/Domain Engine unchanged.
 
 **CQI-08 ONRAMP** (line card + website ingestion) and **CQI-09 OS-LINK** (Insidejob OS API) remain separate future onboarding/source-adapter tracks. New source material is always unapproved until an ATL explicitly authorizes the public claim.
+
+
+### CQI-07 additional required change — Worker-native rate-limit binding (HEADS-UP issued)
+
+While hardening the new public endpoint, the owner was informed that a **narrow additional config change** is required in the existing shared \`wrangler.jsonc\` file. This **supersedes the earlier "no Wrangler config changes" scope statement**, not the other preservation rules.
+
+Added only:
+\`\`\`json
+"ratelimits": [
+  {
+    "name": "CQI_PUBLIC_RATE_LIMITER",
+    "namespace_id": "2026101507",
+    "simple": { "limit": 30, "period": 60 }
+  }
+]
+\`\`\`
+
+- The owner/Humayun must verify the new integer namespace ID is available in this Cloudflare account before release; if already shared with another Worker, choose and document a distinct ID in a reviewed GitHub PR.
+- This binding is read **only** in \`POST /api/cqi/public/answer\`. SIR, Domain Engine, assets, diagnostics, and the Access-gated review paths never consume this quota. A disabled public flag, missing binding or mismatched input prevents any downstream question.
+- Requests are limited to approximately **30 PUBLIC answers per minute per approved client per Cloudflare location**. The limiter is intentionally shared across anonymous users of a given client, not keyed on spoofable browser session IDs. Cloudflare rate limits are eventually consistent, so do **not** treat them as a perfect global quota or accurate request accounting.
+- If the binding is absent, the public feature refuses to enable. If the limiter errors, no request is forwarded to ECHO; on excess return HTTP 429. **No ECHO/VAULT write or rate-limit credential is introduced.**
+- No changes to existing \`services\`, \`assets\`, \`account_id\`, \`main\`, \`name\`, \`keep_vars\` or Worker route semantics.
+- New tests cover binding fail-closed, anonymous rate abuse, exact tenant key and no ECHO calls after 429; confirm full Worker build and Wrangler dry-run.
+- Rollback: set \`CQI_PUBLIC_READ_ENABLED=false\`, review the full Worker version to revert the rate-limit binding if appropriate, and preserve existing service bindings.
+
+Official Cloudflare API guidance: https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/ .
