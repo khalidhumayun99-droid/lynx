@@ -1,0 +1,104 @@
+name: LYNX PR16 Static Preview (no production change)
+
+on:
+  push:
+    branches:
+      - karan/lynx-pr16-preview-deploy-20261015
+    paths:
+      - ".github/workflows/lynx-pr16-preview.yml"
+      - "wrangler.preview.jsonc"
+      - "src/preview-worker.ts"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lynx-pr16-preview-only
+  cancel-in-progress: false
+
+jobs:
+  static-preview:
+    name: Deploy isolated static preview and smoke-test routes
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Verify staging-only target, account and no existing Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || {
+            echo "::error::Cloudflare secrets unavailable"
+            exit 1
+          }
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const preview=JSON.parse(fs.readFileSync('wrangler.preview.jsonc','utf8'))
+          const production=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'))
+          if(preview.name!=='lynx-pr16-preview'||production.name!=='lynx'||preview.account_id!==production.account_id||
+             preview.account_id!==process.env.CLOUDFLARE_ACCOUNT_ID||preview.main!=='src/preview-worker.ts'||
+             preview.services||preview.d1_databases||preview.r2_buckets) {
+            throw Error('Preview target/configuration validation failed: production remains untouched.')
+          }
+          NODE
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
+          live_status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/lynx/settings")
+          test "$live_status" = "200" || {
+            echo "::error::Production Worker identity cannot be verified"
+            exit 1
+          }
+          preview_status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/lynx-pr16-preview/settings")
+          test "$preview_status" = "404" || {
+            echo "::error::Preview Worker already exists or inspection failed; refuse to overwrite"
+            exit 1
+          }
+      - name: Install and build static React application
+        run: |
+          npm ci
+          npm run build
+      - name: Run integrated front-end and CQI tests
+        run: |
+          node --experimental-strip-types --test src/integrations/cqi/*.test.mjs
+          node --experimental-strip-types --test src/features/karan/market-analytics/lib/*.test.mjs
+      - name: Create only the temporary isolated preview Worker
+        run: npx --yes wrangler@latest deploy --config wrangler.preview.jsonc
+      - name: Smoke test the deployed preview URLs
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://lynx-pr16-preview.injindiaops.workers.dev"
+          for path in /SDRChat /MarketIntelligence /market-analytics; do
+            ready=0
+            for attempt in 1 2 3 4 5 6 7 8 9 10; do
+              status=$(curl --max-time 15 -sS -o "$RUNNER_TEMP/preview.html" -w '%{http_code}' "$url$path" || true)
+              if [ "$status" = "200" ] && grep -q 'id="root"' "$RUNNER_TEMP/preview.html"; then
+                ready=1
+                break
+              fi
+              sleep 3
+            done
+            test "$ready" = "1" || {
+              echo "::error::Preview URL did not serve React: $path"
+              exit 1
+            }
+            echo "PASS: $url$path"
+          done
+          api_status=$(curl --max-time 15 -sS -o /dev/null -w '%{http_code}' "$url/api/cqi/public/status" || true)
+          test "$api_status" = "404" || {
+            echo "::error::Preview backend isolation failed"
+            exit 1
+          }
+          echo "Preview backend returns 404 as designed."
+      - name: Report preview deployment
+        run: |
+          echo "## LYNX frontend-only staging preview" >> "$GITHUB_STEP_SUMMARY"
+          echo "- /SDRChat - https://lynx-pr16-preview.injindiaops.workers.dev/SDRChat" >> "$GITHUB_STEP_SUMMARY"
+          echo "- /MarketIntelligence - https://lynx-pr16-preview.injindiaops.workers.dev/MarketIntelligence" >> "$GITHUB_STEP_SUMMARY"
+          echo "- /market-analytics - https://lynx-pr16-preview.injindiaops.workers.dev/market-analytics" >> "$GITHUB_STEP_SUMMARY"
+          echo "- This is NOT the production lynx Worker. All backend APIs are disabled." >> "$GITHUB_STEP_SUMMARY"
