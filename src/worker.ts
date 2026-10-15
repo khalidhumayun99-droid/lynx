@@ -1,5 +1,6 @@
 import { checkCqiConnection } from './integrations/cqi/diagnostics.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
+import { handleSdrCqiSession } from './integrations/cqi/access-session.ts'
 
 interface Env extends CqiSdrBridgeEnv {
   ASSETS: Fetcher
@@ -25,6 +26,12 @@ export default {
     // Operator-only, read-only ECHO readiness check. All other CQI routes remain disabled.
     if (pathname === '/api/cqi/diagnostics/ready') {
       return checkCqiConnection(request, env)
+    }
+
+    // Optional browser Access login; same application audience as the two
+    // private question APIs. Feature OFF returns 404 as before.
+    if (pathname === '/api/cqi/session') {
+      return handleSdrCqiSession(request, env)
     }
 
     // CQI-07: exact API routes only; pilot OFF and Access JWT verification
