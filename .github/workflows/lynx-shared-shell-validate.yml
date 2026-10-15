@@ -1,0 +1,38 @@
+name: LYNX Shared Shell - Routes and Build
+
+on:
+  pull_request:
+    paths:
+      - "src/App.tsx"
+      - "src/components/app-layout.tsx"
+      - ".github/workflows/lynx-shared-shell-validate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Verify route and mobile dock integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q 'path="SDRChat"' src/App.tsx
+          grep -q 'path="MarketIntelligence"' src/App.tsx
+          grep -q 'path="market-analytics"' src/App.tsx
+          grep -q 'overflow-x-auto' src/components/app-layout.tsx
+          grep -q "to: '/SDRChat'" src/components/app-layout.tsx
+      - name: Typecheck and build full LYNX
+        run: npm run build
+      - name: Run existing CQI integration tests
+        run: node --experimental-strip-types --test src/integrations/cqi/*.test.mjs
+      - name: Dry-run Worker compilation without deploy
+        run: npx --yes wrangler@latest deploy --dry-run
