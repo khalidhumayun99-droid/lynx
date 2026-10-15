@@ -14,6 +14,9 @@ type PublicReadEnv = {
   CQI_INGRESS_TOKEN?: string
   CQI_PUBLIC_READ_ENABLED?: string
   CQI_PUBLIC_CLIENTS_JSON?: string
+  CQI_PUBLIC_RATE_LIMITER?: {
+    limit(options:{key:string}):Promise<{success:boolean}>
+  }
 }
 
 const VERSION='0.1.0'
@@ -51,7 +54,8 @@ function noAnswer():Response {
 }
 export function allowedPublicClients(env:PublicReadEnv):string[] {
   if(env.CQI_PUBLIC_READ_ENABLED!=='true' ||
-     !env.CQI_ECHO || typeof env.CQI_INGRESS_TOKEN!=='string' ||
+     !env.CQI_ECHO || !env.CQI_PUBLIC_RATE_LIMITER ||
+     typeof env.CQI_INGRESS_TOKEN!=='string' ||
      env.CQI_INGRESS_TOKEN.length<32)return []
   try {
     const parsed=JSON.parse(env.CQI_PUBLIC_CLIENTS_JSON||'null') as unknown
@@ -129,6 +133,23 @@ export async function handlePublicCqiRequest(
   if(typeof body.client_id!=='string'||!clients.includes(body.client_id) ||
      typeof body.question!=='string'||!body.question.trim()||
      body.question.length>600)return respond({status:'INVALID_REQUEST'},400)
+
+  // Anonymous callers have no trustworthy browser session ID. Use one
+  // per-client quota shared by the pilot at each Cloudflare location;
+  // a missing/failed binding must never fall through to ECHO/VAULT.
+  try {
+    const decision=await env.CQI_PUBLIC_RATE_LIMITER!.limit({
+      key:'cqi-public-answers:'+body.client_id
+    })
+    if(decision?.success!==true){
+      return respond({
+        status:'RATE_LIMITED',
+        message:'The public question limit was reached. Please try again shortly.'
+      },429)
+    }
+  }catch {
+    return unavailable()
+  }
 
   const requestId='public-'+crypto.randomUUID()
   const downstream={
