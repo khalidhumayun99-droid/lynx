@@ -47,6 +47,10 @@ export async function askPublicClientQuestion(
       headers:{'content-type':'application/json'},
       body:JSON.stringify({client_id:input.clientId,question:input.question})
     })
+    if(response.status===429)return {
+      status:'UNAVAILABLE',
+      message:'Public question limit reached. Please try again in a minute.'
+    }
     if(!response.ok)return {status:'UNAVAILABLE',message:PUBLIC_FAIL}
     const data=await response.json() as Record<string,unknown>
     if(!data||typeof data!=='object'||Array.isArray(data))
