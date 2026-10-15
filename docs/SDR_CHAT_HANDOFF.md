@@ -222,3 +222,45 @@ The hash is a stable internal pseudonym and **not** a secret or proof of identit
 7. Rollback: turn off \`CQI_SDR_ENABLED\`, then revert this narrowly scoped Worker PR/release if necessary. Keep Access policy restrictive and leave old SIR routes intact.
 
 **Important limit:** This is a secure *retrieval gateway*, not a crawler, AI-generated answer engine or finished automated client-onboarding pipeline. First approved DPI facts must still be source-verified and explicitly approved. The future line-card/website source adapters and Insidejob OS integration are separate CQI-08 and CQI-09 milestones.
+
+
+---
+
+## CQI-07 secure session UX follow-on (source-only; no new release authorization)
+
+**Head-up (2026-10-15):** The user confirmed Humayun's approval for progressing the initial LYNX Access gateway. PR #9 was merged to main with \`CQI_SDR_ENABLED\` still OFF and no production deployment. This follow-on change adds a browser-friendly session sign-in/verification flow while preserving the existing local-only fallback.
+
+New files:
+- \`src/integrations/cqi/access-session.ts\` — exact \`GET /api/cqi/session\` route, same signed JWT verification as protected question APIs, server-verified status only; navigational HTML success page for users who sign in through Access.
+- \`src/integrations/cqi/session-client.ts\` — browser check with no tokens, cache or client identity claims; refuses unexpected JSON, unavailable upstream and redirects.
+- \`src/integrations/cqi/access-session.test.mjs\` — synthetic JWT, session and SIR/Domain Engine regressions.
+
+Existing files needing a **minimal scoped change**:
+- \`src/worker.ts\` — add one exact \`/api/cqi/session\` dispatch only; all Domain Engine, diagnostics and legacy 404 behavior remain.
+- \`src/components/sdr-chat.tsx\` — replace the former Vite-only UI activation with server-verified session state; add **Sign in to SDR** (opens the Access-protected session URL) and **Check Access**. When the Worker flag is OFF or Access verification fails, no real question leaves the browser.
+- This handoff — required owner/Humayun explanation and rollback.
+
+**No Wrangler/config/package/workflow modifications, deployments, D1 writes, Slack activation, SIR UI edits or browser credentials.** Humayun owner review is needed before merging or releasing this follow-on shared-Worker/UI change.
+
+### Cloudflare Access operator settings for the current workers.dev hostname
+
+Cloudflare officially supports path-scoped Access on \`workers.dev\`:
+https://developers.cloudflare.com/workers/configuration/cloudflare-access/
+
+Create **ONE self-hosted application** (e.g., \`LYNX SDR CQI — DPI pilot\`) with exactly **three protected destinations** sharing **one application AUD**:
+1. \`lynx.injindiaops.workers.dev/api/cqi/session\`
+2. \`lynx.injindiaops.workers.dev/api/cqi/preview\`
+3. \`lynx.injindiaops.workers.dev/api/cqi/submit\`
+
+Public destinations are supported as a \`destinations\` array:
+https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/applications/
+
+Cloudflare's dashboard UI may allow adding multiple public hostname/path entries in the same application; confirm in the actual UI that all three are in the **same application**. Avoid three different apps because each has a separate AUD and would require backend policy changes. **Do not use a wildcard \`/api/cqi/*\`** unless you separately accept the effect that operator-only \`/api/cqi/diagnostics/ready\` also becomes Access-protected. Do not protect the whole LYNX Worker/hostname—SIR must remain publicly reachable under the existing behavior.
+
+Use an **Allow** policy with *specific verified pilot SDR email addresses*, not every email domain and not Everyone. Identity provider may be existing SSO or one-time PIN for the named users, if permitted. Session lifetime should be limited for the pilot. Do not create any Bypass rule covering the three CQI API paths. Confirm other hostnames, preview URLs and direct Worker entrypoints cannot bypass signed-JWT verification (our Worker independently validates \`iss\`/\`aud\`/signature).
+
+After Access app creation, record nonsecret team issuer domain \`https://<team>.cloudflareaccess.com\` and **application AUD tag**; they must match \`CQI_ACCESS_TEAM_DOMAIN\` and \`CQI_ACCESS_AUD\` server-side. **Never paste JWTs, one-time codes, app keys, ingress tokens or Cloudflare API tokens into GitHub or chat.**
+
+The public SDR selector remains unauthenticated. A user selects SDR, sees **Sign in to SDR** if the new backend route is Access-protected but not signed in, signs in in a new tab, returns to SDR and selects **Check Access**. Authenticated users can preview only those clients ECHO has separately allowed. ECHO must still have \`CQI_ACCESS_POLICY_JSON\` keyed on derived pseudonymous principal and a server-side \`CQI_PREVIEW_SIGNING_KEY\` for unknown previews.
+
+**Required operational gating:** Stage a new source-only PR, review CI, have Humayun check SIR and full Worker parity, create Access app and verify audience, then separately approve manually gated Github full-Worker releases and secrets. All three new CQI routes must be 404 while \`CQI_SDR_ENABLED\` is unset; local-only default is preserved. No ATL draft is auto-approved or D1 0003 migrated by this change.
