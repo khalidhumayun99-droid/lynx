@@ -7,7 +7,7 @@ import type {
   DeclaredSource, OfflineWorkspace, ResearchPriority, ResearchTask,
 } from '../lib/offline-workspace'
 
-const card='rounded-lg border border-border bg-card'
+const card='min-w-0 rounded-lg border border-border bg-card'
 const title='text-[13px] font-semibold text-foreground'
 const hint='text-[12px] leading-5 text-muted-foreground'
 const smallLabel='text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground'
@@ -112,10 +112,10 @@ export function OverviewPanel({report}:{report:OfflineWorkspace}) {
     ['P0','P1','P2'].indexOf(a.priority)-['P0','P1','P2'].indexOf(b.priority)
   ).slice(0,5),[report])
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(275px,1fr)]">
-      <div className="grid gap-4">
+    <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(275px,1fr)]">
+      <div className="grid min-w-0 gap-4">
         <SectionCard heading="Market signal landscape" description="Counts represent submitted operator assertions, never verified publisher claims.">
-          <div className="overflow-x-auto">
+          <div className="max-w-full min-w-0 overflow-x-auto">
             <table className="w-full min-w-[540px] border-separate border-spacing-0 text-left text-[12px]">
               <thead className="text-[10px] uppercase tracking-wide text-muted-foreground">
                 <tr><th className="pb-3 font-medium">Research angle</th><th className="pb-3 font-medium">Notes</th>
