@@ -24,32 +24,45 @@ async function isolate(page) {
   page.on('pageerror', error => violations.push('Browser exception: ' + error.message))
   page.on('request', request => {
     const url = request.url()
-    if (url.startsWith(BASE + '/api/')) violations.push('API request attempted: ' + url)
+    // SDR Chat's disabled-by-default public-read status probe is expected.
+    // Mock it locally; prohibit every other API request.
+    if (url.startsWith(BASE + '/api/') && url !== BASE + '/api/cqi/public/status')
+      violations.push('API request attempted: ' + url)
     if (/^https?:/i.test(url) && !url.startsWith(BASE + '/')) {
       violations.push('External request attempted: ' + url)
     }
   })
   await page.route('**/*', route => {
     const url = route.request().url()
+    if (url === BASE + '/api/cqi/public/status') {
+      return route.fulfill({
+        status: 404, contentType: 'application/json',
+        body: JSON.stringify({ status: 'DISABLED' }),
+      })
+    }
     return url.startsWith(BASE + '/') && !url.startsWith(BASE + '/api/')
       ? route.continue() : route.abort('blockedbyclient')
   })
   return violations
 }
 async function getStarted(page, role = 'sir') {
-  await page.goto(BASE + '/market-analytics', { waitUntil: 'networkidle' })
-  const button = role === 'sir'
-    ? page.getByRole('button', { name: /SIR.*Open the current Prospecting Intelligence workspace/i })
-    : page.getByRole('button', { name: /SDR.*Open the SDR workspace/i })
-  await button.click()
+  // Both modules must work from direct URLs without the workspace selector.
+  const target = role === 'sir' ? '/MarketIntelligence' : '/SDRChat'
+  await page.goto(BASE + target, { waitUntil: 'networkidle' })
   if (role === 'sir') {
+    await page.getByRole('heading', { name: 'Market Intelligence', exact: true }).waitFor()
+    assert.equal(new URL(page.url()).pathname, '/MarketIntelligence')
+    // Preserve the original alias for existing LYNX users and bookmarks.
+    await page.goto(BASE + '/market-analytics', { waitUntil: 'networkidle' })
     await page.getByRole('heading', { name: 'Market Intelligence', exact: true }).waitFor()
     assert.equal(new URL(page.url()).pathname, '/market-analytics')
   } else {
     await page.getByText('SDR Assistant', { exact: true }).waitFor()
     await page.getByText('Local drafts only', { exact: true }).waitFor()
+    assert.equal(new URL(page.url()).pathname, '/SDRChat')
   }
 }
+
 function noGlobalOverflow(page) {
   return page.evaluate(() => ({
     scroll: document.documentElement.scrollWidth,
@@ -183,15 +196,14 @@ try {
   await mobilePage.getByRole('button', { name: 'Fictional sample', exact: true }).click()
   await screenshot(mobilePage, 'mobile-fictional-overview.png')
   await reviewNonProduction(mobilePage, 'Mobile overview')
-  // The *shared* LYNX dock is owned by the LYNX maintainer. Its expanded
-  // eight-link nav currently overflows 390px and the last link is outside
-  // the viewport (tracked separately). Do not falsify that separate acceptance
-  // as passing; only assert this feature has not removed the shared link.
+  // Shared mobile navigation must scroll internally and permit a normal tap.
   await mobilePage.getByRole('button', { name: 'Open navigation' }).click()
-  assert.equal(await mobilePage.getByRole('navigation', { name: 'Primary navigation' })
-    .getByRole('link', { name: 'Market Analytics' }).count(), 1)
-  await screenshot(mobilePage, 'mobile-shared-dock-owner-blocker.png')
-  await mobilePage.getByRole('button', { name: 'Close navigation' }).click()
+  const marketLink = mobilePage.getByRole('navigation', { name: 'Primary navigation' })
+    .getByRole('link', { name: 'Market Analytics' })
+  assert.equal(await marketLink.count(), 1)
+  await marketLink.click()
+  assert.equal(new URL(mobilePage.url()).pathname, '/market-analytics')
+  await screenshot(mobilePage, 'mobile-responsive-market-link.png')
   await mobilePage.getByRole('heading', { name: 'Market Intelligence' }).waitFor()
   await mobilePage.getByRole('tab', { name: 'Build research' }).click()
   await mobilePage.getByRole('button', { name: 'Start new local case' }).waitFor()
@@ -222,8 +234,8 @@ try {
       'real 10M browser export/reimport',
       'forged import rejected without losing valid case',
       'blocked market verdict and publisher verification',
-      '390px native research form (shared LYNX dock tap target remains an owner blocker)',
-      'SDR selector local-only smoke',
+      '390px native research form and visible/tappable responsive shared dock',
+      'direct /SDRChat public pilot OFF local-only smoke',
       'no external URL, /api, production, publisher, or AI requests',
     ],
   },null,2))

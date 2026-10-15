@@ -16,11 +16,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
       - run: npm ci
+      - name: Enforce unified integration file allowlist
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            case "$file" in
+              src/features/karan/market-analytics/*|src/integrations/cqi/*|src/App.tsx|src/components/app-layout.tsx|src/components/sdr-chat.tsx|src/worker.ts|wrangler.jsonc|docs/SDR_CHAT_HANDOFF.md|.github/workflows/market-analytics-validate.yml|.github/workflows/sdr-chat-validate.yml|.github/workflows/lynx-shared-shell-validate.yml)
+                ;;
+              *)
+                echo "::error file=$file::Not part of the approved SDR/Market Intelligence integration boundary"
+                exit 1
+                ;;
+            esac
+          done
       - name: Verify route and mobile dock integration
         shell: bash
         run: |
@@ -32,7 +50,9 @@ jobs:
           grep -q "to: '/SDRChat'" src/components/app-layout.tsx
       - name: Typecheck and build full LYNX
         run: npm run build
-      - name: Run existing CQI integration tests
+      - name: Run CQI public-answer and legacy regression tests
         run: node --experimental-strip-types --test src/integrations/cqi/*.test.mjs
+      - name: Run native Market Intelligence offline validation
+        run: node --experimental-strip-types --test src/features/karan/market-analytics/lib/*.test.mjs
       - name: Dry-run Worker compilation without deploy
         run: npx --yes wrangler@latest deploy --dry-run

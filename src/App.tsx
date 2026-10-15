@@ -18,13 +18,15 @@ export function App() {
   // These are direct, shareable browser URLs. The workspace selector is a
   // presentation choice, never authentication or authorization.
   const isDirectSdrChat = pathname.toLowerCase() === '/sdrchat'
-  const isDirectMarketIntelligence = pathname.toLowerCase() === '/marketintelligence'
+  const isMarketIntelligence = pathname.toLowerCase() === '/marketintelligence'
+  const isLegacyMarketAnalytics = pathname.toLowerCase() === '/market-analytics'
+  const isMarketRoute = isMarketIntelligence || isLegacyMarketAnalytics
 
   useEffect(() => {
     // A direct Market Intelligence link should also keep the SIR shell
     // available when the visitor later navigates to another SIR page.
-    if (isDirectMarketIntelligence) setRole('sir')
-  }, [isDirectMarketIntelligence])
+    if (isMarketRoute) setRole('sir')
+  }, [isMarketRoute])
 
   function switchWorkspace() {
     setRole(null)
@@ -36,14 +38,13 @@ export function App() {
     navigate(nextRole === 'sdr' ? '/SDRChat' : '/')
   }
 
-  if (!role && !isDirectSdrChat && !isDirectMarketIntelligence) {
+  if (!role && !isDirectSdrChat && !isMarketRoute) {
     return <IdentityGate onSelect={selectWorkspace} />
   }
 
-  // Preserve the historical in-memory SDR selection when its URL is not
-  // already canonical. New SDR selection and direct links use /SDRChat.
-  if (role === 'sdr' && !isDirectSdrChat && !isDirectMarketIntelligence) {
-    return <SdrChat onBack={switchWorkspace} />
+  // Browser Back from /SDRChat must not leave an SDR-only view at '/'.
+  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute) {
+    return <IdentityGate onSelect={selectWorkspace} />
   }
 
   return (

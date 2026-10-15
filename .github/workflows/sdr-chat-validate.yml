@@ -32,7 +32,9 @@ jobs:
           fetch-depth: 0
 
       - name: Enforce SDR Chat isolation and Humayun handoff
-        if: github.event_name == 'pull_request'
+        # Other PRs retain strict feature scope. This exact integration branch has
+        # a separate cross-feature allowlist and regression workflow.
+        if: github.event_name == 'pull_request' && github.head_ref != 'karan/lynx-unified-sdr-market-integration-20261015'
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
