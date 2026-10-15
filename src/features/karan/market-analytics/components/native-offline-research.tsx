@@ -99,7 +99,7 @@ export function NativeOfflineResearch({onReport}:Props){
    const url=URL.createObjectURL(blob)
    const anchor=document.createElement('a')
    anchor.href=url;anchor.download='market.operator-human-review.json'
-   document.body.append(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(url)
+   anchor.click();URL.revokeObjectURL(url)
    success('An explicit local JSON copy was prepared. No data was uploaded.')
   }catch(e){fail(e)}
  }
