@@ -51,9 +51,49 @@ jobs:
       - name: Typecheck and build LYNX without deployment
         run: npm run build
 
+      - name: Install temporary local Chromium test tooling
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+          npx playwright install --with-deps chromium
+
+      - name: Review LYNX native SIR, Market Analytics and SDR in local Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/lynx-market-preview.log 2>&1 &
+          preview_pid="$!"
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+
+          ready=0
+          for attempt in $(seq 1 50); do
+            if curl --fail --silent --show-error http://127.0.0.1:4173/ >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/lynx-market-preview.log
+            echo "::error::Local LYNX preview did not become ready."
+            exit 1
+          fi
+
+          node src/features/karan/market-analytics/tests/browser-smoke.mjs
+
+      - name: Preserve fictional browser screenshots for owner review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: market-analytics-10v-offline-visual-review
+          path: src/features/karan/market-analytics/tests/_browser-artifacts/
+          retention-days: 5
+          if-no-files-found: ignore
+
       - name: Record no-deployment result
         run: |
           echo "## Market Analytics source-only validation" >> "$GITHUB_STEP_SUMMARY"
           echo "- LYNX Vite / React build passed." >> "$GITHUB_STEP_SUMMARY"
-          echo "- The native UI supports original CHUCK 10K/10M offline authoring, import/export, review edits and 10N views without service calls."\n          echo "- Nine pinned CHUCK 10R files checked against their exact accepted Git blob SHA-1 IDs." >> "$GITHUB_STEP_SUMMARY"
+          echo "- The native UI supports original CHUCK 10K/10M offline authoring, import/export, review edits and 10N views without service calls." >> "$GITHUB_STEP_SUMMARY"\n          echo "- Nine pinned CHUCK 10R files checked against their exact accepted Git blob SHA-1 IDs." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Real desktop/mobile Chromium smoke checked native SIR/SDR, fictional research, local JSON round-trip, no external requests." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Download the fictional visual screenshots in the browser-review workflow artifact." >> "$GITHUB_STEP_SUMMARY"
           echo "- **No live Worker, D1, publisher or Cloudflare resource was deployed or changed.**" >> "$GITHUB_STEP_SUMMARY"
