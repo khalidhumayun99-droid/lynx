@@ -72,14 +72,14 @@ jobs:
             ['domain routing table',liveWorker.slice(liveWorker.indexOf('const DOMAIN_ENGINE_ROUTES'),liveWorker.indexOf('export default'))],
             ['Domain Engine forwarding',liveDomainBlock],
             ['CQI diagnostic guard',liveDiagnosticBlock],
-            ['unrecognized API refusal and asset fallback',liveWorker.slice(liveWorker.indexOf('    // Do not forward other APIs.')).trimEnd()]
+            ['unrecognized API refusal and asset fallback',liveWorker.slice(liveWorker.indexOf('    // Do not forward other APIs to Domain Engine.')).trimEnd()]
           ]
-          const liveFallback=liveWorker.slice(liveWorker.indexOf('    // Do not forward other APIs.')).trimEnd()
-          const githubFallback=ghWorker.slice(ghWorker.indexOf('    // Do not forward other APIs.')).trimEnd()
+          const liveFallback=liveWorker.slice(liveWorker.indexOf('    // Do not forward other APIs to Domain Engine.')).trimEnd()
+          const githubFallback=ghWorker.slice(ghWorker.indexOf('    // Do not forward other APIs to Domain Engine.')).trimEnd()
           const normalized=s=>s.replace(/\r\n/g,'\n').trim()
           console.log('Fallback diagnostic:',JSON.stringify({
-            liveStart:liveWorker.indexOf('    // Do not forward other APIs.'),
-            candidateStart:ghWorker.indexOf('    // Do not forward other APIs.'),
+            liveStart:liveWorker.indexOf('    // Do not forward other APIs to Domain Engine.'),
+            candidateStart:ghWorker.indexOf('    // Do not forward other APIs to Domain Engine.'),
             liveLength:liveFallback.length,
             candidateLength:githubFallback.length,
             normalizedMatch:normalized(liveFallback)===normalized(githubFallback),
