@@ -151,7 +151,12 @@ export function NativeOfflineResearch({onReport}:Props){
   </header>
   {error&&<div role="alert" className="rounded-md border border-destructive/40 p-3 text-[12px]">{error}</div>}
   {message&&<p role="status" className={caption}>{message}</p>}
-  <section className="space-y-4 rounded-lg border border-border bg-card p-4">
+  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3">
+   <input ref={inputFile} type="file" accept=".json,application/json" aria-label="Select original CHUCK 10K or 10M JSON" className="sr-only" onChange={importFile}/>
+   <button className={button} disabled={importing} type="button" onClick={()=>inputFile.current?.click()}>{importing?'Checking original file locally…':'Resume saved 10K / 10M research'}</button>
+   <span className={caption}>Editable source-of-truth inputs only; result-only 10N reports cannot be edited.</span>
+  </div>
+  {!draft?<section className="space-y-4 rounded-lg border border-border bg-card p-4">
    <h3 className="text-[13px] font-semibold">1. Research question</h3>
    <div className="grid gap-3 md:grid-cols-2">
     <Label title="Market"><input className={field} maxLength={120} value={caseForm.market} onChange={e=>setCaseForm(p=>({...p,market:e.target.value}))} placeholder="e.g., industrial casting"/></Label>
@@ -168,15 +173,23 @@ export function NativeOfflineResearch({onReport}:Props){
     <div className="flex flex-wrap gap-3">{ENTRY_SIGNALS.map(s=><label key={s} className="flex items-center gap-1.5 text-[12px] capitalize"><input type="checkbox" checked={caseForm.signalTypes.includes(s)} onChange={e=>chooseSignal(s,e.target.checked)}/>{s.replaceAll('_',' ')}</label>)}</div>
    </fieldset>
    <button className={prominent} type="button" onClick={begin}>Start new local case</button>
-  </section>
+  </section>:<section className="rounded-lg border border-border bg-card p-4">
+   <h3 className="text-[13px] font-semibold">Active local case · inputs locked to the current snapshot</h3>
+   <p className={caption+' mt-1'}>{draft.brief.research.market} · {draft.brief.research.region} · {draft.brief.asOf.slice(0,10)}</p>
+   <p className={caption+' mt-1'}>{draft.brief.research.question}</p>
+   <div className="mt-3 flex flex-wrap gap-2">
+    <button className={button} type="button" onClick={()=>download('evidence')}>Download original 10K evidence</button>
+    <button className={button} type="button" onClick={discard}>Discard case and start another</button>
+   </div>
+  </section>}
   {draft&&<section className="space-y-4 rounded-lg border border-border bg-card p-4">
    <h3 className="text-[13px] font-semibold">2. Add unverified evidence</h3>
    <p className={caption}>Maximum ten original source IDs. A headline, operator-entered value or citation is not independently checked.</p>
    <div className="grid gap-3 md:grid-cols-2">
     {(['publisher','title','url','publishedOn'] as const).map(k=><Label key={k} title={k==='publishedOn'?'Claimed publication day (optional)':k}>
-     <input type={k==='publishedOn'?'date':'text'} className={field} maxLength={k==='url'?2048:240} value={note[k]} max={k==='publishedOn'?caseForm.asOfDate:undefined} onChange={e=>setNote(p=>({...p,[k]:e.target.value}))}/>
+     <input type={k==='publishedOn'?'date':'text'} className={field} maxLength={k==='url'?2048:240} value={note[k]} max={k==='publishedOn'?draft.brief.asOf.slice(0,10):undefined} onChange={e=>setNote(p=>({...p,[k]:e.target.value}))}/>
     </Label>)}
-    <Label title="Research angle"><select className={field} value={note.signalType} onChange={e=>setNote(p=>({...p,signalType:e.target.value as EntrySignal}))}>{caseForm.signalTypes.map(s=><option key={s} value={s}>{s.replaceAll('_',' ')}</option>)}</select></Label>
+    <Label title="Research angle"><select className={field} value={note.signalType} onChange={e=>setNote(p=>({...p,signalType:e.target.value as EntrySignal}))}>{draft.brief.research.signalTypes.map(s=><option key={s} value={s}>{s.replaceAll('_',' ')}</option>)}</select></Label>
     <Label title="Operator interpretation"><select className={field} value={note.polarity} onChange={e=>setNote(p=>({...p,polarity:e.target.value as EntryNote['polarity']}))}>{['context_only','supports','contradicts','mixed'].map(v=><option key={v}>{v}</option>)}</select></Label>
     <div className="md:col-span-2"><Label title="Observation (20–700 characters)"><textarea className={field} rows={3} maxLength={700} value={note.note} onChange={e=>setNote(p=>({...p,note:e.target.value}))}/></Label></div>
     <Label title="Original-family key (blank for independent operator note)"><input className={field} value={note.rootGroup} onChange={e=>setNote(p=>({...p,rootGroup:e.target.value}))} placeholder="original_report_a"/></Label>
@@ -202,7 +215,7 @@ export function NativeOfflineResearch({onReport}:Props){
   {review&&<section className="space-y-4 rounded-lg border border-border bg-card p-4">
     <h3 className="text-[13px] font-semibold">3. Task-linked human activity · unverified</h3>
     <p className={caption}>Select a generated research task. Every activity remains unresolved until separate independent verification.</p>
-    <Label title="Research task"><select className={field} value={reviewForm?.taskId??''} onChange={e=>setReviewForm(e.target.value?blankReview(e.target.value):null)}>
+    <Label title="Research task"><select className={field} value={reviewForm?.taskId??''} onChange={e=>setReviewForm(e.target.value?restoreTaskForm(e.target.value,review):null)}>
      <option value="">Choose pending question</option>{taskItems.map(t=><option key={t.taskId} value={t.taskId}>{t.priority} · {t.question.slice(0,110)}</option>)}
     </select></Label>
     {reviewForm&&<>
@@ -211,7 +224,7 @@ export function NativeOfflineResearch({onReport}:Props){
        <option value="manual_deferred">Deferred</option><option value="manual_evidence_not_located">Evidence not located</option>
        <option value="manual_document_checked">Document checked by operator</option><option value="manual_conflict_noted">Conflicting documents noted</option>
      </select></Label>
-     <Label title="Reported check day"><input type="date" className={field} max={caseForm.asOfDate} value={reviewForm.checkedOn} onChange={e=>setReviewForm(p=>p?({...p,checkedOn:e.target.value}):p)}/></Label>
+     <Label title="Reported check day"><input type="date" className={field} max={draft?.brief.asOf.slice(0,10)} value={reviewForm.checkedOn} onChange={e=>setReviewForm(p=>p?({...p,checkedOn:e.target.value}):p)}/></Label>
      {(['notes','limitations','nextAction'] as const).map(k=><Label title={k} key={k}><textarea className={field} rows={2} minLength={30} maxLength={500} value={reviewForm[k]} onChange={e=>setReviewForm(p=>p?({...p,[k]:e.target.value}):p)}/></Label>)}
      {(reviewForm.outcome==='manual_document_checked'||reviewForm.outcome==='manual_conflict_noted')&&<div className="space-y-3 border-t border-border pt-3">
       <h4 className="text-[12px] font-semibold">Human-claimed citation pointers (not fetched)</h4>
@@ -224,7 +237,7 @@ export function NativeOfflineResearch({onReport}:Props){
      </div>}
      <div className="flex flex-wrap gap-2"><button className={prominent} type="button" onClick={log}>Save unverified activity</button>{review.reviews.some(r=>r.taskId===reviewForm.taskId)&&<button className={button} onClick={erase} type="button">Remove logged activity</button>}</div>
     </>}
-    <div className="border-t border-border pt-3"><button className={button} type="button" onClick={download}>Download local 10M JSON</button><p className={caption+' mt-2'}>Saved explicitly to your device; browser reload discards unsaved work. A 10N report alone cannot be edited.</p></div>
+    <div className="border-t border-border pt-3"><button className={button} type="button" onClick={()=>download('review')}>Download original 10M JSON</button><p className={caption+' mt-2'}>Saved explicitly to your device; browser reload discards unsaved work. A 10N report alone cannot be edited.</p></div>
    </section>}
  </div>
 }
