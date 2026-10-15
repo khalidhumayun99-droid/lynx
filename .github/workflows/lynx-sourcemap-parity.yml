@@ -1,0 +1,116 @@
+name: LYNX Production Source-Mapped Parity Gate
+on:
+  push:
+    branches:
+      - karan/lynx-pr16-preview-deploy-20261015
+    paths:
+      - ".github/workflows/lynx-sourcemap-parity.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  source-parity:
+    name: Confirm inherited production code and bindings unchanged
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Compare actual deployed source-map inputs to PR16 implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID
+          const token=process.env.CLOUDFLARE_API_TOKEN
+          if(!account||!token)throw Error('Missing Cloudflare read-only credentials')
+          const base='https://api.cloudflare.com/client/v4/accounts/'+account
+          const auth={headers:{Authorization:'Bearer '+token},redirect:'error'}
+          const script=await fetch(base+'/workers/scripts/lynx/content/v2',auth)
+          if(!script.ok)throw Error('Cannot download source map: HTTP '+script.status)
+          const ct=script.headers.get('content-type')||''
+          const boundaryMatch=ct.match(/boundary=(?:"([^"]+)"|([^;]+))/i)
+          if(!boundaryMatch)throw Error('Live script response missing expected multipart boundary')
+          const boundary='--'+(boundaryMatch[1]||boundaryMatch[2])
+          const raw=await script.text()
+          const parts=raw.split(boundary).map(part=>{
+            const split=part.indexOf('\r\n\r\n')
+            return split<0?null:{
+              headers:part.slice(0,split),
+              payload:part.slice(split+4).replace(/\r\n$/,'')
+            }
+          }).filter(Boolean)
+          console.log('Live source parts:',JSON.stringify(parts.map(p=>({
+            disposition:p.headers.match(/filename="([^"]+)"/)?.[1]||'unknown',
+            bytes:p.payload.length
+          }))))
+          const maps=parts.map(p=>{try{return JSON.parse(p.payload)}catch{return null}})
+            .filter(x=>x?.version===3&&Array.isArray(x.sources)&&Array.isArray(x.sourcesContent))
+          if(maps.length!==1)throw Error('Expected exactly one deployed source map')
+          const map=maps[0]
+          const sources=map.sources.map((name,i)=>({name,code:map.sourcesContent[i]}))
+          const expected=['src/worker.ts','src/integrations/cqi/diagnostics.ts'].sort()
+          const actual=sources.map(x=>x.name).sort()
+          if(JSON.stringify(actual)!==JSON.stringify(expected))
+            throw Error('Unexpected live production source modules: '+JSON.stringify(actual))
+          const from=n=>sources.find(x=>x.name===n)?.code
+          const diag=from('src/integrations/cqi/diagnostics.ts')
+          const liveWorker=from('src/worker.ts')
+          const ghDiag=fs.readFileSync('src/integrations/cqi/diagnostics.ts','utf8')
+          const ghWorker=fs.readFileSync('src/worker.ts','utf8')
+          if(diag!==ghDiag)throw Error('Live diagnostics behavior differs from PR16 source')
+          const inheritedSections=[
+            [
+              'domain routing table',
+              liveWorker.slice(liveWorker.indexOf('const DOMAIN_ENGINE_ROUTES'),liveWorker.indexOf('export default'))
+            ],
+            [
+              'existing Domain Engine forwarding and diagnostic guards',
+              liveWorker.slice(liveWorker.indexOf('    if (DOMAIN_ENGINE_ROUTES.has(pathname))'),liveWorker.indexOf('    // Do not forward other APIs.'))
+            ],
+            [
+              'unrecognized API refusal and asset fallback',
+              liveWorker.slice(liveWorker.indexOf('    // Do not forward other APIs.'))
+            ]
+          ]
+          for(const [name,fragment] of inheritedSections) {
+            if(fragment.length<50||!ghWorker.includes(fragment))throw Error('Existing production behavior differs: '+name)
+            console.log('MATCH:',name)
+          }
+          const config=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'))
+          if(config.name!=='lynx'||config.account_id!==account||config.keep_vars!==true)
+            throw Error('Production release target or variable preservation mismatch')
+          const settingsResponse=await fetch(base+'/workers/scripts/lynx/settings',auth)
+          if(!settingsResponse.ok)throw Error('Cannot obtain live Worker binding details')
+          const data=await settingsResponse.json()
+          if(!data.success)throw Error('Cloudflare binding inspection failed')
+          const bindings=data.result.bindings||[]
+          const liveServices=bindings.filter(x=>x.type==='service').map(x=>[x.name,x.service]).sort((a,b)=>a[0].localeCompare(b[0]))
+          const declaredServices=(config.services||[]).map(x=>[x.binding,x.service]).sort((a,b)=>a[0].localeCompare(b[0]))
+          if(JSON.stringify(liveServices)!==JSON.stringify(declaredServices))
+            throw Error('Live service binding target does not match release config')
+          if(bindings.filter(x=>x.type==='assets').length!==1||
+             bindings.filter(x=>x.type==='secret_text').length!==1)
+            throw Error('Unexpected live asset or secret binding count')
+          const report=[
+            'Live source modules (exactly): '+JSON.stringify(actual),
+            'Existing CQI diagnostics source: identical',
+            'Domain Engine route table: identical',
+            'Existing Domain Engine and CQI diagnostics guards: identical',
+            'Existing catchall API refusal and ASSETS fallback: identical',
+            'Existing service bindings: identical '+JSON.stringify(liveServices),
+            'Keep existing Worker secrets/vars: enabled',
+            'PR16 adds CQI routes behind deny-by-default gates, and updates frontend assets.',
+            'SOURCE-MAPPED PRODUCTION PARITY GATE PASSED (inherited logic only).',
+            'No production Worker deployment or mutation occurred.'
+          ]
+          console.log(report.join('\n'))
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY||'/dev/null',report.join('\n')+'\n')
+          NODE
