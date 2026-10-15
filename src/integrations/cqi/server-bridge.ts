@@ -23,10 +23,15 @@ const RESPONSE_HEADERS = {
 
 const CLIENT_PATTERN=/^[A-Za-z][A-Za-z0-9_-]{0,63}$/
 const EVENT_PATTERN=/^[A-Za-z0-9._:-]{1,180}$/
-const OUTPUT_KEYS=[
-  'client_name','question','question_id','review_status','review_reason',
-  'occurrence_count','message','confirmation_token','confirmation_expires_at',
-  'handoff_status','matched_fact_ids','provenance_refs','approval_version',
+const DISPLAY_FIELDS=['client_name','message'] as const
+const PREVIEW_FIELDS=[
+  'question','question_id','review_status','review_reason',
+  'occurrence_count','confirmation_token','confirmation_expires_at'
+] as const
+const HANDOFF_FIELDS=['question_id','review_reason','review_status',
+  'occurrence_count','handoff_status'] as const
+const ANSWER_FIELDS=[
+  'matched_fact_ids','provenance_refs','approval_version',
   'verified_at','expires_at','sensitivity'
 ] as const
 const VALID_STATUSES=new Set([
@@ -49,20 +54,28 @@ function notEnabled():Response {
 }
 
 function safeUpstream(result:Record<string,unknown>):Record<string,unknown>{
+  const status=result.status
   const body:Record<string,unknown>={
     contract_version:'0.1.0',
     request_id:result.request_id,
     client_id:result.client_id,
-    status:result.status,
+    status,
   }
-  for(const key of OUTPUT_KEYS){
+  // A denied/error response must NEVER contain a candidate or approved
+  // answer body even if upstream accidentally returns extra fields.
+  let visibleFields:readonly string[]=DISPLAY_FIELDS
+  if(status==='PREVIEW_REQUIRED'||status==='ALREADY_PENDING')
+    visibleFields=[...DISPLAY_FIELDS,...PREVIEW_FIELDS]
+  else if(status==='HANDOFF'||status==='APPROVAL_REQUIRED')
+    visibleFields=[...DISPLAY_FIELDS,...HANDOFF_FIELDS]
+  else if(status==='ANSWERED')
+    visibleFields=[...DISPLAY_FIELDS,...ANSWER_FIELDS]
+  for(const key of visibleFields){
     if(result[key]!==undefined)body[key]=result[key]
   }
-  if(result.answer_payload!==undefined){
-    const answer=result.answer_payload
-    body.answer_payload=typeof answer==='object'&&answer!==null&&!Array.isArray(answer)&&
-      typeof (answer as {text?:unknown}).text==='string'
-      ? {text:(answer as {text:string}).text} : null
+  if(status==='ANSWERED'){
+    const answer=result.answer_payload as {text:string}
+    body.answer_payload={text:answer.text}
   }
   return body
 }
@@ -149,12 +162,12 @@ export async function handleSdrCqiRequest(
         typeof result.status!=='string' ||
         !VALID_STATUSES.has(result.status))
       return unavailable()
-    if(result.status==='ANSWERED' && (
+    if(result.status==='ANSWERED' && (!upstream.ok || (
       !result.answer_payload || typeof result.answer_payload!=='object' ||
       typeof (result.answer_payload as {text?:unknown}).text!=='string' ||
       !['PUBLIC','INTERNAL'].includes(String(result.sensitivity)) ||
       typeof result.approval_version!=='number'||!result.verified_at
-    ))return unavailable()
+    )))return unavailable()
     // Never forward downstream response headers, credentials or unrecognized
     // private fields. ECHO alone performs per-client/visibility authorization.
     return json(safeUpstream(result),upstream.status)
