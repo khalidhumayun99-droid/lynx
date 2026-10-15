@@ -183,9 +183,15 @@ try {
   await mobilePage.getByRole('button', { name: 'Fictional sample', exact: true }).click()
   await screenshot(mobilePage, 'mobile-fictional-overview.png')
   await reviewNonProduction(mobilePage, 'Mobile overview')
+  // The *shared* LYNX dock is owned by the LYNX maintainer. Its expanded
+  // eight-link nav currently overflows 390px and the last link is outside
+  // the viewport (tracked separately). Do not falsify that separate acceptance
+  // as passing; only assert this feature has not removed the shared link.
   await mobilePage.getByRole('button', { name: 'Open navigation' }).click()
-  await mobilePage.getByRole('navigation', { name: 'Primary navigation' })
-    .getByRole('link', { name: 'Market Analytics' }).click()
+  assert.equal(await mobilePage.getByRole('navigation', { name: 'Primary navigation' })
+    .getByRole('link', { name: 'Market Analytics' }).count(), 1)
+  await screenshot(mobilePage, 'mobile-shared-dock-owner-blocker.png')
+  await mobilePage.getByRole('button', { name: 'Close navigation' }).click()
   await mobilePage.getByRole('heading', { name: 'Market Intelligence' }).waitFor()
   await mobilePage.getByRole('tab', { name: 'Build research' }).click()
   await mobilePage.getByRole('button', { name: 'Start new local case' }).waitFor()
@@ -216,7 +222,7 @@ try {
       'real 10M browser export/reimport',
       'forged import rejected without losing valid case',
       'blocked market verdict and publisher verification',
-      '390px mobile dock and native research form',
+      '390px native research form (shared LYNX dock tap target remains an owner blocker)',
       'SDR selector local-only smoke',
       'no external URL, /api, production, publisher, or AI requests',
     ],
