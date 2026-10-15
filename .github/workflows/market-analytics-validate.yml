@@ -46,7 +46,7 @@ jobs:
         run: npm ci
 
       - name: Validate offline report safety and fictional sample
-        run: node --experimental-strip-types --test src/features/karan/market-analytics/lib/offline-workspace.test.mjs
+        run: node --experimental-strip-types --test src/features/karan/market-analytics/lib/offline-workspace.test.mjs src/features/karan/market-analytics/lib/native-offline-research.test.mjs
 
       - name: Typecheck and build LYNX without deployment
         run: npm run build
@@ -55,5 +55,5 @@ jobs:
         run: |
           echo "## Market Analytics source-only validation" >> "$GITHUB_STEP_SUMMARY"
           echo "- LYNX Vite / React build passed." >> "$GITHUB_STEP_SUMMARY"
-          echo "- The UI reads only operator-selected local JSON; no API calls." >> "$GITHUB_STEP_SUMMARY"
+          echo "- The native UI supports browser-local CHUCK 10K–10R research authoring and report import; no API calls." >> "$GITHUB_STEP_SUMMARY"
           echo "- **No live Worker, D1, publisher or Cloudflare resource was deployed or changed.**" >> "$GITHUB_STEP_SUMMARY"
