@@ -22,5 +22,15 @@
       "binding": "CQI_ECHO",
       "service": "chuck-conversation-engine"
     }
+  ],
+  "ratelimits": [
+    {
+      "name": "CQI_PUBLIC_RATE_LIMITER",
+      "namespace_id": "2026101507",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    }
   ]
 }

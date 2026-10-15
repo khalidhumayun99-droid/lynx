@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowUp,
@@ -13,6 +13,8 @@ import {
 import { ThemeToggle } from '@/components/theme-toggle'
 import { LynxLogo } from '@/components/lynx-logo'
 import { cqiBrowserEnabled, previewClientQuestion, submitClientQuestion, type CqiResult } from '@/integrations/cqi/chat'
+import { publicPilotStatus, askPublicClientQuestion, type PublicPilotStatus } from '@/integrations/cqi/public-chat'
+import { startEphemeralChat } from '@/integrations/cqi/ephemeral-chat'
 
 type ChatMessage = {
   id: number
@@ -25,6 +27,11 @@ const QUICK_PROMPTS = [
   'Prioritize accounts for outreach',
   'Draft a strong first-touch message',
 ]
+const DPI_PUBLIC_PROMPTS = [
+  'Does DPI provide CNC milling?',
+  'What industries does DPI serve?',
+  'Does DPI offer CNC turning?',
+]
 
 export function SdrChat({
   onBack,
@@ -36,10 +43,62 @@ export function SdrChat({
   const [clientId, setClientId] = useState('')
   const [reviewPreview, setReviewPreview] = useState<CqiResult | null>(null)
   const [busy, setBusy] = useState(false)
+  const [publicPilot, setPublicPilot] = useState<PublicPilotStatus>({ enabled:false, clients:[] })
+  const [sessionNotice, setSessionNotice] = useState('')
   const epoch = useRef(0)
   const sequence = useRef(0)
+  const tabSession = useRef<ReturnType<typeof startEphemeralChat> | null>(null)
+  const navigatedAway = useRef(false)
 
-  const liveClientChatEnabled = cqiBrowserEnabled()
+  useEffect(() => {
+    let active = true
+    void publicPilotStatus().then(status => {
+      if (!active) return
+      setPublicPilot(status)
+      if (status.enabled && status.clients.length > 0) {
+        setClientId(current => current || status.clients[0])
+      }
+    })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    // Exactly one local React-memory conversation per browser tab. Refresh
+    // its contents every 15 minutes even when an SDR leaves the tab open.
+    const controller = startEphemeralChat(() => clearExpiredChat())
+    tabSession.current = controller
+    const whenVisible = () => {
+      if (document.visibilityState === 'visible') controller.ensureFresh()
+    }
+    const whenRestored = () => {
+      if (navigatedAway.current) {
+        navigatedAway.current = false
+        clearExpiredChat()
+        controller.renew()
+      } else {
+        controller.ensureFresh()
+      }
+    }
+    const whenPageHidden = () => {
+      navigatedAway.current = true
+      clearExpiredChat()
+    }
+    document.addEventListener('visibilitychange', whenVisible)
+    window.addEventListener('pageshow', whenRestored)
+    window.addEventListener('pagehide', whenPageHidden)
+    return () => {
+      controller.destroy()
+      tabSession.current = null
+      epoch.current += 1 // in-flight results must never resurrect a closed session
+      document.removeEventListener('visibilitychange', whenVisible)
+      window.removeEventListener('pageshow', whenRestored)
+      window.removeEventListener('pagehide', whenPageHidden)
+    }
+  }, [])
+
+  // Retain the old Access-based flow only as an OFF-by-default future feature.
+  // A public-reading pilot NEVER enables old review-submit capabilities.
+  const liveClientChatEnabled = cqiBrowserEnabled() && !publicPilot.enabled
   const canSend = input.trim().length > 0 && input.length <= 600 && !busy && !reviewPreview
 
   function appendAssistant(content: string) {
@@ -56,6 +115,7 @@ export function SdrChat({
   }, [messages])
 
   async function sendMessage(value = input) {
+    if (tabSession.current && !tabSession.current.ensureFresh()) return
     const trimmed = value.trim()
     if (!trimmed || busy || reviewPreview) return
 
@@ -68,6 +128,10 @@ export function SdrChat({
       appendAssistant('Questions must be 600 characters or fewer.')
       return
     }
+    if (publicPilot.enabled && !publicPilot.clients.includes(selectedClient)) {
+      appendAssistant('Only clients approved for public-answer testing are available.')
+      return
+    }
 
     const id = ++sequence.current
     const requestEpoch = epoch.current
@@ -75,8 +139,31 @@ export function SdrChat({
     setInput('')
     setBusy(true)
 
-    // The public SDR selector is NOT authentication. Until genuine user
-    // permissions exist, questions remain local and never reach ECHO/VAULT.
+    // No login. The anonymous public pilot may only read PUBLIC-approved
+    // answers; no question can enter a review queue from this branch.
+    if (publicPilot.enabled) {
+      try {
+        const result = await askPublicClientQuestion({
+          clientId:selectedClient,question:trimmed,
+        })
+        if (epoch.current !== requestEpoch) return
+        if (result.status === 'ANSWERED') {
+          appendAssistant(result.text + ' (ATL-approved PUBLIC answer, version ' +
+            result.version + ')')
+        } else {
+          appendAssistant(result.message)
+        }
+      } catch {
+        if (epoch.current === requestEpoch)
+          appendAssistant('Public client knowledge is temporarily unavailable.')
+      } finally {
+        if (epoch.current === requestEpoch) setBusy(false)
+      }
+      return
+    }
+
+    // Existing local-only fallback is retained. Workspace selection alone
+    // cannot authorize INTERNAL answers or publish review tickets.
     if (!liveClientChatEnabled) {
       setReviewPreview({
         status: 'PREVIEW_REQUIRED',
@@ -112,7 +199,8 @@ export function SdrChat({
 
   async function sendForReview() {
     const draft = reviewPreview
-    if (!draft || !liveClientChatEnabled || !draft.confirmationToken || busy) return
+    if (!draft || publicPilot.enabled || !liveClientChatEnabled ||
+        !draft.confirmationToken || busy) return
     const requestEpoch = epoch.current
     setBusy(true)
     try {
@@ -156,13 +244,24 @@ export function SdrChat({
     appendAssistant('Draft canceled. No question was submitted for review.')
   }
 
-  function startNewChat() {
+  function clearExpiredChat() {
     epoch.current += 1
     setMessages([])
     setInput('')
-    setClientId('')
     setReviewPreview(null)
     setBusy(false)
+    setSessionNotice('The previous chat was cleared automatically after 15 minutes.')
+  }
+
+  function startNewChat() {
+    tabSession.current?.renew()
+    epoch.current += 1
+    setMessages([])
+    setInput('')
+    setClientId(publicPilot.enabled ? (publicPilot.clients[0] ?? '') : '')
+    setReviewPreview(null)
+    setBusy(false)
+    setSessionNotice('')
   }
 
   return (
@@ -249,7 +348,8 @@ export function SdrChat({
           <div className="flex items-center gap-2">
             <span className="hidden items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-[10px] text-muted-foreground sm:inline-flex">
               <span className="size-1.5 rounded-full bg-status-new" aria-hidden="true" />
-              {liveClientChatEnabled ? 'Client review enabled' : 'Local drafts only'}
+              {publicPilot.enabled ? 'PUBLIC answers only · 15-min reset' :
+                liveClientChatEnabled ? 'Client review enabled' : 'Local drafts only'}
             </span>
             <ThemeToggle />
           </div>
@@ -273,8 +373,13 @@ export function SdrChat({
                   Research accounts, identify the right buyers, prepare outreach, and move prospects toward real conversations.
                 </p>
 
+                {sessionNotice && (
+                  <p role="status" className="mt-3 text-xs text-muted-foreground">
+                    {sessionNotice}
+                  </p>
+                )}
                 <div className="mt-8 grid w-full gap-2 sm:grid-cols-3">
-                  {QUICK_PROMPTS.map((prompt) => (
+                  {(publicPilot.enabled ? DPI_PUBLIC_PROMPTS : QUICK_PROMPTS).map((prompt) => (
                     <button
                       key={prompt}
                       type="button"
@@ -349,8 +454,9 @@ export function SdrChat({
                         <button
                           type="button"
                           onClick={() => { void sendForReview() }}
-                          disabled={!liveClientChatEnabled || !reviewPreview.confirmationToken || busy}
-                          title={!liveClientChatEnabled ? 'Requires a verified SDR login and client access' : undefined}
+                          disabled={publicPilot.enabled || !liveClientChatEnabled || !reviewPreview.confirmationToken || busy}
+                          title={publicPilot.enabled ? 'Public pilot is read-only; tickets are disabled' :
+                            !liveClientChatEnabled ? 'Review submission is not enabled for this workspace' : undefined}
                           className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           {busy ? 'Submitting…' : 'Send for Review'}
@@ -434,7 +540,9 @@ export function SdrChat({
               </div>
 
               <p className="mt-2 text-center text-[10px] text-muted-foreground">
-                No login or saved history. Until client access is verified, all review drafts remain in this browser only.
+                No login or saved history. Each tab keeps chat in memory only; it clears when closed or after 15 minutes.
+                {publicPilot.enabled ? ' Only approved PUBLIC company answers are available; tickets are disabled.' :
+                  ' Review drafts remain local to this browser.'}
               </p>
             </div>
           </div>

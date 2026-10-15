@@ -1,5 +1,6 @@
 import { checkCqiConnection } from './integrations/cqi/diagnostics.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
+import { handlePublicCqiRequest } from './integrations/cqi/public-read.ts'
 
 interface Env extends CqiSdrBridgeEnv {
   ASSETS: Fetcher
@@ -25,6 +26,13 @@ export default {
     // Operator-only, read-only ECHO readiness check. All other CQI routes remain disabled.
     if (pathname === '/api/cqi/diagnostics/ready') {
       return checkCqiConnection(request, env)
+    }
+
+    // No-login, read-only, PUBLIC-approved knowledge only. Strictly
+    // separate from Access-gated /preview and /submit, which remain OFF.
+    if (pathname === '/api/cqi/public/status' ||
+        pathname === '/api/cqi/public/answer') {
+      return handlePublicCqiRequest(request, env)
     }
 
     // CQI-07: exact API routes only; pilot OFF and Access JWT verification
