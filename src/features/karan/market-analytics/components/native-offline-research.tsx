@@ -90,17 +90,55 @@ export function NativeOfflineResearch({onReport}:Props){
    success('Unverified activity removed.')
   }catch(e){fail(e)}
  }
- function download(){
-  if(!review)return
+ function downloadFile(filename:string,contents:string){
+  const blob=new Blob([contents],{type:'application/json'})
+  const url=URL.createObjectURL(blob)
+  const anchor=document.createElement('a')
+  anchor.href=url;anchor.download=filename
+  // A temporary DOM link is more interoperable than clicking a detached anchor.
+  document.body.appendChild(anchor)
+  anchor.click();anchor.remove()
+  window.setTimeout(()=>URL.revokeObjectURL(url),1500)
+ }
+ function download(kind:'evidence'|'review'){
   try{
-   const data=downloadLocalReview(review)
-   const blob=new Blob([data],{type:'application/json'})
-   const url=URL.createObjectURL(blob)
-   const anchor=document.createElement('a')
-   anchor.href=url;anchor.download='market.operator-human-review.json'
-   anchor.click();URL.revokeObjectURL(url)
-   success('An explicit local JSON copy was prepared. No data was uploaded.')
+   if(kind==='evidence'&&draft)
+    downloadFile('market.operator-evidence-quality.json',exportLocalEvidence(draft))
+   else if(kind==='review'&&review)
+    downloadFile('market.operator-human-review.json',downloadLocalReview(review))
+   else return
+   success('Original offline research JSON prepared for local download. No upload occurred.')
   }catch(e){fail(e)}
+ }
+ function discard(){
+  if(!draft||!window.confirm('Discard this browser-only research and any unsaved activity?'))return
+  setDraft(null);setReview(null);setReviewForm(null)
+  onReport(null);success('Local case cleared. Start a new case or import a saved 10K/10M file.')
+ }
+ async function importFile(event:ChangeEvent<HTMLInputElement>){
+  const picker=event.currentTarget,selected=picker.files?.[0]
+  if(!selected)return
+  if(draft&&!window.confirm('Replace the browser-only case with this saved 10K/10M file?')){
+   picker.value='';return
+  }
+  setImporting(true)
+  try{
+   if(selected.size===0||selected.size>256*1024)
+    throw new TypeError('Original CHUCK input must be nonempty and at most 256 KiB; 10K limit is 64 KiB.')
+   const found=restoreLocalResearch(selected.name,await selected.text())
+   const source=found.draft.brief
+   setCaseForm({
+    origin:source.origin,asOfDate:source.asOf.slice(0,10),
+    market:source.research.market,region:source.research.region,
+    question:source.research.question,lookbackDays:source.research.lookbackDays,
+    signalTypes:[...source.research.signalTypes],
+   })
+   setDraft(found.draft);setReview(found.review);setReviewForm(null)
+   setNote(blankNote(source.research.signalTypes[0]??'demand'))
+   onReport(found.workspace)
+   success('Original 10K/10M research resumed locally; all evidence and citations remain unverified.')
+  }catch(e){fail(e)}
+  finally{setImporting(false);picker.value=''}
  }
  function setCitation(index:number,key:keyof EntryCitation,value:string){
   setReviewForm(p=>p?({...p,citations:p.citations.map((c,i)=>i===index?{...c,[key]:value}:c)}):p)
