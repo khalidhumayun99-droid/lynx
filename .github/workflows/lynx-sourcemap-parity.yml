@@ -72,7 +72,7 @@ jobs:
             ['domain routing table',liveWorker.slice(liveWorker.indexOf('const DOMAIN_ENGINE_ROUTES'),liveWorker.indexOf('export default'))],
             ['Domain Engine forwarding',liveDomainBlock],
             ['CQI diagnostic guard',liveDiagnosticBlock],
-            ['unrecognized API refusal and asset fallback',liveWorker.slice(liveWorker.indexOf('    // Do not forward other APIs.'))]
+            ['unrecognized API refusal and asset fallback',liveWorker.slice(liveWorker.indexOf('    // Do not forward other APIs.')).trimEnd()]
           ]
           for(const [name,fragment] of inheritedSections) {
             if(!fragment||fragment.length<50||!ghWorker.includes(fragment))
