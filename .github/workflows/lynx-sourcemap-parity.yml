@@ -66,22 +66,17 @@ jobs:
           const ghDiag=fs.readFileSync('src/integrations/cqi/diagnostics.ts','utf8')
           const ghWorker=fs.readFileSync('src/worker.ts','utf8')
           if(diag!==ghDiag)throw Error('Live diagnostics behavior differs from PR16 source')
+          const liveDomainBlock=liveWorker.match(/if \(DOMAIN_ENGINE_ROUTES\.has\(pathname\)\) \{\s+return env\.DOMAIN_ENGINE\.fetch\(request\)\s+\}/)?.[0]
+          const liveDiagnosticBlock=liveWorker.match(/if \(pathname === '\/api\/cqi\/diagnostics\/ready'\) \{\s+return checkCqiConnection\(request, env\)\s+\}/)?.[0]
           const inheritedSections=[
-            [
-              'domain routing table',
-              liveWorker.slice(liveWorker.indexOf('const DOMAIN_ENGINE_ROUTES'),liveWorker.indexOf('export default'))
-            ],
-            [
-              'existing Domain Engine forwarding and diagnostic guards',
-              liveWorker.slice(liveWorker.indexOf('    if (DOMAIN_ENGINE_ROUTES.has(pathname))'),liveWorker.indexOf('    // Do not forward other APIs.'))
-            ],
-            [
-              'unrecognized API refusal and asset fallback',
-              liveWorker.slice(liveWorker.indexOf('    // Do not forward other APIs.'))
-            ]
+            ['domain routing table',liveWorker.slice(liveWorker.indexOf('const DOMAIN_ENGINE_ROUTES'),liveWorker.indexOf('export default'))],
+            ['Domain Engine forwarding',liveDomainBlock],
+            ['CQI diagnostic guard',liveDiagnosticBlock],
+            ['unrecognized API refusal and asset fallback',liveWorker.slice(liveWorker.indexOf('    // Do not forward other APIs.'))]
           ]
           for(const [name,fragment] of inheritedSections) {
-            if(fragment.length<50||!ghWorker.includes(fragment))throw Error('Existing production behavior differs: '+name)
+            if(!fragment||fragment.length<50||!ghWorker.includes(fragment))
+              throw Error('Existing production behavior differs: '+name)
             console.log('MATCH:',name)
           }
           const config=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'))
