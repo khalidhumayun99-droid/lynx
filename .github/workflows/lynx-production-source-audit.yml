@@ -70,10 +70,10 @@ jobs:
           const undeclared=bindings.filter(x=>protectedTypes.has(x.type)&&!declared.has(x.name))
           const local=fs.readFileSync('src/worker.ts','utf8')
           const flags=[
-            ['verification-queue',/verification-queue/i],
-            ['r2-specific-code',/\\bR2\\b|r2bucket|r2_bucket|verification.?storage/i],
-            ['domain-intel',/domain-intel/i],
-            ['CQI routes',/api\\/cqi/i]
+            ['verification-queue',new RegExp('verification-queue','i')],
+            ['r2-specific-code',new RegExp('r2|bucket|verification.?storage','i')],
+            ['domain-intel',new RegExp('domain-intel','i')],
+            ['CQI routes',new RegExp('api/cqi','i')]
           ].map(([label,regex])=>({label,live:regex.test(live),github_source:regex.test(local)}))
           const actualSubdomain=typeof subdomain?.subdomain==='string'?subdomain.subdomain:'UNKNOWN'
           const report=[
@@ -89,7 +89,7 @@ jobs:
             '- This metadata audit cannot prove entire source parity; owner source reconciliation is still required.'
           ]
           for(const line of report) console.log(line)
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY||'/dev/null', report.join('\\n')+'\\n')
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY||'/dev/null', report.join(String.fromCharCode(10))+String.fromCharCode(10))
           if(actualSubdomain!=='injindiaops') {
             console.error('BLOCKED: Requested production URL is not in this Cloudflare account subdomain.')
             process.exitCode=1
