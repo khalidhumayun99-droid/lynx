@@ -18,7 +18,7 @@ const screenshot = async (page, name) => {
   await page.screenshot({ path: new URL(name, SHOTS).pathname, fullPage: true, animations: 'disabled' })
   observations.push(name)
 }
-function isolate(page) {
+async function isolate(page) {
   const violations = []
   page.on('pageerror', error => violations.push('Browser exception: ' + error.message))
   page.on('request', request => {
@@ -28,7 +28,7 @@ function isolate(page) {
       violations.push('External request attempted: ' + url)
     }
   })
-  page.route('**/*', route => {
+  await page.route('**/*', route => {
     const url = route.request().url()
     return url.startsWith(BASE + '/') && !url.startsWith(BASE + '/api/')
       ? route.continue() : route.abort('blockedbyclient')
@@ -70,7 +70,7 @@ try {
   })
   const page = await desktop.newPage()
   page.setDefaultTimeout(timeLimit)
-  const desktopViolations = isolate(page)
+  const desktopViolations = await isolate(page)
 
   await getStarted(page)
   await page.getByRole('button', { name: 'Fictional sample' }).click()
@@ -167,7 +167,7 @@ try {
   })
   const mobilePage = await mobile.newPage()
   mobilePage.setDefaultTimeout(timeLimit)
-  const mobileViolations = isolate(mobilePage)
+  const mobileViolations = await isolate(mobilePage)
   await getStarted(mobilePage)
   await mobilePage.getByRole('button', { name: 'Fictional sample' }).click()
   await screenshot(mobilePage, 'mobile-fictional-overview.png')
@@ -187,7 +187,7 @@ try {
   const sdrContext = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   const sdr = await sdrContext.newPage()
   sdr.setDefaultTimeout(timeLimit)
-  const sdrViolations = isolate(sdr)
+  const sdrViolations = await isolate(sdr)
   await getStarted(sdr, 'sdr')
   await screenshot(sdr, 'sdr-local-drafts-unchanged.png')
   assert.deepEqual(sdrViolations, [], 'SDR smoke must stay local / default-off')
