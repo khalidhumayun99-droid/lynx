@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent } from 'react'
 import {
   Activity, BarChart3, ClipboardList, FileInput, FileSearch, Layers3,
-  LockKeyhole, RotateCcw, ShieldAlert,
+  LockKeyhole, RotateCcw, ShieldAlert, PencilLine,
 } from 'lucide-react'
 import {
   MAX_LOCAL_REPORT_BYTES,
@@ -9,13 +9,14 @@ import {
   type OfflineWorkspace,
 } from './lib/offline-workspace'
 import { fictionalWorkspace } from './lib/fictional-preview'
+import { NativeOfflineResearch } from './components/native-offline-research'
 import {
   ActivityPanel, EvidencePanel, NoResearchPanel,
   OverviewPanel, QueuePanel, ReadinessPanel,
 } from './components/panels'
 
-type View='overview'|'evidence'|'queue'|'activity'|'readiness'
-type LocalSource='fictional'|'local_file'|null
+type View='overview'|'evidence'|'queue'|'activity'|'readiness'|'build'
+type LocalSource='fictional'|'local_file'|'local_entry'|null
 
 const VIEWS=[
   {id:'overview',label:'Overview',icon:BarChart3},
@@ -23,6 +24,7 @@ const VIEWS=[
   {id:'queue',label:'Research queue',icon:ClipboardList},
   {id:'activity',label:'Human activity',icon:Activity},
   {id:'readiness',label:'Blockers',icon:ShieldAlert},
+  {id:'build',label:'Build research',icon:PencilLine},
 ] as const
 
 function Metric({label,value,detail}:{
@@ -88,7 +90,8 @@ export function MarketAnalyticsWorkspace() {
   }
   const stats=report?.summary
   const modeLabel=source==='fictional'?'Fictional UI sample':
-    source==='local_file'?'Local operator report · unverified':'No research report loaded'
+    source==='local_file'?'Local operator report · unverified':
+    source==='local_entry'?'Local authored research · unverified':'No research report loaded'
 
   return (
     <div className="space-y-4">
@@ -198,13 +201,23 @@ export function MarketAnalyticsWorkspace() {
 
       <div id="market-analytics-panel" role="tabpanel" aria-label={VIEWS.find(x=>x.id===view)?.label}
         className="min-w-0">
-        {view==='readiness'?<ReadinessPanel report={report}/>:
+        {view==='build'?null:
+          view==='readiness'?<ReadinessPanel report={report}/>:
           !report?<NoResearchPanel onDemo={viewFictional} onImport={openPicker}/>:
           view==='overview'?<OverviewPanel report={report}/>:
           view==='evidence'?<EvidencePanel report={report}/>:
           view==='queue'?<QueuePanel key={source==='local_file'?filename??'import':'fictional'} report={report}/>:
           <ActivityPanel report={report}/>
         }
+      </div>
+
+      <div hidden={view!=='build'}>
+        <NativeOfflineResearch onReport={next=>{
+          setReport(next)
+          setSource('local_entry')
+          setFilename(null)
+          setError(null)
+        }}/>
       </div>
 
       <p className="pb-2 text-[11px] leading-5 text-muted-foreground">
