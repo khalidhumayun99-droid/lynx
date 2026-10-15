@@ -1,0 +1,68 @@
+name: LYNX Post-Release Asset Audit (read-only)
+on:
+  push:
+    branches:
+      - karan/lynx-approved-prod-release-20261015
+    paths:
+      - ".github/workflows/lynx-live-asset-audit.yml"
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6a912bc3e26f78b56a89d06d5c38cb6b8ecefa8a
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: |
+          npm ci
+          npm run build
+      - name: Compare live HTML, script and freshly built local assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          import crypto from 'node:crypto'
+          const root='https://lynx.injindiaops.workers.dev'
+          const stamp=Date.now()
+          const markers=['SDRChat','MarketIntelligence','Build research','SDR Assistant']
+          const hash=s=>crypto.createHash('sha256').update(s).digest('hex').slice(0,20)
+          const scripts=html=>[...html.matchAll(/<script[^>]+src="([^"]+\.js)"/g)].map(m=>m[1])
+          const localHtml=fs.readFileSync('dist/index.html','utf8')
+          const localScriptPaths=scripts(localHtml)
+          const localScripts=localScriptPaths.map(x=>fs.readFileSync('dist'+x,'utf8'))
+          console.log('Local HTML:',JSON.stringify({bytes:localHtml.length,hash:hash(localHtml),scripts:localScriptPaths}))
+          console.log('Local script markers:',JSON.stringify(markers.map(x=>({marker:x,found:localScripts.some(s=>s.includes(x))}))))
+          for(const route of ['/SDRChat','/MarketIntelligence','/market-analytics','/']){
+            const res=await fetch(root+route+'?__release_check='+stamp,{
+              headers:{'Cache-Control':'no-cache','Pragma':'no-cache'},redirect:'error'
+            })
+            const html=await res.text()
+            const urls=scripts(html)
+            console.log('LIVE ROUTE:',JSON.stringify({
+              route,status:res.status,contentType:res.headers.get('content-type'),
+              cache:res.headers.get('cf-cache-status'),bytes:html.length,
+              htmlSha:hash(html),matchesBuild:html===localHtml,
+              scripts:urls
+            }))
+            for(const url of urls){
+              const urlAbs=new URL(url,root)
+              const jsRes=await fetch(urlAbs,{
+                headers:{'Cache-Control':'no-cache'},redirect:'error'
+              })
+              const js=await jsRes.text()
+              console.log('LIVE JS:',JSON.stringify({
+                route,url:urlAbs.pathname,status:jsRes.status,
+                contentType:jsRes.headers.get('content-type'),
+                length:js.length,hash:hash(js),
+                bodyLooksHtml:/<!doctype html/i.test(js.slice(0,200)),
+                markers:markers.map(x=>({marker:x,found:js.includes(x)}))
+              }))
+            }
+          }
+          NODE
