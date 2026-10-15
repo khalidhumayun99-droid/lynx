@@ -13,6 +13,10 @@ function env(bridge,extra={}){
     DOMAIN_ENGINE:{fetch:async()=>Response.json({service:'Domain Engine unchanged'})},
     CQI_PUBLIC_READ_ENABLED:'true',
     CQI_PUBLIC_CLIENTS_JSON:'["DPI"]',
+    CQI_PUBLIC_RATE_LIMITER:{limit:async ({key})=>{
+      assert.equal(key,'cqi-public-answers:DPI')
+      return {success:true}
+    }},
     CQI_INGRESS_TOKEN:TOKEN,
     CQI_ECHO:{fetch:bridge},
     ...extra,
@@ -73,6 +77,7 @@ test('public read accepts only explicitly configured tenant list and separate va
     {CQI_PUBLIC_CLIENTS_JSON:'["DPI","OTHER"}'},
     {CQI_PUBLIC_CLIENTS_JSON:'[]'},
     {CQI_INGRESS_TOKEN:'weak'},
+    {CQI_PUBLIC_RATE_LIMITER:undefined},
     {CQI_ECHO:undefined}
   ]){
     const config=env(bridge,overrides)
@@ -192,6 +197,30 @@ test('public endpoint refuses cross-site origin and unsafe methods',async()=>{
     'Content-Type':'text/plain'
   }}),e)
   assert.equal(noBody.status,415)
+  assert.equal(calls,0)
+})
+
+test('public quota limits before ECHO call and failures fail closed',async()=>{
+  let calls=0,rateCalls=0
+  const bridge=async()=>{calls++;throw Error('ECHO must not be reached')}
+  const exceeded=env(bridge,{CQI_PUBLIC_RATE_LIMITER:{limit:async ({key})=>{
+    rateCalls++
+    assert.equal(key,'cqi-public-answers:DPI')
+    return {success:false}
+  }}})
+  const denial=await worker.fetch(req(),exceeded)
+  assert.equal(denial.status,429)
+  assert.deepEqual(await denial.json(),{
+    status:'RATE_LIMITED',
+    message:'The public question limit was reached. Please try again shortly.'
+  })
+  assert.equal(rateCalls,1)
+  assert.equal(calls,0)
+  const broken=env(bridge,{CQI_PUBLIC_RATE_LIMITER:{
+    limit:async()=>{throw Error('Rate limit unavailable')}
+  }})
+  const unavailable=await worker.fetch(req(),broken)
+  assert.equal(unavailable.status,503)
   assert.equal(calls,0)
 })
 
