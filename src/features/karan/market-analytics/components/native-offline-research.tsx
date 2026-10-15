@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useState, type ReactNode} from 'react'
 import {
   addNote, deleteReview, downloadLocalReview, ENTRY_SIGNALS, newCase,
   removeNote, startReview, updateReview, viewDraft, viewReview,
@@ -24,7 +24,7 @@ const blankReview=(id:string):EntryReview=>({
  nextAction:'',citations:[],
 })
 type Props={onReport:(result:OfflineWorkspace)=>void}
-function Label({title,children}:{title:string;children:React.ReactNode}){
+function Label({title,children}:{title:string;children:ReactNode}){
  return <label className="block space-y-1.5 text-[11px] font-medium">{title}{children}</label>
 }
 export function NativeOfflineResearch({onReport}:Props){
