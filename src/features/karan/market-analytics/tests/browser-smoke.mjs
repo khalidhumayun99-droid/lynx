@@ -12,6 +12,7 @@ const timeLimit = 20_000
 await mkdir(SHOTS, { recursive: true })
 
 const browser = await chromium.launch({ headless: true })
+let activePage = null
 const observations = []
 const issues = []
 const screenshot = async (page, name) => {
@@ -69,6 +70,7 @@ try {
     deviceScaleFactor: 1, acceptDownloads: true, reducedMotion: 'reduce',
   })
   const page = await desktop.newPage()
+  activePage = page
   page.setDefaultTimeout(timeLimit)
   const desktopViolations = await isolate(page)
 
@@ -114,8 +116,13 @@ try {
   await page.getByRole('button', { name: 'Save unverified activity' }).click()
   await page.getByText('Unverified human activity saved', { exact: false }).waitFor()
   const selected = await page.getByLabel('Research task').inputValue()
+  assert.ok(selected.length > 10, 'A concrete, displayed task must remain selected after save')
   await page.getByLabel('Research task').selectOption('')
+  // Wait for React's controlled select to finish clearing the editor before
+  // selecting the original task; otherwise a rapid test can select a stale DOM option.
+  await page.getByLabel('notes', { exact: true }).waitFor({ state: 'hidden' })
   await page.getByLabel('Research task').selectOption(selected)
+  await page.getByLabel('notes', { exact: true }).waitFor({ state: 'visible' })
   assert.match(await page.getByLabel('notes', { exact: true }).inputValue(), /fictional operator deferred/i)
   await reviewNonProduction(page, 'Desktop editor')
   await screenshot(page, 'desktop-research-editor.png')
@@ -166,6 +173,7 @@ try {
     isMobile: true, hasTouch: true, acceptDownloads: true, reducedMotion: 'reduce',
   })
   const mobilePage = await mobile.newPage()
+  activePage = mobilePage
   mobilePage.setDefaultTimeout(timeLimit)
   const mobileViolations = await isolate(mobilePage)
   await getStarted(mobilePage)
@@ -186,6 +194,7 @@ try {
   // Existing shared SDR interface is smoke-checked WITHOUT network submission.
   const sdrContext = await browser.newContext({ viewport: { width: 1280, height: 800 } })
   const sdr = await sdrContext.newPage()
+  activePage = sdr
   sdr.setDefaultTimeout(timeLimit)
   const sdrViolations = await isolate(sdr)
   await getStarted(sdr, 'sdr')
@@ -212,6 +221,14 @@ try {
 } catch (error) {
   console.error('BUILD_10V BROWSER REVIEW FAILED',error)
   issues.push(String(error))
+  if (activePage && !activePage.isClosed()) {
+    try {
+      console.error('VISIBLE RESEARCH TEST TEXT:', (await activePage.locator('body').innerText()).slice(0,5000))
+      await screenshot(activePage, 'failed-local-browser-state.png')
+    } catch (captureError) {
+      console.error('Could not capture local browser failure state:', captureError)
+    }
+  }
   process.exitCode=1
 } finally {
   await browser.close()
