@@ -1,0 +1,44 @@
+name: LYNX Live API Gate Verification
+on:
+  push:
+    branches:
+      - karan/lynx-approved-prod-release-20261015
+    paths:
+      - ".github/workflows/lynx-live-api-verify.yml"
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify production API safety and preserved Domain Engine forwarding
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          const base='https://lynx.injindiaops.workers.dev'
+          const checks=[
+            ['/api/health','GET'],
+            ['/api/cqi/public/status','GET'],
+            ['/api/cqi/diagnostics/ready','GET'],
+            ['/api/not-an-api','GET'],
+            ['/api/cqi/preview','POST']
+          ]
+          const results=[]
+          for(const [route,method] of checks){
+            const response=await fetch(base+route,{method,redirect:'error',
+              headers:method==='POST'?{'content-type':'application/json'}:undefined,
+              body:method==='POST'?JSON.stringify({client_id:'DPI',question:'Synthetic unauthenticated test'}):undefined})
+            const body=(await response.text()).slice(0,180)
+            results.push({route,method,status:response.status,
+              type:response.headers.get('content-type')||'',json:body.startsWith('{')})
+          }
+          console.log(JSON.stringify(results,null,2))
+          const byRoute=route=>results.find(x=>x.route===route)
+          assert.ok(byRoute('/api/health').status<500,'Domain Engine unavailable')
+          for(const route of ['/api/cqi/public/status','/api/cqi/diagnostics/ready','/api/not-an-api','/api/cqi/preview']){
+            assert.equal(byRoute(route).status,404,route+' should remain inaccessible without authorization')
+          }
+          console.log('PASS: Production API gates and Domain Engine forwarding preserved.')
+          NODE
