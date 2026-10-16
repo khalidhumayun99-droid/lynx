@@ -429,7 +429,7 @@ Development is isolated from production.
 - Production deployment: NOT performed
 - D1 schema changes: NONE
 - D1 writes for this V2 work: NONE
-- Validation: GitHub Actions running before either PR is considered for merge
+- Validation: PASSED — Domain Engine regression/typecheck/Wrangler dry-run, LYNX shared-shell build/regressions/Wrangler dry-run, and SDR regression validation all succeeded
 
 Locked V2 behavior:
 
