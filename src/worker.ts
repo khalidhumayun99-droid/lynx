@@ -12,6 +12,8 @@ interface Env extends CqiSdrBridgeEnv {
 const DOMAIN_ENGINE_ROUTES = new Set([
   '/api/domain-intel',
   '/api/domain-intel/batch',
+  '/api/domain-intel/fields',
+  '/api/domain-intel/export',
   '/api/verification-queue',
   '/api/health',
 ])
