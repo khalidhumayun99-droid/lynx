@@ -1,6 +1,5 @@
-import { Fragment, useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useState, useTransition } from 'react'
 import {
-  ArrowUpRight,
   Check,
   ChevronDown,
   ChevronUp,
@@ -8,44 +7,161 @@ import {
   Eraser,
   Loader2,
   Play,
+  Search,
+  ShieldAlert,
+  SlidersHorizontal,
   Users,
   Wand2,
 } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import {
+  exportCoeMasterContacts,
+  getCoeMasterFields,
   getDomainIntelBatch,
   type BuyerContact,
+  type CoeMasterField,
   type DomainIntelResult,
 } from '@/lib/api'
 import { parseDomains } from '@/lib/domains'
-import { cn } from '@/lib/utils'
 
 const MAX_LIVE_DOMAINS = 100
+
+const DEFAULT_EXPORT_FIELDS = [
+  'company_name',
+  'company_domain_name',
+  'first_name',
+  'last_name',
+  'email_id',
+  'job_title',
+]
+
+const FIELD_GROUPS = [
+  {
+    name: 'Contact',
+    fields: [
+      'first_name',
+      'last_name',
+      'email_id',
+      'job_title',
+      'contact_e164',
+      'contact_phone',
+      'extension',
+      'linkedin_url',
+    ],
+  },
+  {
+    name: 'Company',
+    fields: [
+      'company_name',
+      'industry',
+      'company_e164',
+      'company_phone',
+      'company_domain_name',
+      'state',
+      'country',
+      'time_zone',
+    ],
+  },
+  {
+    name: 'COE Data',
+    fields: [
+      'date',
+      'client',
+      'tags',
+      'product',
+      'qbo',
+      'email_delivery',
+      'call_outcome',
+      'appearances',
+    ],
+  },
+] as const
 
 export function DomainEngineLivePage() {
   const [text, setText] = useState('')
   const [results, setResults] = useState<DomainIntelResult[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [fields, setFields] = useState<CoeMasterField[]>([])
+  const [selectedFields, setSelectedFields] = useState<string[]>([])
+  const [fieldPickerOpen, setFieldPickerOpen] = useState(false)
+  const [fieldSearch, setFieldSearch] = useState('')
+  const [exporting, setExporting] = useState(false)
   const [pending, startTransition] = useTransition()
 
   const parsed = useMemo(() => parseDomains(text), [text])
 
+  useEffect(() => {
+    let active = true
+
+    getCoeMasterFields().then((response) => {
+      if (!active) return
+
+      if (!response.ok) {
+        setError(response.error)
+        return
+      }
+
+      setFields(response.data)
+      const available = new Set(response.data.map((field) => field.name))
+      setSelectedFields((current) => {
+        const stillAvailable = current.filter((field) => available.has(field))
+        if (stillAvailable.length > 0) return stillAvailable
+        return DEFAULT_EXPORT_FIELDS.filter((field) => available.has(field))
+      })
+    })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
   const summary = useMemo(() => {
     const verified = results.filter((item) => item.verified).length
+    const dnp = results.filter((item) => item.dnp).length
     const contacts = results.reduce((sum, item) => sum + item.contactCount, 0)
-    const matched = results.reduce((sum, item) => sum + item.matchedContactCount, 0)
 
     return {
       verified,
-      noIntel: results.length - verified,
+      dnp,
       contacts,
-      matched,
+      selected: selectedIds.size,
     }
-  }, [results])
+  }, [results, selectedIds])
+
+  const fieldGroups = useMemo(() => {
+    const search = fieldSearch.trim().toLowerCase()
+    const byName = new Map(fields.map((field) => [field.name, field]))
+    const known = new Set<string>(FIELD_GROUPS.flatMap((group) => [...group.fields]))
+
+    const groups: { name: string; fields: CoeMasterField[] }[] = FIELD_GROUPS.map((group) => ({
+      name: group.name,
+      fields: group.fields
+        .map((name) => byName.get(name))
+        .filter((field): field is CoeMasterField => Boolean(field)),
+    }))
+
+    const other = fields.filter((field) => !known.has(field.name))
+    if (other.length > 0) groups.push({ name: 'Other Fields', fields: other })
+
+    if (!search) return groups
+
+    return groups
+      .map((group) => ({
+        ...group,
+        fields: group.fields.filter((field) =>
+          formatFieldLabel(field.name).toLowerCase().includes(search) ||
+          field.name.toLowerCase().includes(search),
+        ),
+      }))
+      .filter((group) => group.fields.length > 0)
+  }, [fields, fieldSearch])
 
   const runLiveLookup = () => {
     setError(null)
+    setNotice(null)
 
     if (parsed.valid === 0) {
       setError('Paste at least one valid domain.')
@@ -53,7 +169,7 @@ export function DomainEngineLivePage() {
     }
 
     if (parsed.valid > MAX_LIVE_DOMAINS) {
-      setError(`Live runs are limited to ${MAX_LIVE_DOMAINS} domains for this first release.`)
+      setError('Live runs are limited to ' + MAX_LIVE_DOMAINS + ' domains.')
       return
     }
 
@@ -67,50 +183,94 @@ export function DomainEngineLivePage() {
 
       setResults(response.data.results)
       setExpanded(response.data.results[0]?.website ?? null)
+      setSelectedIds(new Set())
     })
   }
 
-  const exportContacts = () => {
-    const header = [
-      'domain',
-      'verified',
-      'commodity',
-      'name',
-      'job_title',
-      'email',
-      'persona_priority',
-      'persona_order',
-      'persona_keyword',
-      'persona_matched',
-    ]
+  const toggleContact = (contactId: number) => {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (next.has(contactId)) next.delete(contactId)
+      else next.add(contactId)
+      return next
+    })
+  }
 
-    const escape = (value: string | number | boolean | null | undefined) =>
-      `"${String(value ?? '').replace(/"/g, '""')}"`
+  const selectForDomain = (result: DomainIntelResult, count: number | 'all') => {
+    if (result.dnp) return
 
-    const lines = results.flatMap((result) =>
-      result.contacts.map((contact) => [
-        result.website,
-        result.verified,
-        result.intel?.commodity,
-        [contact.first_name, contact.last_name].filter(Boolean).join(' '),
-        contact.job_title,
-        contact.email_id,
-        contact.personaPriority,
-        contact.personaOrder,
-        contact.personaKeyword,
-        contact.personaMatched,
-      ].map(escape).join(',')),
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      const domainIds = result.contacts.map((contact) => contact.id)
+      domainIds.forEach((id) => next.delete(id))
+
+      const chosen = count === 'all' ? result.contacts : result.contacts.slice(0, count)
+      chosen.forEach((contact) => next.add(contact.id))
+      return next
+    })
+  }
+
+  const clearDomainSelection = (result: DomainIntelResult) => {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      result.contacts.forEach((contact) => next.delete(contact.id))
+      return next
+    })
+  }
+
+  const toggleField = (name: string) => {
+    setSelectedFields((current) =>
+      current.includes(name)
+        ? current.filter((field) => field !== name)
+        : [...current, name],
+    )
+  }
+
+  const exportSelected = async () => {
+    setError(null)
+    setNotice(null)
+
+    if (selectedIds.size === 0) {
+      setError('Select at least one lead to export.')
+      return
+    }
+
+    if (selectedFields.length === 0) {
+      setError('Choose at least one COE_MASTER field.')
+      return
+    }
+
+    setExporting(true)
+    const response = await exportCoeMasterContacts([...selectedIds], selectedFields)
+    setExporting(false)
+
+    if (!response.ok) {
+      setError(response.error)
+      return
+    }
+
+    const { fields: exportedFields, rows, suppressedContacts } = response.data
+    const header = exportedFields.map((field) => escapeCsv(formatFieldLabel(field))).join(',')
+    const lines = rows.map((row) =>
+      exportedFields.map((field) => escapeCsv(row[field])).join(','),
     )
 
-    const blob = new Blob([[header.join(','), ...lines].join('\n')], {
-      type: 'text/csv',
+    const blob = new Blob([[header, ...lines].join('\n')], {
+      type: 'text/csv;charset=utf-8',
     })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = `domain-engine-contacts-${new Date().toISOString().slice(0, 10)}.csv`
+    anchor.download = 'domain-engine-leads-' + new Date().toISOString().slice(0, 10) + '.csv'
     anchor.click()
     URL.revokeObjectURL(url)
+
+    if (suppressedContacts > 0) {
+      setNotice(
+        suppressedContacts.toLocaleString() +
+          ' lead(s) were excluded because their company is DNP suppressed.',
+      )
+    }
   }
 
   return (
@@ -118,32 +278,32 @@ export function DomainEngineLivePage() {
       <PageHeader section="SIR" title="Domain Engine">
         <span className="hidden items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 text-[11px] text-muted-foreground sm:inline-flex">
           <span className="size-1.5 rounded-full bg-status-new" aria-hidden="true" />
-          Live D1 intelligence
+          Live company + COE data
         </span>
       </PageHeader>
 
-      <main className="flex flex-col gap-6 px-4 py-5 md:px-6 md:py-6">
-        <section className="flex flex-col gap-1">
+      <main className="flex flex-col gap-5 px-4 py-5 md:px-6 md:py-6">
+        <section>
           <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-foreground md:text-[22px]">
-            Company Intelligence + Buyer Contacts
+            Domain Check
           </h1>
-          <p className="max-w-3xl text-[12px] leading-5 text-muted-foreground md:text-[13px]">
-            Paste company domains to check the live Commodity Dictionary and COE_MASTER using the
-            shared permanent domain hash. Buyer contacts are ranked with the active persona priority mapping.
+          <p className="mt-1 max-w-2xl text-[12px] leading-5 text-muted-foreground md:text-[13px]">
+            Check company intelligence, review DNP suppression, choose the COE leads you want,
+            and export only the COE_MASTER fields you need.
           </p>
         </section>
 
-        <section className="overflow-hidden rounded-xl border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.04)]">
-          <div className="border-b px-5 py-4">
-            <div className="flex items-start justify-between gap-4">
+        <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
+          <div className="border-b px-5 py-3.5">
+            <div className="flex items-center justify-between gap-4">
               <div>
-                <h2 className="text-[14px] font-semibold tracking-[-0.01em]">Domain input</h2>
-                <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-                  Domains, URLs, and email addresses are normalized before lookup.
+                <h2 className="text-[13px] font-semibold">Domains</h2>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Paste domains, URLs, or email addresses.
                 </p>
               </div>
               <span className="rounded-md border bg-muted/40 px-2 py-1 font-mono text-[10px] text-muted-foreground">
-                max {MAX_LIVE_DOMAINS} live domains
+                max {MAX_LIVE_DOMAINS}
               </span>
             </div>
           </div>
@@ -159,12 +319,12 @@ export function DomainEngineLivePage() {
                 }
               }}
               spellCheck={false}
-              placeholder={'10xgenomics.com\nhttps://www.example.com\nbuyer@company.com'}
-              className="block min-h-44 w-full resize-y rounded-lg border border-input bg-background px-4 py-3 font-mono text-[12.5px] leading-5 text-foreground outline-none transition-all placeholder:text-muted-foreground/45 focus:border-primary/60 focus:ring-4 focus:ring-primary/10"
+              placeholder={'eaton.com\ncaterpillar.com\nbuyer@company.com'}
+              className="block min-h-36 w-full resize-y rounded-lg border border-input bg-background px-4 py-3 font-mono text-[12.5px] leading-5 outline-none transition-all placeholder:text-muted-foreground/45 focus:border-primary/60 focus:ring-4 focus:ring-primary/10"
             />
           </div>
 
-          <dl className="mx-5 mt-4 grid grid-cols-2 overflow-hidden rounded-lg border bg-muted/20 sm:grid-cols-5">
+          <dl className="mx-5 mt-3 grid grid-cols-2 overflow-hidden rounded-lg border bg-muted/20 sm:grid-cols-5">
             <InputStat label="Pasted" value={parsed.total} />
             <InputStat label="Valid" value={parsed.valid} />
             <InputStat label="Dupes" value={parsed.duplicates} />
@@ -172,15 +332,7 @@ export function DomainEngineLivePage() {
             <InputStat label="Normalized" value={parsed.normalized} />
           </dl>
 
-          {parsed.invalidTokens.length > 0 && (
-            <div className="mx-5 mt-3 rounded-md border border-destructive/15 bg-destructive/[0.035] px-3 py-2 text-[11px] text-muted-foreground">
-              <span className="font-semibold text-status-dnp">Invalid input:</span>{' '}
-              <span className="font-mono">{parsed.invalidTokens.slice(0, 8).join(' · ')}</span>
-              {parsed.invalidTokens.length > 8 && ` +${parsed.invalidTokens.length - 8} more`}
-            </div>
-          )}
-
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t bg-muted/20 px-5 py-3.5">
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t bg-muted/20 px-5 py-3">
             <button
               type="button"
               onClick={() => setText(parsed.domains.join('\n'))}
@@ -197,7 +349,9 @@ export function DomainEngineLivePage() {
                 setText('')
                 setResults([])
                 setExpanded(null)
+                setSelectedIds(new Set())
                 setError(null)
+                setNotice(null)
               }}
               disabled={text.length === 0 && results.length === 0}
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[12px] font-medium shadow-xs hover:bg-accent disabled:pointer-events-none disabled:opacity-40"
@@ -205,8 +359,6 @@ export function DomainEngineLivePage() {
               <Eraser className="size-3.5 text-muted-foreground" aria-hidden="true" />
               Clear
             </button>
-
-            {error && <p role="alert" className="text-[12px] font-medium text-destructive">{error}</p>}
 
             <button
               type="button"
@@ -219,137 +371,446 @@ export function DomainEngineLivePage() {
               ) : (
                 <Play className="size-3.5" aria-hidden="true" />
               )}
-              {pending ? 'Checking live data…' : `Run Live Check (${parsed.valid})`}
+              {pending ? 'Checking…' : 'Run Check (' + parsed.valid + ')'}
             </button>
           </div>
         </section>
 
+        {(error || notice) && (
+          <div
+            className={
+              error
+                ? 'rounded-lg border border-destructive/20 bg-destructive/5 px-4 py-2.5 text-[12px] text-destructive'
+                : 'rounded-lg border bg-muted/30 px-4 py-2.5 text-[12px] text-muted-foreground'
+            }
+          >
+            {error ?? notice}
+          </div>
+        )}
+
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Kpi label="Domains checked" value={results.length} />
-          <Kpi label="Verified intel" value={summary.verified} detail={results.length ? `${summary.noIntel} without dictionary intel` : undefined} />
-          <Kpi label="COE contacts" value={summary.contacts} />
-          <Kpi label="Persona matched" value={summary.matched} detail={summary.contacts ? `${summary.contacts - summary.matched} unmatched` : undefined} />
+          <Kpi label="Verified intel" value={summary.verified} />
+          <Kpi label="DNP suppressed" value={summary.dnp} />
+          <Kpi label="Leads selected" value={summary.selected} detail={summary.contacts ? summary.contacts.toLocaleString() + ' available' : undefined} />
         </section>
 
-        <section className="overflow-hidden rounded-xl border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.035)]">
-          <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
+        <section className="overflow-visible rounded-xl border bg-card shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
             <div>
-              <h2 className="text-[14px] font-semibold">Live results</h2>
+              <h2 className="text-[14px] font-semibold">Results</h2>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Matched contacts are ordered by persona priority, then mapping order. Unmatched contacts appear last.
+                Commodity Dictionary and COE_MASTER stay separate. COE leads are already ordered by the internal ranking.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={exportContacts}
-              disabled={summary.contacts === 0}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-2.5 text-[11.5px] font-medium shadow-xs hover:bg-accent disabled:pointer-events-none disabled:opacity-40"
-            >
-              <Download className="size-3.5 text-muted-foreground" aria-hidden="true" />
-              Export contacts
-            </button>
+
+            <div className="relative flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFieldPickerOpen((open) => !open)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11.5px] font-medium shadow-xs hover:bg-accent"
+              >
+                <SlidersHorizontal className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                Choose fields
+                <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px]">
+                  {selectedFields.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={exportSelected}
+                disabled={exporting || selectedIds.size === 0 || selectedFields.length === 0}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[11.5px] font-semibold text-primary-foreground shadow-sm hover:bg-primary/95 disabled:pointer-events-none disabled:opacity-40"
+              >
+                {exporting ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="size-3.5" aria-hidden="true" />
+                )}
+                Export {selectedIds.size ? '(' + selectedIds.size + ')' : ''}
+              </button>
+
+              {fieldPickerOpen && (
+                <FieldPicker
+                  groups={fieldGroups}
+                  allFields={fields}
+                  selectedFields={selectedFields}
+                  search={fieldSearch}
+                  onSearch={setFieldSearch}
+                  onToggle={toggleField}
+                  onSelectAll={() => setSelectedFields(fields.map((field) => field.name))}
+                  onClear={() => setSelectedFields([])}
+                  onClose={() => setFieldPickerOpen(false)}
+                />
+              )}
+            </div>
           </div>
 
           {results.length === 0 ? (
             <div className="flex min-h-52 flex-col items-center justify-center px-6 py-12 text-center">
               <Users className="mb-3 size-6 text-muted-foreground" aria-hidden="true" />
-              <p className="text-[13px] font-semibold">Ready for a live lookup</p>
+              <p className="text-[13px] font-semibold">Ready for a domain check</p>
               <p className="mt-1 max-w-lg text-[11.5px] leading-5 text-muted-foreground">
-                Run a domain check to retrieve Commodity Dictionary intelligence and ranked COE buyer contacts.
+                Run a check to load Company Intelligence and COE_MASTER leads.
               </p>
             </div>
           ) : (
-            <div className="overflow-auto">
-              <table className="w-full min-w-[1040px] border-collapse text-[12px]">
-                <thead className="bg-muted/80 text-left text-[9.5px] font-semibold uppercase tracking-[0.075em] text-muted-foreground">
-                  <tr>
-                    <th className="border-b px-4 py-2.5">Domain</th>
-                    <th className="border-b px-3 py-2.5">Intel</th>
-                    <th className="border-b px-3 py-2.5">Commodity</th>
-                    <th className="border-b px-3 py-2.5">Buyer contacts</th>
-                    <th className="border-b px-3 py-2.5">Best match</th>
-                    <th className="border-b px-4 py-2.5 text-right">Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {results.map((result) => {
-                    const best = result.contacts.find((contact) => contact.personaMatched) ?? result.contacts[0]
-                    const isOpen = expanded === result.website
+            <div className="divide-y">
+              {results.map((result) => {
+                const isOpen = expanded === result.website
+                const selectedForDomain = result.contacts.filter((contact) => selectedIds.has(contact.id)).length
 
-                    return (
-                      <Fragment key={result.website}>
-                        <tr className="border-b border-border/60 align-top hover:bg-accent/25">
-                          <td className="px-4 py-3">
-                            <a
-                              href={`https://${result.website}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 font-mono font-semibold hover:text-primary"
-                            >
-                              {result.website}
-                              <ArrowUpRight className="size-3 text-muted-foreground" aria-hidden="true" />
-                            </a>
-                            <div className="mt-1 font-mono text-[9px] text-muted-foreground/70">
-                              {result.domainHash}
-                            </div>
-                          </td>
-                          <td className="px-3 py-3">
-                            <IntelBadge verified={result.verified} confidence={result.intel?.evidence_confidence} />
-                          </td>
-                          <td className="max-w-[240px] px-3 py-3">
-                            <div className="font-medium">{result.intel?.commodity ?? '—'}</div>
-                            {result.intel?.what_they_make && (
-                              <div className="mt-1 line-clamp-2 text-[10.5px] leading-4 text-muted-foreground">
-                                {result.intel.what_they_make}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-3 py-3">
-                            <div className="font-mono font-semibold">{result.contactCount}</div>
-                            <div className="mt-1 text-[10px] text-muted-foreground">
-                              {result.matchedContactCount} persona matched
-                            </div>
-                          </td>
-                          <td className="max-w-[260px] px-3 py-3">
-                            {best ? (
-                              <ContactName contact={best} />
-                            ) : (
-                              <span className="text-muted-foreground">No COE contacts</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => setExpanded(isOpen ? null : result.website)}
-                              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-input bg-background px-2.5 text-[11px] font-medium hover:bg-accent"
-                            >
-                              {isOpen ? 'Hide' : 'Open'}
-                              {isOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-                            </button>
-                          </td>
-                        </tr>
-                        {isOpen && (
-                          <tr className="border-b border-border/60 bg-muted/15">
-                            <td colSpan={6} className="px-4 py-4">
-                              <DomainDetail result={result} />
-                            </td>
-                          </tr>
+                return (
+                  <article key={result.website}>
+                    <button
+                      type="button"
+                      onClick={() => setExpanded(isOpen ? null : result.website)}
+                      className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 text-left hover:bg-accent/20 md:grid-cols-[minmax(200px,1.2fr)_auto_auto_auto_auto]"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-mono text-[12.5px] font-semibold">
+                          {result.website}
+                        </div>
+                        <div className="mt-0.5 truncate text-[10.5px] text-muted-foreground">
+                          {result.intel?.what_they_make ?? 'No Commodity Dictionary description'}
+                        </div>
+                      </div>
+
+                      <div className="hidden md:block">
+                        <IntelBadge verified={result.verified} />
+                      </div>
+
+                      <div className="hidden md:block">
+                        <DnpBadge dnp={result.dnp} />
+                      </div>
+
+                      <div className="hidden min-w-24 text-right md:block">
+                        <div className="font-mono text-[12px] font-semibold">{result.contactCount.toLocaleString()}</div>
+                        <div className="text-[9.5px] text-muted-foreground">COE leads</div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {selectedForDomain > 0 && (
+                          <span className="rounded-md bg-muted px-2 py-1 font-mono text-[9px] text-muted-foreground">
+                            {selectedForDomain} selected
+                          </span>
                         )}
-                      </Fragment>
-                    )
-                  })}
-                </tbody>
-              </table>
+                        {isOpen ? (
+                          <ChevronUp className="size-4 text-muted-foreground" />
+                        ) : (
+                          <ChevronDown className="size-4 text-muted-foreground" />
+                        )}
+                      </div>
+                    </button>
+
+                    {isOpen && (
+                      <div className="border-t bg-muted/10 p-4">
+                        <div className="mb-3 flex flex-wrap items-center gap-2 md:hidden">
+                          <IntelBadge verified={result.verified} />
+                          <DnpBadge dnp={result.dnp} />
+                          <span className="text-[10.5px] text-muted-foreground">
+                            {result.contactCount.toLocaleString()} COE leads
+                          </span>
+                        </div>
+
+                        <div className="grid gap-4 xl:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.7fr)]">
+                          <CommoditySection result={result} />
+
+                          <CoeSection
+                            result={result}
+                            selectedIds={selectedIds}
+                            onToggle={toggleContact}
+                            onSelect={(count) => selectForDomain(result, count)}
+                            onClear={() => clearDomainSelection(result)}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                )
+              })}
             </div>
           )}
         </section>
-
-        <p className="text-[10.5px] leading-4 text-muted-foreground">
-          This screen is using live Domain Engine data for Commodity Dictionary and COE buyer contacts.
-          Client history, DNP, QBO, campaign writes, and run history are separate backend integrations and are not represented as live on this screen.
-        </p>
       </main>
     </>
+  )
+}
+
+function CommoditySection({ result }: { result: DomainIntelResult }) {
+  return (
+    <section className="rounded-lg border bg-background">
+      <div className="border-b px-4 py-3">
+        <div className="text-[9px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          Commodity Dictionary
+        </div>
+        <h3 className="mt-0.5 text-[13px] font-semibold">Company Intelligence</h3>
+      </div>
+
+      <dl className="space-y-3 p-4">
+        <Detail label="Website" value={result.intel?.website ?? result.website} />
+        <Detail label="What they make" value={result.intel?.what_they_make} />
+        <Detail label="Commodity" value={result.intel?.commodity} />
+        <Detail label="Materials required" value={result.intel?.materials_required} />
+        <Detail label="Manufacturing role" value={result.intel?.manufacturing_role} />
+        <Detail label="Buyer / supplier classification" value={result.intel?.buyer_supplier_classification} />
+        <Detail label="Fit note" value={result.intel?.fit_note} />
+        <Detail label="Evidence confidence" value={result.intel?.evidence_confidence} />
+      </dl>
+    </section>
+  )
+}
+
+function CoeSection({
+  result,
+  selectedIds,
+  onToggle,
+  onSelect,
+  onClear,
+}: {
+  result: DomainIntelResult
+  selectedIds: Set<number>
+  onToggle: (id: number) => void
+  onSelect: (count: number | 'all') => void
+  onClear: () => void
+}) {
+  const selectedCount = result.contacts.filter((contact) => selectedIds.has(contact.id)).length
+
+  return (
+    <section className="overflow-hidden rounded-lg border bg-background">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+        <div>
+          <div className="text-[9px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            COE_MASTER
+          </div>
+          <h3 className="mt-0.5 text-[13px] font-semibold">Leads</h3>
+          <p className="mt-0.5 text-[10.5px] text-muted-foreground">
+            {selectedCount.toLocaleString()} selected of {result.contactCount.toLocaleString()}
+          </p>
+        </div>
+
+        {!result.dnp && result.contacts.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[5, 10, 25, 50].map((count) => (
+              <button
+                key={count}
+                type="button"
+                onClick={() => onSelect(count)}
+                className="h-7 rounded-md border bg-background px-2 text-[10.5px] font-medium hover:bg-accent"
+              >
+                Top {count}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => onSelect('all')}
+              className="h-7 rounded-md border bg-background px-2 text-[10.5px] font-medium hover:bg-accent"
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={onClear}
+              className="h-7 rounded-md border bg-background px-2 text-[10.5px] font-medium text-muted-foreground hover:bg-accent"
+            >
+              None
+            </button>
+          </div>
+        )}
+      </div>
+
+      {result.dnp ? (
+        <div className="flex min-h-40 items-center gap-3 px-5 py-6">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-destructive/10">
+            <ShieldAlert className="size-4 text-destructive" aria-hidden="true" />
+          </div>
+          <div>
+            <p className="text-[12px] font-semibold text-destructive">DNP — suppressed</p>
+            <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+              Leads for this company are blocked from selection and CSV export.
+            </p>
+          </div>
+        </div>
+      ) : result.contacts.length === 0 ? (
+        <div className="px-4 py-10 text-center text-[11.5px] text-muted-foreground">
+          No COE_MASTER leads found for this domain.
+        </div>
+      ) : (
+        <div className="max-h-[430px] overflow-auto">
+          <table className="w-full min-w-[680px] text-[11px]">
+            <thead className="sticky top-0 z-10 bg-muted/95 text-left text-[9px] uppercase tracking-[0.06em] text-muted-foreground backdrop-blur">
+              <tr>
+                <th className="w-10 border-b px-3 py-2">
+                  <span className="sr-only">Select</span>
+                </th>
+                <th className="border-b px-3 py-2">Name</th>
+                <th className="border-b px-3 py-2">Job title</th>
+                <th className="border-b px-3 py-2">Email</th>
+                <th className="border-b px-3 py-2">Company</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.contacts.map((contact) => (
+                <LeadRow
+                  key={contact.id}
+                  contact={contact}
+                  selected={selectedIds.has(contact.id)}
+                  onToggle={() => onToggle(contact.id)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function LeadRow({
+  contact,
+  selected,
+  onToggle,
+}: {
+  contact: BuyerContact
+  selected: boolean
+  onToggle: () => void
+}) {
+  const name = [contact.first_name, contact.last_name].filter(Boolean).join(' ') || 'Unnamed contact'
+
+  return (
+    <tr className="border-b border-border/50 last:border-0 hover:bg-accent/20">
+      <td className="px-3 py-2.5">
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={onToggle}
+          className="size-3.5 rounded border-input accent-primary"
+          aria-label={'Select ' + name}
+        />
+      </td>
+      <td className="px-3 py-2.5 font-medium">{name}</td>
+      <td className="px-3 py-2.5 text-muted-foreground">{contact.job_title ?? '—'}</td>
+      <td className="px-3 py-2.5">
+        {contact.email_id ? (
+          <a
+            href={'mailto:' + contact.email_id}
+            className="font-mono text-[10px] text-primary hover:underline"
+          >
+            {contact.email_id}
+          </a>
+        ) : (
+          '—'
+        )}
+      </td>
+      <td className="px-3 py-2.5 text-muted-foreground">{contact.company_name ?? '—'}</td>
+    </tr>
+  )
+}
+
+function FieldPicker({
+  groups,
+  allFields,
+  selectedFields,
+  search,
+  onSearch,
+  onToggle,
+  onSelectAll,
+  onClear,
+  onClose,
+}: {
+  groups: { name: string; fields: CoeMasterField[] }[]
+  allFields: CoeMasterField[]
+  selectedFields: string[]
+  search: string
+  onSearch: (value: string) => void
+  onToggle: (name: string) => void
+  onSelectAll: () => void
+  onClear: () => void
+  onClose: () => void
+}) {
+  return (
+    <div className="absolute right-0 top-10 z-30 w-[340px] overflow-hidden rounded-xl border bg-card shadow-xl">
+      <div className="flex items-center justify-between border-b px-3 py-2.5">
+        <div>
+          <div className="text-[12px] font-semibold">COE_MASTER fields</div>
+          <div className="text-[9.5px] text-muted-foreground">
+            {selectedFields.length} of {allFields.length} selected
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-md px-2 py-1 text-[10px] text-muted-foreground hover:bg-accent"
+        >
+          Close
+        </button>
+      </div>
+
+      <div className="border-b p-3">
+        <label className="relative block">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={search}
+            onChange={(event) => onSearch(event.target.value)}
+            placeholder="Search fields"
+            className="h-8 w-full rounded-md border bg-background pl-8 pr-3 text-[11px] outline-none focus:ring-2 focus:ring-primary/10"
+          />
+        </label>
+
+        <div className="mt-2 flex gap-2">
+          <button
+            type="button"
+            onClick={onSelectAll}
+            className="text-[10px] font-medium text-primary hover:underline"
+          >
+            Select all
+          </button>
+          <button
+            type="button"
+            onClick={onClear}
+            className="text-[10px] font-medium text-muted-foreground hover:underline"
+          >
+            Clear
+          </button>
+        </div>
+      </div>
+
+      <div className="max-h-[430px] overflow-auto p-2">
+        {groups.length === 0 ? (
+          <div className="px-3 py-8 text-center text-[11px] text-muted-foreground">
+            No matching fields.
+          </div>
+        ) : (
+          groups.map((group) => (
+            <div key={group.name} className="mb-2 last:mb-0">
+              <div className="px-2 py-1.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                {group.name}
+              </div>
+              {group.fields.map((field) => (
+                <label
+                  key={field.name}
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-accent"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedFields.includes(field.name)}
+                    onChange={() => onToggle(field.name)}
+                    className="size-3.5 rounded border-input accent-primary"
+                  />
+                  <span className="min-w-0 flex-1 truncate text-[11px]">
+                    {formatFieldLabel(field.name)}
+                  </span>
+                  <span className="font-mono text-[8.5px] text-muted-foreground">
+                    {field.type}
+                  </span>
+                </label>
+              ))}
+            </div>
+          ))
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -372,7 +833,7 @@ function Kpi({ label, value, detail }: { label: string; value: number; detail?: 
   )
 }
 
-function IntelBadge({ verified, confidence }: { verified: boolean; confidence?: string | null }) {
+function IntelBadge({ verified }: { verified: boolean }) {
   if (!verified) {
     return (
       <span className="inline-flex h-6 items-center gap-1.5 rounded-md border bg-muted/25 px-2 text-[10.5px] font-medium text-muted-foreground">
@@ -383,107 +844,27 @@ function IntelBadge({ verified, confidence }: { verified: boolean; confidence?: 
   }
 
   return (
-    <span
-      className="inline-flex h-6 items-center gap-1.5 rounded-md border border-status-new/20 bg-status-new-bg px-2 text-[10.5px] font-semibold text-status-new"
-      title={confidence ? `Evidence confidence: ${confidence}` : 'Verified by Company Commodity Dictionary'}
-    >
+    <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-status-new/20 bg-status-new-bg px-2 text-[10.5px] font-semibold text-status-new">
       <Check className="size-3" aria-hidden="true" />
       Verified
     </span>
   )
 }
 
-function ContactName({ contact }: { contact: BuyerContact }) {
-  const name = [contact.first_name, contact.last_name].filter(Boolean).join(' ') || 'Unnamed contact'
+function DnpBadge({ dnp }: { dnp: boolean }) {
+  if (dnp) {
+    return (
+      <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-destructive/20 bg-destructive/5 px-2 text-[10.5px] font-semibold text-destructive">
+        <ShieldAlert className="size-3" aria-hidden="true" />
+        DNP
+      </span>
+    )
+  }
 
   return (
-    <div>
-      <div className="flex items-center gap-2">
-        <span className="font-medium">{name}</span>
-        {contact.personaPriority !== null && (
-          <span className="rounded border bg-muted/40 px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
-            P{contact.personaPriority}
-          </span>
-        )}
-      </div>
-      <div className="mt-0.5 truncate text-[10.5px] text-muted-foreground">{contact.job_title ?? 'No title'}</div>
-      {contact.email_id && (
-        <a href={`mailto:${contact.email_id}`} className="mt-0.5 block truncate font-mono text-[10px] text-primary hover:underline">
-          {contact.email_id}
-        </a>
-      )}
-    </div>
-  )
-}
-
-function DomainDetail({ result }: { result: DomainIntelResult }) {
-  return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.7fr)]">
-      <div className="rounded-lg border bg-background p-4">
-        <h3 className="text-[12px] font-semibold">Company intelligence</h3>
-        <dl className="mt-3 space-y-3">
-          <Detail label="What they make" value={result.intel?.what_they_make} />
-          <Detail label="Commodity" value={result.intel?.commodity} />
-          <Detail label="Materials required" value={result.intel?.materials_required} />
-          <Detail label="Manufacturing role" value={result.intel?.manufacturing_role} />
-          <Detail label="Buyer / supplier class" value={result.intel?.buyer_supplier_classification} />
-          <Detail label="Fit note" value={result.intel?.fit_note} />
-          <Detail label="Evidence confidence" value={result.intel?.evidence_confidence} />
-        </dl>
-      </div>
-
-      <div className="overflow-hidden rounded-lg border bg-background">
-        <div className="flex items-center justify-between border-b px-4 py-3">
-          <div>
-            <h3 className="text-[12px] font-semibold">Ranked buyer contacts</h3>
-            <p className="mt-0.5 text-[10.5px] text-muted-foreground">
-              {result.matchedContactCount} matched of {result.contactCount} total · ranking v{result.rankingVersion}
-            </p>
-          </div>
-        </div>
-
-        {result.contacts.length === 0 ? (
-          <div className="px-4 py-8 text-center text-[11.5px] text-muted-foreground">
-            No COE contacts found for this domain hash.
-          </div>
-        ) : (
-          <div className="max-h-[360px] overflow-auto">
-            <table className="w-full min-w-[680px] text-[11px]">
-              <thead className="sticky top-0 bg-muted/90 text-left text-[9px] uppercase tracking-[0.06em] text-muted-foreground backdrop-blur">
-                <tr>
-                  <th className="border-b px-3 py-2">Priority</th>
-                  <th className="border-b px-3 py-2">Name</th>
-                  <th className="border-b px-3 py-2">Title</th>
-                  <th className="border-b px-3 py-2">Keyword</th>
-                  <th className="border-b px-3 py-2">Email</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.contacts.map((contact) => (
-                  <tr key={contact.id} className={cn('border-b border-border/50 last:border-0', !contact.personaMatched && 'text-muted-foreground')}>
-                    <td className="px-3 py-2 font-mono">
-                      {contact.personaPriority === null ? '—' : `P${contact.personaPriority} / ${contact.personaOrder}`}
-                    </td>
-                    <td className="px-3 py-2 font-medium">
-                      {[contact.first_name, contact.last_name].filter(Boolean).join(' ') || '—'}
-                    </td>
-                    <td className="px-3 py-2">{contact.job_title ?? '—'}</td>
-                    <td className="px-3 py-2 font-mono text-[10px]">{contact.personaKeyword ?? '—'}</td>
-                    <td className="px-3 py-2">
-                      {contact.email_id ? (
-                        <a href={`mailto:${contact.email_id}`} className="font-mono text-[10px] text-primary hover:underline">
-                          {contact.email_id}
-                        </a>
-                      ) : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
+    <span className="inline-flex h-6 items-center gap-1.5 rounded-md border bg-muted/25 px-2 text-[10.5px] font-medium text-muted-foreground">
+      Clear
+    </span>
   )
 }
 
@@ -494,4 +875,43 @@ function Detail({ label, value }: { label: string; value: string | null | undefi
       <dd className="mt-0.5 text-[11px] leading-4 text-foreground">{value || '—'}</dd>
     </div>
   )
+}
+
+function formatFieldLabel(name: string): string {
+  const labels: Record<string, string> = {
+    date: 'Date',
+    company_name: 'Company Name',
+    industry: 'Industry',
+    first_name: 'First Name',
+    last_name: 'Last Name',
+    email_id: 'Email',
+    job_title: 'Job Title',
+    contact_e164: 'Contact E164',
+    contact_phone: 'Contact Phone',
+    extension: 'Extension',
+    company_e164: 'Company E164',
+    company_phone: 'Company Phone',
+    linkedin_url: 'LinkedIn URL',
+    company_domain_name: 'Company Domain',
+    state: 'State',
+    country: 'Country',
+    time_zone: 'Time Zone',
+    client: 'Client',
+    tags: 'Tags',
+    product: 'Product',
+    qbo: 'QBO',
+    email_delivery: 'Email Delivery',
+    call_outcome: 'Call Outcome',
+    appearances: 'Appearances',
+  }
+
+  return labels[name] ?? name
+    .split('_')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+}
+
+function escapeCsv(value: unknown): string {
+  return '"' + String(value ?? '').replace(/"/g, '""') + '"'
 }

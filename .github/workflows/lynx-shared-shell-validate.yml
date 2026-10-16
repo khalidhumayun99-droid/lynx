@@ -5,6 +5,9 @@ on:
     paths:
       - "src/App.tsx"
       - "src/components/app-layout.tsx"
+      - "src/features/karan/domain-engine/**"
+      - "src/lib/api.ts"
+      - "src/worker.ts"
       - ".github/workflows/lynx-shared-shell-validate.yml"
   workflow_dispatch:
 
