@@ -1,0 +1,331 @@
+# Domain Engine Live Release — Tracking & Handoff
+
+Last updated: 2026-10-16
+
+## Purpose
+
+This is the canonical release tracker for the Domain Engine work completed during the current LYNX integration cycle. It is intended to keep product, data, backend, UI, security, and deployment state in one place.
+
+## Current production-source SHAs
+
+- LYNX `main`: `d917660a07dd5cee79f1c30e8682f53c443bcd5c`
+- Domain-engine `main`: `d3f58c1ddf0df7ebdc36b006021e3d4eafc2de33`
+
+## Source repositories
+
+- LYNX UI / gateway: `khalidhumayun99-droid/lynx`
+- Domain Engine backend: `khalidhumayun99-droid/Domain-engine`
+
+## Cloudflare topology
+
+```text
+Team member
+  -> LYNX Worker
+  -> DOMAIN_ENGINE Cloudflare Service Binding
+  -> chuck-domain-engine
+  -> chuck-intel-db + injcoedb
+```
+
+LYNX service binding:
+
+- binding: `DOMAIN_ENGINE`
+- service: `chuck-domain-engine`
+
+Domain Engine deployment config:
+
+- Worker name: `chuck-domain-engine`
+- `workers_dev: false`
+- `preview_urls: false`
+- D1 `DB`: `chuck-intel-db`
+- D1 `COE_DB`: `injcoedb`
+
+The backend is intended to be reached through the LYNX Service Binding, not a public Domain Engine workers.dev URL.
+
+## Permanent domain hash v1
+
+Contract:
+
+1. Trim and lowercase.
+2. Email input resolves to the domain after `@`.
+3. URL parsing accepts inputs without a scheme by prepending `https://`.
+4. Hostname is lowercased.
+5. Trailing dot is removed.
+6. Leading `www.` is removed.
+7. Other subdomains are preserved.
+8. Domain must contain a dot.
+9. SHA-256 of the normalized domain.
+10. First 16 bytes / 128 bits.
+11. Lowercase 32-character hex.
+12. Hash version = 1.
+
+The same permanent hash is used to join company intelligence and COE contacts across separate D1 databases.
+
+## D1 schema / backfill state
+
+### chuck-intel-db
+
+Table: `company_commodity_dictionary`
+
+- `domain_hash` column added.
+- Indexed by `domain_hash`.
+- Backfill verified:
+  - total rows: 27,441
+  - rows without hash: 0
+  - distinct hashes: 27,441
+
+### injcoedb
+
+Table: `COE_MASTER`
+
+- `domain_hash` column added.
+- Indexed by `domain_hash`.
+- Backfill verified:
+  - total contacts: 273,440
+  - contacts without hash: 5
+  - valid hashed contacts: 273,435
+  - distinct hashes: 31,310
+
+The five unhashed rows are invalid/junk domain values and were intentionally left unhashed.
+
+## Buyer Persona Priority Mapping v1
+
+The supplied 22 active rules are embedded in the Domain Engine Worker.
+
+Ranking order:
+
+1. Persona matched contacts first.
+2. Priority number ascending.
+3. Rule order ascending.
+4. Original DB order retained for ties.
+5. Unmatched contacts last.
+
+Ranking adds:
+
+- `personaPriority`
+- `personaOrder`
+- `personaKeyword`
+- `personaMatched`
+
+No extra D1 query is required for ranking.
+
+## Domain Engine API
+
+### GET /api/domain-intel
+
+Single-domain lookup.
+
+Returns:
+
+- normalized website
+- permanent domain hash
+- Commodity Dictionary intelligence
+- ranked COE contacts
+- contact count
+- persona-matched count
+- ranking version
+
+### POST /api/domain-intel/batch
+
+Live batch lookup for the LYNX UI.
+
+Current first-release limit: 100 submitted domains.
+
+For a batch, the backend performs:
+
+- one indexed `company_commodity_dictionary WHERE domain_hash IN (...)` query
+- one indexed `COE_MASTER WHERE domain_hash IN (...)` query
+- in-memory grouping and buyer-persona ranking
+
+This avoids one pair of D1 reads per domain.
+
+### POST /api/verification-queue
+
+The R2 verification queue binding is currently unavailable/disabled on this Cloudflare account.
+
+Current behavior when R2 is absent:
+
+- returns HTTP 503
+- does not affect domain-intel lookup
+
+### GET /api/health
+
+Returns basic Domain Engine service health only.
+
+## LYNX UI
+
+The SIR / Domain Engine default workspace now uses live data.
+
+The UI supports:
+
+- paste domains / URLs / emails
+- normalization
+- duplicate and invalid-input counts
+- live batch lookup
+- Verified / No Intel status
+- Commodity Dictionary fields
+- COE contact totals
+- persona-matched totals
+- best ranked contact
+- expandable full ranked contact table
+- email display
+- priority / order / keyword display
+- CSV contact export
+
+The old mock prospecting screen remains available at `/ProspectingPreview`.
+
+The UI explicitly does not claim that the following are live yet:
+
+- client history
+- DNP / suppression
+- QBO
+- campaign writes
+- run history
+
+## Live test completed before merge
+
+Real company: `10xgenomics.com`
+
+Observed:
+
+- Commodity Dictionary verified: true
+- permanent hash: `1b3e2241583887b169df346969141bd1`
+- COE contacts: 44
+- persona matched: 37
+- unmatched: 7
+- unmatched contacts sorted after matched contacts
+
+Priority distribution in that real sample:
+
+- Priority 1: 36
+- Priority 2: 1
+- Priority 3: 0
+- Unmatched: 7
+
+## Test state before merge
+
+Domain Engine:
+
+- domain hash tests: 5 passed
+- buyer persona tests: 4 passed
+- Domain Engine Worker tests: 5 passed before batch addition
+- final batch endpoint added with two new regression tests
+- TypeScript typecheck passed before merge cycle
+- Wrangler dry-run passed with both D1 bindings
+
+LYNX:
+
+- shared-shell validation: passed
+- full TypeScript/Vite build: passed
+- Wrangler dry-run: passed
+- CQI regression tests: passed
+- Market Intelligence regression tests: passed
+- SDR validation: passed after Domain Engine integration was excluded from SDR-only scope enforcement
+
+## Security state
+
+Cloudflare Access application created:
+
+- application: `LYNX Domain Engine`
+- intended allow policy: InsideJob employees using `@insidejobsales.com`
+- protected public paths include:
+  - `/api/domain-intel*`
+  - `/api/verification-queue*`
+
+Because `/api/domain-intel/batch` begins with `/api/domain-intel`, it is covered by the same Access path pattern.
+
+The separate LYNX application-level JWT-verification branch was prepared and tested but is not merged into the live UI release. Its AUD Tag / Team Domain wiring remains optional future hardening.
+
+Important: current LYNX `main` forwards Domain Engine API routes through the Service Binding. Protection for the public LYNX API path therefore relies on the Cloudflare Access application configured at the edge.
+
+## Deployment status
+
+As of this document update:
+
+- D1 schema/backfills: DONE
+- Domain Engine source merged to main: DONE
+- LYNX live UI source merged to main: DONE
+- Domain Engine production deploy: PENDING
+- LYNX production deploy: PENDING
+- Post-deploy live UI test: PENDING
+
+## Deployment commands
+
+### 1. Domain Engine
+
+```bat
+cd /d C:\projects\domain-engine-hash-test
+
+git fetch origin main:refs/remotes/origin/main
+git checkout -B main origin/main
+
+set CLOUDFLARE_ACCOUNT_ID=9516a6377e8b5eee2c559fff3f69dd5c
+
+npx.cmd --yes wrangler@latest deploy --config wrangler.domain-engine.jsonc
+```
+
+### 2. LYNX
+
+Use the canonical LYNX checkout:
+
+```bat
+cd /d C:\projects\lynx-deploy
+
+git fetch origin main:refs/remotes/origin/main
+git checkout -B main origin/main
+
+npm.cmd run build
+
+set CLOUDFLARE_ACCOUNT_ID=9516a6377e8b5eee2c559fff3f69dd5c
+
+npx.cmd --yes wrangler@latest deploy --config wrangler.jsonc
+```
+
+## Post-deploy verification
+
+1. Open the production LYNX Worker URL.
+2. Enter the SIR workspace.
+3. Confirm the live Domain Engine screen appears.
+4. Test `10xgenomics.com`.
+5. Confirm:
+   - verified company intel appears
+   - 44 COE contacts are returned if the underlying D1 data is unchanged
+   - 37 are persona matched if the underlying D1 data is unchanged
+   - matched contacts are first
+   - unmatched contacts are last
+   - emails render
+   - CSV export works
+6. Confirm SDR Chat and Market Intelligence still open.
+7. Confirm `/api/health` responds through LYNX.
+8. Record the observed deployment/version IDs below.
+
+## Deployment record
+
+### Domain Engine
+
+- deployment date/time:
+- Worker version/deployment ID:
+- operator:
+- result:
+
+### LYNX
+
+- deployment date/time:
+- Worker version/deployment ID:
+- operator:
+- result:
+
+### Post-deploy smoke test
+
+- `10xgenomics.com`:
+- SDR Chat:
+- Market Intelligence:
+- notes:
+
+## Next planned work after release
+
+1. Finish Access JWT verification inside LYNX if desired.
+2. Restore/reconfigure R2 verification queue.
+3. Add client history / DNP / QBO integrations.
+4. Add persistence and run history.
+5. Decide whether API/UI should return all contacts or a user-approved top-N default.
+6. Add client/campaign context and downstream campaign write flow.
