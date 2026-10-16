@@ -387,6 +387,36 @@ V2 should expose the eight user-meaningful intelligence fields dynamically and k
 - DNP/suppression does not appear as a dedicated column in either discovered schema; its real source still needs to be identified before showing live DNP status.
 - Export rows should be built from exactly: selected leads x selected fields.
 
+
+## V2 locked UI scope
+
+User-approved simplification:
+
+- Keep **Commodity Dictionary** and **COE_MASTER** as two clearly separate UI/data sections.
+- Use **DNP (suppression for QBO)** only; do not introduce additional QBO status workflows or extra QBO UI concepts.
+- Keep COE_MASTER export fields **dynamic** from the real table schema.
+- Let the operator choose:
+  - which leads/contacts to include;
+  - which COE_MASTER fields to export.
+- Commodity Dictionary data stays in its own Company Intelligence section.
+- COE_MASTER data stays in its own Leads / Contacts section.
+- Persona priority, persona order, and persona keyword remain internal ranking mechanics and are not shown/exported.
+- Internal database plumbing such as `id` and `domain_hash` stays hidden from normal operators.
+- Avoid expanding scope into unrelated QBO record/activity tables unless explicitly requested later.
+
+Target operator flow:
+
+```text
+Paste domains
+  -> Run check
+  -> DNP suppression status
+  -> Commodity Dictionary (separate section)
+  -> COE_MASTER leads (separate section)
+  -> choose leads
+  -> choose COE_MASTER fields dynamically
+  -> export CSV
+```
+
 ## Next planned work after release
 
 1. Finish Access JWT verification inside LYNX if desired.
