@@ -134,9 +134,9 @@ export function DomainEngineLivePage() {
   const fieldGroups = useMemo(() => {
     const search = fieldSearch.trim().toLowerCase()
     const byName = new Map(fields.map((field) => [field.name, field]))
-    const known = new Set(FIELD_GROUPS.flatMap((group) => [...group.fields]))
+    const known = new Set<string>(FIELD_GROUPS.flatMap((group) => [...group.fields]))
 
-    const groups = FIELD_GROUPS.map((group) => ({
+    const groups: { name: string; fields: CoeMasterField[] }[] = FIELD_GROUPS.map((group) => ({
       name: group.name,
       fields: group.fields
         .map((name) => byName.get(name))
