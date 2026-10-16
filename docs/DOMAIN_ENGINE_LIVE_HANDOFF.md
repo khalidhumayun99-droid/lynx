@@ -420,13 +420,15 @@ Paste domains
 
 ## V2 implementation in progress
 
+Backend merge completed on 2026-10-17. Production remains on the previous backend version until the dedicated Domain Engine Worker is deployed.
+
 Development is isolated from production.
 
 - Domain Engine backend branch: `karan/domain-engine-v2-backend`
-- Domain Engine PR: #3 — dynamic COE_MASTER field catalog/export + DNP suppression
+- Domain Engine PR: #3 — MERGED to main at `eaeb10ed6c8f195d2e035420d56522300d13ebfa`; dynamic COE_MASTER field catalog/export + DNP suppression
 - LYNX UI branch: `karan/domain-engine-v2-ui`
 - LYNX PR: #19 — separate Commodity Dictionary / COE_MASTER UI + lead selection + dynamic CSV fields
-- Production deployment: NOT performed
+- Production deployment: backend V2 NOT YET deployed; LYNX V2 NOT deployed
 - D1 schema changes: NONE
 - D1 writes for this V2 work: NONE
 - Validation: PASSED — Domain Engine regression/typecheck/Wrangler dry-run, LYNX shared-shell build/regressions/Wrangler dry-run, and SDR regression validation all succeeded
