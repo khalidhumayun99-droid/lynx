@@ -1,15 +1,17 @@
 # Domain Engine Live Release — Tracking & Handoff
 
-Last updated: 2026-10-16
+Last updated: 2026-10-17
 
 ## Purpose
 
 This is the canonical release tracker for the Domain Engine work completed during the current LYNX integration cycle. It is intended to keep product, data, backend, UI, security, and deployment state in one place.
 
-## Current production-source SHAs
+## Current source checkpoint
 
-- LYNX `main`: `d917660a07dd5cee79f1c30e8682f53c443bcd5c`
-- Domain-engine `main`: `d3f58c1ddf0df7ebdc36b006021e3d4eafc2de33`
+- LYNX V2 UI merge commit: `b8e29113b0ce267143e04a1561112d4868689b12`
+- LYNX `main` before this pause checkpoint: `39ec0ba29d6b5c9021e893c5662e45018664b6e4`
+- Domain-engine `main`: `eaeb10ed6c8f195d2e035420d56522300d13ebfa`
+- Domain Engine V2 Worker version: `3da41094-81fa-43e7-ae8a-0d0c7f1911f3`
 
 ## Source repositories
 
@@ -474,3 +476,42 @@ Locked V2 behavior:
 4. Add persistence and run history.
 5. Decide whether API/UI should return all contacts or a user-approved top-N default.
 6. Add client/campaign context and downstream campaign write flow.
+
+
+## PAUSE CHECKPOINT — 2026-10-17
+
+Work is intentionally stopped here.
+
+Saved state:
+
+- Domain Engine V2 backend PR #3: MERGED.
+- Domain Engine backend main: `eaeb10ed6c8f195d2e035420d56522300d13ebfa`.
+- Domain Engine V2 production Worker version: `3da41094-81fa-43e7-ae8a-0d0c7f1911f3`.
+- LYNX V2 UI PR #19: MERGED.
+- LYNX V2 UI merge commit: `b8e29113b0ce267143e04a1561112d4868689b12`.
+- LYNX production deployment: operator reported complete on 2026-10-17.
+- LYNX Cloudflare Version ID: not captured yet.
+- V2 CI: PASSED for backend regression/typecheck/Wrangler dry-run and LYNX build/regressions/Wrangler dry-run.
+- D1 schema changes for V2: NONE.
+- D1 writes for V2 implementation/deployment: NONE.
+
+Locked product scope at pause:
+
+1. Commodity Dictionary is a separate Company Intelligence section.
+2. COE_MASTER is a separate Leads section.
+3. DNP is the suppression state used for QBO suppression.
+4. COE_MASTER fields are dynamic from the live schema.
+5. Lead selection supports manual selection and Top 5 / 10 / 25 / 50 / All / None.
+6. `id` and `domain_hash` remain hidden from normal operators.
+7. Persona priority/order/keyword remain internal and are not shown/exported.
+8. CSV output is selected leads x selected COE_MASTER fields.
+
+When work resumes, do NOT rebuild or re-discover the architecture first. Start with the remaining production verification only:
+
+- capture the current LYNX Cloudflare Version ID if available;
+- smoke-test `eaton.com` for separate Commodity Dictionary and COE_MASTER sections;
+- smoke-test the dynamic field picker and selected-lead CSV;
+- smoke-test a known DNP domain such as `hinetics.com`;
+- confirm `/SDRChat` and `/MarketIntelligence` still open.
+
+No further merge, deployment, schema change, or DB write is pending or authorized at this pause point.
