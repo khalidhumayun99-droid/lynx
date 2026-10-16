@@ -323,6 +323,70 @@ npx.cmd --yes wrangler@latest deploy --config wrangler.jsonc
 - Market Intelligence: not re-verified in the provided screenshots.
 - notes: Production screenshots confirm the browser -> LYNX -> Service Binding -> chuck-domain-engine -> D1 end-to-end path is working for multiple real domains. CSV export control is visible but export action was not explicitly smoke-tested in the screenshots.
 
+
+## Production source schemas discovered for V2 export design
+
+### COE_MASTER (injcoedb)
+
+Real columns observed via `PRAGMA table_info(COE_MASTER)`:
+
+- `id` — internal primary key
+- `date`
+- `company_name`
+- `industry`
+- `first_name`
+- `last_name`
+- `email_id`
+- `job_title`
+- `contact_e164`
+- `contact_phone`
+- `extension`
+- `company_e164`
+- `company_phone`
+- `linkedin_url`
+- `company_domain_name`
+- `state`
+- `country`
+- `time_zone`
+- `client`
+- `tags`
+- `product`
+- `qbo`
+- `email_delivery`
+- `call_outcome`
+- `appearances`
+- `domain_hash` — internal cross-DB key
+
+V2 export design should expose all user-meaningful fields dynamically, while keeping `id` and `domain_hash` hidden by default/internal.
+
+### company_commodity_dictionary (chuck-intel-db)
+
+Real columns observed via `PRAGMA table_info(company_commodity_dictionary)`:
+
+- `id` — internal primary key
+- `website`
+- `what_they_make`
+- `commodity`
+- `materials_required`
+- `manufacturing_role`
+- `buyer_supplier_classification`
+- `fit_note`
+- `evidence_confidence`
+- `domain_hash` — internal cross-DB key
+
+V2 should expose the eight user-meaningful intelligence fields dynamically and keep internal identifiers hidden.
+
+### V2 operator/export direction
+
+- UI should not hard-code a fixed CSV schema.
+- Add a field-catalog endpoint that reads the real D1 schemas and returns exportable fields grouped by source/category.
+- Add a field picker/dropdown so the COE can choose any available user-facing fields.
+- Add per-lead checkboxes plus quick selectors such as Top 5 / Top 10 / Top 25 / Top 50 / All / None.
+- Keep persona ranking internal for ordering only; do not show/export persona priority, rule order, or keyword.
+- Use the real `qbo` column from COE_MASTER after its value semantics are verified.
+- DNP/suppression does not appear as a dedicated column in either discovered schema; its real source still needs to be identified before showing live DNP status.
+- Export rows should be built from exactly: selected leads x selected fields.
+
 ## Next planned work after release
 
 1. Finish Access JWT verification inside LYNX if desired.
