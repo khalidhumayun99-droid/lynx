@@ -417,6 +417,32 @@ Paste domains
   -> export CSV
 ```
 
+
+## V2 implementation in progress
+
+Development is isolated from production.
+
+- Domain Engine backend branch: `karan/domain-engine-v2-backend`
+- Domain Engine PR: #3 — dynamic COE_MASTER field catalog/export + DNP suppression
+- LYNX UI branch: `karan/domain-engine-v2-ui`
+- LYNX PR: #19 — separate Commodity Dictionary / COE_MASTER UI + lead selection + dynamic CSV fields
+- Production deployment: NOT performed
+- D1 schema changes: NONE
+- D1 writes for this V2 work: NONE
+- Validation: GitHub Actions running before either PR is considered for merge
+
+Locked V2 behavior:
+
+1. Commodity Dictionary remains a separate Company Intelligence section.
+2. COE_MASTER remains a separate Leads section.
+3. DNP is the suppression state; current implementation derives DNP when any COE_MASTER row for the domain has `qbo = 'Yes'`.
+4. DNP leads cannot be selected/exported, with server-side export suppression as a second guard.
+5. COE_MASTER export field choices are read dynamically from the actual table schema.
+6. `id` and `domain_hash` stay internal.
+7. Leads can be selected manually or by Top 5 / 10 / 25 / 50 / All / None.
+8. Buyer-persona priority/order/keyword remain internal sorting logic and are removed from operator contact payloads/UI/CSV.
+9. CSV output is exactly selected leads x selected COE_MASTER fields.
+
 ## Next planned work after release
 
 1. Finish Access JWT verification inside LYNX if desired.
