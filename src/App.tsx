@@ -8,6 +8,7 @@ import { NotFoundPage } from '@/pages/not-found'
 import { SectionPage } from '@/pages/section-page'
 import { SECTIONS } from '@/lib/sections'
 import { MarketAnalyticsPage } from '@/features/karan/market-analytics/page'
+import { DomainEngineLivePage } from '@/features/karan/domain-engine/page'
 import { WorkspaceSwitchProvider } from '@/lib/workspace-switch'
 
 export function App() {
@@ -79,7 +80,8 @@ export function App() {
       <Routes>
         <Route path="SDRChat" element={<SdrChat onBack={switchWorkspace} />} />
         <Route element={<AppLayout />}>
-          <Route index element={<NewRunPage />} />
+          <Route index element={<DomainEngineLivePage />} />
+          <Route path="ProspectingPreview" element={<NewRunPage />} />
           <Route path="market-analytics" element={<MarketAnalyticsPage />} />
           <Route path="MarketIntelligence" element={<MarketAnalyticsPage />} />
           <Route
