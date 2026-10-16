@@ -1,6 +1,7 @@
 import { checkCqiConnection } from './integrations/cqi/diagnostics.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
 import { handlePublicCqiRequest } from './integrations/cqi/public-read.ts'
+import { handleDomainEngineRoute } from './integrations/domain-engine/protected-route.ts'
 
 interface Env extends CqiSdrBridgeEnv {
   ASSETS: Fetcher
@@ -8,20 +9,12 @@ interface Env extends CqiSdrBridgeEnv {
   CQI_DIAGNOSTICS_TOKEN?: string
 }
 
-// Keep this list explicit: new backend Workers can be connected independently.
-const DOMAIN_ENGINE_ROUTES = new Set([
-  '/api/domain-intel',
-  '/api/verification-queue',
-  '/api/health',
-])
-
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url)
 
-    if (DOMAIN_ENGINE_ROUTES.has(pathname)) {
-      return env.DOMAIN_ENGINE.fetch(request)
-    }
+    const domainEngineResponse = await handleDomainEngineRoute(request, env)
+    if (domainEngineResponse) return domainEngineResponse
 
     // Operator-only, read-only ECHO readiness check. All other CQI routes remain disabled.
     if (pathname === '/api/cqi/diagnostics/ready') {
