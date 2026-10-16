@@ -245,8 +245,8 @@ As of this document update:
 - Domain Engine source merged to main: DONE
 - LYNX live UI source merged to main: DONE
 - Domain Engine production deploy: DONE (Worker version uploaded; no public route target by design)
-- LYNX production deploy: PENDING
-- Post-deploy live UI test: PENDING
+- LYNX production deploy: DONE (live production UI observed; Cloudflare version ID not yet recorded)
+- Post-deploy live UI test: PASSED for live Domain Engine lookup/ranking path
 
 ## Deployment commands
 
@@ -309,17 +309,19 @@ npx.cmd --yes wrangler@latest deploy --config wrangler.jsonc
 
 ### LYNX
 
-- deployment date/time:
-- Worker version/deployment ID:
-- operator:
-- result:
+- deployment date/time: 2026-10-16
+- Worker version/deployment ID: not yet recorded from Wrangler output
+- operator: Karan
+- result: SUCCESS OBSERVED — production LYNX UI is rendering the new live Domain Engine workspace and returning live company intelligence plus ranked COE contacts through the `DOMAIN_ENGINE` Service Binding.
 
 ### Post-deploy smoke test
 
-- `10xgenomics.com`:
-- SDR Chat:
-- Market Intelligence:
-- notes:
+- `eaton.com`: PASS — Verified company intelligence rendered; 980 COE contacts returned; 739 persona matched; best match rendered; ranked contact table rendered with names, titles, keywords, priorities, and emails.
+- `caterpillar.com`: PASS — Verified company intelligence rendered; 517 COE contacts returned; 471 persona matched; best match rendered.
+- `10xgenomics.com`: pre-merge real-data test already passed; not re-run in the provided production screenshots.
+- SDR Chat: not re-verified in the provided screenshots.
+- Market Intelligence: not re-verified in the provided screenshots.
+- notes: Production screenshots confirm the browser -> LYNX -> Service Binding -> chuck-domain-engine -> D1 end-to-end path is working for multiple real domains. CSV export control is visible but export action was not explicitly smoke-tested in the screenshots.
 
 ## Next planned work after release
 
