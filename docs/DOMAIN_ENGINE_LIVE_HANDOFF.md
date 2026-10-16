@@ -318,10 +318,20 @@ npx.cmd --yes wrangler@latest deploy --config wrangler.jsonc
 
 ### LYNX
 
+#### V2 deployment
+
+- deployment date/time: 2026-10-17
+- Worker version/deployment ID: not yet captured from Wrangler output
+- source merge commit: `b8e29113b0ce267143e04a1561112d4868689b12`
+- operator: Karan
+- result: DEPLOYMENT REPORTED COMPLETE — final live V2 smoke test still required.
+
+#### Previous deployment
+
 - deployment date/time: 2026-10-16
 - Worker version/deployment ID: not yet recorded from Wrangler output
 - operator: Karan
-- result: SUCCESS OBSERVED — production LYNX UI is rendering the new live Domain Engine workspace and returning live company intelligence plus ranked COE contacts through the `DOMAIN_ENGINE` Service Binding.
+- result: SUCCESS OBSERVED — production LYNX UI rendered the previous live Domain Engine workspace and returned live company intelligence plus ranked COE contacts through the `DOMAIN_ENGINE` Service Binding.
 
 ### Post-deploy smoke test
 
@@ -429,6 +439,8 @@ Paste domains
 
 ## V2 implementation in progress
 
+LYNX V2 deployment reported complete on 2026-10-17 by the operator. The deployment output/version ID has not yet been captured in this tracker, so live V2 smoke testing remains the final verification step.
+
 Backend merge completed on 2026-10-17. LYNX V2 merge completed on 2026-10-17 at `b8e29113b0ce267143e04a1561112d4868689b12`. Backend V2 was then deployed to `chuck-domain-engine` successfully. Wrangler uploaded the Worker with both D1 bindings and reported `No targets deployed` as expected because the Worker has no public route and is invoked through the LYNX Service Binding. Current backend V2 Version ID: `3da41094-81fa-43e7-ae8a-0d0c7f1911f3`.
 
 Development is isolated from production.
@@ -437,7 +449,7 @@ Development is isolated from production.
 - Domain Engine PR: #3 — MERGED to main at `eaeb10ed6c8f195d2e035420d56522300d13ebfa`; dynamic COE_MASTER field catalog/export + DNP suppression
 - LYNX UI branch: `karan/domain-engine-v2-ui`
 - LYNX PR: #19 — MERGED to main at `b8e29113b0ce267143e04a1561112d4868689b12`; separate Commodity Dictionary / COE_MASTER UI + lead selection + dynamic CSV fields
-- Production deployment: backend V2 DEPLOYED; LYNX V2 MERGED but NOT YET deployed
+- Production deployment: backend V2 DEPLOYED; LYNX V2 DEPLOYMENT REPORTED COMPLETE by operator; Cloudflare Version ID not yet captured
 - D1 schema changes: NONE
 - D1 writes for this V2 work: NONE
 - Validation: PASSED — Domain Engine regression/typecheck/Wrangler dry-run, LYNX shared-shell build/regressions/Wrangler dry-run, and SDR regression validation all succeeded
