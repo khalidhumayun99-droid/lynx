@@ -34,7 +34,8 @@ jobs:
       - name: Enforce SDR Chat isolation and Humayun handoff
         # Other PRs retain strict feature scope. This exact integration branch has
         # a separate cross-feature allowlist and regression workflow.
-        if: github.event_name == 'pull_request' && github.head_ref != 'karan/lynx-unified-sdr-market-integration-20261015'
+        # Domain Engine live UI integration is validated by the shared-shell workflow.
+        if: github.event_name == 'pull_request' && github.head_ref != 'karan/lynx-unified-sdr-market-integration-20261015' && github.head_ref != 'karan/domain-engine-live-ui-v1'
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
