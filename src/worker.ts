@@ -11,6 +11,7 @@ interface Env extends CqiSdrBridgeEnv {
 // Keep this list explicit: new backend Workers can be connected independently.
 const DOMAIN_ENGINE_ROUTES = new Set([
   '/api/domain-intel',
+  '/api/domain-intel/batch',
   '/api/verification-queue',
   '/api/health',
 ])
