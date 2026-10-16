@@ -302,6 +302,15 @@ npx.cmd --yes wrangler@latest deploy --config wrangler.jsonc
 
 ### Domain Engine
 
+#### V2 deployment
+
+- deployment date/time: 2026-10-17
+- Worker version/deployment ID: `3da41094-81fa-43e7-ae8a-0d0c7f1911f3`
+- source merge commit: `eaeb10ed6c8f195d2e035420d56522300d13ebfa`
+- result: SUCCESS — Wrangler uploaded `chuck-domain-engine` with D1 bindings `chuck-intel-db` and `injcoedb`; `No targets deployed` is expected for this service-binding-only Worker.
+
+#### Previous deployment
+
 - deployment date/time: 2026-10-16
 - Worker version/deployment ID: `76ced9cd-5c6b-4e17-88b8-76b78e52a9e2`
 - operator: Karan
@@ -420,7 +429,7 @@ Paste domains
 
 ## V2 implementation in progress
 
-Backend merge completed on 2026-10-17. Production remains on the previous backend version until the dedicated Domain Engine Worker is deployed.
+Backend merge completed on 2026-10-17. Backend V2 was then deployed to `chuck-domain-engine` successfully. Wrangler uploaded the Worker with both D1 bindings and reported `No targets deployed` as expected because the Worker has no public route and is invoked through the LYNX Service Binding. Current backend V2 Version ID: `3da41094-81fa-43e7-ae8a-0d0c7f1911f3`.
 
 Development is isolated from production.
 
@@ -428,7 +437,7 @@ Development is isolated from production.
 - Domain Engine PR: #3 — MERGED to main at `eaeb10ed6c8f195d2e035420d56522300d13ebfa`; dynamic COE_MASTER field catalog/export + DNP suppression
 - LYNX UI branch: `karan/domain-engine-v2-ui`
 - LYNX PR: #19 — separate Commodity Dictionary / COE_MASTER UI + lead selection + dynamic CSV fields
-- Production deployment: backend V2 NOT YET deployed; LYNX V2 NOT deployed
+- Production deployment: backend V2 DEPLOYED; LYNX V2 NOT deployed
 - D1 schema changes: NONE
 - D1 writes for this V2 work: NONE
 - Validation: PASSED — Domain Engine regression/typecheck/Wrangler dry-run, LYNX shared-shell build/regressions/Wrangler dry-run, and SDR regression validation all succeeded
