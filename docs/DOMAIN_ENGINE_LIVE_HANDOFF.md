@@ -244,7 +244,7 @@ As of this document update:
 - D1 schema/backfills: DONE
 - Domain Engine source merged to main: DONE
 - LYNX live UI source merged to main: DONE
-- Domain Engine production deploy: PENDING
+- Domain Engine production deploy: DONE (Worker version uploaded; no public route target by design)
 - LYNX production deploy: PENDING
 - Post-deploy live UI test: PENDING
 
@@ -302,10 +302,10 @@ npx.cmd --yes wrangler@latest deploy --config wrangler.jsonc
 
 ### Domain Engine
 
-- deployment date/time:
-- Worker version/deployment ID:
-- operator:
-- result:
+- deployment date/time: 2026-10-16
+- Worker version/deployment ID: `76ced9cd-5c6b-4e17-88b8-76b78e52a9e2`
+- operator: Karan
+- result: SUCCESS — Wrangler uploaded `chuck-domain-engine` with D1 bindings `chuck-intel-db` and `injcoedb`. Wrangler reported `No targets deployed` because `workers_dev` is disabled and no public route/custom domain is configured; the Worker remains intended for internal Service Binding invocation from LYNX.
 
 ### LYNX
 
