@@ -54,14 +54,26 @@ export type BuyerContact = {
   email_id: string | null
   job_title: string | null
   company_domain_name: string | null
-  personaPriority: number | null
-  personaOrder: number | null
-  personaKeyword: string | null
-  personaMatched: boolean
+}
+
+export type CoeMasterField = {
+  name: string
+  type: string
+}
+
+export type CoeMasterExportRow = Record<string, string | number | null>
+
+export type CoeMasterExportResult = {
+  fields: string[]
+  rows: CoeMasterExportRow[]
+  selectedContacts: number
+  exportedContacts: number
+  suppressedContacts: number
 }
 
 export type DomainIntelResult = {
   verified: boolean
+  dnp: boolean
   website: string
   domainHash: string
   intel: CompanyIntel | null
@@ -139,6 +151,7 @@ export async function getDomainIntel(
       | {
           ok?: boolean
           verified?: boolean
+          dnp?: boolean
           website?: string
           domainHash?: string
           intel?: CompanyIntel | null
@@ -163,6 +176,7 @@ export async function getDomainIntel(
       ok: true,
       data: {
         verified: Boolean(json.verified),
+        dnp: Boolean(json.dnp),
         website: json.website ?? normalized,
         domainHash: json.domainHash ?? '',
         intel: json.intel ?? null,
@@ -231,6 +245,103 @@ export async function getDomainIntelBatch(
     return {
       ok: false,
       error: 'Unable to reach the live Domain Intelligence API.',
+    }
+  }
+}
+
+/* ----------------------------------------
+   DYNAMIC COE_MASTER FIELD CATALOG
+----------------------------------------- */
+
+export async function getCoeMasterFields(): Promise<ApiResult<CoeMasterField[]>> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/domain-intel/fields`, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+      },
+      credentials: 'include',
+    })
+
+    const json = (await response.json().catch(() => null)) as
+      | {
+          ok?: boolean
+          fields?: CoeMasterField[]
+          error?: string
+        }
+      | null
+
+    if (!response.ok || !json?.ok || !Array.isArray(json.fields)) {
+      return {
+        ok: false,
+        error: json?.error ?? `Unable to load COE_MASTER fields (${response.status}).`,
+      }
+    }
+
+    return {
+      ok: true,
+      data: json.fields,
+    }
+  } catch {
+    return {
+      ok: false,
+      error: 'Unable to load COE_MASTER fields.',
+    }
+  }
+}
+
+/* ----------------------------------------
+   DYNAMIC COE_MASTER EXPORT
+----------------------------------------- */
+
+export async function exportCoeMasterContacts(
+  contactIds: number[],
+  fields: string[],
+): Promise<ApiResult<CoeMasterExportResult>> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/domain-intel/export`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify({ contactIds, fields }),
+    })
+
+    const json = (await response.json().catch(() => null)) as
+      | {
+          ok?: boolean
+          fields?: string[]
+          rows?: CoeMasterExportRow[]
+          selectedContacts?: number
+          exportedContacts?: number
+          suppressedContacts?: number
+          error?: string
+        }
+      | null
+
+    if (!response.ok || !json?.ok || !Array.isArray(json.rows) || !Array.isArray(json.fields)) {
+      return {
+        ok: false,
+        error: json?.error ?? `Export failed (${response.status}).`,
+      }
+    }
+
+    return {
+      ok: true,
+      data: {
+        fields: json.fields,
+        rows: json.rows,
+        selectedContacts: json.selectedContacts ?? contactIds.length,
+        exportedContacts: json.exportedContacts ?? json.rows.length,
+        suppressedContacts: json.suppressedContacts ?? 0,
+      },
+    }
+  } catch {
+    return {
+      ok: false,
+      error: 'Unable to export selected COE_MASTER leads.',
     }
   }
 }
