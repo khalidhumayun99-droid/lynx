@@ -46,10 +46,34 @@ export type CompanyIntel = {
   evidence_confidence: string | null
 }
 
+export type BuyerContact = {
+  id: number
+  company_name: string | null
+  first_name: string | null
+  last_name: string | null
+  email_id: string | null
+  job_title: string | null
+  company_domain_name: string | null
+  personaPriority: number | null
+  personaOrder: number | null
+  personaKeyword: string | null
+  personaMatched: boolean
+}
+
 export type DomainIntelResult = {
   verified: boolean
   website: string
+  domainHash: string
   intel: CompanyIntel | null
+  rankingVersion: number
+  contactCount: number
+  matchedContactCount: number
+  contacts: BuyerContact[]
+}
+
+export type DomainIntelBatchResult = {
+  results: DomainIntelResult[]
+  invalidDomains: string[]
 }
 
 const MAX_DOMAINS = 5000
@@ -116,7 +140,12 @@ export async function getDomainIntel(
           ok?: boolean
           verified?: boolean
           website?: string
+          domainHash?: string
           intel?: CompanyIntel | null
+          rankingVersion?: number
+          contactCount?: number
+          matchedContactCount?: number
+          contacts?: BuyerContact[]
           error?: string
         }
       | null
@@ -135,13 +164,73 @@ export async function getDomainIntel(
       data: {
         verified: Boolean(json.verified),
         website: json.website ?? normalized,
+        domainHash: json.domainHash ?? '',
         intel: json.intel ?? null,
+        rankingVersion: json.rankingVersion ?? 1,
+        contactCount: json.contactCount ?? 0,
+        matchedContactCount: json.matchedContactCount ?? 0,
+        contacts: Array.isArray(json.contacts) ? json.contacts : [],
       },
     }
   } catch {
     return {
       ok: false,
       error: 'Unable to reach the Company Intelligence API.',
+    }
+  }
+}
+
+/* ----------------------------------------
+   LIVE BATCH DOMAIN INTELLIGENCE
+----------------------------------------- */
+
+export async function getDomainIntelBatch(
+  domains: string[],
+): Promise<ApiResult<DomainIntelBatchResult>> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/domain-intel/batch`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify({ domains }),
+    })
+
+    const json = (await response
+      .json()
+      .catch(() => null)) as
+      | {
+          ok?: boolean
+          results?: DomainIntelResult[]
+          invalidDomains?: string[]
+          error?: string
+        }
+      | null
+
+    if (!response.ok || !json?.ok || !Array.isArray(json.results)) {
+      return {
+        ok: false,
+        error:
+          json?.error ??
+          `Live intelligence lookup failed (${response.status}).`,
+      }
+    }
+
+    return {
+      ok: true,
+      data: {
+        results: json.results,
+        invalidDomains: Array.isArray(json.invalidDomains)
+          ? json.invalidDomains
+          : [],
+      },
+    }
+  } catch {
+    return {
+      ok: false,
+      error: 'Unable to reach the live Domain Intelligence API.',
     }
   }
 }
