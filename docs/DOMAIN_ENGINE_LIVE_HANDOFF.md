@@ -383,7 +383,7 @@ V2 should expose the eight user-meaningful intelligence fields dynamically and k
 - Add a field picker/dropdown so the COE can choose any available user-facing fields.
 - Add per-lead checkboxes plus quick selectors such as Top 5 / Top 10 / Top 25 / Top 50 / All / None.
 - Keep persona ranking internal for ordering only; do not show/export persona priority, rule order, or keyword.
-- Use the real `qbo` column from COE_MASTER after its value semantics are verified.
+- Real `qbo` values observed in production: blank on 308,783 rows and `Yes` on 5 rows. Treat `qbo` as a boolean-like source candidate, but verify the 5 matching rows/domains before defining domain-level QBO logic.
 - DNP/suppression does not appear as a dedicated column in either discovered schema; its real source still needs to be identified before showing live DNP status.
 - Export rows should be built from exactly: selected leads x selected fields.
 
