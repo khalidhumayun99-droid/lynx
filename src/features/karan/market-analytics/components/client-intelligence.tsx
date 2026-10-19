@@ -233,6 +233,50 @@ export function ClientIntelligencePanel() {
                   </div>
                 </div>
 
+                <div className="lynx-mi-inset lynx-mi-fit-gate p-3" data-fit={lead.blocks.length?'blocked':lead.technicalFit==='technical_candidate_unqualified'?'candidate':'unknown'} aria-label="Explainable manufacturing fit">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className={sectionLabel}>Manufacturing fit · buyer vs Bremer</p>
+                      <p className="mt-1 text-[12px] font-semibold">
+                        {lead.blocks.length?'Known technical mismatch — do not recommend':
+                          lead.technicalFit==='technical_candidate_unqualified'?
+                            'Potential technical fit — qualification still required':
+                            'Requirements unknown — no positive fit verdict'}
+                      </p>
+                    </div>
+                    <span className="rounded-md border border-border bg-card px-2 py-1 text-[10px] text-muted-foreground">
+                      {lead.blocks.length?'Mismatch':lead.technicalFit==='technical_candidate_unqualified'?'Provisional':'Not established'}
+                    </span>
+                  </div>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-lg border border-border bg-card p-3">
+                      <p className={sectionLabel}>Material comparison</p>
+                      <p className="mt-1 text-[12px]">Buyer: <strong>{label(lead.buyerRequirement.material)}</strong></p>
+                      <p className="text-[12px]">Bremer: <strong>{report.client.materials.map(label).join(', ')}</strong></p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        {lead.buyerRequirement.material==='unknown'?'Unknown — ask buyer':
+                          report.client.materials.includes(lead.buyerRequirement.material)?'Within documented material set':'Not supported'}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-border bg-card p-3">
+                      <p className={sectionLabel}>Process comparison</p>
+                      <p className="mt-1 text-[12px]">Buyer: <strong>{label(lead.buyerRequirement.process)}</strong></p>
+                      <p className="text-[12px]">Bremer: <strong>{report.client.capabilities.map(label).join(', ')}</strong></p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        {lead.buyerRequirement.process==='unknown'?'Unknown — ask buyer':
+                          report.client.capabilities.includes(lead.buyerRequirement.process)?'Within documented capability set':'Not supported'}
+                      </p>
+                    </div>
+                  </div>
+                  {lead.blocks.length>0&&<p className="mt-2 text-[11px] font-medium text-destructive">
+                    Hard veto: {lead.blocks.join('; ')}. Industry similarity cannot override this mismatch.
+                  </p>}
+                  <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
+                    This compares documented capability scope only. Buyer drawings, tolerances,
+                    volumes, qualification, external sourcing and purchase intent remain unverified.
+                  </p>
+                </div>
+
                 <div>
                   <p className={sectionLabel}>Questions before calling this a prospect</p>
                   <ol className="mt-2 space-y-2">
@@ -269,7 +313,7 @@ export function ClientIntelligencePanel() {
                   <SearchCheck className="size-4 text-muted-foreground" aria-hidden="true"/>
                   <h3 className="text-[13px] font-semibold">Campaign fit</h3>
                 </div>
-                <p className="mt-3 text-[12px] font-medium">No campaign recommendation yet</p>
+                <p className="mt-3 text-[12px] font-medium">Not enough information — no campaign recommendation</p>
                 <p className={'mt-1 '+muted}>
                   Existing Bremer campaign records have not been supplied. CHUCK will
                   not invent a winner from industry overlap.
@@ -282,7 +326,25 @@ export function ClientIntelligencePanel() {
                 <MessageSquareText className="size-4 text-muted-foreground" aria-hidden="true"/>
                 <h3 className="text-[13px] font-semibold">SDR research prompt</h3>
               </div>
-              <p className={'mt-2 '+muted}>{lead.sdrConversationQuestion}</p>
+              <div className="mt-3 space-y-2">
+                <div className="lynx-mi-inset p-3">
+                  <p className={sectionLabel}>What happened</p>
+                  <p className={'mt-1 '+muted}>{lead.announcement}</p>
+                </div>
+                <div className="lynx-mi-inset p-3">
+                  <p className={sectionLabel}>Why it might matter</p>
+                  <p className={'mt-1 '+muted}>{lead.hypothesis}</p>
+                </div>
+                <div className="lynx-mi-inset p-3">
+                  <p className={sectionLabel}>What to ask</p>
+                  <p className={'mt-1 '+muted}>{lead.sdrConversationQuestion}</p>
+                </div>
+                <div className="lynx-mi-inset p-3">
+                  <p className={sectionLabel}>What not to assume</p>
+                  <p className={'mt-1 '+muted}>Do not claim an RFQ, validated casting requirement,
+                    purchasing intention or qualified opportunity from a public announcement.</p>
+                </div>
+              </div>
               <p className="mt-2 text-[11px] text-muted-foreground">
                 Analyst-authored question only; do not claim a live purchasing need.
                 Validate buyer relevance and obtain internal outreach clearance first.
