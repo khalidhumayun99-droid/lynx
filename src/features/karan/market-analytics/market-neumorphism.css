@@ -213,7 +213,7 @@
   background: linear-gradient(90deg, #5591db 0%, #b5cdef 56%, transparent 100%);
 }
 
-.lynx-mi .lynx-mi-client-metric > p:nth-of-type(2) {
+.lynx-mi .lynx-mi-client-metric .lynx-mi-metric-value {
   font-size: 1.05rem;
   letter-spacing: -0.025em;
 }
@@ -275,6 +275,24 @@
 .lynx-mi .lynx-mi-client-hero .lynx-mi-kicker {
   color: var(--mi-accent);
   letter-spacing: 0.12em;
+}
+
+.lynx-mi .lynx-mi-snapshot {
+  padding: 0.65rem 0.95rem;
+  border: 1px solid var(--mi-line);
+  border-radius: 12px;
+  background: var(--mi-grad-raised);
+  color: var(--mi-muted);
+  box-shadow: var(--mi-raised-small);
+}
+
+.lynx-mi .lynx-mi-card h3 {
+  color: var(--mi-ink);
+  letter-spacing: -0.01em;
+}
+
+.lynx-mi .lynx-mi-card h3 svg {
+  color: var(--mi-accent);
 }
 
 .lynx-mi .lynx-mi-inset {
