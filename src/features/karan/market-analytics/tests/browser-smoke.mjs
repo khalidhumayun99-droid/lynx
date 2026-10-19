@@ -104,6 +104,32 @@ try {
   await page.getByText('Not enough information — no campaign recommendation').waitFor()
   await page.getByText('Requirements unknown — no positive fit verdict').waitFor()
   await page.getByText('What not to assume', { exact: true }).waitFor()
+  // Confirm this is true raised/inset visual styling, not the previous
+  // almost-flat white-card theme that merely added a faint drop shadow.
+  const depth = await page.evaluate(() => {
+    const style = selector => {
+      const element = document.querySelector(selector)
+      if (!element) throw new Error('Missing visual surface: ' + selector)
+      const css = getComputedStyle(element)
+      return { shadow: css.boxShadow, image: css.backgroundImage,
+        radius: css.borderTopLeftRadius }
+    }
+    return {
+      canvas: style('.lynx-mi-canvas'),
+      hero: style('.lynx-mi-header'),
+      metric: style('.lynx-mi-client-metric'),
+      gutter: style('.lynx-mi-tabs-shell'),
+      inset: style('.lynx-mi-fit-gate'),
+      selected: style('[data-client-lead][aria-pressed="true"]'),
+    }
+  })
+  assert.match(depth.canvas.image, /radial-gradient/, 'Page must have its own modern material canvas')
+  assert.match(depth.hero.shadow, /px.*px/, 'Header must appear physically raised')
+  assert.match(depth.metric.image, /linear-gradient/, 'KPIs need a raised gradient rather than flat white')
+  assert.match(depth.metric.shadow, /px.*px/, 'KPIs need a visible dual-source shadow')
+  assert.match(depth.gutter.shadow, /inset/, 'Tab groove must be physically recessed')
+  assert.match(depth.inset.shadow, /inset/, 'Evidence comparison must be recessed')
+  assert.match(depth.selected.shadow, /inset/, 'Active research lead must press into its surface')
   // Full-page screenshots should show the sticky app header at document top.
   await page.evaluate(() => window.scrollTo(0, 0))
   await screenshot(page, 'desktop-bremer-client-intelligence.png')
