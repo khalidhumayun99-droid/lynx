@@ -1,5 +1,6 @@
 import { PageHeader } from '@/components/page-header'
 import { MarketAnalyticsWorkspace } from './workspace'
+import './market-neumorphism.css'
 
 export function MarketAnalyticsPage() {
   return (
@@ -15,7 +16,7 @@ export function MarketAnalyticsPage() {
         <section
           id="market-analytics-root"
           data-lynx-feature="market-analytics"
-          className="mx-auto w-full max-w-[1600px]"
+          className="lynx-mi mx-auto w-full max-w-[1600px]"
         >
           <MarketAnalyticsWorkspace />
         </section>
