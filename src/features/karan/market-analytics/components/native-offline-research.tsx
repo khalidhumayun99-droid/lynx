@@ -7,9 +7,9 @@ import {
 } from '../lib/offline-entry'
 import type {OfflineWorkspace} from '../lib/offline-workspace'
 
-const field='w-full rounded-md border border-border bg-background px-3 py-2 text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-const button='rounded-md border border-border bg-card px-3 py-2 text-[12px] font-medium hover:bg-muted'
-const prominent='rounded-md bg-primary px-3 py-2 text-[12px] font-medium text-primary-foreground hover:bg-primary/90'
+const field='lynx-mi-input w-full rounded-md border border-border bg-background px-3 py-2 text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+const button='lynx-mi-action rounded-md border border-border bg-card px-3 py-2 text-[12px] font-medium hover:bg-muted'
+const prominent='lynx-mi-action lynx-mi-action-primary rounded-md bg-primary px-3 py-2 text-[12px] font-medium text-primary-foreground hover:bg-primary/90'
 const caption='text-[11px] leading-5 text-muted-foreground'
 const currentDay=()=>new Date().toISOString().slice(0,10)
 const blankNote=(angle:EntrySignal):EntryNote=>({
@@ -145,7 +145,7 @@ export function NativeOfflineResearch({onReport}:Props){
  }
  const taskItems=review?viewReview(review).tasks:[]
  return <div className="space-y-4">
-  <header className="rounded-lg border border-border bg-card p-4">
+  <header className="lynx-mi-card rounded-lg border border-border bg-card p-4">
    <h2 className="text-[14px] font-semibold">Build research · offline</h2>
    <p className={caption+' mt-1'}>Create a local research case, record unverified evidence, and log task-linked human work. The original CHUCK 10K–10N validation rules are reused. No search, source fetch, model, database or upload.</p>
   </header>
@@ -173,7 +173,7 @@ export function NativeOfflineResearch({onReport}:Props){
     <div className="flex flex-wrap gap-3">{ENTRY_SIGNALS.map(s=><label key={s} className="flex items-center gap-1.5 text-[12px] capitalize"><input type="checkbox" checked={caseForm.signalTypes.includes(s)} onChange={e=>chooseSignal(s,e.target.checked)}/>{s.replaceAll('_',' ')}</label>)}</div>
    </fieldset>
    <button className={prominent} type="button" onClick={begin}>Start new local case</button>
-  </section>:<section className="rounded-lg border border-border bg-card p-4">
+  </section>:<section className="lynx-mi-card rounded-lg border border-border bg-card p-4">
    <h3 className="text-[13px] font-semibold">Active local case · inputs locked to the current snapshot</h3>
    <p className={caption+' mt-1'}>{draft.brief.research.market} · {draft.brief.research.region} · {draft.brief.asOf.slice(0,10)}</p>
    <p className={caption+' mt-1'}>{draft.brief.research.question}</p>

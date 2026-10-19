@@ -33,7 +33,7 @@ function Metric({label,value,detail}:{
   label:string;value:string|number;detail:string
 }) {
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-card px-3.5 py-3">
+    <div className="lynx-mi-metric min-w-0 rounded-lg border border-border bg-card px-3.5 py-3">
       <p className="text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">{label}</p>
       <p className="mt-2 text-xl font-semibold tabular-nums tracking-tight">{value}</p>
       <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{detail}</p>
@@ -98,10 +98,10 @@ export function MarketAnalyticsWorkspace() {
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+      <header className="lynx-mi-header flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.11em] text-muted-foreground">
+            <span className="lynx-mi-kicker text-[11px] font-semibold uppercase tracking-[0.11em] text-muted-foreground">
               Intelligence / Markets / CHUCK Phase 2
             </span>
             <span className="inline-flex items-center gap-1.5 rounded border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
@@ -112,12 +112,12 @@ export function MarketAnalyticsWorkspace() {
           <h1 className="mt-2 text-xl font-semibold tracking-tight md:text-2xl">
             Market Intelligence
           </h1>
-          <p className="mt-1 max-w-3xl text-[12px] leading-5 text-muted-foreground">
+          <p className="mt-2 max-w-3xl text-[13px] leading-6 text-muted-foreground">
             Evidence quality, competing research signals and outstanding manual work,
             presented inside LYNX. Independent market conclusions are not available yet.
           </p>
         </div>
-        <div className={'flex flex-wrap items-center gap-2'+(view==='client'?' hidden':'')}>
+        <div className={'lynx-mi-toolbar flex flex-wrap items-center gap-2'+(view==='client'?' hidden':'')}>
           <input
             ref={fileInput}
             type="file"
@@ -127,26 +127,26 @@ export function MarketAnalyticsWorkspace() {
             aria-label="Choose a local BUILD_10N operator-workspace-report JSON file"
           />
           <button type="button" onClick={viewFictional}
-            className="inline-flex h-9 items-center gap-2 rounded-md border border-border bg-card px-3 text-[12px] font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            className="lynx-mi-action inline-flex h-9 items-center gap-2 rounded-md border border-border bg-card px-3 text-[12px] font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <FileSearch className="size-3.5" aria-hidden="true" />
             Fictional sample
           </button>
           <button type="button" onClick={openPicker} disabled={loading}
-            className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            className="lynx-mi-action lynx-mi-action-primary inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <FileInput className="size-3.5" aria-hidden="true" />
             {loading?'Reading locally…':'Import offline report'}
           </button>
           {report&&(
             <button type="button" onClick={clearReport} aria-label="Clear local market intelligence preview"
               title="Clear local report"
-              className="inline-flex size-9 items-center justify-center rounded-md border border-border bg-card text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              className="lynx-mi-action inline-flex size-9 items-center justify-center rounded-md border border-border bg-card text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <RotateCcw className="size-3.5" aria-hidden="true"/>
             </button>
           )}
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2.5">
+      <div className="lynx-mi-status flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <LockKeyhole className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true"/>
           <div className="min-w-0">
@@ -184,7 +184,7 @@ export function MarketAnalyticsWorkspace() {
           detail="Independent proof required" />
       </div>
 
-      <div className="overflow-x-auto border-b border-border">
+      <div className="lynx-mi-tabs-shell overflow-x-auto border-b border-border">
         <nav role="tablist" aria-label="Market intelligence sections" className="flex min-w-max gap-1">
           {VIEWS.map(item=>{
             const Icon=item.icon
@@ -194,7 +194,7 @@ export function MarketAnalyticsWorkspace() {
                 type="button" role="tab" key={item.id}
                 aria-selected={selected} aria-controls="market-analytics-panel"
                 onClick={()=>setView(item.id)}
-                className={'inline-flex h-10 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-[12px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring '+
+                className={'lynx-mi-tab inline-flex h-10 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-[12px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring '+
                   (selected?'border-foreground text-foreground':'border-transparent text-muted-foreground hover:text-foreground')}
               >
                 <Icon className="size-3.5" aria-hidden="true"/>
