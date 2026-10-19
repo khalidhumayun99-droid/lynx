@@ -73,7 +73,7 @@ export function NoResearchPanel({onDemo,onImport}:{
         <div className="mt-8 flex flex-wrap items-center gap-2">
           <button
             type="button" onClick={onDemo}
-            className="lynx-mi-action inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="lynx-mi-action lynx-mi-action-primary inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Explore fictional sample <ArrowRight size={14} aria-hidden="true" />
           </button>
