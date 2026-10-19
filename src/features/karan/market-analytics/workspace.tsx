@@ -101,7 +101,7 @@ export function MarketAnalyticsWorkspace() {
       <header className="lynx-mi-header flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.11em] text-muted-foreground">
+            <span className="lynx-mi-kicker text-[11px] font-semibold uppercase tracking-[0.11em] text-muted-foreground">
               Intelligence / Markets / CHUCK Phase 2
             </span>
             <span className="inline-flex items-center gap-1.5 rounded border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
@@ -112,7 +112,7 @@ export function MarketAnalyticsWorkspace() {
           <h1 className="mt-2 text-xl font-semibold tracking-tight md:text-2xl">
             Market Intelligence
           </h1>
-          <p className="mt-1 max-w-3xl text-[12px] leading-5 text-muted-foreground">
+          <p className="mt-2 max-w-3xl text-[13px] leading-6 text-muted-foreground">
             Evidence quality, competing research signals and outstanding manual work,
             presented inside LYNX. Independent market conclusions are not available yet.
           </p>
@@ -132,7 +132,7 @@ export function MarketAnalyticsWorkspace() {
             Fictional sample
           </button>
           <button type="button" onClick={openPicker} disabled={loading}
-            className="lynx-mi-action inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            className="lynx-mi-action lynx-mi-action-primary inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-[12px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <FileInput className="size-3.5" aria-hidden="true" />
             {loading?'Reading locally…':'Import offline report'}
           </button>
