@@ -103,7 +103,7 @@ try {
   await page.getByRole('heading', { name: 'Vermeer Corporation', exact: true }).waitFor()
   await page.getByText('Not enough information — no campaign recommendation').waitFor()
   await page.getByText('Requirements unknown — no positive fit verdict').waitFor()
-  await page.getByText('WHAT NOT TO ASSUME', { exact: true }).waitFor()
+  await page.getByText('What not to assume', { exact: true }).waitFor()
   // Full-page screenshots should show the sticky app header at document top.
   await page.evaluate(() => window.scrollTo(0, 0))
   await screenshot(page, 'desktop-bremer-client-intelligence.png')
