@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent } from 'react'
 import {
   Activity, BarChart3, ClipboardList, FileInput, FileSearch, Layers3,
-  LockKeyhole, RotateCcw, ShieldAlert, PencilLine,
+  LockKeyhole, RotateCcw, ShieldAlert, PencilLine, BriefcaseBusiness,
 } from 'lucide-react'
 import {
   MAX_LOCAL_REPORT_BYTES,
@@ -10,16 +10,18 @@ import {
 } from './lib/offline-workspace'
 import { fictionalWorkspace } from './lib/fictional-preview'
 import { NativeOfflineResearch } from './components/native-offline-research'
+import { ClientIntelligencePanel } from './components/client-intelligence'
 import {
   ActivityPanel, EvidencePanel, NoResearchPanel,
   OverviewPanel, QueuePanel, ReadinessPanel,
 } from './components/panels'
 
-type View='overview'|'evidence'|'queue'|'activity'|'readiness'|'build'
+type View='overview'|'client'|'evidence'|'queue'|'activity'|'readiness'|'build'
 type LocalSource='fictional'|'local_file'|'local_entry'|null
 
 const VIEWS=[
   {id:'overview',label:'Overview',icon:BarChart3},
+  {id:'client',label:'Client intelligence',icon:BriefcaseBusiness},
   {id:'evidence',label:'Evidence',icon:Layers3},
   {id:'queue',label:'Research queue',icon:ClipboardList},
   {id:'activity',label:'Human activity',icon:Activity},
@@ -89,7 +91,8 @@ export function MarketAnalyticsWorkspace() {
     }
   }
   const stats=report?.summary
-  const modeLabel=source==='fictional'?'Fictional UI sample':
+  const modeLabel=view==='client'?'Bremer public-source pilot · no live collection':
+    source==='fictional'?'Fictional UI sample':
     source==='local_file'?'Local operator report · unverified':
     source==='local_entry'?'Local authored research · unverified':'No research report loaded'
 
@@ -114,7 +117,7 @@ export function MarketAnalyticsWorkspace() {
             presented inside LYNX. Independent market conclusions are not available yet.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={'flex flex-wrap items-center gap-2'+(view==='client'?' hidden':'')}>
           <input
             ref={fileInput}
             type="file"
@@ -149,12 +152,14 @@ export function MarketAnalyticsWorkspace() {
           <div className="min-w-0">
             <p className="text-[11px] font-medium">{modeLabel}</p>
             <p className="break-all text-[11px] text-muted-foreground">
-              {filename??'No live publisher, model, CHUCK API, or production database connection.'}
+              {view==='client'?'No OS client records, campaign history or buyer intelligence imported.':
+                filename??'No live publisher, model, CHUCK API, or production database connection.'}
             </p>
           </div>
         </div>
         <p className="text-[10px] text-muted-foreground">
-          Local browser memory only · No upload · No source approvals
+          {view==='client'?'Static public-source snapshot · No QBO verification':
+            'Local browser memory only · No upload · No source approvals'}
         </p>
       </div>
 
@@ -165,7 +170,8 @@ export function MarketAnalyticsWorkspace() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
+      <div className={'grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5'+
+        (view==='client'?' hidden':'')}>
         <Metric label="Submitted notes" value={stats?.submittedSourceCards??'—'}
           detail="Operator-declared evidence" />
         <Metric label="Research angles" value={report?.signals.length??'—'}
@@ -202,6 +208,7 @@ export function MarketAnalyticsWorkspace() {
       <div id="market-analytics-panel" role="tabpanel" aria-label={VIEWS.find(x=>x.id===view)?.label}
         className="min-w-0">
         {view==='build'?null:
+          view==='client'?<ClientIntelligencePanel/>:
           view==='readiness'?<ReadinessPanel report={report}/>:
           !report?<NoResearchPanel onDemo={viewFictional} onImport={openPicker}/>:
           view==='overview'?<OverviewPanel report={report}/>:
