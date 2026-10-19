@@ -9,7 +9,7 @@ import type {OfflineWorkspace} from '../lib/offline-workspace'
 
 const field='lynx-mi-input w-full rounded-md border border-border bg-background px-3 py-2 text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const button='lynx-mi-action rounded-md border border-border bg-card px-3 py-2 text-[12px] font-medium hover:bg-muted'
-const prominent='lynx-mi-action rounded-md bg-primary px-3 py-2 text-[12px] font-medium text-primary-foreground hover:bg-primary/90'
+const prominent='lynx-mi-action lynx-mi-action-primary rounded-md bg-primary px-3 py-2 text-[12px] font-medium text-primary-foreground hover:bg-primary/90'
 const caption='text-[11px] leading-5 text-muted-foreground'
 const currentDay=()=>new Date().toISOString().slice(0,10)
 const blankNote=(angle:EntrySignal):EntryNote=>({
