@@ -60,10 +60,10 @@ function LeadCard({lead,selected,onChoose}:{lead:ClientPilotLead;selected:boolea
   )
 }
 const sectionLabel='text-[10px] font-semibold uppercase tracking-[0.09em] text-muted-foreground'
-const card='min-w-0 rounded-lg border border-border bg-card p-4'
+const card='lynx-mi-card min-w-0 rounded-lg border border-border bg-card p-4'
 const muted='text-[12px] leading-5 text-muted-foreground'
 function Indicator({title,value,detail}:{title:string;value:string;detail:string}) {
-  return <div className={card}>
+  return <div className={card+' lynx-mi-client-metric'}>
     <p className={sectionLabel}>{title}</p>
     <p className="mt-2 text-[17px] font-semibold leading-6">{value}</p>
     <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{detail}</p>
@@ -215,18 +215,18 @@ export function ClientIntelligencePanel() {
                   </a>
                 </div>
 
-                <div className="rounded-md border border-border bg-muted/40 p-3">
+                <div className="lynx-mi-inset rounded-md border border-border bg-muted/40 p-3">
                   <p className={sectionLabel}>Client-fit hypothesis — not a confirmed requirement</p>
                   <p className={'mt-1 '+muted}>{lead.hypothesis}</p>
                 </div>
 
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="rounded-md border border-border p-3">
+                  <div className="lynx-mi-inset rounded-md border border-border p-3">
                     <p className={sectionLabel}>Required material</p>
                     <p className="mt-1 text-[12px] font-semibold">{label(lead.buyerRequirement.material)}</p>
                     <p className="mt-1 text-[11px] text-muted-foreground">Buyer has not directly confirmed it</p>
                   </div>
-                  <div className="rounded-md border border-border p-3">
+                  <div className="lynx-mi-inset rounded-md border border-border p-3">
                     <p className={sectionLabel}>Required process</p>
                     <p className="mt-1 text-[12px] font-semibold">{label(lead.buyerRequirement.process)}</p>
                     <p className="mt-1 text-[11px] text-muted-foreground">No procurement requirement verified</p>
