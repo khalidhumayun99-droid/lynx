@@ -96,6 +96,15 @@ try {
   await reviewNonProduction(page, 'Desktop overview')
   await screenshot(page, 'desktop-fictional-overview.png')
 
+  // Source-only client intelligence is a native tab, not an external site.
+  await page.getByRole('tab', { name: 'Client intelligence' }).click()
+  await page.getByRole('heading', { name: 'Bremer Manufacturing', exact: true }).waitFor()
+  await page.getByRole('button', { name: /Vermeer Corporation/ }).click()
+  await page.getByRole('heading', { name: 'Vermeer Corporation', exact: true }).waitFor()
+  await page.getByText('No campaign recommendation yet').waitFor()
+  await screenshot(page, 'desktop-bremer-client-intelligence.png')
+  await page.getByRole('tab', { name: 'Overview' }).click()
+
   await page.getByRole('tab', { name: 'Build research' }).click()
   await page.getByLabel('Market', { exact: true }).fill('Fictional industrial precision equipment')
   await page.getByLabel('Region', { exact: true }).fill('Fictional United States test region')
