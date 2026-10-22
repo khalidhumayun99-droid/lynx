@@ -520,7 +520,7 @@ No further merge, deployment, schema change, or DB write is pending or authorize
 ## V3 SDR workbook export — finalized implementation scope
 
 Development branch: `karan/domain-engine-workbook-v3`
-Draft PR: #22
+PR #22: MERGED to main at `82d2eb8b6a26580dc06bf6325cf75079ad771a1d`
 
 This work extends the Domain Engine page without changing the Commodity Dictionary / COE_MASTER separation.
 
@@ -674,5 +674,20 @@ The existing dynamic COE_MASTER field picker and custom CSV export remain availa
 - no D1 schema changes;
 - no D1 writes;
 - no Domain Engine backend change required;
-- no production deployment performed;
-- implementation isolated on the V3 branch pending CI/review.
+- production deployment: NOT YET performed;
+- CI: PASSED on head `c85b5c7421edc1a67810c6e8de5b94c1e5be2d7e` via LYNX Shared Shell run `39801516349`;
+- V3 source merged to `main` at `82d2eb8b6a26580dc06bf6325cf75079ad771a1d`.
+
+
+## V3 release checkpoint — 2026-10-22
+
+- PR #22: MERGED.
+- merge commit: `82d2eb8b6a26580dc06bf6325cf75079ad771a1d`
+- validated head: `c85b5c7421edc1a67810c6e8de5b94c1e5be2d7e`
+- LYNX Shared Shell CI run: `39801516349` — SUCCESS
+- production deploy: PENDING
+- Domain Engine backend deploy: unchanged from V2
+- D1 schema changes: NONE
+- D1 writes: NONE
+
+Next action: deploy LYNX from current `main`, then smoke-test Default Format with both required uploads and verify final CALL_DATA / EMAIL_DATA workbook output.
