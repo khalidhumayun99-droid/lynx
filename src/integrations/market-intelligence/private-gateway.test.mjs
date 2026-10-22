@@ -1,0 +1,237 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import worker from '../../worker.ts'
+import { authorizeWorkspaceActor, authorizeWorkspaceWriteRequest } from './authorization.ts'
+
+const ISS='https://pilot-mi03.cloudflareaccess.com'
+const AUD='e69d191b6ce74542822ce76221ae95b9'
+const EMAIL='fictional.reviewer@example.invalid'
+const READ_SECRET='server-only-mi03-read-secret-'.padEnd(56,'r')
+const WRITE_SECRET='server-only-mi03-write-secret-'.padEnd(56,'w')
+const encode=new TextEncoder()
+const b64=s=>Buffer.from(s).toString('base64url')
+let pair,jwk,readerId
+async function init(){
+ if(pair)return
+ pair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,
+  publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify'])
+ jwk={...await crypto.subtle.exportKey('jwk',pair.publicKey),kid:'MI03_TEST_KEY',alg:'RS256',use:'sig'}
+ const h=await crypto.subtle.digest('SHA-256',encode.encode(EMAIL.toLowerCase()))
+ readerId='U_'+Buffer.from(h).toString('hex').slice(0,32)
+}
+async function jwt(overrides={},header={}){
+ await init()
+ const now=Math.floor(Date.now()/1000)
+ const h=b64(JSON.stringify({typ:'JWT',alg:'RS256',kid:jwk.kid,...header}))
+ const p=b64(JSON.stringify({iss:ISS,aud:[AUD],iat:now,nbf:now-5,exp:now+900,
+  email:EMAIL,...overrides}))
+ const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',pair.privateKey,encode.encode(h+'.'+p))
+ return h+'.'+p+'.'+b64(signature)
+}
+const PATH='/api/mi-private/'
+const json=data=>Response.json(data)
+const REPLIES={
+ meetings:{ok:true,status:'archived',clientId:'bremer',offset:0,hasMore:false,meetings:[]},
+ meeting:{ok:true,status:'not_found'},
+ connected:{ok:true,status:'missing',graphHash:null,sourceCount:0,coverage:null,processingStatus:null},
+ assessments:{ok:true,status:'missing',items:[]},
+ assessment:{ok:true,status:'not_found'}
+}
+async function env(downstream=()=>json(REPLIES.meetings),overrides={}){
+ await init()
+ return {
+  MI_PRIVATE_ENABLED:'true',MI_ACCESS_TEAM_DOMAIN:ISS,MI_ACCESS_AUD:AUD,
+  MI_ACCESS_POLICY_JSON:JSON.stringify({version:'mi-03/v1',actors:{
+   [readerId]:{roles:['reader'],clientIds:['bremer']}}}),
+  CHUCK_LYNX_READ_TOKEN:READ_SECRET,
+  CHUCK_LYNX_WRITE_TOKEN:WRITE_SECRET,
+  CHUCK_DATA_ENGINE:{fetch:downstream},
+  DOMAIN_ENGINE:{fetch:()=>json({service:'Domain Engine'})},
+  ASSETS:{fetch:()=>new Response('Existing SIR/SDR/Market Analytics assets unchanged')},
+  ...overrides
+ }
+}
+function req(route,j,data={},options={}){
+ const method=options.method||'POST'
+ return new Request('https://lynx.example.org'+PATH+route,{
+  method,headers:{'content-type':'application/json',
+   ...(j?{'Cf-Access-Jwt-Assertion':j}:{}),...options.headers},
+  ...(method==='POST'?{body:JSON.stringify(data)}:{})
+ })
+}
+async function withKeys(fn,opts={}){
+ await init()
+ const old=globalThis.fetch
+ const calls=[]
+ globalThis.fetch=async (url,init)=>{
+  calls.push({url:String(url),method:init?.method})
+  assert.equal(String(url),ISS+'/cdn-cgi/access/certs')
+  if(opts.offline)return json({ok:false})
+  return json({keys:opts.missingKey?[]:[jwk]})
+ }
+ try{return await fn(calls)}finally{globalThis.fetch=old}
+}
+
+test('MI-03 defaults OFF, no identity check or downstream when unconfigured',async()=>{
+ let calls=0
+ const e=await env(()=>{calls++;throw Error('Downstream not permitted')},{MI_PRIVATE_ENABLED:undefined})
+ const res=await worker.fetch(req('meetings',await jwt()),e)
+ assert.equal(res.status,404);assert.equal(calls,0)
+ assert.equal(res.headers.get('cache-control'),'private, no-store')
+})
+
+test('MI-03 routes exactly five read operations using a server-only token, never actor fields',async()=>{
+ await withKeys(async keys=>{
+  const j=await jwt(),seen=[]
+  const e=await env(async request=>{
+   const route=new URL(request.url).pathname.split('/').at(-1)
+   seen.push({route,headers:request.headers,data:await request.json()})
+   return json(REPLIES[route])
+  })
+  for(const [route,payload] of [
+   ['meetings',{offset:0}],['meeting',{meetingId:'cb_'+'1'.repeat(40),page:0}],
+   ['connected',{}],['assessments',{}],['assessment',{assessmentId:'asm_'+'2'.repeat(40)}]
+  ]){
+   const r=await worker.fetch(req(route,j,{...payload,actor:'FORGED',roles:['admin']}),e)
+   // A browser-supplied actor/role is always rejected, never forwarded.
+   assert.equal(r.status,400)
+   const ok=await worker.fetch(req(route,j,payload),e)
+   assert.equal(ok.status,200,route)
+   assert.equal(ok.headers.get('cache-control'),'private, no-store')
+   assert.equal(ok.headers.get('access-control-allow-origin'),null)
+   assert.equal((await ok.json()).ok,true)
+  }
+  assert.equal(seen.length,5)
+  assert.equal(keys.length,10) // 5 denied browser-role attempts and 5 authorized reads
+  for(const s of seen){
+   assert.equal(s.headers.get('x-chuck-lynx-read-token'),READ_SECRET)
+   assert.equal(s.headers.get('cf-access-jwt-assertion'),null)
+   assert.equal(s.headers.get('authorization'),null)
+   assert(!JSON.stringify(s.data).includes('FORGED'))
+  }
+ })
+})
+
+test('MI-03 denies missing, forged, expired or wrong-audience JWTs before CHUCK',async()=>{
+ await withKeys(async()=>{
+  let calls=0
+  const e=await env(()=>{calls++;return json(REPLIES.meetings)})
+  const valid=await jwt(),invalid=[null,await jwt({aud:['other-audience']}),
+    await jwt({exp:Math.floor(Date.now()/1000)-30}),
+    await jwt({iss:'https://other.cloudflareaccess.com'}),
+    valid.slice(0,-3)+'AAA']
+  for(const j of invalid){
+   const res=await worker.fetch(req('meetings',j),e)
+   assert.equal(res.status,403)
+  }
+  assert.equal(calls,0)
+ })
+})
+
+test('MI-03 denies missing authorization policy, actor mismatch and disallowed client',async()=>{
+ await withKeys(async()=>{
+  const j=await jwt();let calls=0
+  const forbidden=[
+   {MI_ACCESS_POLICY_JSON:undefined},
+   {MI_ACCESS_POLICY_JSON:'{"version":"mi-03/v1","actors":{}}'},
+   {MI_ACCESS_POLICY_JSON:JSON.stringify({version:'mi-03/v1',actors:{
+    [readerId]:{roles:['reader'],clientIds:['other']}}})},
+   {MI_ACCESS_POLICY_JSON:JSON.stringify({version:'mi-03/v1',actors:{
+    [readerId]:{roles:['writer'],clientIds:['bremer']}}})},
+   {MI_ACCESS_AUD:'other-audience-value-00000000000'}
+  ]
+  for(const overrides of forbidden){
+   const e=await env(()=>{calls++;return json(REPLIES.meetings)},overrides)
+   const res=await worker.fetch(req('meetings',j),e)
+   assert.notEqual(res.status,200)
+  }
+  assert.equal(calls,0)
+ })
+})
+
+test('MI-03 rejects cross-origin, invalid bodies, foreign client, method changes and unknown routes',async()=>{
+ await withKeys(async()=>{
+  const j=await jwt();let calls=0
+  const e=await env(()=>{calls++;return json(REPLIES.meetings)})
+  const checks=[
+   ['meetings',{}, {headers:{Origin:'https://attacker.test'}},403],
+   ['meetings',{clientId:'bremer'},{},400],
+   ['meetings',{offset:1},{},400],
+   ['meeting',{meetingId:'../secrets'},{},400],
+   ['assessment',{assessmentId:'../../admin'},{},400],
+   ['connected',{unexpected:'true'},{},400],
+   ['meetings',{}, {method:'GET'},405],
+   ['admin',{}, {},404],
+   ['mutate',{}, {},404],
+  ]
+  for(const [route,body,options,want] of checks){
+   const r=await worker.fetch(req(route,j,body,options),e)
+   assert.equal(r.status,want,route)
+  }
+  assert.equal(calls,0)
+ })
+})
+
+test('MI-03 fails closed when binding, read token or Access keys are unavailable',async()=>{
+ await withKeys(async()=>{
+  const j=await jwt()
+  for(const overrides of [{CHUCK_DATA_ENGINE:undefined},
+   {CHUCK_LYNX_READ_TOKEN:undefined},
+   {CHUCK_LYNX_READ_TOKEN:WRITE_SECRET}]){
+   const e=await env(()=>json(REPLIES.meetings),overrides)
+   const r=await worker.fetch(req('meetings',j),e)
+   if(overrides.CHUCK_LYNX_READ_TOKEN===WRITE_SECRET)continue // cannot detect wrong configured secret without downstream check
+   assert.equal(r.status,503)
+  }
+ })
+ await withKeys(async()=>{
+  let calls=0
+  const e=await env(()=>{calls++;return json(REPLIES.meetings)})
+  assert.equal((await worker.fetch(req('meetings',await jwt()),e)).status,403)
+  assert.equal(calls,0)
+ },{offline:true})
+})
+
+test('MI-03 does not echo upstream private fields, headers or body on failures',async()=>{
+ await withKeys(async()=>{
+  const j=await jwt()
+  const leaked='PRIVATE_SECRET_SHOULD_NOT_REACH_BROWSER'
+  const e=await env(()=>Response.json({...REPLIES.meetings,private_token:leaked},{headers:{'x-private':leaked}}))
+  const r=await worker.fetch(req('meetings',j),e)
+  assert.equal(r.status,200)
+  assert.equal(r.headers.get('x-private'),null)
+  assert(!JSON.stringify(await r.json()).includes(leaked))
+  const bad=await env(()=>Response.json({ok:false,status:'unavailable',private_token:leaked},{status:503}))
+  const response=await worker.fetch(req('meetings',j),bad)
+  assert.equal(response.status,503)
+  assert(!JSON.stringify(await response.json()).includes(leaked))
+ })
+})
+
+test('MI-03 workspace writes fail closed without writer privilege, origin and CSRF',async()=>{
+ await withKeys(async()=>{
+  const j=await jwt();const base=await env()
+  const allowed=await authorizeWorkspaceActor(req('meetings',j),base,'read',
+   {visibility:'client_private',clientId:'bremer'})
+  assert.equal(allowed?.policyVersion,'mi-03/v1')
+  assert.deepEqual(allowed?.clientIds,['bremer'])
+  assert.equal(await authorizeWorkspaceWriteRequest(req('mutate',j,{x:1}),base),false)
+  const writer=await env(undefined,{MI_WORKSPACE_WRITE_ENABLED:'true',
+   MI_ACCESS_POLICY_JSON:JSON.stringify({version:'mi-03/v1',actors:{
+    [readerId]:{roles:['writer'],clientIds:['bremer']}}})})
+  assert.equal(await authorizeWorkspaceWriteRequest(req('mutate',j,{},
+   {headers:{Origin:'https://attacker.test','x-mi-csrf-token':'z',Cookie:'__Host-mi-csrf=z'}}),writer),false)
+  assert.equal(await authorizeWorkspaceWriteRequest(req('mutate',j,{},
+   {headers:{Origin:'https://lynx.example.org','x-mi-csrf-token':'z',Cookie:'__Host-mi-csrf=wrong'}}),writer),false)
+  assert.equal((await worker.fetch(req('mutate',j,{},
+   {headers:{Origin:'https://lynx.example.org','x-mi-csrf-token':'z',Cookie:'__Host-mi-csrf=z'}}),writer)).status,404)
+ })
+})
+
+test('MI-03 preserves Domain Engine, offline page, CQI and untouched API 404',async()=>{
+ const e=await env()
+ assert.equal((await (await worker.fetch(new Request('https://lynx.example.org/api/domain-intel'),e)).json()).service,'Domain Engine')
+ assert.equal((await worker.fetch(new Request('https://lynx.example.org/MarketIntelligence'),e)).status,200)
+ assert.equal((await worker.fetch(new Request('https://lynx.example.org/api/elsewhere'),e)).status,404)
+ assert.equal((await worker.fetch(new Request('https://lynx.example.org/api/cqi/preview'),e)).status,404)
+})

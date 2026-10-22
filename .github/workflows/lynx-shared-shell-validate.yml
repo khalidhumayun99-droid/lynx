@@ -8,6 +8,9 @@ on:
       - "src/features/karan/domain-engine/**"
       - "src/lib/api.ts"
       - "src/worker.ts"
+      - "src/integrations/market-intelligence/**"
+      - "wrangler.jsonc"
+      - "docs/MI_03_SECURE_GATEWAY.md"
       - ".github/workflows/lynx-shared-shell-validate.yml"
   workflow_dispatch:
 
@@ -34,7 +37,7 @@ jobs:
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
             case "$file" in
-              src/features/karan/market-analytics/*|src/features/karan/domain-engine/*|src/integrations/cqi/*|src/lib/api.ts|src/App.tsx|src/components/app-layout.tsx|src/components/sdr-chat.tsx|src/worker.ts|wrangler.jsonc|package.json|package-lock.json|docs/DOMAIN_ENGINE_LIVE_HANDOFF.md|docs/SDR_CHAT_HANDOFF.md|.github/workflows/market-analytics-validate.yml|.github/workflows/sdr-chat-validate.yml|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/lynx-production-source-audit.yml)
+              src/features/karan/market-analytics/*|src/features/karan/domain-engine/*|src/integrations/cqi/*|src/integrations/market-intelligence/*|src/lib/api.ts|src/App.tsx|src/components/app-layout.tsx|src/components/sdr-chat.tsx|src/worker.ts|wrangler.jsonc|package.json|package-lock.json|docs/MI_03_SECURE_GATEWAY.md|docs/DOMAIN_ENGINE_LIVE_HANDOFF.md|docs/SDR_CHAT_HANDOFF.md|.github/workflows/market-analytics-validate.yml|.github/workflows/sdr-chat-validate.yml|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/lynx-production-source-audit.yml)
                 ;;
               *)
                 echo "::error file=$file::Not part of the approved SDR/Market Intelligence integration boundary"
@@ -53,8 +56,18 @@ jobs:
           grep -q "to: '/SDRChat'" src/components/app-layout.tsx
       - name: Typecheck and build full LYNX
         run: npm run build
+      - name: Prove private Worker credential names never entered the public Vite bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -R -E -n 'CHUCK_LYNX_READ_TOKEN|CHUCK_LYNX_WRITE_TOKEN|MI_ACCESS_POLICY_JSON|MI_ACCESS_AUD' dist; then
+            echo "::error::Private server-only identifiers leaked into public LYNX assets."
+            exit 1
+          fi
       - name: Run CQI public-answer and legacy regression tests
         run: node --experimental-strip-types --test src/integrations/cqi/*.test.mjs
+      - name: MI-03 identity, private route and denial regression tests
+        run: node --experimental-strip-types --test src/integrations/market-intelligence/*.test.mjs
       - name: Run native Market Intelligence offline validation
         run: node --experimental-strip-types --test src/features/karan/market-analytics/lib/*.test.mjs
       - name: Run Domain Engine workbook validation

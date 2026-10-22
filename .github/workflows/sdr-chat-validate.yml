@@ -49,7 +49,7 @@ jobs:
 
           while IFS= read -r file; do
             case "$file" in
-              src/components/sdr-chat.tsx|src/integrations/cqi/*|src/lib/cqi-*.ts|src/lib/cqi-*.tsx|src/worker.ts|wrangler.jsonc|docs/SDR_CHAT_HANDOFF.md|.github/CODEOWNERS|.github/workflows/sdr-chat-*.yml)
+              src/components/sdr-chat.tsx|src/integrations/cqi/*|src/integrations/market-intelligence/*|src/lib/cqi-*.ts|src/lib/cqi-*.tsx|src/worker.ts|wrangler.jsonc|docs/SDR_CHAT_HANDOFF.md|docs/MI_03_SECURE_GATEWAY.md|.github/workflows/lynx-shared-shell-validate.yml|.github/CODEOWNERS|.github/workflows/sdr-chat-*.yml)
                 ;;
               *)
                 echo "::error file=$file::Outside the SDR Chat scope. Split this change into a separate PR for Humayun."
