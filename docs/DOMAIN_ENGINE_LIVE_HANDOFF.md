@@ -690,3 +690,8 @@ The Domain Engine result row has independent actions alongside each domain name 
 A **Seamless List** is derived from live lookup results and contains **non-DNP domains with zero COE_MASTER contacts**. The page shows a count, a view/hide toggle, and a one-column DOMAIN CSV download for follow-up prospecting through Seamless. It resets on a new run or Clear. DNP domains are excluded; missing Commodity Dictionary verification alone is not a reason to include a domain when it has contacts.
 
 No database, service binding, or production changes are part of this addition.
+
+
+### V3 page sequencing — 22 October 2026
+
+The Domain Engine interface now follows a results-first storytelling order: input and run -> summary KPIs -> Results (including inline Add to List and expanded ranked COE leads) -> Seamless List for domains with no COE contacts -> Final SDR Workbook Preparation (cleaned Seamless workbook and DOMAIN/INDUSTRY/PRODUCT file uploads) -> final export controls. Uploaders and export controls are deliberately placed after all domain and lead review content, not inside the Results toolbar above the leads. Export rules and custom CSV support are unchanged. Changes are confined to the feature page; no backend or production modifications.
