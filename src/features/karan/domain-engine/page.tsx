@@ -615,45 +615,6 @@ export function DomainEngineLivePage() {
           <Kpi label="Leads selected" value={summary.selected} detail={summary.contacts ? summary.contacts.toLocaleString() + ' available' : undefined} />
         </section>
 
-        {results.length > 0 && (
-          <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div>
-                <h2 className="flex items-center gap-2 text-[13px] font-semibold">
-                  <ClipboardList className="size-4 text-muted-foreground" aria-hidden="true" />
-                  Seamless List
-                  <span className="rounded-md bg-muted px-2 py-0.5 font-mono text-[10px]">{seamlessDomains.length}</span>
-                </h2>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  Domains with zero COE_MASTER contacts. DNP-suppressed domains are excluded.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => setSeamlessListOpen((open) => !open)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-[11px] font-medium hover:bg-accent">
-                  {seamlessListOpen ? 'Hide list' : 'View list'}
-                  {seamlessListOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-                </button>
-                <button type="button" onClick={downloadSeamlessList} disabled={seamlessDomains.length === 0}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-[11px] font-medium hover:bg-accent disabled:opacity-40">
-                  <Download className="size-3.5" aria-hidden="true" /> Download CSV
-                </button>
-              </div>
-            </div>
-            {seamlessListOpen && (
-              <div className="max-h-64 overflow-y-auto border-t px-4 py-3">
-                {seamlessDomains.length ? (
-                  <ul className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
-                    {seamlessDomains.map((domain) => (
-                      <li key={domain} className="rounded-md border bg-muted/15 px-3 py-2 font-mono text-[11px]">{domain}</li>
-                    ))}
-                  </ul>
-                ) : <p className="text-[11px] text-muted-foreground">All non-DNP domains have COE_MASTER contacts.</p>}
-              </div>
-            )}
-          </section>
-        )}
-
         <section className="overflow-visible rounded-xl border bg-card shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
             <div>
@@ -663,185 +624,6 @@ export function DomainEngineLivePage() {
               </p>
             </div>
 
-            <div className="relative flex flex-wrap items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setExportMode('default')
-                  setFieldPickerOpen(false)
-                }}
-                className={
-                  exportMode === 'default'
-                    ? 'inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-3 text-[11.5px] font-semibold text-primary shadow-xs'
-                    : 'inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11.5px] font-medium shadow-xs hover:bg-accent'
-                }
-              >
-                <FileSpreadsheet className="size-3.5" aria-hidden="true" />
-                Default format
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setExportMode('custom')
-                  setFieldPickerOpen((open) => !open)
-                }}
-                className={
-                  exportMode === 'custom'
-                    ? 'inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-3 text-[11.5px] font-semibold text-primary shadow-xs'
-                    : 'inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11.5px] font-medium shadow-xs hover:bg-accent'
-                }
-              >
-                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-                Choose fields
-                <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px]">
-                  {selectedFields.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={exportSelected}
-                disabled={
-                  exporting ||
-                  selectedIds.size === 0 ||
-                  (exportMode === 'custom' && selectedFields.length === 0) ||
-                  (exportMode === 'default' && (!seamlessUpload || !domainMappingUpload))
-                }
-                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[11.5px] font-semibold text-primary-foreground shadow-sm hover:bg-primary/95 disabled:pointer-events-none disabled:opacity-40"
-              >
-                {exporting ? (
-                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Download className="size-3.5" aria-hidden="true" />
-                )}
-                {exportMode === 'default' ? 'Export workbook' : 'Export CSV'}
-                {selectedIds.size ? ' (' + selectedIds.size + ')' : ''}
-              </button>
-
-              {fieldPickerOpen && (
-                <FieldPicker
-                  groups={fieldGroups}
-                  allFields={fields}
-                  selectedFields={selectedFields}
-                  search={fieldSearch}
-                  onSearch={setFieldSearch}
-                  onToggle={toggleField}
-                  onSelectAll={() => {
-                    setExportMode('custom')
-                    setSelectedFields(fields.map((field) => field.name))
-                  }}
-                  onClear={() => {
-                    setExportMode('custom')
-                    setSelectedFields([])
-                  }}
-                  onClose={() => setFieldPickerOpen(false)}
-                />
-              )}
-            </div>
-          </div>
-
-          <div className="grid gap-0 border-b bg-muted/10 md:grid-cols-2 md:divide-x">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div>
-                <div className="text-[11px] font-semibold">1. Cleaned Seamless workbook</div>
-                <div className="mt-0.5 max-w-md text-[10px] text-muted-foreground">
-                  Required for Default Format. Existing CALL_DATA and EMAIL_DATA rows stay unchanged; shared campaign fields are copied to new Domain Engine rows.
-                </div>
-              </div>
-
-              {seamlessUpload ? (
-                <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2">
-                  <FileSpreadsheet className="size-4 text-muted-foreground" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <div className="max-w-[220px] truncate text-[10.5px] font-medium">
-                      {seamlessUpload.name}
-                    </div>
-                    <div className="text-[9px] text-muted-foreground">
-                      {seamlessUpload.callRows.toLocaleString()} call ·{' '}
-                      {seamlessUpload.emailRows.toLocaleString()} email
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSeamlessUpload(null)}
-                    className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                    aria-label="Remove Seamless workbook"
-                  >
-                    <X className="size-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              ) : (
-                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11px] font-medium shadow-xs hover:bg-accent">
-                  {uploadingSeamless ? (
-                    <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
-                  ) : (
-                    <Upload className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                  )}
-                  {uploadingSeamless ? 'Reading…' : 'Add Seamless file'}
-                  <input
-                    type="file"
-                    accept=".xlsx,.xls"
-                    className="sr-only"
-                    disabled={uploadingSeamless}
-                    onChange={(event) => {
-                      void handleSeamlessUpload(event.target.files?.[0] ?? null)
-                      event.currentTarget.value = ''
-                    }}
-                  />
-                </label>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div>
-                <div className="text-[11px] font-semibold">2. Domain mapping</div>
-                <div className="mt-0.5 max-w-md text-[10px] text-muted-foreground">
-                  Required for Default Format. Upload CSV/XLSX with DOMAIN | INDUSTRY | PRODUCT. Extra domains are ignored.
-                </div>
-              </div>
-
-              {domainMappingUpload ? (
-                <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2">
-                  <FileSpreadsheet className="size-4 text-muted-foreground" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <div className="max-w-[220px] truncate text-[10.5px] font-medium">
-                      {domainMappingUpload.name}
-                    </div>
-                    <div className="text-[9px] text-muted-foreground">
-                      {domainMappingUpload.uniqueDomains.toLocaleString()} unique domains
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setDomainMappingUpload(null)}
-                    className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                    aria-label="Remove domain mapping"
-                  >
-                    <X className="size-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              ) : (
-                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11px] font-medium shadow-xs hover:bg-accent">
-                  {uploadingDomainMapping ? (
-                    <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
-                  ) : (
-                    <Upload className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                  )}
-                  {uploadingDomainMapping ? 'Reading…' : 'Add domain mapping'}
-                  <input
-                    type="file"
-                    accept=".csv,.xlsx,.xls"
-                    className="sr-only"
-                    disabled={uploadingDomainMapping}
-                    onChange={(event) => {
-                      void handleDomainMappingUpload(event.target.files?.[0] ?? null)
-                      event.currentTarget.value = ''
-                    }}
-                  />
-                </label>
-              )}
-            </div>
           </div>
 
           {results.length === 0 ? (
@@ -965,6 +747,245 @@ export function DomainEngineLivePage() {
               })}
             </div>
           )}
+        </section>
+
+        {results.length > 0 && (
+          <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-[13px] font-semibold">
+                  <ClipboardList className="size-4 text-muted-foreground" aria-hidden="true" />
+                  Seamless List
+                  <span className="rounded-md bg-muted px-2 py-0.5 font-mono text-[10px]">{seamlessDomains.length}</span>
+                </h2>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Domains with zero COE_MASTER contacts. DNP-suppressed domains are excluded.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setSeamlessListOpen((open) => !open)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-[11px] font-medium hover:bg-accent">
+                  {seamlessListOpen ? 'Hide list' : 'View list'}
+                  {seamlessListOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                </button>
+                <button type="button" onClick={downloadSeamlessList} disabled={seamlessDomains.length === 0}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-[11px] font-medium hover:bg-accent disabled:opacity-40">
+                  <Download className="size-3.5" aria-hidden="true" /> Download CSV
+                </button>
+              </div>
+            </div>
+            {seamlessListOpen && (
+              <div className="max-h-64 overflow-y-auto border-t px-4 py-3">
+                {seamlessDomains.length ? (
+                  <ul className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+                    {seamlessDomains.map((domain) => (
+                      <li key={domain} className="rounded-md border bg-muted/15 px-3 py-2 font-mono text-[11px]">{domain}</li>
+                    ))}
+                  </ul>
+                ) : <p className="text-[11px] text-muted-foreground">All non-DNP domains have COE_MASTER contacts.</p>}
+              </div>
+            )}
+          </section>
+        )}
+
+
+        <section className="overflow-visible rounded-xl border bg-card shadow-sm">
+          <div className="border-b px-4 py-3.5">
+            <h2 className="text-[14px] font-semibold">Final SDR Workbook Preparation</h2>
+            <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+              After reviewing results and selecting leads above, add the cleaned Seamless workbook
+              and completed domain mapping to prepare the final SDR export.
+            </p>
+          </div>
+
+          <div className="grid gap-0 bg-muted/10 md:grid-cols-2 md:divide-x">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div>
+                <div className="text-[11px] font-semibold">1. Cleaned Seamless workbook</div>
+                <div className="mt-0.5 max-w-md text-[10px] text-muted-foreground">
+                  Required for Default Format. Existing CALL_DATA and EMAIL_DATA rows stay unchanged; shared campaign fields are copied to new Domain Engine rows.
+                </div>
+              </div>
+
+              {seamlessUpload ? (
+                <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2">
+                  <FileSpreadsheet className="size-4 text-muted-foreground" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className="max-w-[220px] truncate text-[10.5px] font-medium">
+                      {seamlessUpload.name}
+                    </div>
+                    <div className="text-[9px] text-muted-foreground">
+                      {seamlessUpload.callRows.toLocaleString()} call ·{' '}
+                      {seamlessUpload.emailRows.toLocaleString()} email
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSeamlessUpload(null)}
+                    className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    aria-label="Remove Seamless workbook"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11px] font-medium shadow-xs hover:bg-accent">
+                  {uploadingSeamless ? (
+                    <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
+                  ) : (
+                    <Upload className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  )}
+                  {uploadingSeamless ? 'Reading…' : 'Add Seamless file'}
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls"
+                    className="sr-only"
+                    disabled={uploadingSeamless}
+                    onChange={(event) => {
+                      void handleSeamlessUpload(event.target.files?.[0] ?? null)
+                      event.currentTarget.value = ''
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div>
+                <div className="text-[11px] font-semibold">2. Domain mapping</div>
+                <div className="mt-0.5 max-w-md text-[10px] text-muted-foreground">
+                  Required for Default Format. Upload CSV/XLSX with DOMAIN | INDUSTRY | PRODUCT. Extra domains are ignored.
+                </div>
+              </div>
+
+              {domainMappingUpload ? (
+                <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2">
+                  <FileSpreadsheet className="size-4 text-muted-foreground" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className="max-w-[220px] truncate text-[10.5px] font-medium">
+                      {domainMappingUpload.name}
+                    </div>
+                    <div className="text-[9px] text-muted-foreground">
+                      {domainMappingUpload.uniqueDomains.toLocaleString()} unique domains
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDomainMappingUpload(null)}
+                    className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    aria-label="Remove domain mapping"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11px] font-medium shadow-xs hover:bg-accent">
+                  {uploadingDomainMapping ? (
+                    <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
+                  ) : (
+                    <Upload className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  )}
+                  {uploadingDomainMapping ? 'Reading…' : 'Add domain mapping'}
+                  <input
+                    type="file"
+                    accept=".csv,.xlsx,.xls"
+                    className="sr-only"
+                    disabled={uploadingDomainMapping}
+                    onChange={(event) => {
+                      void handleDomainMappingUpload(event.target.files?.[0] ?? null)
+                      event.currentTarget.value = ''
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
+            <div>
+              <div className="text-[11px] font-semibold">3. Export selected leads</div>
+              <p className="mt-0.5 text-[10px] text-muted-foreground">
+                Default format merges both files into CALL_DATA and EMAIL_DATA.
+                Choose fields keeps the separate custom CSV export.
+              </p>
+            </div>
+            <div className="relative flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setExportMode('default')
+                  setFieldPickerOpen(false)
+                }}
+                className={
+                  exportMode === 'default'
+                    ? 'inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-3 text-[11.5px] font-semibold text-primary shadow-xs'
+                    : 'inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11.5px] font-medium shadow-xs hover:bg-accent'
+                }
+              >
+                <FileSpreadsheet className="size-3.5" aria-hidden="true" />
+                Default format
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setExportMode('custom')
+                  setFieldPickerOpen((open) => !open)
+                }}
+                className={
+                  exportMode === 'custom'
+                    ? 'inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-3 text-[11.5px] font-semibold text-primary shadow-xs'
+                    : 'inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11.5px] font-medium shadow-xs hover:bg-accent'
+                }
+              >
+                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                Choose fields
+                <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px]">
+                  {selectedFields.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={exportSelected}
+                disabled={
+                  exporting ||
+                  selectedIds.size === 0 ||
+                  (exportMode === 'custom' && selectedFields.length === 0) ||
+                  (exportMode === 'default' && (!seamlessUpload || !domainMappingUpload))
+                }
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[11.5px] font-semibold text-primary-foreground shadow-sm hover:bg-primary/95 disabled:pointer-events-none disabled:opacity-40"
+              >
+                {exporting ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="size-3.5" aria-hidden="true" />
+                )}
+                {exportMode === 'default' ? 'Export workbook' : 'Export CSV'}
+                {selectedIds.size ? ' (' + selectedIds.size + ')' : ''}
+              </button>
+
+              {fieldPickerOpen && (
+                <FieldPicker
+                  groups={fieldGroups}
+                  allFields={fields}
+                  selectedFields={selectedFields}
+                  search={fieldSearch}
+                  onSearch={setFieldSearch}
+                  onToggle={toggleField}
+                  onSelectAll={() => {
+                    setExportMode('custom')
+                    setSelectedFields(fields.map((field) => field.name))
+                  }}
+                  onClear={() => {
+                    setExportMode('custom')
+                    setSelectedFields([])
+                  }}
+                  onClose={() => setFieldPickerOpen(false)}
+                />
+              )}
+            </div>
+          </div>
         </section>
       </main>
     </>
