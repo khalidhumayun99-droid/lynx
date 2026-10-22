@@ -515,3 +515,104 @@ When work resumes, do NOT rebuild or re-discover the architecture first. Start w
 - confirm `/SDRChat` and `/MarketIntelligence` still open.
 
 No further merge, deployment, schema change, or DB write is pending or authorized at this pause point.
+
+
+## V3 SDR workbook export — implementation scope
+
+Development branch: `karan/domain-engine-workbook-v3`
+
+This work extends the Domain Engine page without changing the Commodity Dictionary / COE_MASTER separation.
+
+### Default Format output
+
+The Default Format export creates one Excel workbook with exactly two sheets:
+
+#### CALL_DATA
+
+24 columns, in order:
+
+1. Date
+2. Company Name
+3. Industry
+4. First Name
+5. Last Name
+6. Email ID
+7. Job Title
+8. Contact Phone
+9. Extension
+10. Company Phone
+11. LinkedIn URL
+12. Company Domain Name
+13. State
+14. Country
+15. Time zone
+16. Campaign
+17. Week Number
+18. Month
+19. Year
+20. Special Lead Set
+21. Client
+22. Tags
+23. Product
+24. Manufacturing Process
+
+For Domain Engine-generated rows, intentionally blank:
+
+- Industry
+- Campaign
+- Week Number
+- Month
+- Year
+- Special Lead Set
+- Client
+- Tags
+- Product
+- Manufacturing Process
+
+#### EMAIL_DATA
+
+8 columns, in order:
+
+1. Company Name
+2. First Name
+3. Last Name
+4. Email ID
+5. Job Title
+6. Company Website
+7. Campaign
+8. Product
+
+The previous empty columns 9 and 10 are not part of the final format.
+
+For Domain Engine-generated rows:
+
+- only selected contacts with a non-empty syntactically valid `email_id` enter EMAIL_DATA;
+- Campaign is blank;
+- Product is blank.
+
+### Cleaned Seamless merge rule
+
+The uploaded cleaned Seamless workbook must already contain CALL_DATA and EMAIL_DATA.
+
+The application does not clean, deduplicate, remap, overwrite, or otherwise transform the Seamless rows.
+
+Merge is append-only:
+
+- final CALL_DATA = existing Seamless CALL_DATA + selected Domain Engine CALL_DATA rows;
+- final EMAIL_DATA = existing Seamless EMAIL_DATA + selected Domain Engine valid-email EMAIL_DATA rows.
+
+Existing Seamless cell values remain unchanged.
+
+For compatibility with the final 8-column EMAIL_DATA schema, trailing columns after Product are allowed only when completely empty; non-empty unexpected trailing data causes validation to fail rather than silently deleting data.
+
+### Custom export remains available
+
+The existing dynamic COE_MASTER field picker and custom CSV export remain available independently of Default Format.
+
+### V3 safety state
+
+- no D1 schema changes;
+- no D1 writes;
+- no Domain Engine backend change required;
+- no production deployment performed;
+- implementation is isolated on the V3 branch pending CI and review.
