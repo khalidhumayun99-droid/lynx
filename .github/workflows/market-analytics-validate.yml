@@ -34,7 +34,7 @@ jobs:
             case "$changed" in
               src/features/karan/market-analytics/*|.github/workflows/market-analytics-validate.yml)
                 ;;
-              src/App.tsx|src/components/app-layout.tsx|docs/MI_04_LAYOUT.md)
+              src/App.tsx|src/components/app-layout.tsx|docs/MI_04_LAYOUT.md|.github/workflows/lynx-shared-shell-validate.yml)
                 if [ "$GITHUB_HEAD_REF" != "mi-04-five-section-intelligence-hub-20261023" ]; then
                   echo "::error file=$changed::Shared shell changes require their own reviewed integration branch."
                   exit 1
