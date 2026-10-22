@@ -31,6 +31,8 @@ import {
   buildDefaultWorkbook,
   downloadDefaultWorkbook,
   inspectSeamlessWorkbook,
+  parseDomainMappingFile,
+  type DomainMapping,
 } from './workbook'
 
 const MAX_LIVE_DOMAINS = 100
@@ -42,6 +44,13 @@ type SeamlessUpload = {
   data: ArrayBuffer
   callRows: number
   emailRows: number
+}
+
+type DomainMappingUpload = {
+  name: string
+  rows: number
+  uniqueDomains: number
+  mapping: DomainMapping
 }
 
 const DEFAULT_EXPORT_FIELDS = [
@@ -109,6 +118,8 @@ export function DomainEngineLivePage() {
   const [exportMode, setExportMode] = useState<ExportMode>('custom')
   const [seamlessUpload, setSeamlessUpload] = useState<SeamlessUpload | null>(null)
   const [uploadingSeamless, setUploadingSeamless] = useState(false)
+  const [domainMappingUpload, setDomainMappingUpload] = useState<DomainMappingUpload | null>(null)
+  const [uploadingDomainMapping, setUploadingDomainMapping] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [pending, startTransition] = useTransition()
 
@@ -286,6 +297,42 @@ export function DomainEngineLivePage() {
     }
   }
 
+  const handleDomainMappingUpload = async (file: File | null) => {
+    if (!file) return
+
+    setError(null)
+    setNotice(null)
+    setUploadingDomainMapping(true)
+
+    try {
+      const data = await file.arrayBuffer()
+      const summary = parseDomainMappingFile(data, file.name)
+
+      setDomainMappingUpload({
+        name: file.name,
+        rows: summary.rows,
+        uniqueDomains: summary.uniqueDomains,
+        mapping: summary.mapping,
+      })
+      setExportMode('default')
+      setFieldPickerOpen(false)
+      setNotice(
+        'Domain mapping ready: ' +
+          summary.uniqueDomains.toLocaleString() +
+          ' unique domain(s). Extra domains are allowed and will simply be ignored when they are not used by selected Domain Engine contacts.',
+      )
+    } catch (uploadError) {
+      setDomainMappingUpload(null)
+      setError(
+        uploadError instanceof Error
+          ? uploadError.message
+          : 'Unable to read the domain mapping file.',
+      )
+    } finally {
+      setUploadingDomainMapping(false)
+    }
+  }
+
   const exportSelected = async () => {
     setError(null)
     setNotice(null)
@@ -297,6 +344,16 @@ export function DomainEngineLivePage() {
 
     if (exportMode === 'custom' && selectedFields.length === 0) {
       setError('Choose at least one COE_MASTER field.')
+      return
+    }
+
+    if (exportMode === 'default' && !seamlessUpload) {
+      setError('Upload the cleaned Seamless workbook before exporting the Default Format.')
+      return
+    }
+
+    if (exportMode === 'default' && !domainMappingUpload) {
+      setError('Upload the DOMAIN | INDUSTRY | PRODUCT mapping file before exporting the Default Format.')
       return
     }
 
@@ -316,7 +373,8 @@ export function DomainEngineLivePage() {
 
         const result = buildDefaultWorkbook(
           response.data.rows,
-          seamlessUpload?.data ?? null,
+          seamlessUpload.data,
+          domainMappingUpload.mapping,
         )
 
         downloadDefaultWorkbook(
@@ -331,12 +389,19 @@ export function DomainEngineLivePage() {
             ' valid-email row(s) added to EMAIL_DATA',
         ]
 
-        if (seamlessUpload) {
+        parts.push(
+          result.summary.seamlessCallRows.toLocaleString() +
+            ' Seamless CALL_DATA row(s) preserved',
+          result.summary.seamlessEmailRows.toLocaleString() +
+            ' Seamless EMAIL_DATA row(s) preserved',
+          result.summary.mappedDomainEngineRows.toLocaleString() +
+            ' Domain Engine row(s) received Industry/Product from the domain mapping',
+        )
+
+        if (result.summary.missingMappingDomains.length > 0) {
           parts.push(
-            result.summary.seamlessCallRows.toLocaleString() +
-              ' Seamless CALL_DATA row(s) preserved',
-            result.summary.seamlessEmailRows.toLocaleString() +
-              ' Seamless EMAIL_DATA row(s) preserved',
+            result.summary.missingMappingDomains.length.toLocaleString() +
+              ' selected domain(s) were missing from the mapping, so Industry/Product stayed blank for those Domain Engine rows',
           )
         }
 
@@ -564,7 +629,8 @@ export function DomainEngineLivePage() {
                 disabled={
                   exporting ||
                   selectedIds.size === 0 ||
-                  (exportMode === 'custom' && selectedFields.length === 0)
+                  (exportMode === 'custom' && selectedFields.length === 0) ||
+                  (exportMode === 'default' && (!seamlessUpload || !domainMappingUpload))
                 }
                 className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[11.5px] font-semibold text-primary-foreground shadow-sm hover:bg-primary/95 disabled:pointer-events-none disabled:opacity-40"
               >
@@ -599,55 +665,107 @@ export function DomainEngineLivePage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/10 px-4 py-3">
-            <div>
-              <div className="text-[11px] font-semibold">Cleaned Seamless workbook</div>
-              <div className="mt-0.5 text-[10px] text-muted-foreground">
-                Optional. CALL_DATA and EMAIL_DATA are preserved and Domain Engine rows are appended after them.
+          <div className="grid gap-0 border-b bg-muted/10 md:grid-cols-2 md:divide-x">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div>
+                <div className="text-[11px] font-semibold">1. Cleaned Seamless workbook</div>
+                <div className="mt-0.5 max-w-md text-[10px] text-muted-foreground">
+                  Required for Default Format. Existing CALL_DATA and EMAIL_DATA rows stay unchanged; shared campaign fields are copied to new Domain Engine rows.
+                </div>
               </div>
+
+              {seamlessUpload ? (
+                <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2">
+                  <FileSpreadsheet className="size-4 text-muted-foreground" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className="max-w-[220px] truncate text-[10.5px] font-medium">
+                      {seamlessUpload.name}
+                    </div>
+                    <div className="text-[9px] text-muted-foreground">
+                      {seamlessUpload.callRows.toLocaleString()} call ·{' '}
+                      {seamlessUpload.emailRows.toLocaleString()} email
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSeamlessUpload(null)}
+                    className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    aria-label="Remove Seamless workbook"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11px] font-medium shadow-xs hover:bg-accent">
+                  {uploadingSeamless ? (
+                    <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
+                  ) : (
+                    <Upload className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  )}
+                  {uploadingSeamless ? 'Reading…' : 'Add Seamless file'}
+                  <input
+                    type="file"
+                    accept=".xlsx,.xls"
+                    className="sr-only"
+                    disabled={uploadingSeamless}
+                    onChange={(event) => {
+                      void handleSeamlessUpload(event.target.files?.[0] ?? null)
+                      event.currentTarget.value = ''
+                    }}
+                  />
+                </label>
+              )}
             </div>
 
-            {seamlessUpload ? (
-              <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2">
-                <FileSpreadsheet className="size-4 text-muted-foreground" aria-hidden="true" />
-                <div className="min-w-0">
-                  <div className="max-w-[260px] truncate text-[10.5px] font-medium">
-                    {seamlessUpload.name}
-                  </div>
-                  <div className="text-[9px] text-muted-foreground">
-                    {seamlessUpload.callRows.toLocaleString()} call ·{' '}
-                    {seamlessUpload.emailRows.toLocaleString()} email
-                  </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div>
+                <div className="text-[11px] font-semibold">2. Domain mapping</div>
+                <div className="mt-0.5 max-w-md text-[10px] text-muted-foreground">
+                  Required for Default Format. Upload CSV/XLSX with DOMAIN | INDUSTRY | PRODUCT. Extra domains are ignored.
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSeamlessUpload(null)}
-                  className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                  aria-label="Remove Seamless workbook"
-                >
-                  <X className="size-3.5" aria-hidden="true" />
-                </button>
               </div>
-            ) : (
-              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11px] font-medium shadow-xs hover:bg-accent">
-                {uploadingSeamless ? (
-                  <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
-                ) : (
-                  <Upload className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                )}
-                {uploadingSeamless ? 'Reading…' : 'Add cleaned Seamless file'}
-                <input
-                  type="file"
-                  accept=".xlsx,.xls"
-                  className="sr-only"
-                  disabled={uploadingSeamless}
-                  onChange={(event) => {
-                    void handleSeamlessUpload(event.target.files?.[0] ?? null)
-                    event.currentTarget.value = ''
-                  }}
-                />
-              </label>
-            )}
+
+              {domainMappingUpload ? (
+                <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2">
+                  <FileSpreadsheet className="size-4 text-muted-foreground" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className="max-w-[220px] truncate text-[10.5px] font-medium">
+                      {domainMappingUpload.name}
+                    </div>
+                    <div className="text-[9px] text-muted-foreground">
+                      {domainMappingUpload.uniqueDomains.toLocaleString()} unique domains
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDomainMappingUpload(null)}
+                    className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    aria-label="Remove domain mapping"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11px] font-medium shadow-xs hover:bg-accent">
+                  {uploadingDomainMapping ? (
+                    <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
+                  ) : (
+                    <Upload className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  )}
+                  {uploadingDomainMapping ? 'Reading…' : 'Add domain mapping'}
+                  <input
+                    type="file"
+                    accept=".csv,.xlsx,.xls"
+                    className="sr-only"
+                    disabled={uploadingDomainMapping}
+                    onChange={(event) => {
+                      void handleDomainMappingUpload(event.target.files?.[0] ?? null)
+                      event.currentTarget.value = ''
+                    }}
+                  />
+                </label>
+              )}
+            </div>
           </div>
 
           {results.length === 0 ? (
