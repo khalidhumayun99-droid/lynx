@@ -1,0 +1,170 @@
+/**
+ * MI-03 — exact-route, read-only LYNX -> private CHUCK_DATA_ENGINE gateway.
+ * No browser secrets, arbitrary forwarding, data generation, writes or Slack.
+ * Public/static routes continue to be handled by the original LYNX Worker.
+ */
+import {authorizeWorkspaceActor,type MarketIntelligenceEnv} from './authorization.ts'
+
+const BASE='/api/mi-private/'
+const ROUTES={
+  meetings:{upstream:'meetings',fields:['offset']},
+  meeting:{upstream:'meeting',fields:['meetingId','page']},
+  connected:{upstream:'connected',fields:[]},
+  assessments:{upstream:'assessments',fields:[]},
+  assessment:{upstream:'assessment',fields:['assessmentId']},
+} as const
+const READER=/^cb_[a-f0-9]{40}$/
+const ASSESSMENT=/^asm_[a-f0-9]{40}$/
+const FIELDS={
+  meetings:['ok','status','clientId','offset','hasMore','meetings'],
+  meeting:['ok','status','clientId','meeting','page','hasMore','totalMessages','messages','intelligence'],
+  connected:['ok','status','graphHash','sourceCount','coverage','processingStatus'],
+  assessments:['ok','status','graphHash','reportHash','rulebookVersion','assessmentCount','truncated','items'],
+  assessment:['ok','status','graphHash','reportHash','assessment','review'],
+} as const
+const STATUSES={
+  meetings:new Set(['archived']),
+  meeting:new Set(['current','not_found']),
+  connected:new Set(['current','missing','stale']),
+  assessments:new Set(['current','missing','stale','pilot_disabled']),
+  assessment:new Set(['current','missing','not_found','stale','pilot_disabled'])
+} as const
+const RESPONSE_HEADERS={
+  'Cache-Control':'private, no-store',
+  'Content-Type':'application/json; charset=utf-8',
+  'X-Content-Type-Options':'nosniff',
+  'Referrer-Policy':'no-referrer',
+}
+const obj=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x)
+const own=(x:Record<string,unknown>,k:string)=>Object.prototype.hasOwnProperty.call(x,k)
+function json(result:Record<string,unknown>,status:number):Response{
+  return Response.json(result,{status,headers:RESPONSE_HEADERS})
+}
+function missing(){return json({ok:false,error:'API endpoint not configured.'},404)}
+function denied(){return json({ok:false,error:'Access denied.'},403)}
+function unavailable(){return json({ok:false,status:'unavailable',error:'Private intelligence unavailable.'},503)}
+function limit(body:Record<string,unknown>,route:keyof typeof ROUTES):boolean{
+  const allowed=ROUTES[route].fields as readonly string[]
+  if(Object.keys(body).some(k=>!allowed.includes(k)))return false
+  if(own(body,'meetingId')&&(!READER.test(String(body.meetingId))||typeof body.meetingId!=='string'))return false
+  if(own(body,'assessmentId')&&(!ASSESSMENT.test(String(body.assessmentId))||typeof body.assessmentId!=='string'))return false
+  if(own(body,'offset')&&(!Number.isSafeInteger(body.offset)||
+    (body.offset as number)<0||(body.offset as number)>500||(body.offset as number)%25!==0))return false
+  if(own(body,'page')&&(!Number.isSafeInteger(body.page)||
+    (body.page as number)<0||(body.page as number)>99))return false
+  if(route==='meeting'&&!own(body,'meetingId'))return false
+  if(route==='assessment'&&!own(body,'assessmentId'))return false
+  return true
+}
+function pick(record:Record<string,unknown>,fields:readonly string[]):Record<string,unknown>{
+  const result:Record<string,unknown>={}
+  for(const field of fields)if(own(record,field))result[field]=record[field]
+  return result
+}
+function safePayload(route:keyof typeof ROUTES,raw:unknown):Record<string,unknown>|null{
+  if(!obj(raw)||raw.ok!==true||!STATUSES[route].has(raw.status as never))return null
+  const shaped=pick(raw,FIELDS[route])
+  // Trusted Data Engine is the authority for source/version validation. We
+  // filter every public projection to avoid forwarding its arbitrary extras.
+  if(route==='meetings'&&(!Array.isArray(raw.meetings)||raw.clientId!=='bremer'||
+      !Number.isSafeInteger(raw.offset)||typeof raw.hasMore!=='boolean'))return null
+  if(route==='meeting'&&raw.status==='current'&&(
+     raw.clientId!=='bremer'||!obj(raw.meeting)||!Array.isArray(raw.messages)||
+     !obj(raw.intelligence)||!Number.isSafeInteger(raw.page)||
+     !Number.isSafeInteger(raw.totalMessages)||typeof raw.hasMore!=='boolean'))return null
+  if(route==='connected'&&raw.status==='current'&&
+      (typeof raw.graphHash!=='string'||!Number.isSafeInteger(raw.sourceCount)))return null
+  if(route==='assessments'&&(!Array.isArray(raw.items)||
+      (raw.status==='current'&&(typeof raw.reportHash!=='string'||
+       !Number.isSafeInteger(raw.assessmentCount)))))return null
+  if(route==='assessment'&&raw.status==='current'&&(
+     typeof raw.reportHash!=='string'||!obj(raw.assessment)))return null
+  if(route==='meetings'){
+    shaped.meetings=(raw.meetings as unknown[]).map(x=>obj(x)?pick(x,[
+      'id','title','meetingType','date','collectedAt','messageCount','sourceHash','sourceVersion'
+    ]):{})
+  }
+  if(route==='meeting'&&raw.status==='current'){
+    shaped.meeting=pick(raw.meeting as Record<string,unknown>,[
+      'id','title','meetingType','date','sourceVersion','sourceHash','sourceUrl','messageCount'
+    ])
+    shaped.messages=(raw.messages as unknown[]).map(x=>obj(x)?pick(x,[
+      'unitId','version','contentHash','kind','text','truncated','sourceUrl'
+    ]):{})
+    const intel=raw.intelligence as Record<string,unknown>
+    const projected=pick(intel,['status','coverage','truncated'])
+    for(const [name,fields] of Object.entries({
+      observations:['id','predicate','kind','modality','verification','polarity','lifecycle','reviewStatus','value','evidence'],
+      cases:['id','title','fit','evidence'],
+      actions:['id','text','status','evidence'],
+      entities:['id','name','kind'],
+    })){
+      const items=intel[name]
+      if(Array.isArray(items))projected[name]=items.map(x=>obj(x)?pick(x,fields):{})
+    }
+    shaped.intelligence=projected
+  }
+  if(route==='assessments'&&Array.isArray(raw.items)){
+    shaped.items=(raw.items as unknown[]).map(x=>obj(x)?pick(x,[
+      'id','kind','title','status','tier','priority','approval','caseCount','reviewCount'
+    ]):{})
+  }
+  if(route==='assessment'&&raw.status==='current'){
+    shaped.assessment=pick(raw.assessment as Record<string,unknown>,[
+      'id','title','summary','kind','status','approval','priority','caseIds','reviewIds',
+      'warnings','dependencies','nextAction','evidence','identity','ruleId','ruleVersion',
+      'ruleResults','grouping'
+    ])
+    if(obj(raw.review))shaped.review=pick(raw.review,['status','eventCount','events'])
+  }
+  return shaped
+}
+
+export async function handleMarketIntelligenceRequest(
+ request:Request,env:MarketIntelligenceEnv
+):Promise<Response>{
+  if(env.MI_PRIVATE_ENABLED!=='true')return missing()
+  const path=new URL(request.url).pathname
+  const key=path.startsWith(BASE)?path.slice(BASE.length):''
+  if(!Object.prototype.hasOwnProperty.call(ROUTES,key))return missing()
+  const route=key as keyof typeof ROUTES
+  if(request.method!=='POST')return json({ok:false,error:'Method not allowed.'},405)
+  const origin=request.headers.get('Origin')
+  if(origin&&origin!==new URL(request.url).origin)return denied()
+  const site=request.headers.get('Sec-Fetch-Site')
+  if(site&&site!=='same-origin')return denied()
+  if((request.headers.get('content-type')||'').split(';')[0].trim().toLowerCase()!=='application/json')
+    return json({ok:false,error:'JSON required.'},415)
+  const token=env.CHUCK_LYNX_READ_TOKEN
+  if(!env.CHUCK_DATA_ENGINE?.fetch||typeof token!=='string'||token.length<32||token.length>256||
+     token===env.CHUCK_LYNX_WRITE_TOKEN)return unavailable()
+  const actor=await authorizeWorkspaceActor(request,env,'read',
+    {visibility:'client_private',clientId:'bremer'})
+  if(!actor)return denied()
+  let data:Record<string,unknown>
+  try{
+    const raw=await request.text()
+    if(raw.length>2048)return json({ok:false,error:'Request too large.'},413)
+    const result:unknown=JSON.parse(raw)
+    if(!obj(result))return json({ok:false,error:'Invalid request.'},400)
+    data=result
+  }catch{return json({ok:false,error:'Invalid request.'},400)}
+  if(!limit(data,route))return json({ok:false,error:'Invalid request.'},400)
+  try{
+    // Only this service binding is used. Never forward browser JWT/cookies,
+    // browser headers, client IDs, arbitrary paths or writer/admin credentials.
+    const response=await env.CHUCK_DATA_ENGINE.fetch(new Request(
+      'https://chuck-data-engine.internal/v1/lynx/bremer/'+ROUTES[route].upstream,{
+       method:'POST',headers:{'content-type':'application/json',
+        'x-chuck-lynx-read-token':token},body:JSON.stringify(data),redirect:'error'
+      }))
+    if(!response.ok)return unavailable()
+    const length=Number(response.headers.get('content-length'))
+    if(Number.isFinite(length)&&length>512_000)return unavailable()
+    const text=await response.text()
+    if(text.length>512_000)return unavailable()
+    const decoded:unknown=JSON.parse(text)
+    const safe=safePayload(route,decoded)
+    return safe?json(safe,200):unavailable()
+  }catch{return unavailable()}
+}
