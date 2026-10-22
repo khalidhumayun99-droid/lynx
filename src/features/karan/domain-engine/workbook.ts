@@ -39,6 +39,8 @@ export const EMAIL_DATA_HEADERS = [
   'Product',
 ] as const
 
+export const DOMAIN_MAPPING_HEADERS = ['DOMAIN', 'INDUSTRY', 'PRODUCT'] as const
+
 export const DEFAULT_FORMAT_SOURCE_FIELDS = [
   'date',
   'company_name',
@@ -59,9 +61,33 @@ export const DEFAULT_FORMAT_SOURCE_FIELDS = [
 type CellValue = string | number | boolean | Date | null | undefined
 type WorksheetRows = CellValue[][]
 
+export type OperationalDefaults = {
+  campaign: CellValue
+  weekNumber: CellValue
+  month: CellValue
+  year: CellValue
+  client: CellValue
+  tags: CellValue
+  manufacturingProcess: CellValue
+}
+
 export type SeamlessWorkbookSummary = {
   callRows: number
   emailRows: number
+  defaults: OperationalDefaults
+}
+
+export type DomainMappingValue = {
+  industry: CellValue
+  product: CellValue
+}
+
+export type DomainMapping = Map<string, DomainMappingValue>
+
+export type DomainMappingSummary = {
+  rows: number
+  uniqueDomains: number
+  mapping: DomainMapping
 }
 
 export type DefaultWorkbookSummary = {
@@ -69,6 +95,8 @@ export type DefaultWorkbookSummary = {
   domainEngineEmailRows: number
   seamlessCallRows: number
   seamlessEmailRows: number
+  mappedDomainEngineRows: number
+  missingMappingDomains: string[]
 }
 
 export type DefaultWorkbookResult = {
@@ -78,20 +106,50 @@ export type DefaultWorkbookResult = {
 
 const EMPTY = ''
 
+const OPERATIONAL_DEFAULT_COLUMNS = [
+  { header: 'Campaign', key: 'campaign' },
+  { header: 'Week Number', key: 'weekNumber' },
+  { header: 'Month', key: 'month' },
+  { header: 'Year', key: 'year' },
+  { header: 'Client', key: 'client' },
+  { header: 'Tags', key: 'tags' },
+  { header: 'Manufacturing Process', key: 'manufacturingProcess' },
+] as const
+
 function value(row: CoeMasterExportRow, key: string): CellValue {
   return row[key] ?? EMPTY
 }
 
-function normalizedHeader(value: CellValue): string {
-  return String(value ?? '')
+function normalizedHeader(input: CellValue): string {
+  return String(input ?? '')
     .replace(/\u00a0/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase()
 }
 
-function isBlank(value: CellValue): boolean {
-  return value === null || value === undefined || String(value).trim() === ''
+function isBlank(input: CellValue): boolean {
+  return input === null || input === undefined || String(input).trim() === ''
+}
+
+function comparableValue(input: CellValue): string {
+  if (input instanceof Date) return input.toISOString()
+  return String(input ?? '').trim()
+}
+
+function normalizeDomain(raw: unknown): string {
+  let domain = String(raw ?? '').trim().toLowerCase()
+  domain = domain.replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+  domain = domain.replace(/^[^@/]*@/, '')
+  domain = domain.split(/[/?#]/)[0]
+  domain = domain.replace(/:\d+$/, '')
+  domain = domain.replace(/^www\d*\./, '')
+  domain = domain.replace(/\.+$/, '')
+  return domain
+}
+
+function isValidDomain(domain: string): boolean {
+  return /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)
 }
 
 function findSheetName(workbook: XLSX.WorkBook, expected: 'CALL_DATA' | 'EMAIL_DATA'): string | null {
@@ -146,12 +204,64 @@ function countDataRows(rows: WorksheetRows): number {
   return rows.slice(1).filter((row) => row.some((cell) => !isBlank(cell))).length
 }
 
+function columnIndex(rows: WorksheetRows, header: string): number {
+  const headings = rows[0] ?? []
+  return headings.findIndex((cell) => normalizedHeader(cell) === normalizedHeader(header))
+}
+
+function consistentNonBlankValue(
+  rows: WorksheetRows,
+  header: string,
+): CellValue {
+  const index = columnIndex(rows, header)
+  if (index < 0) {
+    throw new Error('CALL_DATA is missing the "' + header + '" column.')
+  }
+
+  const values = rows
+    .slice(1)
+    .map((row) => row[index])
+    .filter((cell) => !isBlank(cell))
+
+  if (values.length === 0) {
+    throw new Error(
+      'CALL_DATA must contain a populated "' +
+        header +
+        '" value so Domain Engine rows can use the same operational default.',
+    )
+  }
+
+  const first = values[0]
+  const unique = new Set(values.map(comparableValue))
+
+  if (unique.size > 1) {
+    throw new Error(
+      'CALL_DATA contains multiple "' +
+        header +
+        '" values. Use a cleaned Seamless file with one consistent value for this field.',
+    )
+  }
+
+  return first
+}
+
+function readOperationalDefaults(callRows: WorksheetRows): OperationalDefaults {
+  const defaults = {} as OperationalDefaults
+
+  for (const item of OPERATIONAL_DEFAULT_COLUMNS) {
+    defaults[item.key] = consistentNonBlankValue(callRows, item.header)
+  }
+
+  return defaults
+}
+
 function readAndValidateSeamlessWorkbook(data: ArrayBuffer): {
   workbook: XLSX.WorkBook
   callSheetName: string
   emailSheetName: string
   callRows: WorksheetRows
   emailRows: WorksheetRows
+  defaults: OperationalDefaults
 } {
   const workbook = XLSX.read(data, {
     type: 'array',
@@ -180,7 +290,33 @@ function readAndValidateSeamlessWorkbook(data: ArrayBuffer): {
     emailSheetName,
     callRows,
     emailRows,
+    defaults: readOperationalDefaults(callRows),
   }
+}
+
+function mappingRowsFromFile(data: ArrayBuffer, fileName: string): WorksheetRows {
+  const lowerName = fileName.trim().toLowerCase()
+
+  if (lowerName.endsWith('.csv')) {
+    const text = new TextDecoder().decode(new Uint8Array(data))
+    const workbook = XLSX.read(text, { type: 'string', raw: true })
+    const firstSheetName = workbook.SheetNames[0]
+
+    if (!firstSheetName) {
+      throw new Error('The domain mapping CSV is empty.')
+    }
+
+    return readRows(workbook.Sheets[firstSheetName])
+  }
+
+  const workbook = XLSX.read(data, { type: 'array', cellDates: true })
+  const firstSheetName = workbook.SheetNames[0]
+
+  if (!firstSheetName) {
+    throw new Error('The domain mapping workbook is empty.')
+  }
+
+  return readRows(workbook.Sheets[firstSheetName])
 }
 
 export function inspectSeamlessWorkbook(data: ArrayBuffer): SeamlessWorkbookSummary {
@@ -189,6 +325,78 @@ export function inspectSeamlessWorkbook(data: ArrayBuffer): SeamlessWorkbookSumm
   return {
     callRows: countDataRows(parsed.callRows),
     emailRows: countDataRows(parsed.emailRows),
+    defaults: parsed.defaults,
+  }
+}
+
+export function parseDomainMappingFile(
+  data: ArrayBuffer,
+  fileName: string,
+): DomainMappingSummary {
+  const rows = mappingRowsFromFile(data, fileName)
+
+  if (rows.length === 0) {
+    throw new Error('The domain mapping file is empty.')
+  }
+
+  const header = rows[0] ?? []
+
+  for (let index = 0; index < DOMAIN_MAPPING_HEADERS.length; index += 1) {
+    if (normalizedHeader(header[index]) !== normalizedHeader(DOMAIN_MAPPING_HEADERS[index])) {
+      throw new Error(
+        'Domain mapping column ' +
+          (index + 1) +
+          ' must be "' +
+          DOMAIN_MAPPING_HEADERS[index] +
+          '".',
+      )
+    }
+  }
+
+  for (let column = DOMAIN_MAPPING_HEADERS.length; column < header.length; column += 1) {
+    const hasData = rows.some((row) => !isBlank(row[column]))
+    if (hasData) {
+      throw new Error('Domain mapping must contain only DOMAIN, INDUSTRY, and PRODUCT columns.')
+    }
+  }
+
+  const mapping: DomainMapping = new Map()
+  let populatedRows = 0
+
+  for (const row of rows.slice(1)) {
+    if (row.every((cell) => isBlank(cell))) continue
+
+    const domain = normalizeDomain(row[0])
+    if (!isValidDomain(domain)) {
+      throw new Error('Invalid DOMAIN value in mapping file: "' + String(row[0] ?? '') + '".')
+    }
+
+    const nextValue: DomainMappingValue = {
+      industry: row[1] ?? EMPTY,
+      product: row[2] ?? EMPTY,
+    }
+
+    const existing = mapping.get(domain)
+    if (existing) {
+      const sameIndustry = comparableValue(existing.industry) === comparableValue(nextValue.industry)
+      const sameProduct = comparableValue(existing.product) === comparableValue(nextValue.product)
+
+      if (!sameIndustry || !sameProduct) {
+        throw new Error(
+          'Domain mapping contains conflicting INDUSTRY/PRODUCT values for "' + domain + '".',
+        )
+      }
+    } else {
+      mapping.set(domain, nextValue)
+    }
+
+    populatedRows += 1
+  }
+
+  return {
+    rows: populatedRows,
+    uniqueDomains: mapping.size,
+    mapping,
   }
 }
 
@@ -201,11 +409,37 @@ export function isValidEmailAddress(input: unknown): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
-export function mapDomainEngineCallRow(row: CoeMasterExportRow): CellValue[] {
+function enrichmentForRow(
+  row: CoeMasterExportRow,
+  defaults: OperationalDefaults,
+  mapping: DomainMapping,
+): {
+  domain: string
+  industry: CellValue
+  product: CellValue
+} & OperationalDefaults {
+  const domain = normalizeDomain(value(row, 'company_domain_name'))
+  const mapped = mapping.get(domain)
+
+  return {
+    domain,
+    industry: mapped?.industry ?? EMPTY,
+    product: mapped?.product ?? EMPTY,
+    ...defaults,
+  }
+}
+
+export function mapDomainEngineCallRow(
+  row: CoeMasterExportRow,
+  defaults: OperationalDefaults,
+  mapping: DomainMapping,
+): CellValue[] {
+  const enrichment = enrichmentForRow(row, defaults, mapping)
+
   return [
     value(row, 'date'),
     value(row, 'company_name'),
-    EMPTY,
+    enrichment.industry,
     value(row, 'first_name'),
     value(row, 'last_name'),
     value(row, 'email_id'),
@@ -218,20 +452,26 @@ export function mapDomainEngineCallRow(row: CoeMasterExportRow): CellValue[] {
     value(row, 'state'),
     value(row, 'country'),
     value(row, 'time_zone'),
+    enrichment.campaign,
+    enrichment.weekNumber,
+    enrichment.month,
+    enrichment.year,
     EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
-    EMPTY,
+    enrichment.client,
+    enrichment.tags,
+    enrichment.product,
+    enrichment.manufacturingProcess,
   ]
 }
 
-export function mapDomainEngineEmailRow(row: CoeMasterExportRow): CellValue[] | null {
+export function mapDomainEngineEmailRow(
+  row: CoeMasterExportRow,
+  defaults: OperationalDefaults,
+  mapping: DomainMapping,
+): CellValue[] | null {
   if (!isValidEmailAddress(row.email_id)) return null
+
+  const enrichment = enrichmentForRow(row, defaults, mapping)
 
   return [
     value(row, 'company_name'),
@@ -240,8 +480,8 @@ export function mapDomainEngineEmailRow(row: CoeMasterExportRow): CellValue[] | 
     value(row, 'email_id'),
     value(row, 'job_title'),
     value(row, 'company_domain_name'),
-    EMPTY,
-    EMPTY,
+    enrichment.campaign,
+    enrichment.product,
   ]
 }
 
@@ -257,46 +497,28 @@ function trimWorksheetToColumns(sheet: XLSX.WorkSheet, columns: number): void {
   }
 }
 
-function makeSheet(headers: readonly string[], rows: CellValue[][]): XLSX.WorkSheet {
-  return XLSX.utils.aoa_to_sheet([Array.from(headers), ...rows], {
-    cellDates: true,
-  })
-}
-
 export function buildDefaultWorkbook(
   domainEngineRows: CoeMasterExportRow[],
-  seamlessData?: ArrayBuffer | null,
+  seamlessData: ArrayBuffer,
+  domainMapping: DomainMapping,
 ): DefaultWorkbookResult {
-  const domainEngineCallRows = domainEngineRows.map(mapDomainEngineCallRow)
-  const domainEngineEmailRows = domainEngineRows
-    .map(mapDomainEngineEmailRow)
-    .filter((row): row is CellValue[] => row !== null)
+  const parsed = readAndValidateSeamlessWorkbook(seamlessData)
+  const missingMappingDomains = new Set<string>()
+  let mappedDomainEngineRows = 0
 
-  if (!seamlessData) {
-    const workbook = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(
-      workbook,
-      makeSheet(CALL_DATA_HEADERS, domainEngineCallRows),
-      'CALL_DATA',
-    )
-    XLSX.utils.book_append_sheet(
-      workbook,
-      makeSheet(EMAIL_DATA_HEADERS, domainEngineEmailRows),
-      'EMAIL_DATA',
-    )
-
-    return {
-      workbook,
-      summary: {
-        domainEngineCallRows: domainEngineCallRows.length,
-        domainEngineEmailRows: domainEngineEmailRows.length,
-        seamlessCallRows: 0,
-        seamlessEmailRows: 0,
-      },
-    }
+  for (const row of domainEngineRows) {
+    const domain = normalizeDomain(value(row, 'company_domain_name'))
+    if (domain && domainMapping.has(domain)) mappedDomainEngineRows += 1
+    else if (domain) missingMappingDomains.add(domain)
   }
 
-  const parsed = readAndValidateSeamlessWorkbook(seamlessData)
+  const domainEngineCallRows = domainEngineRows.map((row) =>
+    mapDomainEngineCallRow(row, parsed.defaults, domainMapping),
+  )
+  const domainEngineEmailRows = domainEngineRows
+    .map((row) => mapDomainEngineEmailRow(row, parsed.defaults, domainMapping))
+    .filter((row): row is CellValue[] => row !== null)
+
   const callSheet = parsed.workbook.Sheets[parsed.callSheetName]
   const emailSheet = parsed.workbook.Sheets[parsed.emailSheetName]
 
@@ -319,6 +541,8 @@ export function buildDefaultWorkbook(
       domainEngineEmailRows: domainEngineEmailRows.length,
       seamlessCallRows: countDataRows(parsed.callRows),
       seamlessEmailRows: countDataRows(parsed.emailRows),
+      mappedDomainEngineRows,
+      missingMappingDomains: [...missingMappingDomains].sort(),
     },
   }
 }
