@@ -676,3 +676,17 @@ The existing dynamic COE_MASTER field picker and custom CSV export remain availa
 - no Domain Engine backend change required;
 - no production deployment performed;
 - implementation isolated on the V3 branch pending CI/review.
+
+
+### V3 Domain Results usability — 22 October 2026
+
+The Domain Engine result row has independent actions alongside each domain name before the Company Intelligence verification badge:
+
+- **Add to List** selects the first ranked COE_MASTER contacts for that domain, defaulting to five.
+- Adjacent count selector supports **5 / 10 / 15 / 20 / 25**. Reusing **Update List** replaces that domain's selection without disturbing other domains.
+- DNP-suppressed domains or domains with zero contacts cannot be added. Expanded details and individual contact checkboxes remain.
+- Expanded row toggling is separate from row action controls.
+
+A **Seamless List** is derived from live lookup results and contains **non-DNP domains with zero COE_MASTER contacts**. The page shows a count, a view/hide toggle, and a one-column DOMAIN CSV download for follow-up prospecting through Seamless. It resets on a new run or Clear. DNP domains are excluded; missing Commodity Dictionary verification alone is not a reason to include a domain when it has contacts.
+
+No database, service binding, or production changes are part of this addition.
