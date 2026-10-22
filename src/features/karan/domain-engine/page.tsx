@@ -5,13 +5,16 @@ import {
   ChevronUp,
   Download,
   Eraser,
+  FileSpreadsheet,
   Loader2,
   Play,
   Search,
   ShieldAlert,
   SlidersHorizontal,
+  Upload,
   Users,
   Wand2,
+  X,
 } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import {
@@ -23,8 +26,23 @@ import {
   type DomainIntelResult,
 } from '@/lib/api'
 import { parseDomains } from '@/lib/domains'
+import {
+  DEFAULT_FORMAT_SOURCE_FIELDS,
+  buildDefaultWorkbook,
+  downloadDefaultWorkbook,
+  inspectSeamlessWorkbook,
+} from './workbook'
 
 const MAX_LIVE_DOMAINS = 100
+
+type ExportMode = 'custom' | 'default'
+
+type SeamlessUpload = {
+  name: string
+  data: ArrayBuffer
+  callRows: number
+  emailRows: number
+}
 
 const DEFAULT_EXPORT_FIELDS = [
   'company_name',
@@ -88,6 +106,9 @@ export function DomainEngineLivePage() {
   const [selectedFields, setSelectedFields] = useState<string[]>([])
   const [fieldPickerOpen, setFieldPickerOpen] = useState(false)
   const [fieldSearch, setFieldSearch] = useState('')
+  const [exportMode, setExportMode] = useState<ExportMode>('custom')
+  const [seamlessUpload, setSeamlessUpload] = useState<SeamlessUpload | null>(null)
+  const [uploadingSeamless, setUploadingSeamless] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [pending, startTransition] = useTransition()
 
@@ -219,11 +240,50 @@ export function DomainEngineLivePage() {
   }
 
   const toggleField = (name: string) => {
+    setExportMode('custom')
     setSelectedFields((current) =>
       current.includes(name)
         ? current.filter((field) => field !== name)
         : [...current, name],
     )
+  }
+
+  const handleSeamlessUpload = async (file: File | null) => {
+    if (!file) return
+
+    setError(null)
+    setNotice(null)
+    setUploadingSeamless(true)
+
+    try {
+      const data = await file.arrayBuffer()
+      const summary = inspectSeamlessWorkbook(data)
+
+      setSeamlessUpload({
+        name: file.name,
+        data,
+        callRows: summary.callRows,
+        emailRows: summary.emailRows,
+      })
+      setExportMode('default')
+      setFieldPickerOpen(false)
+      setNotice(
+        'Cleaned Seamless workbook ready: ' +
+          summary.callRows.toLocaleString() +
+          ' CALL_DATA rows and ' +
+          summary.emailRows.toLocaleString() +
+          ' EMAIL_DATA rows. Existing values will be appended unchanged.',
+      )
+    } catch (uploadError) {
+      setSeamlessUpload(null)
+      setError(
+        uploadError instanceof Error
+          ? uploadError.message
+          : 'Unable to read the cleaned Seamless workbook.',
+      )
+    } finally {
+      setUploadingSeamless(false)
+    }
   }
 
   const exportSelected = async () => {
@@ -235,41 +295,99 @@ export function DomainEngineLivePage() {
       return
     }
 
-    if (selectedFields.length === 0) {
+    if (exportMode === 'custom' && selectedFields.length === 0) {
       setError('Choose at least one COE_MASTER field.')
       return
     }
 
     setExporting(true)
-    const response = await exportCoeMasterContacts([...selectedIds], selectedFields)
-    setExporting(false)
 
-    if (!response.ok) {
-      setError(response.error)
-      return
-    }
+    try {
+      if (exportMode === 'default') {
+        const response = await exportCoeMasterContacts(
+          [...selectedIds],
+          [...DEFAULT_FORMAT_SOURCE_FIELDS],
+        )
 
-    const { fields: exportedFields, rows, suppressedContacts } = response.data
-    const header = exportedFields.map((field) => escapeCsv(formatFieldLabel(field))).join(',')
-    const lines = rows.map((row) =>
-      exportedFields.map((field) => escapeCsv(row[field])).join(','),
-    )
+        if (!response.ok) {
+          setError(response.error)
+          return
+        }
 
-    const blob = new Blob([[header, ...lines].join('\n')], {
-      type: 'text/csv;charset=utf-8',
-    })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = 'domain-engine-leads-' + new Date().toISOString().slice(0, 10) + '.csv'
-    anchor.click()
-    URL.revokeObjectURL(url)
+        const result = buildDefaultWorkbook(
+          response.data.rows,
+          seamlessUpload?.data ?? null,
+        )
 
-    if (suppressedContacts > 0) {
-      setNotice(
-        suppressedContacts.toLocaleString() +
-          ' lead(s) were excluded because their company is DNP suppressed.',
+        downloadDefaultWorkbook(
+          result,
+          'domain-engine-sdr-' + new Date().toISOString().slice(0, 10) + '.xlsx',
+        )
+
+        const parts = [
+          result.summary.domainEngineCallRows.toLocaleString() +
+            ' Domain Engine row(s) added to CALL_DATA',
+          result.summary.domainEngineEmailRows.toLocaleString() +
+            ' valid-email row(s) added to EMAIL_DATA',
+        ]
+
+        if (seamlessUpload) {
+          parts.push(
+            result.summary.seamlessCallRows.toLocaleString() +
+              ' Seamless CALL_DATA row(s) preserved',
+            result.summary.seamlessEmailRows.toLocaleString() +
+              ' Seamless EMAIL_DATA row(s) preserved',
+          )
+        }
+
+        if (response.data.suppressedContacts > 0) {
+          parts.push(
+            response.data.suppressedContacts.toLocaleString() +
+              ' DNP-suppressed lead(s) excluded',
+          )
+        }
+
+        setNotice(parts.join('. ') + '.')
+        return
+      }
+
+      const response = await exportCoeMasterContacts([...selectedIds], selectedFields)
+
+      if (!response.ok) {
+        setError(response.error)
+        return
+      }
+
+      const { fields: exportedFields, rows, suppressedContacts } = response.data
+      const header = exportedFields.map((field) => escapeCsv(formatFieldLabel(field))).join(',')
+      const lines = rows.map((row) =>
+        exportedFields.map((field) => escapeCsv(row[field])).join(','),
       )
+
+      const blob = new Blob([[header, ...lines].join('\n')], {
+        type: 'text/csv;charset=utf-8',
+      })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = 'domain-engine-leads-' + new Date().toISOString().slice(0, 10) + '.csv'
+      anchor.click()
+      URL.revokeObjectURL(url)
+
+      if (suppressedContacts > 0) {
+        setNotice(
+          suppressedContacts.toLocaleString() +
+            ' lead(s) were excluded because their company is DNP suppressed.',
+        )
+      }
+    } catch (exportError) {
+      setError(
+        exportError instanceof Error
+          ? exportError.message
+          : 'Unable to create the export workbook.',
+      )
+    } finally {
+      setExporting(false)
     }
   }
 
@@ -289,7 +407,7 @@ export function DomainEngineLivePage() {
           </h1>
           <p className="mt-1 max-w-2xl text-[12px] leading-5 text-muted-foreground md:text-[13px]">
             Check company intelligence, review DNP suppression, choose the COE leads you want,
-            and export only the COE_MASTER fields you need.
+            and export either custom COE_MASTER fields or the final SDR workbook format.
           </p>
         </section>
 
@@ -404,13 +522,36 @@ export function DomainEngineLivePage() {
               </p>
             </div>
 
-            <div className="relative flex items-center gap-2">
+            <div className="relative flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setFieldPickerOpen((open) => !open)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11.5px] font-medium shadow-xs hover:bg-accent"
+                onClick={() => {
+                  setExportMode('default')
+                  setFieldPickerOpen(false)
+                }}
+                className={
+                  exportMode === 'default'
+                    ? 'inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-3 text-[11.5px] font-semibold text-primary shadow-xs'
+                    : 'inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11.5px] font-medium shadow-xs hover:bg-accent'
+                }
               >
-                <SlidersHorizontal className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                <FileSpreadsheet className="size-3.5" aria-hidden="true" />
+                Default format
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setExportMode('custom')
+                  setFieldPickerOpen((open) => !open)
+                }}
+                className={
+                  exportMode === 'custom'
+                    ? 'inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-3 text-[11.5px] font-semibold text-primary shadow-xs'
+                    : 'inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11.5px] font-medium shadow-xs hover:bg-accent'
+                }
+              >
+                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
                 Choose fields
                 <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px]">
                   {selectedFields.length}
@@ -420,7 +561,11 @@ export function DomainEngineLivePage() {
               <button
                 type="button"
                 onClick={exportSelected}
-                disabled={exporting || selectedIds.size === 0 || selectedFields.length === 0}
+                disabled={
+                  exporting ||
+                  selectedIds.size === 0 ||
+                  (exportMode === 'custom' && selectedFields.length === 0)
+                }
                 className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[11.5px] font-semibold text-primary-foreground shadow-sm hover:bg-primary/95 disabled:pointer-events-none disabled:opacity-40"
               >
                 {exporting ? (
@@ -428,7 +573,8 @@ export function DomainEngineLivePage() {
                 ) : (
                   <Download className="size-3.5" aria-hidden="true" />
                 )}
-                Export {selectedIds.size ? '(' + selectedIds.size + ')' : ''}
+                {exportMode === 'default' ? 'Export workbook' : 'Export CSV'}
+                {selectedIds.size ? ' (' + selectedIds.size + ')' : ''}
               </button>
 
               {fieldPickerOpen && (
@@ -439,12 +585,69 @@ export function DomainEngineLivePage() {
                   search={fieldSearch}
                   onSearch={setFieldSearch}
                   onToggle={toggleField}
-                  onSelectAll={() => setSelectedFields(fields.map((field) => field.name))}
-                  onClear={() => setSelectedFields([])}
+                  onSelectAll={() => {
+                    setExportMode('custom')
+                    setSelectedFields(fields.map((field) => field.name))
+                  }}
+                  onClear={() => {
+                    setExportMode('custom')
+                    setSelectedFields([])
+                  }}
                   onClose={() => setFieldPickerOpen(false)}
                 />
               )}
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/10 px-4 py-3">
+            <div>
+              <div className="text-[11px] font-semibold">Cleaned Seamless workbook</div>
+              <div className="mt-0.5 text-[10px] text-muted-foreground">
+                Optional. CALL_DATA and EMAIL_DATA are preserved and Domain Engine rows are appended after them.
+              </div>
+            </div>
+
+            {seamlessUpload ? (
+              <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2">
+                <FileSpreadsheet className="size-4 text-muted-foreground" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="max-w-[260px] truncate text-[10.5px] font-medium">
+                    {seamlessUpload.name}
+                  </div>
+                  <div className="text-[9px] text-muted-foreground">
+                    {seamlessUpload.callRows.toLocaleString()} call ·{' '}
+                    {seamlessUpload.emailRows.toLocaleString()} email
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSeamlessUpload(null)}
+                  className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  aria-label="Remove Seamless workbook"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-input bg-background px-3 text-[11px] font-medium shadow-xs hover:bg-accent">
+                {uploadingSeamless ? (
+                  <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
+                ) : (
+                  <Upload className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                )}
+                {uploadingSeamless ? 'Reading…' : 'Add cleaned Seamless file'}
+                <input
+                  type="file"
+                  accept=".xlsx,.xls"
+                  className="sr-only"
+                  disabled={uploadingSeamless}
+                  onChange={(event) => {
+                    void handleSeamlessUpload(event.target.files?.[0] ?? null)
+                    event.currentTarget.value = ''
+                  }}
+                />
+              </label>
+            )}
           </div>
 
           {results.length === 0 ? (
