@@ -300,3 +300,7 @@ Added only:
 - Rollback: set \`CQI_PUBLIC_READ_ENABLED=false\`, review the full Worker version to revert the rate-limit binding if appropriate, and preserve existing service bindings.
 
 Official Cloudflare API guidance: https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/ .
+
+## MI-03 shared Worker change — October 22, 2026 (NO DEPLOY)
+
+The LYNX Worker adds a separate disabled-by-default `/api/mi-private/*` read-only dispatch before the generic API 404. The server-only MI-03 gateway imports the **existing** CQI JWT signature validator but uses **different** `MI_ACCESS_TEAM_DOMAIN` / `MI_ACCESS_AUD`, a versioned scoped actor allowlist, and a distinct CHUCK read secret. `CQI_SDR_ENABLED`, `CQI_PUBLIC_READ_ENABLED`, existing CQI routes, CQI ECHO binding, public rate limits, Domain Engine forwarding, and static assets have **not been changed** by MI-03. The Wrangler source adds a new disabled `CHUCK_DATA_ENGINE` service binding and two default-off MI settings; it does not deploy. See `docs/MI_03_SECURE_GATEWAY.md`. Production/source parity and Access owner review are required separately; do not run `deploy` as part of this PR.
