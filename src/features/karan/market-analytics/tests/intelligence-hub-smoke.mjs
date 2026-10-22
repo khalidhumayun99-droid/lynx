@@ -43,11 +43,17 @@ try{
  for(const [label,path,view] of routes){
   const link=nav.getByRole('link',{name:label,exact:true})
   await link.click()
+  await page.locator('[data-intelligence-view="'+view+'"]').waitFor()
   assert.equal(pathname(page),path)
-  assert.equal(await page.locator('[data-intelligence-view]').getAttribute('data-intelligence-view'),view)
   assert.equal(await link.getAttribute('aria-current'),'page')
  }
  await page.screenshot({path:new URL('mi04-desktop-evidence.png',SHOTS).pathname,fullPage:true})
+ // Keyboard users must be able to activate every section without a mouse.
+ const keyboardTarget=nav.getByRole('link',{name:'What It Means to Us'})
+ await keyboardTarget.focus()
+ await page.keyboard.press('Enter')
+ await page.locator('[data-intelligence-view="implications"]').waitFor()
+ assert.equal(pathname(page),'/MarketIntelligence/implications')
  await nav.getByRole('link',{name:'External Intelligence'}).click()
  await page.getByRole('tab',{name:'Build research'}).click()
  await page.getByLabel('Market',{exact:true}).fill('Fictional precision manufacturing')
@@ -71,6 +77,7 @@ try{
  await m.goto(BASE+'/MarketIntelligence',{waitUntil:'networkidle'})
  const mnav=m.getByRole('navigation',{name:'Intelligence sections'})
  await mnav.getByRole('link',{name:'Evidence & Review'}).click()
+ await m.locator('[data-intelligence-view="evidence"]').waitFor()
  assert.equal(pathname(m),'/MarketIntelligence/evidence')
  await noOverflow(m)
  await m.screenshot({path:new URL('mi04-mobile-evidence.png',SHOTS).pathname,fullPage:true})
