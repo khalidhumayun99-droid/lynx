@@ -182,7 +182,7 @@ export function DomainEngineLivePage() {
   const downloadSeamlessList = () => {
     if (seamlessDomains.length === 0) return
     const blob = new Blob(
-      [['DOMAIN', ...seamlessDomains.map((domain) => '"' + domain.replace(/"/g, '""') + '"')].join('\\n')],
+      [['DOMAIN', ...seamlessDomains.map((domain) => '"' + domain.replace(/"/g, '""') + '"')].join('\n')],
       { type: 'text/csv;charset=utf-8' },
     )
     const url = URL.createObjectURL(blob)
