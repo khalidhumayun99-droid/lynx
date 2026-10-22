@@ -35,9 +35,9 @@ import {
   parseDomainMappingFile,
   type DomainMapping,
 } from './workbook'
+import { CONTACT_COUNT_OPTIONS, getSeamlessProspectingDomains, seamlessProspectingCsv, selectRankedDomainContacts } from './selection'
 
 const MAX_LIVE_DOMAINS = 100
-const CONTACT_COUNT_OPTIONS = [5, 10, 15, 20, 25] as const
 
 type ExportMode = 'custom' | 'default'
 
@@ -167,12 +167,7 @@ export function DomainEngineLivePage() {
     }
   }, [results, selectedIds])
 
-  const seamlessDomains = useMemo(
-    () => results
-      .filter((result) => !result.dnp && result.contactCount === 0)
-      .map((result) => result.website),
-    [results],
-  )
+  const seamlessDomains = useMemo(() => getSeamlessProspectingDomains(results), [results])
 
   const addDomainToList = (result: DomainIntelResult) => {
     if (result.dnp || result.contacts.length === 0) return
@@ -182,7 +177,7 @@ export function DomainEngineLivePage() {
   const downloadSeamlessList = () => {
     if (seamlessDomains.length === 0) return
     const blob = new Blob(
-      [['DOMAIN', ...seamlessDomains.map((domain) => '"' + domain.replace(/"/g, '""') + '"')].join('\n')],
+      [seamlessProspectingCsv(seamlessDomains)],
       { type: 'text/csv;charset=utf-8' },
     )
     const url = URL.createObjectURL(blob)
@@ -263,15 +258,7 @@ export function DomainEngineLivePage() {
   const selectForDomain = (result: DomainIntelResult, count: number | 'all') => {
     if (result.dnp) return
 
-    setSelectedIds((current) => {
-      const next = new Set(current)
-      const domainIds = result.contacts.map((contact) => contact.id)
-      domainIds.forEach((id) => next.delete(id))
-
-      const chosen = count === 'all' ? result.contacts : result.contacts.slice(0, count)
-      chosen.forEach((contact) => next.add(contact.id))
-      return next
-    })
+    setSelectedIds((current) => selectRankedDomainContacts(current, result, count))
   }
 
   const clearDomainSelection = (result: DomainIntelResult) => {
