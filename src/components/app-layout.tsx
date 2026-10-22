@@ -5,6 +5,7 @@ import {
   BarChart3,
   ChevronDown,
   ChevronUp,
+  Compass,
   Database,
   History,
   Layers3,
@@ -51,6 +52,11 @@ const NAV_ITEMS = [
     label: 'Analytics',
     to: '/analytics',
     icon: BarChart3,
+  },
+  {
+    label: 'Market Intelligence',
+    to: '/MarketIntelligence',
+    icon: Compass,
   },
   {
     label: 'Market Analytics',

@@ -7,7 +7,7 @@ import { NewRunPage } from '@/pages/new-run'
 import { NotFoundPage } from '@/pages/not-found'
 import { SectionPage } from '@/pages/section-page'
 import { SECTIONS } from '@/lib/sections'
-import { MarketAnalyticsPage } from '@/features/karan/market-analytics/page'
+import { MarketAnalyticsPage, MarketIntelligencePage } from '@/features/karan/market-analytics/page'
 import { DomainEngineLivePage } from '@/features/karan/domain-engine/page'
 import { WorkspaceSwitchProvider } from '@/lib/workspace-switch'
 
@@ -19,7 +19,8 @@ export function App() {
   // These are direct, shareable browser URLs. The workspace selector is a
   // presentation choice, never authentication or authorization.
   const isDirectSdrChat = pathname.toLowerCase() === '/sdrchat'
-  const isMarketIntelligence = pathname.toLowerCase() === '/marketintelligence'
+  const isMarketIntelligence = pathname.toLowerCase() === '/marketintelligence' ||
+    pathname.toLowerCase().startsWith('/marketintelligence/')
   const isLegacyMarketAnalytics = pathname.toLowerCase() === '/market-analytics'
   const isCoeOps = pathname.toLowerCase() === '/coeops'
   const isMarketRoute = isMarketIntelligence || isLegacyMarketAnalytics
@@ -83,7 +84,13 @@ export function App() {
           <Route index element={<DomainEngineLivePage />} />
           <Route path="ProspectingPreview" element={<NewRunPage />} />
           <Route path="market-analytics" element={<MarketAnalyticsPage />} />
-          <Route path="MarketIntelligence" element={<MarketAnalyticsPage />} />
+          <Route path="MarketIntelligence" element={<MarketIntelligencePage />}>
+            <Route index element={null} />
+            <Route path="internal" element={null} />
+            <Route path="external" element={null} />
+            <Route path="implications" element={null} />
+            <Route path="evidence" element={null} />
+          </Route>
           <Route
             path="COEOps"
             element={
