@@ -1,0 +1,334 @@
+import * as XLSX from 'xlsx'
+import type { CoeMasterExportRow } from '@/lib/api'
+
+export const CALL_DATA_HEADERS = [
+  'Date',
+  'Company Name',
+  'Industry',
+  'First Name',
+  'Last Name',
+  'Email ID',
+  'Job Title',
+  'Contact Phone',
+  'Extension',
+  'Company Phone',
+  'LinkedIn URL',
+  'Company Domain Name',
+  'State',
+  'Country',
+  'Time zone ',
+  'Campaign',
+  'Week Number',
+  'Month',
+  'Year',
+  'Special Lead Set ',
+  'Client',
+  'Tags',
+  'Product',
+  'Manufacturing Process',
+] as const
+
+export const EMAIL_DATA_HEADERS = [
+  'Company Name',
+  'First Name',
+  'Last Name',
+  'Email ID',
+  'Job Title',
+  'Company Website',
+  'Campaign',
+  'Product',
+] as const
+
+export const DEFAULT_FORMAT_SOURCE_FIELDS = [
+  'date',
+  'company_name',
+  'first_name',
+  'last_name',
+  'email_id',
+  'job_title',
+  'contact_phone',
+  'extension',
+  'company_phone',
+  'linkedin_url',
+  'company_domain_name',
+  'state',
+  'country',
+  'time_zone',
+] as const
+
+type CellValue = string | number | boolean | Date | null | undefined
+type WorksheetRows = CellValue[][]
+
+export type SeamlessWorkbookSummary = {
+  callRows: number
+  emailRows: number
+}
+
+export type DefaultWorkbookSummary = {
+  domainEngineCallRows: number
+  domainEngineEmailRows: number
+  seamlessCallRows: number
+  seamlessEmailRows: number
+}
+
+export type DefaultWorkbookResult = {
+  workbook: XLSX.WorkBook
+  summary: DefaultWorkbookSummary
+}
+
+const EMPTY = ''
+
+function value(row: CoeMasterExportRow, key: string): CellValue {
+  return row[key] ?? EMPTY
+}
+
+function normalizedHeader(value: CellValue): string {
+  return String(value ?? '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+}
+
+function isBlank(value: CellValue): boolean {
+  return value === null || value === undefined || String(value).trim() === ''
+}
+
+function findSheetName(workbook: XLSX.WorkBook, expected: 'CALL_DATA' | 'EMAIL_DATA'): string | null {
+  return workbook.SheetNames.find((name) => name.trim().toUpperCase() === expected) ?? null
+}
+
+function readRows(sheet: XLSX.WorkSheet): WorksheetRows {
+  return XLSX.utils.sheet_to_json<CellValue[]>(sheet, {
+    header: 1,
+    defval: EMPTY,
+    raw: true,
+    blankrows: true,
+  }) as WorksheetRows
+}
+
+function validateSheet(
+  rows: WorksheetRows,
+  expectedHeaders: readonly string[],
+  sheetName: string,
+): void {
+  if (rows.length === 0) {
+    throw new Error(sheetName + ' is empty.')
+  }
+
+  const header = rows[0] ?? []
+
+  for (let index = 0; index < expectedHeaders.length; index += 1) {
+    if (normalizedHeader(header[index]) !== normalizedHeader(expectedHeaders[index])) {
+      throw new Error(
+        sheetName +
+          ' column ' +
+          (index + 1) +
+          ' must be "' +
+          expectedHeaders[index].trim() +
+          '".',
+      )
+    }
+  }
+
+  for (let column = expectedHeaders.length; column < header.length; column += 1) {
+    const hasData = rows.some((row) => !isBlank(row[column]))
+    if (hasData) {
+      throw new Error(
+        sheetName +
+          ' contains data after the expected final column. The cleaned Seamless file must already match the final SDR schema.',
+      )
+    }
+  }
+}
+
+function countDataRows(rows: WorksheetRows): number {
+  return rows.slice(1).filter((row) => row.some((cell) => !isBlank(cell))).length
+}
+
+function readAndValidateSeamlessWorkbook(data: ArrayBuffer): {
+  workbook: XLSX.WorkBook
+  callSheetName: string
+  emailSheetName: string
+  callRows: WorksheetRows
+  emailRows: WorksheetRows
+} {
+  const workbook = XLSX.read(data, {
+    type: 'array',
+    cellDates: true,
+    cellStyles: true,
+  })
+
+  const callSheetName = findSheetName(workbook, 'CALL_DATA')
+  const emailSheetName = findSheetName(workbook, 'EMAIL_DATA')
+
+  if (!callSheetName || !emailSheetName) {
+    throw new Error('The cleaned Seamless workbook must contain CALL_DATA and EMAIL_DATA sheets.')
+  }
+
+  const callSheet = workbook.Sheets[callSheetName]
+  const emailSheet = workbook.Sheets[emailSheetName]
+  const callRows = readRows(callSheet)
+  const emailRows = readRows(emailSheet)
+
+  validateSheet(callRows, CALL_DATA_HEADERS, 'CALL_DATA')
+  validateSheet(emailRows, EMAIL_DATA_HEADERS, 'EMAIL_DATA')
+
+  return {
+    workbook,
+    callSheetName,
+    emailSheetName,
+    callRows,
+    emailRows,
+  }
+}
+
+export function inspectSeamlessWorkbook(data: ArrayBuffer): SeamlessWorkbookSummary {
+  const parsed = readAndValidateSeamlessWorkbook(data)
+
+  return {
+    callRows: countDataRows(parsed.callRows),
+    emailRows: countDataRows(parsed.emailRows),
+  }
+}
+
+export function isValidEmailAddress(input: unknown): boolean {
+  if (typeof input !== 'string') return false
+
+  const email = input.trim()
+  if (!email || email.length > 254) return false
+
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+}
+
+export function mapDomainEngineCallRow(row: CoeMasterExportRow): CellValue[] {
+  return [
+    value(row, 'date'),
+    value(row, 'company_name'),
+    EMPTY,
+    value(row, 'first_name'),
+    value(row, 'last_name'),
+    value(row, 'email_id'),
+    value(row, 'job_title'),
+    value(row, 'contact_phone'),
+    value(row, 'extension'),
+    value(row, 'company_phone'),
+    value(row, 'linkedin_url'),
+    value(row, 'company_domain_name'),
+    value(row, 'state'),
+    value(row, 'country'),
+    value(row, 'time_zone'),
+    EMPTY,
+    EMPTY,
+    EMPTY,
+    EMPTY,
+    EMPTY,
+    EMPTY,
+    EMPTY,
+    EMPTY,
+    EMPTY,
+  ]
+}
+
+export function mapDomainEngineEmailRow(row: CoeMasterExportRow): CellValue[] | null {
+  if (!isValidEmailAddress(row.email_id)) return null
+
+  return [
+    value(row, 'company_name'),
+    value(row, 'first_name'),
+    value(row, 'last_name'),
+    value(row, 'email_id'),
+    value(row, 'job_title'),
+    value(row, 'company_domain_name'),
+    EMPTY,
+    EMPTY,
+  ]
+}
+
+function trimWorksheetToColumns(sheet: XLSX.WorkSheet, columns: number): void {
+  const range = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : null
+  if (!range) return
+
+  range.e.c = Math.max(0, columns - 1)
+  sheet['!ref'] = XLSX.utils.encode_range(range)
+
+  if (Array.isArray(sheet['!cols'])) {
+    sheet['!cols'] = sheet['!cols'].slice(0, columns)
+  }
+}
+
+function makeSheet(headers: readonly string[], rows: CellValue[][]): XLSX.WorkSheet {
+  return XLSX.utils.aoa_to_sheet([Array.from(headers), ...rows], {
+    cellDates: true,
+  })
+}
+
+export function buildDefaultWorkbook(
+  domainEngineRows: CoeMasterExportRow[],
+  seamlessData?: ArrayBuffer | null,
+): DefaultWorkbookResult {
+  const domainEngineCallRows = domainEngineRows.map(mapDomainEngineCallRow)
+  const domainEngineEmailRows = domainEngineRows
+    .map(mapDomainEngineEmailRow)
+    .filter((row): row is CellValue[] => row !== null)
+
+  if (!seamlessData) {
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(
+      workbook,
+      makeSheet(CALL_DATA_HEADERS, domainEngineCallRows),
+      'CALL_DATA',
+    )
+    XLSX.utils.book_append_sheet(
+      workbook,
+      makeSheet(EMAIL_DATA_HEADERS, domainEngineEmailRows),
+      'EMAIL_DATA',
+    )
+
+    return {
+      workbook,
+      summary: {
+        domainEngineCallRows: domainEngineCallRows.length,
+        domainEngineEmailRows: domainEngineEmailRows.length,
+        seamlessCallRows: 0,
+        seamlessEmailRows: 0,
+      },
+    }
+  }
+
+  const parsed = readAndValidateSeamlessWorkbook(seamlessData)
+  const callSheet = parsed.workbook.Sheets[parsed.callSheetName]
+  const emailSheet = parsed.workbook.Sheets[parsed.emailSheetName]
+
+  XLSX.utils.sheet_add_aoa(callSheet, domainEngineCallRows, {
+    origin: -1,
+    cellDates: true,
+  })
+  XLSX.utils.sheet_add_aoa(emailSheet, domainEngineEmailRows, {
+    origin: -1,
+    cellDates: true,
+  })
+
+  trimWorksheetToColumns(callSheet, CALL_DATA_HEADERS.length)
+  trimWorksheetToColumns(emailSheet, EMAIL_DATA_HEADERS.length)
+
+  return {
+    workbook: parsed.workbook,
+    summary: {
+      domainEngineCallRows: domainEngineCallRows.length,
+      domainEngineEmailRows: domainEngineEmailRows.length,
+      seamlessCallRows: countDataRows(parsed.callRows),
+      seamlessEmailRows: countDataRows(parsed.emailRows),
+    },
+  }
+}
+
+export function downloadDefaultWorkbook(
+  result: DefaultWorkbookResult,
+  fileName: string,
+): void {
+  XLSX.writeFile(result.workbook, fileName, {
+    compression: true,
+    cellDates: true,
+  })
+}
