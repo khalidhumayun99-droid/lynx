@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import {
   Check,
+  ClipboardList,
   ChevronDown,
   ChevronUp,
   Download,
@@ -36,6 +37,7 @@ import {
 } from './workbook'
 
 const MAX_LIVE_DOMAINS = 100
+const CONTACT_COUNT_OPTIONS = [5, 10, 15, 20, 25] as const
 
 type ExportMode = 'custom' | 'default'
 
@@ -111,6 +113,8 @@ export function DomainEngineLivePage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [contactLimits, setContactLimits] = useState<Record<string, number>>({})
+  const [seamlessListOpen, setSeamlessListOpen] = useState(false)
   const [fields, setFields] = useState<CoeMasterField[]>([])
   const [selectedFields, setSelectedFields] = useState<string[]>([])
   const [fieldPickerOpen, setFieldPickerOpen] = useState(false)
@@ -162,6 +166,32 @@ export function DomainEngineLivePage() {
       selected: selectedIds.size,
     }
   }, [results, selectedIds])
+
+  const seamlessDomains = useMemo(
+    () => results
+      .filter((result) => !result.dnp && result.contactCount === 0)
+      .map((result) => result.website),
+    [results],
+  )
+
+  const addDomainToList = (result: DomainIntelResult) => {
+    if (result.dnp || result.contacts.length === 0) return
+    selectForDomain(result, contactLimits[result.website] ?? 5)
+  }
+
+  const downloadSeamlessList = () => {
+    if (seamlessDomains.length === 0) return
+    const blob = new Blob(
+      [['DOMAIN', ...seamlessDomains.map((domain) => '"' + domain.replace(/"/g, '""') + '"')].join('\\n')],
+      { type: 'text/csv;charset=utf-8' },
+    )
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = 'domain-engine-seamless-list-' + new Date().toISOString().slice(0, 10) + '.csv'
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
 
   const fieldGroups = useMemo(() => {
     const search = fieldSearch.trim().toLowerCase()
@@ -216,6 +246,8 @@ export function DomainEngineLivePage() {
       setResults(response.data.results)
       setExpanded(response.data.results[0]?.website ?? null)
       setSelectedIds(new Set())
+      setContactLimits({})
+      setSeamlessListOpen(false)
     })
   }
 
@@ -536,6 +568,8 @@ export function DomainEngineLivePage() {
                 setResults([])
                 setExpanded(null)
                 setSelectedIds(new Set())
+                setContactLimits({})
+                setSeamlessListOpen(false)
                 setError(null)
                 setNotice(null)
               }}
@@ -580,6 +614,45 @@ export function DomainEngineLivePage() {
           <Kpi label="DNP suppressed" value={summary.dnp} />
           <Kpi label="Leads selected" value={summary.selected} detail={summary.contacts ? summary.contacts.toLocaleString() + ' available' : undefined} />
         </section>
+
+        {results.length > 0 && (
+          <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-[13px] font-semibold">
+                  <ClipboardList className="size-4 text-muted-foreground" aria-hidden="true" />
+                  Seamless List
+                  <span className="rounded-md bg-muted px-2 py-0.5 font-mono text-[10px]">{seamlessDomains.length}</span>
+                </h2>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Domains with zero COE_MASTER contacts. DNP-suppressed domains are excluded.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setSeamlessListOpen((open) => !open)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-[11px] font-medium hover:bg-accent">
+                  {seamlessListOpen ? 'Hide list' : 'View list'}
+                  {seamlessListOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                </button>
+                <button type="button" onClick={downloadSeamlessList} disabled={seamlessDomains.length === 0}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-[11px] font-medium hover:bg-accent disabled:opacity-40">
+                  <Download className="size-3.5" aria-hidden="true" /> Download CSV
+                </button>
+              </div>
+            </div>
+            {seamlessListOpen && (
+              <div className="max-h-64 overflow-y-auto border-t px-4 py-3">
+                {seamlessDomains.length ? (
+                  <ul className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+                    {seamlessDomains.map((domain) => (
+                      <li key={domain} className="rounded-md border bg-muted/15 px-3 py-2 font-mono text-[11px]">{domain}</li>
+                    ))}
+                  </ul>
+                ) : <p className="text-[11px] text-muted-foreground">All non-DNP domains have COE_MASTER contacts.</p>}
+              </div>
+            )}
+          </section>
+        )}
 
         <section className="overflow-visible rounded-xl border bg-card shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
@@ -787,18 +860,46 @@ export function DomainEngineLivePage() {
 
                 return (
                   <article key={result.website}>
-                    <button
-                      type="button"
-                      onClick={() => setExpanded(isOpen ? null : result.website)}
-                      className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-3 text-left hover:bg-accent/20 md:grid-cols-[minmax(200px,1.2fr)_auto_auto_auto_auto]"
-                    >
-                      <div className="min-w-0">
+                    <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 hover:bg-accent/20 md:grid-cols-[minmax(150px,1.2fr)_auto_auto_auto_auto_auto]">
+                      <button
+                        type="button"
+                        onClick={() => setExpanded(isOpen ? null : result.website)}
+                        aria-expanded={isOpen}
+                        aria-label={'Show details for ' + result.website}
+                        className="min-w-0 text-left"
+                      >
                         <div className="truncate font-mono text-[12.5px] font-semibold">
                           {result.website}
                         </div>
                         <div className="mt-0.5 truncate text-[10.5px] text-muted-foreground">
                           {result.intel?.what_they_make ?? 'No Commodity Dictionary description'}
                         </div>
+                      </button>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => addDomainToList(result)}
+                          disabled={result.dnp || result.contacts.length === 0}
+                          aria-label={'Add ranked contacts from ' + result.website + ' to export selection'}
+                          className="h-8 whitespace-nowrap rounded-md border border-primary/25 bg-primary/5 px-2.5 text-[10.5px] font-semibold text-primary hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          {selectedForDomain > 0 ? 'Update List' : 'Add to List'}
+                        </button>
+                        <select
+                          aria-label={'Number of contacts to add from ' + result.website}
+                          value={contactLimits[result.website] ?? 5}
+                          onChange={(event) => setContactLimits((current) => ({
+                            ...current,
+                            [result.website]: Number(event.target.value),
+                          }))}
+                          disabled={result.dnp || result.contacts.length === 0}
+                          className="h-8 rounded-md border bg-background px-1.5 text-[11px] disabled:opacity-40"
+                        >
+                          {CONTACT_COUNT_OPTIONS.map((count) => (
+                            <option key={count} value={count}>{count}</option>
+                          ))}
+                        </select>
                       </div>
 
                       <div className="hidden md:block">
@@ -820,13 +921,21 @@ export function DomainEngineLivePage() {
                             {selectedForDomain} selected
                           </span>
                         )}
-                        {isOpen ? (
-                          <ChevronUp className="size-4 text-muted-foreground" />
-                        ) : (
-                          <ChevronDown className="size-4 text-muted-foreground" />
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setExpanded(isOpen ? null : result.website)}
+                          aria-expanded={isOpen}
+                          aria-label={(isOpen ? 'Collapse ' : 'Expand ') + result.website}
+                          className="rounded-md p-1 hover:bg-accent"
+                        >
+                          {isOpen ? (
+                            <ChevronUp className="size-4 text-muted-foreground" />
+                          ) : (
+                            <ChevronDown className="size-4 text-muted-foreground" />
+                          )}
+                        </button>
                       </div>
-                    </button>
+                    </div>
 
                     {isOpen && (
                       <div className="border-t bg-muted/10 p-4">
