@@ -102,7 +102,7 @@ test('MI-03 routes exactly five read operations using a server-only token, never
    assert.equal((await ok.json()).ok,true)
   }
   assert.equal(seen.length,5)
-  assert.equal(keys.length,5)
+  assert.equal(keys.length,10) // 5 denied browser-role attempts and 5 authorized reads
   for(const s of seen){
    assert.equal(s.headers.get('x-chuck-lynx-read-token'),READ_SECRET)
    assert.equal(s.headers.get('cf-access-jwt-assertion'),null)
