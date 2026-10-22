@@ -347,12 +347,15 @@ export function DomainEngineLivePage() {
       return
     }
 
-    if (exportMode === 'default' && !seamlessUpload) {
+    const seamlessForExport = seamlessUpload
+    const domainMappingForExport = domainMappingUpload
+
+    if (exportMode === 'default' && !seamlessForExport) {
       setError('Upload the cleaned Seamless workbook before exporting the Default Format.')
       return
     }
 
-    if (exportMode === 'default' && !domainMappingUpload) {
+    if (exportMode === 'default' && !domainMappingForExport) {
       setError('Upload the DOMAIN | INDUSTRY | PRODUCT mapping file before exporting the Default Format.')
       return
     }
@@ -360,7 +363,7 @@ export function DomainEngineLivePage() {
     setExporting(true)
 
     try {
-      if (exportMode === 'default') {
+      if (exportMode === 'default' && seamlessForExport && domainMappingForExport) {
         const response = await exportCoeMasterContacts(
           [...selectedIds],
           [...DEFAULT_FORMAT_SOURCE_FIELDS],
@@ -373,8 +376,8 @@ export function DomainEngineLivePage() {
 
         const result = buildDefaultWorkbook(
           response.data.rows,
-          seamlessUpload.data,
-          domainMappingUpload.mapping,
+          seamlessForExport.data,
+          domainMappingForExport.mapping,
         )
 
         downloadDefaultWorkbook(
