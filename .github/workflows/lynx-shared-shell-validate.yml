@@ -56,6 +56,14 @@ jobs:
           grep -q "to: '/SDRChat'" src/components/app-layout.tsx
       - name: Typecheck and build full LYNX
         run: npm run build
+      - name: Prove private Worker credential names never entered the public Vite bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -R -E -n 'CHUCK_LYNX_READ_TOKEN|CHUCK_LYNX_WRITE_TOKEN|MI_ACCESS_POLICY_JSON|MI_ACCESS_AUD' dist; then
+            echo "::error::Private server-only identifiers leaked into public LYNX assets."
+            exit 1
+          fi
       - name: Run CQI public-answer and legacy regression tests
         run: node --experimental-strip-types --test src/integrations/cqi/*.test.mjs
       - name: MI-03 identity, private route and denial regression tests
