@@ -1,5 +1,6 @@
 import { PageHeader } from '@/components/page-header'
 import { MarketAnalyticsWorkspace } from './workspace'
+import { IntelligenceHub } from './components/intelligence-hub'
 import './market-neumorphism.css'
 
 export function MarketAnalyticsPage() {
@@ -23,4 +24,9 @@ export function MarketAnalyticsPage() {
       </main>
     </div>
   )
+}
+
+/** MI-04: permanent, five-section workspace; legacy /market-analytics stays unchanged. */
+export function MarketIntelligencePage() {
+  return <IntelligenceHub />
 }
