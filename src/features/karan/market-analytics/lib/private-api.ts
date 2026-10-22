@@ -1,0 +1,94 @@
+/**
+ * MI-04: optional, read-only browser adapter for the server-verified MI-03 gateway.
+ * It never holds a Cloudflare Access token, CHUCK token, client role or raw URL.
+ * ALL current MI-04 components leave enabled=false. Step 5 wires approved data.
+ */
+export type PrivateDataState<T> =
+ | {state:'disabled'}
+ | {state:'unauthorized'}
+ | {state:'loading'}
+ | {state:'empty'}
+ | {state:'stale'}
+ | {state:'error'}
+ | {state:'current';data:T}
+
+export type PrivateReadRoute='meetings'|'meeting'|'connected'|'assessments'|'assessment'
+
+const PATHS:Record<PrivateReadRoute,string>={
+ meetings:'/api/mi-private/meetings',
+ meeting:'/api/mi-private/meeting',
+ connected:'/api/mi-private/connected',
+ assessments:'/api/mi-private/assessments',
+ assessment:'/api/mi-private/assessment',
+}
+const ID=/^cb_[0-9a-f]{40}$/
+const ASSESSMENT=/^asm_[0-9a-f]{40}$/
+const HASH=/^[0-9a-f]{64}$/
+const MAX_BYTES=512000
+const MAX_INPUT=2048
+
+export type ReadOptions={
+ enabled?:boolean
+ fetchImpl?:typeof fetch
+ signal?:AbortSignal
+}
+function plain(value:unknown):value is Record<string,unknown>{
+ return !!value && typeof value==='object' && !Array.isArray(value)
+}
+function selected(route:PrivateReadRoute,body:unknown):body is Record<string,unknown>{
+ if(!plain(body))return false
+ const keys=Object.keys(body)
+ const allow:Record<PrivateReadRoute,ReadonlyArray<string>>={
+  meetings:['offset'],meeting:['meetingId','page'],
+  connected:[],assessments:[],assessment:['assessmentId'],
+ }
+ if(keys.some(x=>!allow[route].includes(x)))return false
+ if(route==='meetings')return body.offset===undefined||
+  (Number.isSafeInteger(body.offset) && Number(body.offset)>=0 && Number(body.offset)<=500 && Number(body.offset)%25===0)
+ if(route==='meeting')return ID.test(String(body.meetingId||''))&&
+  (body.page===undefined||(Number.isSafeInteger(body.page)&&Number(body.page)>=0&&Number(body.page)<=99))
+ if(route==='assessment')return ASSESSMENT.test(String(body.assessmentId||''))
+ return keys.length===0
+}
+function safeResponse(route:PrivateReadRoute,data:Record<string,unknown>):boolean{
+ const status=data.status
+ if(data.ok!==true||typeof status!=='string')return false
+ if(['missing','not_found','not_processed','stale'].includes(status))return true
+ if(route==='meetings' && status==='archived')return Array.isArray(data.meetings)
+ if(route==='meeting' && status==='current')return plain(data.meeting)&&ID.test(String(data.meeting.id||''))&&Array.isArray(data.messages)
+ if(route==='connected' && status==='current')return HASH.test(String(data.graphHash||''))&&
+  Number.isSafeInteger(data.sourceCount) && Number(data.sourceCount)>=0
+ if(route==='assessments'&&status==='current')return Array.isArray(data.items) &&
+  Number.isSafeInteger(data.assessmentCount)&&Number(data.assessmentCount)>=0
+ if(route==='assessment'&&status==='current')return plain(data.assessment)&&
+  ASSESSMENT.test(String(data.assessment.id||''))
+ return false
+}
+export async function readPrivateIntelligence<T=Record<string,unknown>>(
+ route:PrivateReadRoute,body:Record<string,unknown>={},options:ReadOptions={}
+):Promise<PrivateDataState<T>>{
+ if(options.enabled!==true)return {state:'disabled'}
+ if(!Object.prototype.hasOwnProperty.call(PATHS,route)||!selected(route,body))return {state:'error'}
+ const encoded=JSON.stringify(body)
+ if(encoded.length>MAX_INPUT)return {state:'error'}
+ try{
+  const response=await (options.fetchImpl??fetch)(PATHS[route],{
+   method:'POST',credentials:'same-origin',cache:'no-store',
+   headers:{'content-type':'application/json'},body:encoded,
+   signal:options.signal??AbortSignal.timeout(8000),
+  })
+  if(response.status===401||response.status===403)return {state:'unauthorized'}
+  if(response.status===404)return {state:'disabled'}
+  if(response.status===409)return {state:'stale'}
+  if(!response.ok)return {state:'error'}
+  const text=await response.text()
+  if(text.length>MAX_BYTES)return {state:'error'}
+  const decoded:unknown=JSON.parse(text)
+  if(!plain(decoded)||!safeResponse(route,decoded))return {state:'error'}
+  if(decoded.status==='stale')return {state:'stale'}
+  if(['not_found','missing','not_processed'].includes(String(decoded.status)))return {state:'empty'}
+  if(route==='meetings'&&Array.isArray(decoded.meetings)&&decoded.meetings.length===0)return {state:'empty'}
+  if(route==='assessments'&&Array.isArray(decoded.items)&&decoded.items.length===0)return {state:'empty'}
+  return {state:'current',data:decoded as T}
+ }catch{return {state:'error'}}
+}
