@@ -34,7 +34,7 @@ jobs:
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
             case "$file" in
-              src/features/karan/market-analytics/*|src/features/karan/domain-engine/*|src/integrations/cqi/*|src/lib/api.ts|src/App.tsx|src/components/app-layout.tsx|src/components/sdr-chat.tsx|src/worker.ts|wrangler.jsonc|docs/SDR_CHAT_HANDOFF.md|.github/workflows/market-analytics-validate.yml|.github/workflows/sdr-chat-validate.yml|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/lynx-production-source-audit.yml)
+              src/features/karan/market-analytics/*|src/features/karan/domain-engine/*|src/integrations/cqi/*|src/lib/api.ts|src/App.tsx|src/components/app-layout.tsx|src/components/sdr-chat.tsx|src/worker.ts|wrangler.jsonc|package.json|package-lock.json|docs/DOMAIN_ENGINE_LIVE_HANDOFF.md|docs/SDR_CHAT_HANDOFF.md|.github/workflows/market-analytics-validate.yml|.github/workflows/sdr-chat-validate.yml|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/lynx-production-source-audit.yml)
                 ;;
               *)
                 echo "::error file=$file::Not part of the approved SDR/Market Intelligence integration boundary"
@@ -57,5 +57,7 @@ jobs:
         run: node --experimental-strip-types --test src/integrations/cqi/*.test.mjs
       - name: Run native Market Intelligence offline validation
         run: node --experimental-strip-types --test src/features/karan/market-analytics/lib/*.test.mjs
+      - name: Run Domain Engine workbook validation
+        run: node --experimental-strip-types --test src/features/karan/domain-engine/workbook.test.mjs
       - name: Dry-run Worker compilation without deploy
         run: npx --yes wrangler@latest deploy --dry-run

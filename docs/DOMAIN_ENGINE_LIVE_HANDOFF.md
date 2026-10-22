@@ -1,6 +1,6 @@
 # Domain Engine Live Release — Tracking & Handoff
 
-Last updated: 2026-10-17
+Last updated: 2026-10-22
 
 ## Purpose
 
@@ -515,3 +515,164 @@ When work resumes, do NOT rebuild or re-discover the architecture first. Start w
 - confirm `/SDRChat` and `/MarketIntelligence` still open.
 
 No further merge, deployment, schema change, or DB write is pending or authorized at this pause point.
+
+
+## V3 SDR workbook export — finalized implementation scope
+
+Development branch: `karan/domain-engine-workbook-v3`
+Draft PR: #22
+
+This work extends the Domain Engine page without changing the Commodity Dictionary / COE_MASTER separation.
+
+### Final Default Format workflow
+
+1. Run Domain Engine.
+2. Select COE_MASTER leads.
+3. Upload the cleaned Seamless workbook.
+4. Upload the existing domain mapping file.
+5. Choose **Default format**.
+6. Export one final XLSX workbook.
+
+The cleaned Seamless workbook is not cleaned, remapped, deduplicated, or rewritten. Domain Engine rows are appended after the existing Seamless rows.
+
+### Cleaned Seamless workbook
+
+Required sheets:
+
+- `CALL_DATA`
+- `EMAIL_DATA`
+
+Existing Seamless data remains unchanged.
+
+The following campaign-level values are read from Seamless `CALL_DATA` and copied into every new Domain Engine row:
+
+- Campaign
+- Week Number
+- Month
+- Year
+- Client
+- Tags
+- Manufacturing Process
+
+Each of those fields must have one consistent nonblank value across the cleaned Seamless CALL_DATA file. If conflicting values are present, export stops instead of guessing.
+
+`Industry` and `Product` are NOT copied from Seamless into Domain Engine rows.
+
+`Special Lead Set` is always blank for Domain Engine-generated rows.
+
+### Domain mapping file
+
+Accepted formats:
+
+- CSV
+- XLSX / XLS
+
+Required columns, in this exact order:
+
+`DOMAIN | INDUSTRY | PRODUCT`
+
+Behavior:
+
+- domains are normalized before matching;
+- `COE_MASTER.company_domain_name` is matched to `DOMAIN`;
+- matching Domain Engine rows receive `INDUSTRY` and `PRODUCT`;
+- extra domains in the uploaded mapping are allowed and ignored when not needed;
+- duplicate normalized domains with the same values are allowed;
+- conflicting duplicate values for the same normalized domain are rejected;
+- if a selected Domain Engine domain is missing from the mapping, Industry/Product remain blank and the export reports the missing-domain count.
+
+The domain mapping is applied only to newly generated Domain Engine rows. Existing Seamless rows keep their already-populated Industry/Product values unchanged.
+
+### CALL_DATA output
+
+24 columns, in order:
+
+1. Date
+2. Company Name
+3. Industry
+4. First Name
+5. Last Name
+6. Email ID
+7. Job Title
+8. Contact Phone
+9. Extension
+10. Company Phone
+11. LinkedIn URL
+12. Company Domain Name
+13. State
+14. Country
+15. Time zone
+16. Campaign
+17. Week Number
+18. Month
+19. Year
+20. Special Lead Set
+21. Client
+22. Tags
+23. Product
+24. Manufacturing Process
+
+Domain Engine source mapping:
+
+- Date, Company Name, First Name, Last Name, Email ID, Job Title, Contact Phone, Extension, Company Phone, LinkedIn URL, Company Domain Name, State, Country, Time zone -> COE_MASTER
+- Industry -> domain mapping file
+- Campaign, Week Number, Month, Year, Client, Tags, Manufacturing Process -> cleaned Seamless CALL_DATA campaign-level values
+- Product -> domain mapping file
+- Special Lead Set -> always blank
+
+All selected, non-DNP Domain Engine contacts enter CALL_DATA.
+
+### EMAIL_DATA output
+
+Exactly 8 columns:
+
+1. Company Name
+2. First Name
+3. Last Name
+4. Email ID
+5. Job Title
+6. Company Website
+7. Campaign
+8. Product
+
+Columns 9 and 10 from the supplied historical sample are not part of the final format.
+
+Domain Engine source mapping:
+
+- Company Name, First Name, Last Name, Email ID, Job Title, Company Website -> COE_MASTER
+- Campaign -> cleaned Seamless CALL_DATA campaign-level value
+- Product -> domain mapping file
+
+Only selected Domain Engine contacts with a non-empty syntactically valid `email_id` enter EMAIL_DATA.
+
+### Final merge
+
+```text
+FINAL CALL_DATA
+=
+existing Seamless CALL_DATA unchanged
++
+new enriched Domain Engine CALL_DATA rows
+```
+
+```text
+FINAL EMAIL_DATA
+=
+existing Seamless EMAIL_DATA unchanged
++
+new enriched Domain Engine EMAIL_DATA rows
+```
+
+Trailing EMAIL_DATA columns after Product are accepted only when entirely blank; the final workbook is trimmed to the approved 8-column EMAIL_DATA format. Non-empty unexpected trailing data is rejected rather than silently removed.
+
+### Custom export remains available
+
+The existing dynamic COE_MASTER field picker and custom CSV export remain available separately from Default Format.
+
+### V3 safety state
+
+- no D1 schema changes;
+- no D1 writes;
+- no Domain Engine backend change required;
+- no production deployment performed;
+- implementation isolated on the V3 branch pending CI/review.
