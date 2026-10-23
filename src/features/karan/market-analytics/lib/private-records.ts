@@ -165,7 +165,7 @@ export function asAssessmentList(x:unknown):AssessmentList|null{
 function loc(x:unknown):EvidenceLocator|null{
  if(!isObject(x)||!MEETING_ID.test(String(x.record_id||''))||!hash(x.source_hash)||
    !number(x.source_version,1)||!UNIT_ID.test(String(x.unit_id||''))||
-   !number(x.start_offset)||!number(x.end_offset)||x.start_offset>=Number(x.end_offset)||
+   !number(x.start_offset)||!number(x.end_offset)||Number(x.start_offset)>=Number(x.end_offset)||
    !number(x.line_number))return null
  return {record_id:x.record_id as string,source_hash:x.source_hash as string,
   source_version:x.source_version as number,unit_id:x.unit_id as string,
@@ -186,7 +186,7 @@ export function asAssessmentDetail(x:unknown,expectedId:string):AssessmentDetail
   e.source_record_ids.some(x=>!MEETING_ID.test(String(x)))||
   e.reference_ids.some(x=>!text(x,160))||e.locators.length>200)return null
  const locators=e.locators.map(loc)
- if(locators.some(x=>!x)||locators.some(x=>!e.source_record_ids.includes(x?.record_id)))return null
+ if(locators.some(x=>!x)||locators.some(x=>!(e.source_record_ids as unknown[]).includes(x?.record_id)))return null
  const r=isObject(x.review)?x.review:null
  const review=r&&text(r.status,100)&&number(r.eventCount)?{status:r.status as string,eventCount:r.eventCount as number}:null
  return {assessment:{id:expectedId,title:a.title as string,summary:a.summary as string,
