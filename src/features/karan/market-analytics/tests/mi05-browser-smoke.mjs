@@ -24,7 +24,10 @@ async function setup(page,{deny=false}={}){
   const req=route.request(),kind=new URL(req.url()).pathname.split('/').at(-1)
   calls.push({kind,method:req.method(),body:req.postDataJSON()})
   if(deny)return route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({ok:false,error:'Access denied'})})
-  const reply=replies[kind]
+  const requested=req.postDataJSON()
+  const reply=kind==='intelligence-page'&&requested.kind==='cases'
+   ? {...replies['intelligence-page'],kind:'cases',items:[],total:0}
+   : replies[kind]
   if(!reply)throw Error('Unexpected private route '+kind)
   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(reply)})
  })
