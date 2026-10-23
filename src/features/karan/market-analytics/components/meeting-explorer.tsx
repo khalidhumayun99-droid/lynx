@@ -5,10 +5,9 @@ import {SourceState,SourceUrl,DataCard,Tag,control,primary,panel} from './privat
 import {
  MEETING_ID,asMeetingList,asMeetingDetail,asEvidencePage,asIntelligencePage,
  caseScreeningLabel,observationValue,
- type Meeting,type MeetingDetail as Detail,type SourceMessage,type SourcePin,
+ type Meeting,type SourceMessage,type SourcePin,
  type IntelligenceKind,type IntelligenceFact,
 } from '../lib/private-records'
-import type {PrivateDataState} from '../lib/private-api'
 
 const FACT_KINDS=[
  {id:'observations',label:'Observations & requirements'},
