@@ -70,6 +70,12 @@ try{
  assert.equal(await page.getByText('Fictional supplier introduction').count(),0,'Links may not auto-fetch')
  await page.getByRole('button',{name:'Open referenced meeting'}).click()
  await page.getByRole('heading',{name:'Fictional supplier introduction'}).waitFor()
+ // A citation pinned to an older revision must fail closed even if the meeting ID still exists.
+ const staleLink=new URLSearchParams({meetingId:MID,unitId:UNIT,sourceHash:'d'.repeat(64),sourceVersion:'2'})
+ await page.goto(BASE+'/MarketIntelligence/internal?'+staleLink.toString(),{waitUntil:'networkidle'})
+ await page.getByRole('button',{name:'Open referenced meeting'}).click()
+ await page.getByText(/Source revision differs from the evidence cited/i).waitFor()
+ assert.equal(await page.getByRole('heading',{name:'Fictional supplier introduction'}).count(),0,'Stale assessment citation must not display newer meeting evidence')
  await page.getByRole('navigation',{name:'Intelligence sections'}).getByRole('link',{name:'External Intelligence'}).click()
  await page.locator('[data-intelligence-view="external"]').waitFor()
  await page.getByRole('navigation',{name:'Intelligence sections'}).getByRole('link',{name:'Internal Intelligence'}).click()

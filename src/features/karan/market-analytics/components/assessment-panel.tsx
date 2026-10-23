@@ -34,7 +34,7 @@ function ReviewDetails({item,list}:{item:AssessmentSummary;list:AssessmentList})
    <DataCard title="Original source evidence, pinned to exact version">
     <p className="text-xs text-muted-foreground">{data.assessment.evidence.locators.length} referenced source spans in {data.assessment.evidence.source_record_ids.length} archived meetings. Opening a source still requires authorization.</p>
     <ul className="space-y-2">{data.assessment.evidence.locators.slice(0,200).map((e,i)=>{
-      const search=new URLSearchParams({meetingId:e.record_id,unitId:e.unit_id})
+      const search=new URLSearchParams({meetingId:e.record_id,unitId:e.unit_id,sourceHash:e.source_hash,sourceVersion:String(e.source_version)})
       return <li key={e.record_id+'-'+e.unit_id+'-'+e.start_offset+'-'+i} className="flex flex-col gap-1.5 rounded-lg border border-border bg-card p-3 text-xs text-muted-foreground">
        <span>Line {e.line_number} · text offsets {e.start_offset}–{e.end_offset} · source revision {e.source_version}</span>
        <span className="break-all">Source hash: {e.source_hash.slice(0,14)}…</span>

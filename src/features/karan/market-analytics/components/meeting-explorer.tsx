@@ -3,7 +3,7 @@ import {useSearchParams} from 'react-router-dom'
 import {usePrivateRead} from './use-private-read'
 import {SourceState,SourceUrl,DataCard,Tag,control,primary,panel} from './private-ui'
 import {
- MEETING_ID,asMeetingList,asMeetingDetail,asEvidencePage,asIntelligencePage,
+ MEETING_ID,SOURCE_HASH,asMeetingList,asMeetingDetail,asEvidencePage,asIntelligencePage,
  caseScreeningLabel,observationValue,
  type Meeting,type SourceMessage,type SourcePin,
  type IntelligenceKind,type IntelligenceFact,
@@ -96,7 +96,7 @@ function FactPages({pin,kind,onJump}:{pin:SourcePin;kind:IntelligenceKind;onJump
  </div>
 }
 
-export function MeetingDetail({meetingId,expected,unitFromLink,variant='internal'}:{meetingId:string;expected?:Meeting|null;unitFromLink?:string|null;variant?:'internal'|'evidence'}){
+export function MeetingDetail({meetingId,expected,expectedSource,unitFromLink,variant='internal'}:{meetingId:string;expected?:Meeting|null;expectedSource?:SourcePin|null;unitFromLink?:string|null;variant?:'internal'|'evidence'}){
  const request=usePrivateRead<Record<string,unknown>>('meeting')
  const [page,setPage]=useState(0)
  const [focusUnit,setFocusUnit]=useState<string|null>(unitFromLink??null)
@@ -104,7 +104,9 @@ export function MeetingDetail({meetingId,expected,unitFromLink,variant='internal
  useEffect(()=>{void request.load({meetingId,page:0})},[meetingId,request.load])
  const current=request.state.state==='current'?asMeetingDetail(request.state.data,meetingId):null
  const pin:SourcePin|null=current?{meetingId:current.meeting.id,sourceHash:current.meeting.sourceHash,sourceVersion:current.meeting.sourceVersion}:null
- const changed=!!current&&!!expected&&(expected.sourceHash!==current.meeting.sourceHash||expected.sourceVersion!==current.meeting.sourceVersion)
+ const changedFromList=!!current&&!!expected&&(expected.sourceHash!==current.meeting.sourceHash||expected.sourceVersion!==current.meeting.sourceVersion)
+ const changedFromCitation=!!current&&!!expectedSource&&(expectedSource.sourceHash!==current.meeting.sourceHash||expectedSource.sourceVersion!==current.meeting.sourceVersion)
+ const changed=changedFromList||changedFromCitation
  async function goPage(n:number,unit:string|null=null){setFocusUnit(unit);setPage(n);await request.load({meetingId,page:n})}
  return <div className={panel} aria-label="Selected archived meeting">
   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -113,7 +115,7 @@ export function MeetingDetail({meetingId,expected,unitFromLink,variant='internal
   </div>
   <SourceState state={request.state}/>
   {request.state.state==='current'&&!current&&<p role="alert" className="text-sm text-destructive">The source response was invalid. No content can be displayed.</p>}
-  {changed&&<p className="rounded-lg border border-border bg-muted p-3 text-sm" role="alert">The archived meeting changed since the list was loaded. Refresh the meeting list before reviewing source evidence.</p>}
+  {changed&&<p className="rounded-lg border border-border bg-muted p-3 text-sm" role="alert">{changedFromCitation?'Source revision differs from the evidence cited by the strategic assessment. This citation cannot verify the current archive.':'The archived meeting changed since the list was loaded. Refresh the meeting list before reviewing source evidence.'}</p>}
   {current&&!changed&&pin&&<>
    <div className="space-y-2">
     <h4 className="text-lg font-semibold break-words">{current.meeting.title}</h4>
@@ -152,7 +154,11 @@ export function MeetingExplorer({variant='internal'}:{variant?:'internal'|'evide
  const [params]=useSearchParams()
  const linkedId=params.get('meetingId')
  const unit=params.get('unitId')
+ const linkedHash=params.get('sourceHash')
+ const linkedVersion=params.get('sourceVersion')
  const fromLink=linkedId&&MEETING_ID.test(linkedId)?linkedId:null
+ const linkPin:SourcePin|null=fromLink&&linkedHash&&SOURCE_HASH.test(linkedHash)&&linkedVersion&&/^[1-9]\d{0,8}$/.test(linkedVersion)?{meetingId:fromLink,sourceHash:linkedHash,sourceVersion:Number(linkedVersion)}:null
+ const malformedLinkPin=!!fromLink&&(linkedHash!==null||linkedVersion!==null)&&!linkPin
  const [selected,setSelected]=useState<{id:string;expected:Meeting|null}|null>(null)
  const request=usePrivateRead<Record<string,unknown>>('meetings')
  const [offset,setOffset]=useState(0)
@@ -168,7 +174,8 @@ export function MeetingExplorer({variant='internal'}:{variant?:'internal'|'evide
    <h3 className="text-base font-semibold">Bremer · authorized archived meeting explorer</h3>
    <p className="text-xs leading-5 text-muted-foreground">Explicit, read-only Cloudflare Access requests. No meeting data is fetched until you choose to load or open an approved record; nothing is saved in browser storage.</p>
    <div className="flex flex-wrap gap-2"><button type="button" className={primary} onClick={()=>void load(0)} disabled={request.state.state==='loading'}>Load archived Bremer meetings</button>
-    {fromLink&&<button type="button" className={control} onClick={()=>setSelected({id:fromLink,expected:null})}>Open referenced meeting</button>}
+    {fromLink&&!malformedLinkPin&&<button type="button" className={control} onClick={()=>setSelected({id:fromLink,expected:null})}>Open referenced meeting</button>}
+    {malformedLinkPin&&<p role="alert" className="text-xs text-destructive">This evidence link has an invalid source version. Open a fresh meeting from the list instead.</p>}
    </div>
   </div>
   {request.state.state==='disabled'&&<h4 className="text-sm font-medium text-muted-foreground">Private data not loaded</h4>}
@@ -184,6 +191,6 @@ export function MeetingExplorer({variant='internal'}:{variant?:'internal'|'evide
    </li>)}</ul>
    <div className="flex gap-2"><button type="button" className={control} disabled={offset===0} onClick={()=>void load(offset-25)}>Previous 25 meetings</button><button type="button" className={control} disabled={!list.hasMore} onClick={()=>void load(offset+25)}>Next 25 meetings</button></div>
   </div>}
-  {selected&&<MeetingDetail key={selected.id} meetingId={selected.id} expected={selected.expected} unitFromLink={selected.id===fromLink?unit:null} variant={variant}/>}
+  {selected&&<MeetingDetail key={selected.id} meetingId={selected.id} expected={selected.expected} expectedSource={selected.expected===null&&selected.id===fromLink?linkPin:null} unitFromLink={selected.id===fromLink?unit:null} variant={variant}/>}
  </section>
 }
