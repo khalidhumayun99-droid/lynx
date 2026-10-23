@@ -86,7 +86,7 @@ function safeResponse(route:PrivateReadRoute,data:Record<string,unknown>):boolea
  if(route==='assessments'&&status==='current')return Array.isArray(data.items) &&
   Number.isSafeInteger(data.assessmentCount)&&Number(data.assessmentCount)>=0&&
   Number.isSafeInteger(data.offset)&&Number.isSafeInteger(data.pageSize)&&
-  typeof data.hasMore==='boolean
+  typeof data.hasMore==='boolean'
  if(route==='assessment'&&status==='current')return plain(data.assessment)&&
   ASSESSMENT.test(String(data.assessment.id||''))
  return false
