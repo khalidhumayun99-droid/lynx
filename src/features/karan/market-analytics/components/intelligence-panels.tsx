@@ -1,28 +1,12 @@
 import {MeetingExplorer} from './meeting-explorer'
 import {StrategicAssessmentExplorer} from './assessment-panel'
 import { Link } from 'react-router-dom'
-import {
-  ArrowUpRight, BookOpenCheck, ClipboardCheck, Compass, FileSearch,
-  FolderOpen, Globe2, Layers3, LockKeyhole, ScanSearch, ShieldCheck,
-  Sparkles, Waypoints,
-  type LucideIcon,
-} from 'lucide-react'
+import {ArrowUpRight,BookOpenCheck,Compass,Globe2,LockKeyhole} from 'lucide-react'
 
 type SourceStatus='Access-controlled'|'Local-only'|'Not connected'|'Review pending'
 
 function StatusLabel({value}:{value:SourceStatus}){
  return <span className="inline-flex items-center rounded-full border border-border bg-background/80 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">{value}</span>
-}
-function EmptyWorkspace({icon:Icon,title,description}:{
- icon:LucideIcon;title:string;description:string
-}){
- return (
-  <div className="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-border bg-card/80 p-6 shadow-sm sm:p-8">
-   <span className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground"><Icon className="size-5" aria-hidden="true"/></span>
-   <h3 className="text-lg font-semibold tracking-tight text-foreground">{title}</h3>
-   <p className="max-w-2xl text-sm leading-6 text-muted-foreground">{description}</p>
-  </div>
- )
 }
 function SectionHeading({eyebrow,title,description}:{
  eyebrow:string;title:string;description:string
