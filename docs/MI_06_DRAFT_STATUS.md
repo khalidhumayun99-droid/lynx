@@ -1,0 +1,3 @@
+# MI-06 LYNX development branch
+
+This branch is an isolated source-only Step 6 work area, not yet complete or deployed. The intended private case UI requires verified Cloudflare Access identity, explicit case writer or reviewer permissions, same-origin CSRF double-submit, a dedicated server-only CHUCK_LYNX_WRITE_TOKEN, and default-off MI_WORKSPACE_WRITE_ENABLED and CHUCK_LYNX_WRITE_ENABLED gates. Reviewing evidence or recording a human activity must never initiate outreach or claim a verified business outcome. The local draft components and focused tests await a repaired source-transfer path and full LYNX build / Chromium verification. **Do not merge or deploy this branch** while incomplete.
