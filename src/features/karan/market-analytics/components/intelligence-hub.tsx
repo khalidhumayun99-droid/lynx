@@ -21,7 +21,7 @@ export function IntelligenceHub(){
 
  return <div className="lynx-mi-route min-h-dvh">
   <PageHeader section="Intelligence" title="Market Intelligence">
-   <span className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/50 px-3 py-1 text-[11px] font-medium text-muted-foreground"><span className="size-1.5 rounded-full bg-muted-foreground" aria-hidden="true"/> Private sources not loaded</span>
+   <span className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/50 px-3 py-1 text-[11px] font-medium text-muted-foreground"><span className="size-1.5 rounded-full bg-muted-foreground" aria-hidden="true"/> Private reads require Access</span>
   </PageHeader>
   <main className="lynx-mi-canvas min-h-[calc(100dvh-3.5rem)] px-4 pb-28 pt-6 md:px-8 md:pt-8" aria-label="Market Intelligence">
    <div className="mx-auto max-w-[1600px] space-y-5">

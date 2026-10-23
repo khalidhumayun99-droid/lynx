@@ -235,3 +235,47 @@ test('MI-03 preserves Domain Engine, offline page, CQI and untouched API 404',as
  assert.equal((await worker.fetch(new Request('https://lynx.example.org/api/elsewhere'),e)).status,404)
  assert.equal((await worker.fetch(new Request('https://lynx.example.org/api/cqi/preview'),e)).status,404)
 })
+test('MI-05: bounded source and intelligence pages preserve pins, never proxy arbitrary URLs',async()=>{
+ await withKeys(async()=>{
+  const j=await jwt(),id='cb_'+'a'.repeat(40),hash='c'.repeat(64),unit='1792080555.790929';
+  const seen=[];
+  const reply={
+   'evidence-page':{ok:true,status:'current',meetingId:id,sourceHash:hash,
+    sourceVersion:2,unitId:unit,unitVersion:1,contentHash:hash,
+    sourceUrl:'https://slack.com/archives/CFAKE/p1792080555790929',
+    chunk:'original note',startOffset:0,endOffset:13,totalChars:13,
+    nextCursor:null,hasMore:false,privateSecret:'never pass this'},
+   'intelligence-page':{ok:true,status:'current',meetingId:id,
+    sourceHash:hash,sourceVersion:2,kind:'observations',offset:0,total:1,
+    hasMore:false,nextOffset:null,items:[{id:'obs1',predicate:'buyer_requirement',
+     value:'Needs supplier audit',evidence:null,serverPrivate:'hidden'}]}
+  };
+  const e=await env(async req=>{
+   const route=new URL(req.url).pathname.split('/').at(-1);
+   seen.push({route,body:await req.json()});
+   return json(reply[route]);
+  });
+  for(const [route,body] of [
+   ['evidence-page',{meetingId:id,sourceHash:hash,sourceVersion:2,unitId:unit,cursor:0}],
+   ['intelligence-page',{meetingId:id,sourceHash:hash,sourceVersion:2,kind:'observations',offset:0}]
+  ]){
+   const r=await worker.fetch(req(route,j,body),e);
+   assert.equal(r.status,200,route);
+   const data=await r.json();
+   assert.equal(data.status,'current');
+   assert(!JSON.stringify(data).includes('never pass this'));
+   assert(!JSON.stringify(data).includes('serverPrivate'));
+  }
+  assert.deepEqual(seen.map(x=>x.route),['evidence-page','intelligence-page']);
+  const denied=[
+   ['evidence-page',{meetingId:id,sourceHash:hash,sourceVersion:2,unitId:unit,cursor:1}],
+   ['evidence-page',{meetingId:id,sourceHash:'bad',sourceVersion:2,unitId:unit,cursor:0}],
+   ['intelligence-page',{meetingId:id,sourceHash:hash,sourceVersion:2,kind:'admin',offset:0}],
+   ['intelligence-page',{meetingId:id,sourceHash:hash,sourceVersion:2,kind:'observations',offset:1}],
+   ['assessments',{offset:19}],
+  ];
+  for(const [route,body] of denied)
+   assert.equal((await worker.fetch(req(route,j,body),e)).status,400,route);
+  assert.equal(seen.length,2);
+ });
+});

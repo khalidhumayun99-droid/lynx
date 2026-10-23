@@ -7,6 +7,7 @@ on:
       - "src/App.tsx"
       - "src/components/app-layout.tsx"
       - "docs/MI_04_LAYOUT.md"
+      - "docs/MI_05_SOURCE_VIEW.md"
       - ".github/workflows/market-analytics-validate.yml"
   workflow_dispatch:
 
@@ -34,7 +35,13 @@ jobs:
             case "$changed" in
               src/features/karan/market-analytics/*|.github/workflows/market-analytics-validate.yml)
                 ;;
-              src/App.tsx|src/components/app-layout.tsx|docs/MI_04_LAYOUT.md|.github/workflows/lynx-shared-shell-validate.yml)
+              src/integrations/market-intelligence/*|docs/MI_05_SOURCE_VIEW.md|.github/workflows/lynx-shared-shell-validate.yml)
+                if [ "$GITHUB_HEAD_REF" != "mi-05-paginated-evidence-explorer-20261023" ]; then
+                  echo "::error file=$changed::MI-05 security gateway changes require reviewed MI-05 branch."
+                  exit 1
+                fi
+                ;;
+              src/App.tsx|src/components/app-layout.tsx|docs/MI_04_LAYOUT.md)
                 if [ "$GITHUB_HEAD_REF" != "mi-04-five-section-intelligence-hub-20261023" ]; then
                   echo "::error file=$changed::Shared shell changes require their own reviewed integration branch."
                   exit 1
@@ -57,7 +64,7 @@ jobs:
         run: npm ci
 
       - name: Validate offline report safety and fictional sample
-        run: node --experimental-strip-types --test src/features/karan/market-analytics/lib/offline-workspace.test.mjs src/features/karan/market-analytics/lib/native-offline-research.test.mjs src/features/karan/market-analytics/lib/offline-io.test.mjs src/features/karan/market-analytics/lib/client-intelligence.test.mjs src/features/karan/market-analytics/lib/intelligence-navigation.test.mjs src/features/karan/market-analytics/lib/private-api.test.mjs
+        run: node --experimental-strip-types --test src/features/karan/market-analytics/lib/offline-workspace.test.mjs src/features/karan/market-analytics/lib/native-offline-research.test.mjs src/features/karan/market-analytics/lib/offline-io.test.mjs src/features/karan/market-analytics/lib/client-intelligence.test.mjs src/features/karan/market-analytics/lib/intelligence-navigation.test.mjs src/features/karan/market-analytics/lib/private-api.test.mjs src/features/karan/market-analytics/lib/private-records.test.mjs
 
       - name: Typecheck and build LYNX without deployment
         run: npm run build
@@ -91,6 +98,7 @@ jobs:
 
           node src/features/karan/market-analytics/tests/browser-smoke.mjs
           node src/features/karan/market-analytics/tests/intelligence-hub-smoke.mjs
+          node src/features/karan/market-analytics/tests/mi05-browser-smoke.mjs
 
       - name: Preserve fictional browser screenshots for owner review
         if: always()

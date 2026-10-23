@@ -57,7 +57,7 @@ test('MI-04 differentiates unauthorized, disabled, empty, stale and unavailable'
     [409,{ok:false,error:'changed'},'stale'],
     [200,{ok:true,status:'missing'},'empty'],
     [200,{ok:true,status:'stale'},'stale'],
-    [200,{ok:true,status:'current',assessmentCount:0,items:[]},'empty'],
+    [200,{ok:true,status:'current',assessmentCount:0,offset:0,pageSize:20,hasMore:false,items:[]},'empty'],
     [200,{ok:true,status:'archived',meetings:[]},'empty','meetings'],
   ]
   for(const [status,data,state,route='assessments'] of cases){
@@ -75,3 +75,36 @@ test('MI-04 malformed and oversized responses fail closed',async()=>{
   const wrong=async()=>new Response(JSON.stringify({ok:true,status:'current',secret:'not a verified contract'}),{status:200})
   assert.equal((await readPrivateIntelligence('connected',{}, {enabled:true,fetchImpl:wrong})).state,'error')
 })
+test('MI-05 explicit source page read stays pinned, bounded and private',async()=>{
+ called.length=0;
+ const meetingId='cb_'+'a'.repeat(40),sourceHash='b'.repeat(64);
+ const params={meetingId,sourceHash,sourceVersion:1,unitId:'1792080555.790929',cursor:0};
+ const data={ok:true,status:'current',...params,unitVersion:1,contentHash:sourceHash,
+  chunk:'summary',startOffset:0,endOffset:7,totalChars:7,hasMore:false,nextCursor:null,
+  sourceUrl:'https://slack.com/archives/CFAKE/p123'};
+ const result=await readPrivateIntelligence('evidence-page',params,{enabled:true,fetchImpl:fake(data)});
+ assert.equal(result.state,'current');
+ assert.equal(called[0].url,'/api/mi-private/evidence-page');
+ assert.deepEqual(JSON.parse(called[0].init.body),params);
+ assert.equal(called[0].init.cache,'no-store');
+ called.length=0;
+ for(const body of [{...params,sourceHash:'invalid'},{...params,cursor:1},
+  {...params,clientId:'other'}]){
+  const r=await readPrivateIntelligence('evidence-page',body,{enabled:true,fetchImpl:fake(data)});
+  assert.equal(r.state,'error');
+ }
+ assert.equal(called.length,0);
+});
+test('MI-05 unpublished extracted intelligence is never shown as empty evidence',async()=>{
+ const meetingId='cb_'+'a'.repeat(40),sourceHash='b'.repeat(64);
+ const body={meetingId,sourceHash,sourceVersion:1,kind:'observations',offset:0};
+ const response={ok:true,status:'not_processed'};
+ const result=await readPrivateIntelligence('intelligence-page',body,{enabled:true,fetchImpl:fake(response)});
+ assert.equal(result.state,'unprocessed');
+ assert.equal((await readPrivateIntelligence('intelligence-page',{...body,offset:1},
+  {enabled:true,fetchImpl:fake(response)})).state,'error');
+ assert.equal((await readPrivateIntelligence('assessments',{offset:20},
+  {enabled:true,fetchImpl:fake({ok:true,status:'current',graphHash:sourceHash,
+   reportHash:sourceHash,rulebookVersion:'1.1.0',assessmentCount:21,
+   offset:20,pageSize:20,hasMore:false,nextOffset:null,truncated:false,items:[{id:'asm_'+'1'.repeat(40)}]})})).state,'current');
+});
