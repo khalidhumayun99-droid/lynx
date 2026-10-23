@@ -1,3 +1,5 @@
+import {MeetingExplorer} from './meeting-explorer'
+import {StrategicAssessmentExplorer} from './assessment-panel'
 import { Link } from 'react-router-dom'
 import {
   ArrowUpRight, BookOpenCheck, ClipboardCheck, Compass, FileSearch,
@@ -73,16 +75,8 @@ export function IntelligenceOverview(){
 export function InternalIntelligencePanel(){
  return <section className="space-y-5" aria-label="Internal Intelligence workspace">
   <SectionHeading eyebrow="Internal intelligence" title="Company and meeting evidence"
-   description="Internal intelligence is restricted to authorized users. The layout is ready, but private meeting data is not fetched or preloaded in Step 4."/>
-  <div className="grid gap-4 lg:grid-cols-3">
-   <div className="lg:col-span-2"><EmptyWorkspace icon={LockKeyhole} title="Private data not loaded"
-    description="Step 5 will connect the authenticated CHUCK meeting explorer, observation references and source-verified strategic assessments. Until access is approved, no confidential meeting names, counts or excerpts are displayed."/></div>
-   <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
-    <h3 className="flex items-center gap-2 text-sm font-semibold"><ScanSearch className="size-4" aria-hidden="true"/> Internal case explorer</h3>
-    <p className="text-sm leading-6 text-muted-foreground">Company roles, requirements, constraints and follow-ups will be grouped into evidence-linked cases. No independent case database or artificial counts are created here.</p>
-    <StatusLabel value="Access-controlled" />
-   </div>
-  </div>
+   description="Read authorized archived Bremer meetings, their original Circleback summary notes, deterministic observations, technical requirements, business cases, actions and source provenance."/>
+  <MeetingExplorer variant="internal"/>
  </section>
 }
 
@@ -100,43 +94,18 @@ export function ExternalIntelligenceIntroduction(){
 export function IntelligenceImplicationsPanel(){
  return <section className="space-y-5" aria-label="What It Means to Us workspace">
   <SectionHeading eyebrow="What it means to us" title="Direction, with the evidence attached"
-   description="The goal is to connect commercial opportunities, risks and unknowns to their original sources—not to infer certainty from an incomplete meeting or unreviewed article."/>
-  <div className="grid gap-3 md:grid-cols-3">
-   {[{name:'Opportunities',icon:Sparkles,detail:'Evidence of demand and technical fit'},
-     {name:'Risks & blockers',icon:ShieldCheck,detail:'Contradictions, constraints and negative fit'},
-     {name:'Missing information',icon:FileSearch,detail:'Questions requiring further verification'}].map(item=>{
-       const Icon=item.icon
-       return <article key={item.name} className="space-y-3 rounded-xl border border-border bg-card px-4 py-5 shadow-sm">
-        <span className="flex size-9 items-center justify-center rounded-lg bg-muted"><Icon className="size-4" aria-hidden="true"/></span>
-        <h3 className="text-sm font-semibold">{item.name}</h3>
-        <p className="text-xs leading-5 text-muted-foreground">{item.detail}</p>
-        <span className="text-xs font-medium text-muted-foreground">Not loaded · no conclusions displayed</span>
-       </article>
-     })}
-  </div>
-  <EmptyWorkspace icon={Waypoints} title="Recommendations are not connected yet"
-   description="Step 5 will show authorized, already-published strategic assessments with their supporting evidence and human review status. No opportunity scores, approvals or conversion forecasts are being invented."/>
+   description="See already-published CHUCK rule-based opportunities, risks, blockers and missing information. A review priority is not a win probability or an approved action."/>
+  <StrategicAssessmentExplorer variant="strategy"/>
  </section>
 }
 
 export function EvidenceReviewPanel(){
  return <section className="space-y-5" aria-label="Evidence and Review workspace">
-  <SectionHeading eyebrow="Evidence & review" title="Make every conclusion reviewable"
-   description="Original sources, verification decisions and follow-up outcomes must remain separate. A saved note is not proof that a customer agreed or that an opportunity closed."/>
-  <div className="grid gap-3 md:grid-cols-3">
-   {[
-     {title:'Source evidence',detail:'Source URL, exact source version and provenance',icon:FolderOpen},
-     {title:'Human review',detail:'Confirm, dispute or request stronger evidence',icon:ClipboardCheck},
-     {title:'Decision & outcome',detail:'Track what a person decided, did and later observed',icon:Layers3},
-   ].map(item=>{
-     const Icon=item.icon
-     return <article key={item.title} className="flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-5 shadow-sm">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted"><Icon className="size-4" aria-hidden="true"/></span>
-      <div className="space-y-1"><h3 className="text-sm font-semibold">{item.title}</h3><p className="text-xs leading-5 text-muted-foreground">{item.detail}</p></div>
-     </article>
-   })}
+  <SectionHeading eyebrow="Evidence & review" title="Trace findings to original archived sources"
+   description="Review source provenance, current strategic report evidence locators, and existing review status. This is read-only; signed decisions, actions and outcomes come in Step 6."/>
+  <div className="grid gap-4 xl:grid-cols-2">
+   <MeetingExplorer variant="evidence"/>
+   <StrategicAssessmentExplorer variant="review"/>
   </div>
-  <EmptyWorkspace icon={BookOpenCheck} title="No shared review ledger loaded"
-   description="Evidence-linked review and case activity will appear only after approved access and the Step 5/6 services are connected. Until then there are no live review counts, signatures or actionable approval buttons."/>
  </section>
 }
