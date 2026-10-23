@@ -57,7 +57,7 @@ test('MI-04 differentiates unauthorized, disabled, empty, stale and unavailable'
     [409,{ok:false,error:'changed'},'stale'],
     [200,{ok:true,status:'missing'},'empty'],
     [200,{ok:true,status:'stale'},'stale'],
-    [200,{ok:true,status:'current',assessmentCount:0,items:[]},'empty'],
+    [200,{ok:true,status:'current',assessmentCount:0,offset:0,pageSize:20,hasMore:false,items:[]},'empty'],
     [200,{ok:true,status:'archived',meetings:[]},'empty','meetings'],
   ]
   for(const [status,data,state,route='assessments'] of cases){
@@ -105,6 +105,6 @@ test('MI-05 unpublished extracted intelligence is never shown as empty evidence'
   {enabled:true,fetchImpl:fake(response)})).state,'error');
  assert.equal((await readPrivateIntelligence('assessments',{offset:20},
   {enabled:true,fetchImpl:fake({ok:true,status:'current',graphHash:sourceHash,
-   reportHash:sourceHash,rulebookVersion:'1.1.0',assessmentCount:0,
-   offset:20,pageSize:20,hasMore:false,nextOffset:null,truncated:false,items:[]})})).state,'current');
+   reportHash:sourceHash,rulebookVersion:'1.1.0',assessmentCount:21,
+   offset:20,pageSize:20,hasMore:false,nextOffset:null,truncated:false,items:[{id:'asm_'+'1'.repeat(40)}]})})).state,'current');
 });
