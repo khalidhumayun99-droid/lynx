@@ -3,6 +3,7 @@
  * It never holds a Cloudflare Access token, CHUCK token, client role or raw URL.
  * ALL current MI-04 components leave enabled=false. Step 5 wires approved data.
  */
+import {validWorkspaceReadInput,projectWorkspaceRead} from '../../../../integrations/market-intelligence/workspace-read.ts'
 export type PrivateDataState<T> =
  | {state:'disabled'}
  | {state:'unauthorized'}
@@ -13,9 +14,10 @@ export type PrivateDataState<T> =
  | {state:'error'}
  | {state:'current';data:T}
 
-export type PrivateReadRoute='meetings'|'meeting'|'evidence-page'|'intelligence-page'|'connected'|'assessments'|'assessment'
+export type PrivateReadRoute='meetings'|'meeting'|'evidence-page'|'intelligence-page'|'connected'|'assessments'|'assessment'|'cases'|'case'|'case-events'
 
 const PATHS:Record<PrivateReadRoute,string>={
+ cases:'/api/mi-private/cases',case:'/api/mi-private/case','case-events':'/api/mi-private/case-events',
  meetings:'/api/mi-private/meetings',
  meeting:'/api/mi-private/meeting',
  'evidence-page':'/api/mi-private/evidence-page',
@@ -42,8 +44,10 @@ function plain(value:unknown):value is Record<string,unknown>{
 }
 function selected(route:PrivateReadRoute,body:unknown):body is Record<string,unknown>{
  if(!plain(body))return false
+ if(route==='cases'||route==='case'||route==='case-events')return validWorkspaceReadInput(route,body)
  const keys=Object.keys(body)
  const allow:Record<PrivateReadRoute,ReadonlyArray<string>>={
+  cases:['cursor'],case:['caseId'],'case-events':['caseId','offset'],
   meetings:['offset'],meeting:['meetingId','page'],
   'evidence-page':['meetingId','sourceHash','sourceVersion','unitId','cursor'],
   'intelligence-page':['meetingId','sourceHash','sourceVersion','kind','offset'],
@@ -69,6 +73,7 @@ function selected(route:PrivateReadRoute,body:unknown):body is Record<string,unk
  return keys.length===0
 }
 function safeResponse(route:PrivateReadRoute,data:Record<string,unknown>):boolean{
+ if(route==='cases'||route==='case'||route==='case-events')return projectWorkspaceRead(route,data)!==null
  const status=data.status
  if(data.ok!==true||typeof status!=='string')return false
  if(['missing','not_found','not_processed','stale'].includes(status))return true

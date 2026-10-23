@@ -3,6 +3,7 @@
 // Never navigates to Cloudflare, publishers, remote apps, API routes, or any paid model.
 // Inputs and saved screenshots are deliberately FICTIONAL and contain no client data.
 import assert from 'node:assert/strict'
+import {fileURLToPath} from 'node:url'
 import { mkdir, readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 
@@ -11,12 +12,12 @@ const SHOTS = new URL('./_browser-artifacts/', import.meta.url)
 const timeLimit = 20_000
 await mkdir(SHOTS, { recursive: true })
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({ headless: true, ...(process.env.MI_BROWSER_CHANNEL?{channel:process.env.MI_BROWSER_CHANNEL}:{}) })
 let activePage = null
 const observations = []
 const issues = []
 const screenshot = async (page, name) => {
-  await page.screenshot({ path: new URL(name, SHOTS).pathname, fullPage: true, animations: 'disabled' })
+  await page.screenshot({ path: fileURLToPath(new URL(name, SHOTS)), fullPage: true, animations: 'disabled' })
   observations.push(name)
 }
 async function isolate(page) {

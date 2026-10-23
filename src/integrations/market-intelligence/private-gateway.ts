@@ -4,9 +4,13 @@
  * Public/static routes continue to be handled by the original LYNX Worker.
  */
 import {authorizeWorkspaceActor,type MarketIntelligenceEnv} from './authorization.ts'
+import {validWorkspaceReadInput,projectWorkspaceRead} from './workspace-read.ts'
 
 const BASE='/api/mi-private/'
 const ROUTES={
+  cases:{upstream:'workspace/cases',fields:['cursor']},
+  case:{upstream:'workspace/case',fields:['caseId']},
+  'case-events':{upstream:'workspace/case-events',fields:['caseId','offset']},
   meetings:{upstream:'meetings',fields:['offset']},
   meeting:{upstream:'meeting',fields:['meetingId','page']},
   'evidence-page':{upstream:'evidence-page',fields:['meetingId','sourceHash','sourceVersion','unitId','cursor']},
@@ -21,6 +25,7 @@ const HASH=/^[a-f0-9]{64}$/
 const UNIT_ID=/^\d{9,13}\.\d{1,9}$/
 const KINDS=new Set(['observations','cases','actions','entities'])
 const FIELDS={
+  cases:[],case:[],'case-events':[],
   meetings:['ok','status','clientId','offset','hasMore','meetings'],
   meeting:['ok','status','clientId','meeting','page','pageSize','hasMore','totalMessages','messages','intelligence'],
   'evidence-page':['ok','status','meetingId','sourceHash','sourceVersion','unitId','unitVersion','contentHash','sourceUrl','chunk','startOffset','endOffset','totalChars','hasMore','nextCursor'],
@@ -30,6 +35,7 @@ const FIELDS={
   assessment:['ok','status','graphHash','reportHash','assessment','review'],
 } as const
 const STATUSES={
+  cases:new Set(['current']),case:new Set(['current','stale','not_found']),'case-events':new Set(['current','stale','not_found']),
   meetings:new Set(['archived']),
   meeting:new Set(['current','not_found']),
   'evidence-page':new Set(['current','not_found','stale']),
@@ -53,6 +59,7 @@ function missing(){return json({ok:false,error:'API endpoint not configured.'},4
 function denied(){return json({ok:false,error:'Access denied.'},403)}
 function unavailable(){return json({ok:false,status:'unavailable',error:'Private intelligence unavailable.'},503)}
 function limit(body:Record<string,unknown>,route:keyof typeof ROUTES):boolean{
+  if(route==='cases'||route==='case'||route==='case-events')return validWorkspaceReadInput(route,body)
   const allowed=ROUTES[route].fields as readonly string[]
   if(Object.keys(body).some(k=>!allowed.includes(k)))return false
   if(own(body,'meetingId')&&(!READER.test(String(body.meetingId))||typeof body.meetingId!=='string'))return false
@@ -85,6 +92,7 @@ function pick(record:Record<string,unknown>,fields:readonly string[]):Record<str
   return result
 }
 function safePayload(route:keyof typeof ROUTES,raw:unknown):Record<string,unknown>|null{
+  if(route==='cases'||route==='case'||route==='case-events')return projectWorkspaceRead(route,raw)
   if(!obj(raw)||raw.ok!==true||!STATUSES[route].has(raw.status as never))return null
   const shaped=pick(raw,FIELDS[route])
   // Trusted Data Engine is the authority for source/version validation. We
@@ -202,10 +210,12 @@ export async function handleMarketIntelligenceRequest(
   try{
     // Only this service binding is used. Never forward browser JWT/cookies,
     // browser headers, client IDs, arbitrary paths or writer/admin credentials.
+    const workspace=route==='cases'||route==='case'||route==='case-events'
     const response=await env.CHUCK_DATA_ENGINE.fetch(new Request(
       'https://chuck-data-engine.internal/v1/lynx/bremer/'+ROUTES[route].upstream,{
        method:'POST',headers:{'content-type':'application/json',
-        'x-chuck-lynx-read-token':token},body:JSON.stringify(data),redirect:'error'
+        'x-chuck-lynx-read-token':token,...(workspace?{'x-mi-actor-subject':actor.userId,
+         'x-mi-actor-role':actor.roles.includes('reviewer')?'reviewer':'reader'}:{})},body:JSON.stringify(data),redirect:'error'
       }))
     if(!response.ok)return unavailable()
     const length=Number(response.headers.get('content-length'))

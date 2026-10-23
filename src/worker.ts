@@ -2,6 +2,7 @@ import { checkCqiConnection } from './integrations/cqi/diagnostics.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
 import { handlePublicCqiRequest } from './integrations/cqi/public-read.ts'
 import { handleMarketIntelligenceRequest } from './integrations/market-intelligence/private-gateway.ts'
+import {handleWorkspaceWrite} from './integrations/market-intelligence/workspace-write.ts'
 import type { MarketIntelligenceEnv } from './integrations/market-intelligence/authorization.ts'
 
 interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv {
@@ -31,6 +32,9 @@ export default {
     // MI-03: exact private Bremer read API. JWT, actor and client scope verified
     // inside the server gateway; never forward arbitrary API paths or writes.
     if (pathname.startsWith('/api/mi-private/')) {
+      if(['/api/mi-private/write-csrf','/api/mi-private/case-create',
+          '/api/mi-private/event-record','/api/mi-private/review-record'].includes(pathname))
+        return handleWorkspaceWrite(request,env)
       return handleMarketIntelligenceRequest(request, env)
     }
 

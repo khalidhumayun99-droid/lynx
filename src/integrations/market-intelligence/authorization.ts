@@ -5,12 +5,13 @@
  * A valid Access JWT alone is NOT permission: an explicit versioned actor policy is required.
  */
 import { verifyAccessActor } from '../cqi/access-verify.ts'
+import {verifyWorkspaceCsrf} from './workspace-csrf.ts'
 
 export type WorkspaceScope = {
   visibility: 'client_private'
   clientId: 'bremer'
 }
-export type WorkspaceOperation = 'read' | 'write'
+export type WorkspaceOperation = 'read' | 'write' | 'review'
 export type AuthorizedWorkspaceActor = {
   userId: string
   roles: ('reader' | 'reviewer' | 'writer')[]
@@ -61,7 +62,7 @@ export async function authorizeWorkspaceActor(
   scope:WorkspaceScope
 ):Promise<AuthorizedWorkspaceActor|null>{
   if(env.MI_PRIVATE_ENABLED!=='true'||!scope||scope.visibility!=='client_private'||
-     scope.clientId!=='bremer'||(operation!=='read'&&operation!=='write'))return null
+     scope.clientId!=='bremer'||!['read','write','review'].includes(operation))return null
   // Only a verified signed Access JWT is authoritative. CQI's principal
   // identifier deliberately excludes email and does not cross to CHUCK.
   const p=await verifyAccessActor(request,{
@@ -73,25 +74,26 @@ export async function authorizeWorkspaceActor(
   if(!policy||!policy.clientIds.includes(scope.clientId))return null
   const canRead=policy.roles.includes('reader')||policy.roles.includes('reviewer')
   const canWrite=policy.roles.includes('writer')
-  if((operation==='read'&&!canRead)||(operation==='write'&&!canWrite))return null
+  if((operation==='read'&&!canRead)||(operation==='write'&&!canWrite)||
+     (operation==='review'&&!policy.roles.includes('reviewer')))return null
   return {userId:p.userId,...policy,policyVersion:'mi-03/v1'}
 }
 
 /**
- * Reserved for Step 6. Authorization is necessary but never sufficient:
- * no public mutation route is registered in MI-03 and no write token is sent.
- * Independent write credential, same-origin and double-submit CSRF checks
- * are mandatory before any future mutator can be wired to this helper.
+ * MI-06 mutations require an independent credential, a signed actor policy,
+ * exact same-origin requests and an expiring, signed double-submit token.
  */
 export async function authorizeWorkspaceWriteRequest(
   request:Request,env:MarketIntelligenceEnv,
-  scope:WorkspaceScope={visibility:'client_private',clientId:'bremer'}
+  scope:WorkspaceScope={visibility:'client_private',clientId:'bremer'},
+  operation:'write'|'review'='write'
 ):Promise<boolean>{
   if(env.MI_WORKSPACE_WRITE_ENABLED!=='true'||request.method!=='POST'||
      typeof env.CHUCK_LYNX_WRITE_TOKEN!=='string'||
      env.CHUCK_LYNX_WRITE_TOKEN.length<32||env.CHUCK_LYNX_WRITE_TOKEN.length>256||
      env.CHUCK_LYNX_WRITE_TOKEN===env.CHUCK_LYNX_READ_TOKEN)return false
-  const origin=new URL(request.url).origin
+  const url=new URL(request.url),origin=url.origin
+  if(url.protocol!=='https:')return false
   if(request.headers.get('Origin')!==origin)return false
   const site=request.headers.get('Sec-Fetch-Site')
   if(site&&site!=='same-origin')return false
@@ -101,5 +103,6 @@ export async function authorizeWorkspaceWriteRequest(
   const rawCookie=request.headers.get('Cookie')||''
   const cookies=rawCookie.split(';').map(x=>x.trim()).filter(x=>x.startsWith('__Host-mi-csrf='))
   if(cookies.length!==1||cookies[0].slice('__Host-mi-csrf='.length)!==provided)return false
-  return Boolean(await authorizeWorkspaceActor(request,env,'write',scope))
+  const actor=await authorizeWorkspaceActor(request,env,operation,scope)
+  return !!actor&&await verifyWorkspaceCsrf(provided,env.CHUCK_LYNX_WRITE_TOKEN,actor.userId,origin)
 }

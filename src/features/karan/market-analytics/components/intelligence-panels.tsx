@@ -1,5 +1,6 @@
 import {MeetingExplorer} from './meeting-explorer'
 import {StrategicAssessmentExplorer} from './assessment-panel'
+import {CaseWorkspace} from './case-detail'
 import { Link } from 'react-router-dom'
 import {ArrowUpRight,BookOpenCheck,Compass,Globe2,LockKeyhole} from 'lucide-react'
 
@@ -80,16 +81,18 @@ export function IntelligenceImplicationsPanel(){
   <SectionHeading eyebrow="What it means to us" title="Direction, with the evidence attached"
    description="See already-published CHUCK rule-based opportunities, risks, blockers and missing information. A review priority is not a win probability or an approved action."/>
   <StrategicAssessmentExplorer variant="strategy"/>
+  <CaseWorkspace/>
  </section>
 }
 
 export function EvidenceReviewPanel(){
  return <section className="space-y-5" aria-label="Evidence and Review workspace">
   <SectionHeading eyebrow="Evidence & review" title="Trace findings to original archived sources"
-   description="Review source provenance, current strategic report evidence locators, and existing review status. This is read-only; signed decisions, actions and outcomes come in Step 6."/>
+   description="Review source provenance and record authorized human reviews, decisions, follow-up actions and reported outcomes. A human report remains separate from evidence verification."/>
   <div className="grid gap-4 xl:grid-cols-2">
    <MeetingExplorer variant="evidence"/>
    <StrategicAssessmentExplorer variant="review"/>
   </div>
+  <CaseWorkspace/>
  </section>
 }

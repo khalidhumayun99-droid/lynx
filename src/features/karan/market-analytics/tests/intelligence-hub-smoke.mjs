@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // MI-04: local Vite/Chromium functional acceptance with fictional-only inputs.
 import assert from 'node:assert/strict'
+import {fileURLToPath} from 'node:url'
 import {mkdir} from 'node:fs/promises'
 import {chromium} from 'playwright'
 
 const BASE='http://127.0.0.1:4173'
 const SHOTS=new URL('./_browser-artifacts/',import.meta.url)
 await mkdir(SHOTS,{recursive:true})
-const browser=await chromium.launch({headless:true})
+const browser=await chromium.launch({headless:true,...(process.env.MI_BROWSER_CHANNEL?{channel:process.env.MI_BROWSER_CHANNEL}:{})})
 const routes=[
  ['Overview','/MarketIntelligence','overview'],
  ['Internal Intelligence','/MarketIntelligence/internal','internal'],
@@ -47,7 +48,7 @@ try{
   assert.equal(pathname(page),path)
   assert.equal(await link.getAttribute('aria-current'),'page')
  }
- await page.screenshot({path:new URL('mi04-desktop-evidence.png',SHOTS).pathname,fullPage:true})
+ await page.screenshot({path:fileURLToPath(new URL('mi04-desktop-evidence.png',SHOTS)),fullPage:true})
  // Keyboard users must be able to activate every section without a mouse.
  const keyboardTarget=nav.getByRole('link',{name:'What It Means to Us'})
  await keyboardTarget.focus()
@@ -63,7 +64,7 @@ try{
  await nav.getByRole('link',{name:'External Intelligence'}).click()
  assert.equal(await page.getByLabel('Market',{exact:true}).inputValue(),'Fictional precision manufacturing')
  assert.equal(await page.getByLabel('Research question').inputValue(),'Which fictional signals need review?')
- await page.screenshot({path:new URL('mi04-desktop-draft.png',SHOTS).pathname,fullPage:true})
+ await page.screenshot({path:fileURLToPath(new URL('mi04-desktop-draft.png',SHOTS)),fullPage:true})
  await noOverflow(page)
  await page.goto(BASE+'/MarketIntelligence/internal',{waitUntil:'networkidle'})
  await page.getByText('Private data not loaded',{exact:true}).waitFor()
@@ -80,7 +81,7 @@ try{
  await m.locator('[data-intelligence-view="evidence"]').waitFor()
  assert.equal(pathname(m),'/MarketIntelligence/evidence')
  await noOverflow(m)
- await m.screenshot({path:new URL('mi04-mobile-evidence.png',SHOTS).pathname,fullPage:true})
+ await m.screenshot({path:fileURLToPath(new URL('mi04-mobile-evidence.png',SHOTS)),fullPage:true})
  await mobile.close()
  assert.deepEqual(visitedPrivate,[],'Never preload restricted CHUCK data')
  console.log('MI-04 browser checks passed: navigation, retention, legacy, mobile, no private preload')

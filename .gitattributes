@@ -1,0 +1,4 @@
+# These vendored sources have exact Git-blob provenance checks on every OS.
+src/features/karan/market-analytics/chuck-core/*.js text eol=lf
+src/features/karan/market-analytics/client-pilot/*.js text eol=lf
+src/features/karan/market-analytics/client-pilot/*.json text eol=lf

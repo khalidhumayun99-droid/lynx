@@ -279,3 +279,89 @@ test('MI-05: bounded source and intelligence pages preserve pins, never proxy ar
   assert.equal(seen.length,2);
  });
 });
+
+const CASE_ID='case_'+'a'.repeat(40),EVENT_ID='event_'+'b'.repeat(40),REV_HASH='c'.repeat(64);
+const createInput={question:'Can Fictional Gearworks meet the requirement?',hypothesis:'Requires evidence review',market:'Fictional parts',application:'Unknown',idempotencyKey:'security-create'};
+async function workspaceEnv(roles,downstream){
+ await init();return env(downstream,{MI_WORKSPACE_WRITE_ENABLED:'true',
+  MI_ACCESS_POLICY_JSON:JSON.stringify({version:'mi-03/v1',actors:{[readerId]:{roles,clientIds:['bremer']}}})});
+}
+async function challenge(e,j){
+ const response=await worker.fetch(req('write-csrf',j,{}, {method:'GET'}),e);
+ const data=await response.json();
+ return {response,token:data.csrfToken,cookie:response.headers.get('set-cookie')?.split(';')[0]};
+}
+const nonceHeaders=c=>({Origin:'https://lynx.example.org','Sec-Fetch-Site':'same-origin',Cookie:c.cookie,'x-mi-csrf-token':c.token});
+
+test('MI-06 signed writer creates through the real Worker with only server-derived actor headers',async()=>{
+ await withKeys(async()=>{
+  const j=await jwt(),seen=[];
+  const e=await workspaceEnv(['reader','writer'],async request=>{
+   seen.push({url:request.url,headers:request.headers,body:await request.json()});
+   return json({ok:true,status:'recorded',caseId:CASE_ID,revision:1,revisionHash:REV_HASH,secret:'hidden'});
+  });
+  const c=await challenge(e,j);assert.equal(c.response.status,200);
+  assert.match(c.response.headers.get('set-cookie'),/Secure;.*SameSite=Strict;.*Path=\/;.*Max-Age=600/);
+  const result=await worker.fetch(req('case-create',j,createInput,{headers:nonceHeaders(c)}),e);
+  assert.equal(result.status,200);assert.equal(seen.length,1);
+  assert.equal(new URL(seen[0].url).pathname,'/v1/lynx/bremer/workspace/case-create');
+  assert.deepEqual(seen[0].body,createInput);
+  assert.equal(seen[0].headers.get('x-mi-actor-subject'),readerId);
+  assert.equal(seen[0].headers.get('x-mi-actor-role'),'writer');
+  assert.equal(seen[0].headers.get('x-chuck-lynx-write-token'),WRITE_SECRET);
+  for(const name of ['Cookie','Cf-Access-Jwt-Assertion','Authorization','x-chuck-lynx-read-token'])assert.equal(seen[0].headers.get(name),null);
+  const body=JSON.stringify(await result.json());assert(!body.includes('hidden'));assert(!body.includes(WRITE_SECRET));
+ });
+});
+
+test('MI-06 reviewer can review but cannot create cases, reader cannot mint CSRF',async()=>{
+ await withKeys(async()=>{
+  const j=await jwt(),seen=[];
+  const e=await workspaceEnv(['reviewer'],async request=>{seen.push(request);return json({ok:true,status:'recorded',caseId:CASE_ID,revision:2,revisionHash:REV_HASH,eventId:EVENT_ID,eventHash:REV_HASH,category:'review',verificationStatus:'unverified'});});
+  const c=await challenge(e,j);assert.equal(c.response.status,200);
+  const review={caseId:CASE_ID,expectedRevision:1,status:'approved',reason:'Fictional review only',idempotencyKey:'security-review'};
+  assert.equal((await worker.fetch(req('review-record',j,review,{headers:nonceHeaders(c)}),e)).status,200);
+  assert.equal(seen[0].headers.get('x-mi-actor-role'),'reviewer');
+  assert.equal((await worker.fetch(req('case-create',j,createInput,{headers:nonceHeaders(c)}),e)).status,403);
+  assert.equal(seen.length,1);
+  assert.equal((await challenge(await workspaceEnv(['reader']),j)).response.status,403);
+  const writer=await workspaceEnv(['writer']);const w=await challenge(writer,j);
+  assert.equal((await worker.fetch(req('review-record',j,review,{headers:nonceHeaders(w)}),writer)).status,403);
+ });
+});
+
+test('MI-06 invalid JWT, expired or forged CSRF, duplicate cookies, cross-origin and actor injection never reach CHUCK',async()=>{
+ await withKeys(async()=>{
+  let n=0;const j=await jwt(),e=await workspaceEnv(['reader','writer'],()=>{n++;throw Error('must not forward');});
+  const c=await challenge(e,j),h=nonceHeaders(c);
+  for(const headers of [
+   {...h,Origin:'https://attacker.invalid'}, {...h,Origin:''}, {...h,'Sec-Fetch-Site':'cross-site'},
+   {...h,Cookie:c.cookie+'; '+c.cookie}, {...h,'x-mi-csrf-token':'f'.repeat(64),Cookie:'__Host-mi-csrf='+'f'.repeat(64)},
+   {...h,'x-mi-csrf-token':c.token.slice(0,-1)+(c.token.endsWith('0')?'1':'0')}
+  ])assert.equal((await worker.fetch(req('case-create',j,createInput,{headers}),e)).status,403);
+  assert.equal((await worker.fetch(req('case-create',await jwt({exp:1}),createInput,{headers:h}),e)).status,403);
+  assert.equal((await worker.fetch(req('case-create',j,{...createInput,actor:'forged'},{headers:h}),e)).status,400);
+  const oldNow=Date.now;Date.now=()=>oldNow()+601_000;
+  try{assert.equal((await worker.fetch(req('case-create',await jwt(),createInput,{headers:h}),e)).status,403);}finally{Date.now=oldNow;}
+  assert.equal(n,0);
+ });
+});
+
+test('MI-06 read routes retain read-only credential and project case history without server extras',async()=>{
+ await withKeys(async()=>{
+  const seen=[],j=await jwt();
+  const replies={cases:{ok:true,status:'current',items:[{caseId:CASE_ID,status:'stale',secret:'hidden'}],hasMore:false,nextCursor:null},
+   case:{ok:true,status:'stale'},'case-events':{ok:true,status:'current',caseId:CASE_ID,revision:2,total:1,offset:0,hasMore:false,nextOffset:null,
+    events:[{schema:'CHUCK_CASE_EVENT/v1',eventId:EVENT_ID,category:'outcome',code:'order_placed',reason:'Fictional report',verificationStatus:'unverified',reviewStatus:'pending',
+     caseRef:{domain:'workspace',recordId:CASE_ID,revision:1,contentHash:REV_HASH},actor:{subjectId:readerId,identityProvider:'cloudflare_access',secret:'hidden'},
+     occurredAt:'2020-01-01T00:00:00Z',recordedAt:'2020-01-01T00:00:00Z',sourceRefs:[],assessmentRefs:[],evidenceRefs:[],idempotencyKey:'test-key',secret:'hidden'}]}};
+  const e=await workspaceEnv(['reader'],async request=>{const route=new URL(request.url).pathname.split('/').at(-1);seen.push(request);return json(replies[route]);});
+  for(const [route,body] of [['cases',{}],['case',{caseId:CASE_ID}],['case-events',{caseId:CASE_ID,offset:0}]]){
+   const r=await worker.fetch(req(route,j,body),e);assert.equal(r.status,200,route);
+   assert(!JSON.stringify(await r.json()).includes('hidden'));
+  }
+  for(const request of seen){assert.equal(request.headers.get('x-chuck-lynx-read-token'),READ_SECRET);assert.equal(request.headers.get('x-chuck-lynx-write-token'),null);assert.equal(request.headers.get('x-mi-actor-subject'),readerId);}
+  assert.equal((await worker.fetch(req('cases',j,{clientId:'other'}),e)).status,400);
+  assert.equal((await worker.fetch(req('case-events',j,{caseId:CASE_ID,offset:1}),e)).status,400);
+ });
+});
