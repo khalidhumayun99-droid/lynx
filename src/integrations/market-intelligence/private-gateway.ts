@@ -9,22 +9,31 @@ const BASE='/api/mi-private/'
 const ROUTES={
   meetings:{upstream:'meetings',fields:['offset']},
   meeting:{upstream:'meeting',fields:['meetingId','page']},
+  'evidence-page':{upstream:'evidence-page',fields:['meetingId','sourceHash','sourceVersion','unitId','cursor']},
+  'intelligence-page':{upstream:'intelligence-page',fields:['meetingId','sourceHash','sourceVersion','kind','offset']},
   connected:{upstream:'connected',fields:[]},
-  assessments:{upstream:'assessments',fields:[]},
+  assessments:{upstream:'assessments',fields:['offset']},
   assessment:{upstream:'assessment',fields:['assessmentId']},
 } as const
 const READER=/^cb_[a-f0-9]{40}$/
 const ASSESSMENT=/^asm_[a-f0-9]{40}$/
+const HASH=/^[a-f0-9]{64}$/
+const UNIT_ID=/^\d{9,13}\.\d{1,9}$/
+const KINDS=new Set(['observations','cases','actions','entities'])
 const FIELDS={
   meetings:['ok','status','clientId','offset','hasMore','meetings'],
-  meeting:['ok','status','clientId','meeting','page','hasMore','totalMessages','messages','intelligence'],
+  meeting:['ok','status','clientId','meeting','page','pageSize','hasMore','totalMessages','messages','intelligence'],
+  'evidence-page':['ok','status','meetingId','sourceHash','sourceVersion','unitId','unitVersion','contentHash','sourceUrl','chunk','startOffset','endOffset','totalChars','hasMore','nextCursor'],
+  'intelligence-page':['ok','status','meetingId','sourceHash','sourceVersion','kind','items','offset','total','hasMore','nextOffset'],
   connected:['ok','status','graphHash','sourceCount','coverage','processingStatus'],
-  assessments:['ok','status','graphHash','reportHash','rulebookVersion','assessmentCount','truncated','items'],
+  assessments:['ok','status','graphHash','reportHash','rulebookVersion','assessmentCount','truncated','offset','pageSize','hasMore','nextOffset','items'],
   assessment:['ok','status','graphHash','reportHash','assessment','review'],
 } as const
 const STATUSES={
   meetings:new Set(['archived']),
   meeting:new Set(['current','not_found']),
+  'evidence-page':new Set(['current','not_found','stale']),
+  'intelligence-page':new Set(['current','not_found','stale','not_processed']),
   connected:new Set(['current','missing','stale']),
   assessments:new Set(['current','missing','stale','pilot_disabled']),
   assessment:new Set(['current','missing','not_found','stale','pilot_disabled'])
@@ -49,9 +58,23 @@ function limit(body:Record<string,unknown>,route:keyof typeof ROUTES):boolean{
   if(own(body,'meetingId')&&(!READER.test(String(body.meetingId))||typeof body.meetingId!=='string'))return false
   if(own(body,'assessmentId')&&(!ASSESSMENT.test(String(body.assessmentId))||typeof body.assessmentId!=='string'))return false
   if(own(body,'offset')&&(!Number.isSafeInteger(body.offset)||
-    (body.offset as number)<0||(body.offset as number)>500||(body.offset as number)%25!==0))return false
+    (body.offset as number)<0||
+    (body.offset as number)>(route==='intelligence-page'?15000:500)||
+    (body.offset as number)%(route==='intelligence-page'?15:route==='assessments'?20:25)!==0))return false
   if(own(body,'page')&&(!Number.isSafeInteger(body.page)||
     (body.page as number)<0||(body.page as number)>99))return false
+  if(route==='evidence-page'||route==='intelligence-page'){
+    if(!READER.test(String(body.meetingId||''))||!HASH.test(String(body.sourceHash||''))||
+       !Number.isSafeInteger(body.sourceVersion)||(body.sourceVersion as number)<1)return false
+  }
+  if(route==='evidence-page' && (!UNIT_ID.test(String(body.unitId||''))||
+     (body.cursor!==undefined&&(!Number.isSafeInteger(body.cursor)||
+      (body.cursor as number)<0||(body.cursor as number)>1_000_000||
+      (body.cursor as number)%8000!==0))))return false
+  if(route==='intelligence-page' && (!KINDS.has(String(body.kind||''))||
+     (body.offset!==undefined&&(!Number.isSafeInteger(body.offset)||
+      (body.offset as number)<0||(body.offset as number)>15000||
+      (body.offset as number)%15!==0))))return false
   if(route==='meeting'&&!own(body,'meetingId'))return false
   if(route==='assessment'&&!own(body,'assessmentId'))return false
   return true
@@ -72,6 +95,18 @@ function safePayload(route:keyof typeof ROUTES,raw:unknown):Record<string,unknow
      raw.clientId!=='bremer'||!obj(raw.meeting)||!Array.isArray(raw.messages)||
      !obj(raw.intelligence)||!Number.isSafeInteger(raw.page)||
      !Number.isSafeInteger(raw.totalMessages)||typeof raw.hasMore!=='boolean'))return null
+  if(route==='evidence-page'&&raw.status==='current'&&(
+     !READER.test(String(raw.meetingId||''))||!HASH.test(String(raw.sourceHash||''))||
+     !Number.isSafeInteger(raw.sourceVersion)||!UNIT_ID.test(String(raw.unitId||''))||
+     !HASH.test(String(raw.contentHash||''))||typeof raw.chunk!=='string'||
+     raw.chunk.length>8000||!Number.isSafeInteger(raw.startOffset)||
+     !Number.isSafeInteger(raw.endOffset)||!Number.isSafeInteger(raw.totalChars)||
+     typeof raw.hasMore!=='boolean'))return null
+  if(route==='intelligence-page'&&raw.status==='current'&&(
+     !READER.test(String(raw.meetingId||''))||!HASH.test(String(raw.sourceHash||''))||
+     !Number.isSafeInteger(raw.sourceVersion)||!KINDS.has(String(raw.kind||''))||
+     !Number.isSafeInteger(raw.offset)||!Number.isSafeInteger(raw.total)||
+     typeof raw.hasMore!=='boolean'||!Array.isArray(raw.items)||raw.items.length>15))return null
   if(route==='connected'&&raw.status==='current'&&
       (typeof raw.graphHash!=='string'||!Number.isSafeInteger(raw.sourceCount)))return null
   if(route==='assessments'&&(!Array.isArray(raw.items)||
@@ -92,7 +127,7 @@ function safePayload(route:keyof typeof ROUTES,raw:unknown):Record<string,unknow
       'unitId','version','contentHash','kind','text','truncated','sourceUrl'
     ]):{})
     const intel=raw.intelligence as Record<string,unknown>
-    const projected=pick(intel,['status','coverage','truncated'])
+    const projected=pick(intel,['status','coverage','totals','truncated'])
     for(const [name,fields] of Object.entries({
       observations:['id','predicate','kind','modality','verification','polarity','lifecycle','reviewStatus','value','evidence'],
       cases:['id','title','fit','evidence'],
@@ -103,6 +138,20 @@ function safePayload(route:keyof typeof ROUTES,raw:unknown):Record<string,unknow
       if(Array.isArray(items))projected[name]=items.map(x=>obj(x)?pick(x,fields):{})
     }
     shaped.intelligence=projected
+  }
+  if(route==='intelligence-page'&&raw.status==='current'){
+    const fields=raw.kind==='observations'
+      ?['id','predicate','kind','modality','verification','polarity','lifecycle','reviewStatus','value','evidence']
+      :raw.kind==='cases'?['id','title','fit','evidence']
+      :raw.kind==='actions'?['id','text','status','evidence']
+      :['id','name','kind'];
+    shaped.items=(raw.items as unknown[]).map(x=>{
+      if(!obj(x))return {};
+      const p=pick(x,fields);
+      if(obj(p.evidence))p.evidence=pick(p.evidence,
+        ['text','unitId','lineNumber','messagePage','sourceUrl']);
+      return p;
+    });
   }
   if(route==='assessments'&&Array.isArray(raw.items)){
     shaped.items=(raw.items as unknown[]).map(x=>obj(x)?pick(x,[
