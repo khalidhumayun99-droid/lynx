@@ -4,7 +4,7 @@ import {usePrivateRead} from './use-private-read'
 import {DataCard,Tag,SourceState,control,primary,panel} from './private-ui'
 import {
  asAssessmentDetail,asAssessmentList,asConnectedSummary,reviewPriorityLabel,
- type AssessmentList,type AssessmentSummary,type ConnectedSummary,
+ type AssessmentList,type AssessmentSummary,
 } from '../lib/private-records'
 
 function ReviewDetails({item,list}:{item:AssessmentSummary;list:AssessmentList}){
