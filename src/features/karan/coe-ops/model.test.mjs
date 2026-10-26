@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import * as XLSX from 'xlsx'
 import {
   activityReportCsv,
+  buildDailyReportWorkbook,
   currentFocus,
   dailyStats,
   dispatchesFor,
@@ -111,4 +112,28 @@ test('CSV report exports activity evidence and protects formulas in imported fil
   assert.ok(report.includes('WORKBOOK_ID'))
   assert.ok(report.includes('SDR Alpha, SDR Beta'))
   assert.ok(!report.includes('Sample_Aerospace_Suppliers.csv'))
+})
+
+test('simple daily Excel report has a summary and independent movement log', () => {
+  const day = '2026-10-26'
+  const sample = samplePreview(day)
+  const workbook = buildDailyReportWorkbook(sample.workbooks, sample.activities, day)
+  assert.deepEqual(workbook.SheetNames, ['Daily Summary', 'Sheet Movements'])
+  const summary = XLSX.utils.sheet_to_json(workbook.Sheets['Daily Summary'], {header: 1})
+  assert.ok(summary.some((row) => row[0] === 'Sheets shared with SDRs (unique)' && row[1] === 1))
+  const log = XLSX.utils.sheet_to_json(workbook.Sheets['Sheet Movements'], {header: 1})
+  assert.equal(log.length, 5)
+  assert.ok(log.some((row) => row[1] === 'Client replied'))
+})
+
+test('neutral client reply is distinct from client approval', () => {
+  const day = '2026-10-26'
+  const sample = samplePreview(day)
+  sample.activities.push({
+    id: 'neutral-1', workbookId: 'DEMO-101', kind: 'client_reply',
+    occurredOn: day, recordedAt: day + 'T12:00:00Z',
+    requestId: 'demo-verify', outcome: 'received',
+  })
+  assert.equal(verificationLabel('DEMO-101', sample.activities), 'Replied · Reply received (not reviewed)')
+  assert.equal(pendingVerifications(sample.activities).length, 0)
 })
