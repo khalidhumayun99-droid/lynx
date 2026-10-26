@@ -14,7 +14,7 @@ export type CleanerWorkbook = {
 }
 
 export type ActivityKind = 'sdr_share' | 'client_sent' | 'client_reply' | 'focus_change'
-export type ReplyOutcome = 'approved' | 'changes_requested' | 'clarification' | 'rejected'
+export type ReplyOutcome = 'received' | 'approved' | 'changes_requested' | 'clarification' | 'rejected'
 
 export type OpsActivity = {
   id: string
@@ -154,6 +154,7 @@ export const ACTIVITY_LABELS: Record<ActivityKind, string> = {
 }
 
 export const OUTCOME_LABELS: Record<ReplyOutcome, string> = {
+  received: 'Reply received (not reviewed)',
   approved: 'Approved',
   changes_requested: 'Changes requested',
   clarification: 'Clarification',
@@ -236,4 +237,60 @@ export function activityReportCsv(
       ]
     })
   return [headers.map(csvSafe).join(','), ...rows.map((row) => row.map(csvSafe).join(','))].join('\r\n')
+}
+
+
+/**
+ * Simple manager-facing XLSX report. One summary and one traceable movement log.
+ * Generated entirely in-browser for the prototype; never calls D1 or exports contacts.
+ */
+export function buildDailyReportWorkbook(
+  workbooks: readonly CleanerWorkbook[],
+  activities: readonly OpsActivity[],
+  day: string,
+): XLSX.WorkBook {
+  const stats = dailyStats(workbooks, activities, day)
+  const workbookById = new Map(workbooks.map((item) => [item.id, item]))
+  const events = activities.filter((item) => item.occurredOn === day && workbookById.has(item.workbookId))
+  const summaryRows: (string | number)[][] = [
+    ['COE OPS - DAILY TEST REPORT', ''],
+    ['Report date', day],
+    ['Environment', 'LOCAL PROTOTYPE - TEST EVENTS ONLY'],
+    ['', ''],
+    ['Metric', 'Value'],
+    ['Sheets shared with SDRs (unique)', stats.sharedSheets],
+    ['SDR sharing events', stats.dispatchEvents],
+    ['Client verification requests sent', stats.verificationSent],
+    ['Client replies received', stats.replies],
+    ['Client replies pending (current)', stats.awaitingReply],
+    ['Pending verifications overdue (current)', stats.overdue],
+    ['Important focus updates recorded', stats.priorityUpdates],
+    ['Cleaner workbook records imported', stats.registered],
+  ]
+  const eventRows: (string | number)[][] = [[
+    'Date', 'Action', 'Sheet ID', 'Sheet name', 'Owner', 'Client',
+    'Campaign', 'Recipient', 'Channel', 'Reply outcome', 'Follow-up due',
+    'Priority', 'Updated focus', 'Notes', 'Recorded at',
+  ]]
+  for (const event of events) {
+    const book = workbookById.get(event.workbookId)!
+    eventRows.push([
+      event.occurredOn, ACTIVITY_LABELS[event.kind], event.workbookId, book.name, book.owner,
+      book.client ?? '', book.campaign ?? '', event.recipient ?? '', event.channel ?? '',
+      event.outcome ? OUTCOME_LABELS[event.outcome] : '', event.dueOn ?? '',
+      event.priority ?? '', event.focus ?? '', event.note ?? '', event.recordedAt,
+    ])
+  }
+  const result = XLSX.utils.book_new()
+  const summary = XLSX.utils.aoa_to_sheet(summaryRows)
+  summary['!cols'] = [{ wch: 43 }, { wch: 46 }]
+  const log = XLSX.utils.aoa_to_sheet(eventRows)
+  log['!cols'] = [
+    { wch: 15 }, { wch: 30 }, { wch: 24 }, { wch: 44 }, { wch: 22 },
+    { wch: 25 }, { wch: 26 }, { wch: 38 }, { wch: 16 }, { wch: 26 },
+    { wch: 16 }, { wch: 14 }, { wch: 40 }, { wch: 48 }, { wch: 28 },
+  ]
+  XLSX.utils.book_append_sheet(result, summary, 'Daily Summary')
+  XLSX.utils.book_append_sheet(result, log, 'Sheet Movements')
+  return result
 }
