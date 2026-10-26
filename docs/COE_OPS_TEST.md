@@ -5,20 +5,16 @@ Validate the COE workflow with managers before building a live D1 integration.
 The prototype is wired to the existing SIR \`/COEOps\` route **only on the
 \`karan/coe-ops-local-test-20261026\` branch**. This does not deploy anything.
 
-## Available functions
-- Searchable cleaned-workbook inbox.
-- Import a **CSV, XLS, or XLSX metadata export** from existing Cloudflare D1
-  \`coecleanerdb.coe_workbooks\`. Required headers:
-  \`workbook_id,workbook_name,workbook_owner\`. Additional headers (if present)
-  can include \`client\`, \`campaign\`, \`lead_count\`, \`focus\`,
-  \`file_url\`, \`created_at\` or \`completed_at\`. Missing optional metadata
-  displays as "Not supplied", not guessed from filenames.
-- Log SDR sharing and client verification as **independent** events.
-- Log client replies against a specific outstanding verification request.
-- Log per-sheet prospecting focus/strategy changes and their priority.
-- Daily KPIs, overdue verification count, searchable history and CSV reports.
-- Local browser persistence for testing and fictional demo records.
-- No real file transfer, messaging, user authentication or database writes.
+## Available functions (simplified pilot)
+- **One page**, not three separate workflow tabs.
+- Three daily summary counts: unique sheets shared today, current client replies pending, and replies received today.
+- Search/filter one sheet table by name, ID, owner, campaign or focus.
+- Short **SDR**, **Client / Reply**, and **Note** actions on each row. SDR distribution and client verification remain independent events.
+- Quick forms for recipients, sharing channel, optional follow-up, reply outcome, targeting focus, and important notes.
+- **Excel report** button creates a two-tab XLSX: `Daily Summary` and `Sheet Movements`. Today's activity only.
+- **Import cleaner list** accepts CSV/XLS/XLSX with `workbook_id,workbook_name,workbook_owner` and any optional known metadata fields.
+- Fictional demo records, local-browser persistence, and one-click reset.
+- This is a UI-only local test. No actual file delivery, live D1 sync, multi-user tracking, authentication, or cloud writes.
 
 ## Test locally without replacing the production LYNX checkout
 
@@ -57,18 +53,14 @@ sample records for initial testing. A future read-only Worker service binding
 can replace this manual export once schema and access are verified.
 
 ## Acceptance tests for managers
-1. Search a cleaned workbook by name or owner; confirm the workbook ID stays
-   stable across views.
-2. Log SDR delivery (two recipients). The client verification status must not
-   change.
-3. Log a client verification request. The SDR delivery status must not change.
-4. Log a client reply tied to the pending request. Pending count must decrease,
-   without deleting the prior SDR dispatch.
-5. Log a high-priority focus change; verify it appears in the row and history.
-6. View the Daily Report and download the activity CSV.
-7. Refresh the browser: local test state can be restored. This is **not**
-   shared Cloudflare storage or a multi-user operational tracker.
-8. Restore fictional sample data with Demo reset.
+1. Search a sample workbook and check workbook identity/owner.
+2. Press **SDR** on one row; enter a recipient and save. Only SDR status should change.
+3. Press **Client** on that row; enter client recipient and save. Client status should say awaiting reply.
+4. Press **Reply**, select a neutral reply or outcome, and save. The pending count must decrease without changing SDR status.
+5. Press **Note**, enter a focus update, optionally mark important; the row should display the new focus.
+6. Press **Excel report**; check `Daily Summary` and `Sheet Movements`.
+7. Refresh and verify that the browser-only test state remains.
+8. Optionally import a cleaner metadata CSV, then use **Demo reset** to restore fictional rows.
 
 ## Known limitations / decisions for V1
 - Cleaner completion cannot be inferred from this screenshot alone. Source
