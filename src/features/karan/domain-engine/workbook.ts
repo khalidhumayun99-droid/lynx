@@ -39,7 +39,7 @@ export const EMAIL_DATA_HEADERS = [
   'Product',
 ] as const
 
-export const DOMAIN_MAPPING_HEADERS = ['DOMAIN', 'INDUSTRY', 'PRODUCT'] as const
+export const DOMAIN_MAPPING_HEADERS = ['DOMAIN', 'INDUSTRY', 'PRODUCT', 'CAMPAIGN'] as const
 
 export const DEFAULT_FORMAT_SOURCE_FIELDS = [
   'date',
@@ -80,6 +80,7 @@ export type SeamlessWorkbookSummary = {
 export type DomainMappingValue = {
   industry: CellValue
   product: CellValue
+  campaign: CellValue
 }
 
 export type DomainMapping = Map<string, DomainMappingValue>
@@ -107,7 +108,6 @@ export type DefaultWorkbookResult = {
 const EMPTY = ''
 
 const OPERATIONAL_DEFAULT_COLUMNS = [
-  { header: 'Campaign', key: 'campaign' },
   { header: 'Week Number', key: 'weekNumber' },
   { header: 'Month', key: 'month' },
   { header: 'Year', key: 'year' },
@@ -122,6 +122,7 @@ function value(row: CoeMasterExportRow, key: string): CellValue {
 
 function normalizedHeader(input: CellValue): string {
   return String(input ?? '')
+    .replace(/[\uFEFF\u200B-\u200D]/g, '')
     .replace(/\u00a0/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -246,7 +247,7 @@ function consistentNonBlankValue(
 }
 
 function readOperationalDefaults(callRows: WorksheetRows): OperationalDefaults {
-  const defaults = {} as OperationalDefaults
+  const defaults = { campaign: EMPTY } as OperationalDefaults
 
   for (const item of OPERATIONAL_DEFAULT_COLUMNS) {
     defaults[item.key] = consistentNonBlankValue(callRows, item.header)
@@ -296,27 +297,37 @@ function readAndValidateSeamlessWorkbook(data: ArrayBuffer): {
 
 function mappingRowsFromFile(data: ArrayBuffer, fileName: string): WorksheetRows {
   const lowerName = fileName.trim().toLowerCase()
+  let workbook: XLSX.WorkBook
 
   if (lowerName.endsWith('.csv')) {
-    const text = new TextDecoder().decode(new Uint8Array(data))
-    const workbook = XLSX.read(text, { type: 'string', raw: true })
-    const firstSheetName = workbook.SheetNames[0]
-
-    if (!firstSheetName) {
-      throw new Error('The domain mapping CSV is empty.')
-    }
-
-    return readRows(workbook.Sheets[firstSheetName])
+    const csv = new TextDecoder().decode(new Uint8Array(data))
+    workbook = XLSX.read(csv, { type: 'string', raw: true })
+  } else if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
+    workbook = XLSX.read(data, { type: 'array', cellDates: true })
+  } else {
+    throw new Error('Domain mapping must be a CSV, XLSX, or XLS file.')
   }
 
-  const workbook = XLSX.read(data, { type: 'array', cellDates: true })
-  const firstSheetName = workbook.SheetNames[0]
-
-  if (!firstSheetName) {
-    throw new Error('The domain mapping workbook is empty.')
+  if (workbook.SheetNames.length === 0) {
+    throw new Error('The domain mapping file is empty.')
   }
 
-  return readRows(workbook.Sheets[firstSheetName])
+  // AI-generated workbooks sometimes contain a cover sheet or explanatory
+  // title rows. Find the actual mapping table without relaxing its fixed
+  // DOMAIN | INDUSTRY | PRODUCT | CAMPAIGN schema.
+  for (const sheetName of workbook.SheetNames) {
+    const rows = readRows(workbook.Sheets[sheetName])
+    const headerIndex = rows.findIndex((row) =>
+      DOMAIN_MAPPING_HEADERS.every(
+        (header, index) => normalizedHeader(row[index]) === normalizedHeader(header),
+      ),
+    )
+    if (headerIndex >= 0) return rows.slice(headerIndex)
+  }
+
+  throw new Error(
+    'No DOMAIN | INDUSTRY | PRODUCT | CAMPAIGN header row found. The mapping must have these four columns in order, in a worksheet or CSV. Title rows and cover sheets are allowed.',
+  )
 }
 
 export function inspectSeamlessWorkbook(data: ArrayBuffer): SeamlessWorkbookSummary {
@@ -356,7 +367,7 @@ export function parseDomainMappingFile(
   for (let column = DOMAIN_MAPPING_HEADERS.length; column < header.length; column += 1) {
     const hasData = rows.some((row) => !isBlank(row[column]))
     if (hasData) {
-      throw new Error('Domain mapping must contain only DOMAIN, INDUSTRY, and PRODUCT columns.')
+      throw new Error('Domain mapping must contain only DOMAIN, INDUSTRY, PRODUCT, and CAMPAIGN columns.')
     }
   }
 
@@ -374,6 +385,7 @@ export function parseDomainMappingFile(
     const nextValue: DomainMappingValue = {
       industry: row[1] ?? EMPTY,
       product: row[2] ?? EMPTY,
+      campaign: row[3] ?? EMPTY,
     }
 
     const existing = mapping.get(domain)
@@ -381,9 +393,10 @@ export function parseDomainMappingFile(
       const sameIndustry = comparableValue(existing.industry) === comparableValue(nextValue.industry)
       const sameProduct = comparableValue(existing.product) === comparableValue(nextValue.product)
 
-      if (!sameIndustry || !sameProduct) {
+      const sameCampaign = comparableValue(existing.campaign) === comparableValue(nextValue.campaign)
+      if (!sameIndustry || !sameProduct || !sameCampaign) {
         throw new Error(
-          'Domain mapping contains conflicting INDUSTRY/PRODUCT values for "' + domain + '".',
+          'Domain mapping contains conflicting INDUSTRY/PRODUCT/CAMPAIGN values for "' + domain + '".',
         )
       }
     } else {
@@ -423,9 +436,10 @@ function enrichmentForRow(
 
   return {
     domain,
+    ...defaults,
     industry: mapped?.industry ?? EMPTY,
     product: mapped?.product ?? EMPTY,
-    ...defaults,
+    campaign: mapped?.campaign ?? EMPTY,
   }
 }
 

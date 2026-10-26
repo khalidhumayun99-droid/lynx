@@ -127,6 +127,7 @@ export function DomainEngineLivePage() {
   const [uploadingSeamless, setUploadingSeamless] = useState(false)
   const [domainMappingUpload, setDomainMappingUpload] = useState<DomainMappingUpload | null>(null)
   const [uploadingDomainMapping, setUploadingDomainMapping] = useState(false)
+  const [domainMappingError, setDomainMappingError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [pending, startTransition] = useTransition()
 
@@ -325,6 +326,7 @@ export function DomainEngineLivePage() {
     setError(null)
     setNotice(null)
     setUploadingDomainMapping(true)
+    setDomainMappingError(null)
 
     try {
       const data = await file.arrayBuffer()
@@ -344,12 +346,11 @@ export function DomainEngineLivePage() {
           ' unique domain(s). Extra domains are allowed and will simply be ignored when they are not used by selected Domain Engine contacts.',
       )
     } catch (uploadError) {
-      setDomainMappingUpload(null)
-      setError(
-        uploadError instanceof Error
-          ? uploadError.message
-          : 'Unable to read the domain mapping file.',
-      )
+      const message = uploadError instanceof Error
+        ? uploadError.message
+        : 'Unable to read the domain mapping file.'
+      setDomainMappingError(message)
+      setError(message)
     } finally {
       setUploadingDomainMapping(false)
     }
@@ -378,7 +379,7 @@ export function DomainEngineLivePage() {
     }
 
     if (exportMode === 'default' && !domainMappingForExport) {
-      setError('Upload the DOMAIN | INDUSTRY | PRODUCT mapping file before exporting the Default Format.')
+      setError('Upload the DOMAIN | INDUSTRY | PRODUCT | CAMPAIGN mapping file before exporting the Default Format.')
       return
     }
 
@@ -420,13 +421,13 @@ export function DomainEngineLivePage() {
           result.summary.seamlessEmailRows.toLocaleString() +
             ' Seamless EMAIL_DATA row(s) preserved',
           result.summary.mappedDomainEngineRows.toLocaleString() +
-            ' Domain Engine row(s) received Industry/Product from the domain mapping',
+            ' Domain Engine row(s) received Industry/Product/Campaign from the domain mapping',
         )
 
         if (result.summary.missingMappingDomains.length > 0) {
           parts.push(
             result.summary.missingMappingDomains.length.toLocaleString() +
-              ' selected domain(s) were missing from the mapping, so Industry/Product stayed blank for those Domain Engine rows',
+              ' selected domain(s) were missing from the mapping, so Industry/Product/Campaign stayed blank for those Domain Engine rows',
           )
         }
 
@@ -844,7 +845,7 @@ export function DomainEngineLivePage() {
               <div>
                 <div className="text-[11px] font-semibold">2. Domain mapping</div>
                 <div className="mt-0.5 max-w-md text-[10px] text-muted-foreground">
-                  Required for Default Format. Upload CSV/XLSX with DOMAIN | INDUSTRY | PRODUCT. Extra domains are ignored.
+                  Required for Default Format. Upload CSV/XLSX with DOMAIN | INDUSTRY | PRODUCT | CAMPAIGN. Extra domains are ignored.
                 </div>
               </div>
 
@@ -889,6 +890,11 @@ export function DomainEngineLivePage() {
                 </label>
               )}
             </div>
+            {domainMappingError && (
+              <p role="alert" className="basis-full text-[11px] text-destructive">
+                Domain mapping not attached: {domainMappingError}
+              </p>
+            )}
           </div>
 
           <div className="border-t px-4 py-3">

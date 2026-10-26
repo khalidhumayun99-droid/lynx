@@ -100,7 +100,7 @@ function makeSeamlessBuffer({
 function makeMappingXlsx(rows) {
   const workbook = XLSX.utils.book_new()
   const sheet = XLSX.utils.aoa_to_sheet([
-    ['DOMAIN', 'INDUSTRY', 'PRODUCT'],
+    ['DOMAIN', 'INDUSTRY', 'PRODUCT', 'CAMPAIGN'],
     ...rows,
   ])
   XLSX.utils.book_append_sheet(workbook, sheet, 'Mapping')
@@ -109,7 +109,7 @@ function makeMappingXlsx(rows) {
 
 function makeMappingCsv(rows) {
   const lines = [
-    'DOMAIN,INDUSTRY,PRODUCT',
+    'DOMAIN,INDUSTRY,PRODUCT,CAMPAIGN',
     ...rows.map((row) => row.map((value) => '"' + String(value).replaceAll('"', '""') + '"').join(',')),
   ]
   return new TextEncoder().encode(lines.join('\n')).buffer
@@ -133,7 +133,7 @@ const coeRow = {
 }
 
 const defaults = {
-  campaign: 'Campaign A',
+  campaign: '',
   weekNumber: '40',
   month: 'October',
   year: '2026',
@@ -143,8 +143,8 @@ const defaults = {
 }
 
 const mapping = new Map([
-  ['domain.example', { industry: 'Precision Manufacturing', product: 'Components' }],
-  ['extra.example', { industry: 'Unused Industry', product: 'Unused Product' }],
+  ['domain.example', { industry: 'Precision Manufacturing', product: 'Components', campaign: 'Campaign X' }],
+  ['extra.example', { industry: 'Unused Industry', product: 'Unused Product', campaign: 'Campaign Unused' }],
 ])
 
 test('Seamless inspection extracts only consistent campaign-level defaults', () => {
@@ -155,18 +155,17 @@ test('Seamless inspection extracts only consistent campaign-level defaults', () 
   assert.deepEqual(summary.defaults, defaults)
 })
 
-test('Seamless inspection rejects conflicting campaign-level defaults instead of guessing', () => {
-  assert.throws(
-    () => inspectSeamlessWorkbook(makeSeamlessBuffer({ secondCampaign: 'Campaign B' })),
-    /multiple "Campaign" values/,
-  )
+test('Seamless inspection allows multiple existing campaigns because COE campaign is mapped separately', () => {
+  const summary = inspectSeamlessWorkbook(makeSeamlessBuffer({ secondCampaign: 'Campaign B' }))
+  assert.equal(summary.callRows, 2)
+  assert.equal(summary.defaults.campaign, '')
 })
 
 test('domain mapping accepts XLSX, normalizes domains, and keeps extra domains available but unused', () => {
   const summary = parseDomainMappingFile(
     makeMappingXlsx([
-      ['https://www.domain.example/path', 'Precision Manufacturing', 'Components'],
-      ['extra.example', 'Unused Industry', 'Unused Product'],
+      ['https://www.domain.example/path', 'Precision Manufacturing', 'Components', 'Campaign X'],
+      ['extra.example', 'Unused Industry', 'Unused Product', 'Campaign Unused'],
     ]),
     'mapping.xlsx',
   )
@@ -176,18 +175,20 @@ test('domain mapping accepts XLSX, normalizes domains, and keeps extra domains a
   assert.deepEqual(summary.mapping.get('domain.example'), {
     industry: 'Precision Manufacturing',
     product: 'Components',
+    campaign: 'Campaign X',
   })
   assert.deepEqual(summary.mapping.get('extra.example'), {
     industry: 'Unused Industry',
     product: 'Unused Product',
+    campaign: 'Campaign Unused',
   })
 })
 
 test('domain mapping accepts CSV and rejects conflicting duplicate domains', () => {
   const ok = parseDomainMappingFile(
     makeMappingCsv([
-      ['DOMAIN.EXAMPLE', 'Precision Manufacturing', 'Components'],
-      ['www.domain.example', 'Precision Manufacturing', 'Components'],
+      ['DOMAIN.EXAMPLE', 'Precision Manufacturing', 'Components', 'Campaign X'],
+      ['www.domain.example', 'Precision Manufacturing', 'Components', 'Campaign X'],
     ]),
     'mapping.csv',
   )
@@ -199,12 +200,12 @@ test('domain mapping accepts CSV and rejects conflicting duplicate domains', () 
     () =>
       parseDomainMappingFile(
         makeMappingCsv([
-          ['domain.example', 'Industry A', 'Product A'],
-          ['www.domain.example', 'Industry B', 'Product B'],
+          ['domain.example', 'Industry A', 'Product A', 'Campaign A'],
+          ['www.domain.example', 'Industry B', 'Product B', 'Campaign B'],
         ]),
         'mapping.csv',
       ),
-    /conflicting INDUSTRY\/PRODUCT values/,
+    /conflicting.*CAMPAIGN values/,
   )
 })
 
@@ -216,7 +217,7 @@ test('Domain Engine CALL_DATA uses mapping plus Seamless defaults and keeps Spec
   assert.equal(row[1], 'Domain Engine Co')
   assert.equal(row[2], 'Precision Manufacturing')
   assert.equal(row[5], 'dana@domain.example')
-  assert.equal(row[15], 'Campaign A')
+  assert.equal(row[15], 'Campaign X')
   assert.equal(row[16], '40')
   assert.equal(row[17], 'October')
   assert.equal(row[18], '2026')
@@ -240,7 +241,7 @@ test('EMAIL_DATA only includes valid emails and uses Campaign plus mapped Produc
     'dana@domain.example',
     'Purchasing Manager',
     'www.domain.example',
-    'Campaign A',
+    'Campaign X',
     'Components',
   ])
 
@@ -261,8 +262,8 @@ test('cleaned Seamless workbook accepts trailing blank EMAIL_DATA columns but re
 test('final workbook preserves Seamless rows and appends enriched Domain Engine rows', () => {
   const domainMapping = parseDomainMappingFile(
     makeMappingXlsx([
-      ['domain.example', 'Precision Manufacturing', 'Components'],
-      ['unrelated.example', 'Ignore Me', 'Ignore Me'],
+      ['domain.example', 'Precision Manufacturing', 'Components', 'Campaign X'],
+      ['unrelated.example', 'Ignore Me', 'Ignore Me', 'Campaign Ignore'],
     ]),
     'mapping.xlsx',
   ).mapping
@@ -307,7 +308,7 @@ test('final workbook preserves Seamless rows and appends enriched Domain Engine 
   assert.equal(callRows[1][15], 'Campaign A')
   assert.equal(callRows[3][1], 'Domain Engine Co')
   assert.equal(callRows[3][2], 'Precision Manufacturing')
-  assert.equal(callRows[3][15], 'Campaign A')
+  assert.equal(callRows[3][15], 'Campaign X')
   assert.equal(callRows[3][19], '')
   assert.equal(callRows[3][22], 'Components')
   assert.equal(callRows[4][1], 'Missing Mapping Co')
@@ -318,7 +319,7 @@ test('final workbook preserves Seamless rows and appends enriched Domain Engine 
   assert.equal(emailRows[1][0], 'Seamless Co')
   assert.equal(emailRows[1][6], 'Campaign A')
   assert.equal(emailRows[2][0], 'Domain Engine Co')
-  assert.equal(emailRows[2][6], 'Campaign A')
+  assert.equal(emailRows[2][6], 'Campaign X')
   assert.equal(emailRows[2][7], 'Components')
 
   const emailRange = XLSX.utils.decode_range(result.workbook.Sheets.EMAIL_DATA['!ref'])
@@ -340,4 +341,38 @@ test('Default export has exactly the canonical CALL_DATA and EMAIL_DATA sheets e
   assert.deepEqual(emailRows[0], [...EMAIL_DATA_HEADERS])
   assert.equal(callRows[0].length, 24)
   assert.equal(emailRows[0].length, 8)
+})
+
+test('AI domain mapping accepts an introductory sheet and title rows before the fixed table', () => {
+  const book = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Generated mapping — review before use']]), 'Instructions')
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ['AI mapping results'],
+    [],
+    ['DOMAIN', 'INDUSTRY', 'PRODUCT', 'CAMPAIGN'],
+    ['eaton.com', 'Electrical Equipment', 'Power Management', 'Campaign E'],
+  ]), 'Mappings')
+  const bytes = XLSX.write(book, { type: 'array', bookType: 'xlsx' })
+  const result = parseDomainMappingFile(bytes, 'mapping.xlsx')
+  assert.equal(result.uniqueDomains, 1)
+  assert.deepEqual(result.mapping.get('eaton.com'), {
+    industry: 'Electrical Equipment',
+    product: 'Power Management',
+    campaign: 'Campaign E',
+  })
+})
+
+test('domain mapping rejects conflicting campaigns for the same normalized domain', () => {
+  assert.throws(() => parseDomainMappingFile(makeMappingCsv([
+    ['www.example.com', 'Industrial', 'Components', 'Campaign One'],
+    ['example.com', 'Industrial', 'Components', 'Campaign Two'],
+  ]), 'mapping.csv'), /conflicting.*CAMPAIGN values/)
+})
+
+test('missing mapping keeps new COE Industry Product and Campaign blank rather than using Seamless campaign', () => {
+  const row = mapDomainEngineCallRow({ ...coeRow, company_domain_name: 'not-mapped.example' }, defaults, mapping)
+  assert.equal(row[2], '')
+  assert.equal(row[15], '')
+  assert.equal(row[22], '')
+  assert.equal(mapDomainEngineEmailRow({ ...coeRow, company_domain_name: 'not-mapped.example' }, defaults, mapping)[6], '')
 })
