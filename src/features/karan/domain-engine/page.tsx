@@ -890,6 +890,11 @@ export function DomainEngineLivePage() {
                 </label>
               )}
             </div>
+            {domainMappingError && (
+              <p role="alert" className="basis-full text-[11px] text-destructive">
+                Domain mapping not attached: {domainMappingError}
+              </p>
+            )}
           </div>
 
           <div className="border-t px-4 py-3">
