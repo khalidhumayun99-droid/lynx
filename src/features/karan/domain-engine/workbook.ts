@@ -534,8 +534,15 @@ export function buildDefaultWorkbook(
   trimWorksheetToColumns(callSheet, CALL_DATA_HEADERS.length)
   trimWorksheetToColumns(emailSheet, EMAIL_DATA_HEADERS.length)
 
+  // The downloaded Default Format is always the two-sheet SDR deliverable.
+  // Keep the original worksheet data, styles, and existing Seamless rows, but
+  // do not carry across unrelated uploaded tabs or noncanonical tab casing.
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, callSheet, 'CALL_DATA')
+  XLSX.utils.book_append_sheet(workbook, emailSheet, 'EMAIL_DATA')
+
   return {
-    workbook: parsed.workbook,
+    workbook,
     summary: {
       domainEngineCallRows: domainEngineCallRows.length,
       domainEngineEmailRows: domainEngineEmailRows.length,

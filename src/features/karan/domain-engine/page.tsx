@@ -29,6 +29,8 @@ import {
 import { parseDomains } from '@/lib/domains'
 import {
   DEFAULT_FORMAT_SOURCE_FIELDS,
+  CALL_DATA_HEADERS,
+  EMAIL_DATA_HEADERS,
   buildDefaultWorkbook,
   downloadDefaultWorkbook,
   inspectSeamlessWorkbook,
@@ -119,7 +121,8 @@ export function DomainEngineLivePage() {
   const [selectedFields, setSelectedFields] = useState<string[]>([])
   const [fieldPickerOpen, setFieldPickerOpen] = useState(false)
   const [fieldSearch, setFieldSearch] = useState('')
-  const [exportMode, setExportMode] = useState<ExportMode>('custom')
+  const [exportMode, setExportMode] = useState<ExportMode>('default')
+  const [defaultFieldsOpen, setDefaultFieldsOpen] = useState(false)
   const [seamlessUpload, setSeamlessUpload] = useState<SeamlessUpload | null>(null)
   const [uploadingSeamless, setUploadingSeamless] = useState(false)
   const [domainMappingUpload, setDomainMappingUpload] = useState<DomainMappingUpload | null>(null)
@@ -888,12 +891,40 @@ export function DomainEngineLivePage() {
             </div>
           </div>
 
+          <div className="border-t px-4 py-3">
+            <button
+              type="button"
+              onClick={() => setDefaultFieldsOpen((open) => !open)}
+              className="inline-flex items-center gap-2 text-[11px] font-semibold text-primary hover:underline"
+              aria-expanded={defaultFieldsOpen}
+            >
+              {defaultFieldsOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+              Preview fixed Default Format columns (CALL_DATA: 24; EMAIL_DATA: 8)
+            </button>
+            {defaultFieldsOpen && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border bg-background p-3">
+                  <div className="text-[11px] font-semibold">CALL_DATA · 24 columns (automatic)</div>
+                  <p className="mt-2 text-[10px] leading-5 text-muted-foreground">
+                    {CALL_DATA_HEADERS.map((header) => header.trim()).join(' · ')}
+                  </p>
+                </div>
+                <div className="rounded-lg border bg-background p-3">
+                  <div className="text-[11px] font-semibold">EMAIL_DATA · 8 columns (automatic)</div>
+                  <p className="mt-2 text-[10px] leading-5 text-muted-foreground">
+                    {EMAIL_DATA_HEADERS.join(' · ')}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
             <div>
               <div className="text-[11px] font-semibold">3. Export selected leads</div>
               <p className="mt-0.5 text-[10px] text-muted-foreground">
-                Default format merges both files into CALL_DATA and EMAIL_DATA.
-                Choose fields keeps the separate custom CSV export.
+                Default XLSX automatically includes all 24 CALL_DATA columns and all 8 EMAIL_DATA columns in two worksheets.
+                Custom CSV is a separate, single-sheet field-selection export.
               </p>
             </div>
             <div className="relative flex flex-wrap items-center justify-end gap-2">
@@ -910,14 +941,17 @@ export function DomainEngineLivePage() {
                 }
               >
                 <FileSpreadsheet className="size-3.5" aria-hidden="true" />
-                Default format
+                Default format · 2 sheets
               </button>
 
               <button
                 type="button"
                 onClick={() => {
-                  setExportMode('custom')
-                  setFieldPickerOpen((open) => !open)
+                  if (exportMode === 'custom') setFieldPickerOpen((open) => !open)
+                  else {
+                    setExportMode('custom')
+                    setFieldPickerOpen(true)
+                  }
                 }}
                 className={
                   exportMode === 'custom'
@@ -926,7 +960,7 @@ export function DomainEngineLivePage() {
                 }
               >
                 <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-                Choose fields
+                Custom CSV fields
                 <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px]">
                   {selectedFields.length}
                 </span>
@@ -948,7 +982,7 @@ export function DomainEngineLivePage() {
                 ) : (
                   <Download className="size-3.5" aria-hidden="true" />
                 )}
-                {exportMode === 'default' ? 'Export workbook' : 'Export CSV'}
+                {exportMode === 'default' ? 'Export XLSX · 2 sheets' : 'Export CSV'}
                 {selectedIds.size ? ' (' + selectedIds.size + ')' : ''}
               </button>
 
