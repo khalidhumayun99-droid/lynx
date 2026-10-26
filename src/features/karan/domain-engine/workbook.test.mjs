@@ -133,7 +133,7 @@ const coeRow = {
 }
 
 const defaults = {
-  campaign: 'Campaign A',
+  campaign: '',
   weekNumber: '40',
   month: 'October',
   year: '2026',
@@ -155,11 +155,10 @@ test('Seamless inspection extracts only consistent campaign-level defaults', () 
   assert.deepEqual(summary.defaults, defaults)
 })
 
-test('Seamless inspection rejects conflicting campaign-level defaults instead of guessing', () => {
-  assert.throws(
-    () => inspectSeamlessWorkbook(makeSeamlessBuffer({ secondCampaign: 'Campaign B' })),
-    /multiple "Campaign" values/,
-  )
+test('Seamless inspection allows multiple existing campaigns because COE campaign is mapped separately', () => {
+  const summary = inspectSeamlessWorkbook(makeSeamlessBuffer({ secondCampaign: 'Campaign B' }))
+  assert.equal(summary.callRows, 2)
+  assert.equal(summary.defaults.campaign, '')
 })
 
 test('domain mapping accepts XLSX, normalizes domains, and keeps extra domains available but unused', () => {
