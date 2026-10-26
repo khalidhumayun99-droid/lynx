@@ -11,6 +11,7 @@ const ROUTES={
   cases:{upstream:'workspace/cases',fields:['cursor']},
   case:{upstream:'workspace/case',fields:['caseId']},
   'case-events':{upstream:'workspace/case-events',fields:['caseId','offset']},
+  'workspace-job-status':{upstream:'workspace/job-status',fields:['jobId']},
   meetings:{upstream:'meetings',fields:['offset']},
   meeting:{upstream:'meeting',fields:['meetingId','page']},
   'evidence-page':{upstream:'evidence-page',fields:['meetingId','sourceHash','sourceVersion','unitId','cursor']},
@@ -20,12 +21,14 @@ const ROUTES={
   assessment:{upstream:'assessment',fields:['assessmentId']},
 } as const
 const READER=/^cb_[a-f0-9]{40}$/
+const JOB=/^job_[a-f0-9]{40}$/
 const ASSESSMENT=/^asm_[a-f0-9]{40}$/
 const HASH=/^[a-f0-9]{64}$/
 const UNIT_ID=/^\d{9,13}\.\d{1,9}$/
 const KINDS=new Set(['observations','cases','actions','entities'])
 const FIELDS={
   cases:[],case:[],'case-events':[],
+  'workspace-job-status':['ok','schema','status','jobId','workId','scopeKey','operation','sourceVersion','revision','revisionHash','state','progress','createdAt','updatedAt'],
   meetings:['ok','status','clientId','offset','hasMore','meetings'],
   meeting:['ok','status','clientId','meeting','page','pageSize','hasMore','totalMessages','messages','intelligence'],
   'evidence-page':['ok','status','meetingId','sourceHash','sourceVersion','unitId','unitVersion','contentHash','sourceUrl','chunk','startOffset','endOffset','totalChars','hasMore','nextCursor'],
@@ -36,6 +39,7 @@ const FIELDS={
 } as const
 const STATUSES={
   cases:new Set(['current']),case:new Set(['current','stale','not_found']),'case-events':new Set(['current','stale','not_found']),
+  'workspace-job-status':new Set(['current','not_found']),
   meetings:new Set(['archived']),
   meeting:new Set(['current','not_found']),
   'evidence-page':new Set(['current','not_found','stale']),
@@ -64,6 +68,7 @@ function limit(body:Record<string,unknown>,route:keyof typeof ROUTES):boolean{
   if(Object.keys(body).some(k=>!allowed.includes(k)))return false
   if(own(body,'meetingId')&&(!READER.test(String(body.meetingId))||typeof body.meetingId!=='string'))return false
   if(own(body,'assessmentId')&&(!ASSESSMENT.test(String(body.assessmentId))||typeof body.assessmentId!=='string'))return false
+  if(own(body,'jobId')&&(!JOB.test(String(body.jobId))||typeof body.jobId!=='string'))return false
   if(own(body,'offset')&&(!Number.isSafeInteger(body.offset)||
     (body.offset as number)<0||
     (body.offset as number)>(route==='intelligence-page'?15000:500)||
@@ -84,6 +89,7 @@ function limit(body:Record<string,unknown>,route:keyof typeof ROUTES):boolean{
       (body.offset as number)%15!==0))))return false
   if(route==='meeting'&&!own(body,'meetingId'))return false
   if(route==='assessment'&&!own(body,'assessmentId'))return false
+  if(route==='workspace-job-status'&&!own(body,'jobId'))return false
   return true
 }
 function pick(record:Record<string,unknown>,fields:readonly string[]):Record<string,unknown>{
@@ -122,6 +128,15 @@ function safePayload(route:keyof typeof ROUTES,raw:unknown):Record<string,unknow
        !Number.isSafeInteger(raw.assessmentCount)))))return null
   if(route==='assessment'&&raw.status==='current'&&(
      typeof raw.reportHash!=='string'||!obj(raw.assessment)))return null
+  if(route==='workspace-job-status'&&(
+     !JOB.test(String(raw.jobId||''))||raw.schema!=='CHUCK_MI09_JOB_STATUS/v1'||
+     (raw.status==='current'&&(!HASH.test(String(raw.workId||''))||raw.scopeKey!=='client_private:bremer'||
+      !new Set(['capture','extract','connect','case_assess','external_refresh','reconcile']).has(String(raw.operation||''))||
+      !Number.isSafeInteger(raw.sourceVersion)||!Number.isSafeInteger(raw.revision)||!HASH.test(String(raw.revisionHash||''))||
+      !new Set(['admitted','running','paused','succeeded','failed','cancelled']).has(String(raw.state||''))||!obj(raw.progress)||
+      Object.keys(raw.progress).some(k=>!['changedMeetingRevisions','externalFetches','retryCount'].includes(k))||
+      !Number.isSafeInteger(raw.progress.changedMeetingRevisions)||!Number.isSafeInteger(raw.progress.externalFetches)||!Number.isSafeInteger(raw.progress.retryCount)||
+      typeof raw.createdAt!=='string'||typeof raw.updatedAt!=='string'))))return null
   if(route==='meetings'){
     shaped.meetings=(raw.meetings as unknown[]).map(x=>obj(x)?pick(x,[
       'id','title','meetingType','date','collectedAt','messageCount','sourceHash','sourceVersion'
@@ -174,6 +189,9 @@ function safePayload(route:keyof typeof ROUTES,raw:unknown):Record<string,unknow
     ])
     if(obj(raw.review))shaped.review=pick(raw.review,['status','eventCount','events'])
   }
+  if(route==='workspace-job-status'&&raw.status==='current'){
+    shaped.progress=pick(raw.progress as Record<string,unknown>,['changedMeetingRevisions','externalFetches','retryCount'])
+  }
   return shaped
 }
 
@@ -210,7 +228,7 @@ export async function handleMarketIntelligenceRequest(
   try{
     // Only this service binding is used. Never forward browser JWT/cookies,
     // browser headers, client IDs, arbitrary paths or writer/admin credentials.
-    const workspace=route==='cases'||route==='case'||route==='case-events'
+    const workspace=route==='cases'||route==='case'||route==='case-events'||route==='workspace-job-status'
     const response=await env.CHUCK_DATA_ENGINE.fetch(new Request(
       'https://chuck-data-engine.internal/v1/lynx/bremer/'+ROUTES[route].upstream,{
        method:'POST',headers:{'content-type':'application/json',
