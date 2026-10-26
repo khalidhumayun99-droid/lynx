@@ -127,6 +127,7 @@ export function DomainEngineLivePage() {
   const [uploadingSeamless, setUploadingSeamless] = useState(false)
   const [domainMappingUpload, setDomainMappingUpload] = useState<DomainMappingUpload | null>(null)
   const [uploadingDomainMapping, setUploadingDomainMapping] = useState(false)
+  const [domainMappingError, setDomainMappingError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [pending, startTransition] = useTransition()
 
@@ -325,6 +326,7 @@ export function DomainEngineLivePage() {
     setError(null)
     setNotice(null)
     setUploadingDomainMapping(true)
+    setDomainMappingError(null)
 
     try {
       const data = await file.arrayBuffer()
@@ -344,12 +346,11 @@ export function DomainEngineLivePage() {
           ' unique domain(s). Extra domains are allowed and will simply be ignored when they are not used by selected Domain Engine contacts.',
       )
     } catch (uploadError) {
-      setDomainMappingUpload(null)
-      setError(
-        uploadError instanceof Error
-          ? uploadError.message
-          : 'Unable to read the domain mapping file.',
-      )
+      const message = uploadError instanceof Error
+        ? uploadError.message
+        : 'Unable to read the domain mapping file.'
+      setDomainMappingError(message)
+      setError(message)
     } finally {
       setUploadingDomainMapping(false)
     }
