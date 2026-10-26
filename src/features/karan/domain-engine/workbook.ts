@@ -39,7 +39,7 @@ export const EMAIL_DATA_HEADERS = [
   'Product',
 ] as const
 
-export const DOMAIN_MAPPING_HEADERS = ['DOMAIN', 'INDUSTRY', 'PRODUCT'] as const
+export const DOMAIN_MAPPING_HEADERS = ['DOMAIN', 'INDUSTRY', 'PRODUCT', 'CAMPAIGN'] as const
 
 export const DEFAULT_FORMAT_SOURCE_FIELDS = [
   'date',
@@ -80,6 +80,7 @@ export type SeamlessWorkbookSummary = {
 export type DomainMappingValue = {
   industry: CellValue
   product: CellValue
+  campaign: CellValue
 }
 
 export type DomainMapping = Map<string, DomainMappingValue>
@@ -314,7 +315,7 @@ function mappingRowsFromFile(data: ArrayBuffer, fileName: string): WorksheetRows
 
   // AI-generated workbooks sometimes contain a cover sheet or explanatory
   // title rows. Find the actual mapping table without relaxing its fixed
-  // DOMAIN | INDUSTRY | PRODUCT schema.
+  // DOMAIN | INDUSTRY | PRODUCT | CAMPAIGN schema.
   for (const sheetName of workbook.SheetNames) {
     const rows = readRows(workbook.Sheets[sheetName])
     const headerIndex = rows.findIndex((row) =>
@@ -326,7 +327,7 @@ function mappingRowsFromFile(data: ArrayBuffer, fileName: string): WorksheetRows
   }
 
   throw new Error(
-    'No DOMAIN | INDUSTRY | PRODUCT header row found. The mapping must have these three columns in order, in a worksheet or CSV. Title rows and cover sheets are allowed.',
+    'No DOMAIN | INDUSTRY | PRODUCT | CAMPAIGN header row found. The mapping must have these four columns in order, in a worksheet or CSV. Title rows and cover sheets are allowed.',
   )
 }
 
@@ -367,7 +368,7 @@ export function parseDomainMappingFile(
   for (let column = DOMAIN_MAPPING_HEADERS.length; column < header.length; column += 1) {
     const hasData = rows.some((row) => !isBlank(row[column]))
     if (hasData) {
-      throw new Error('Domain mapping must contain only DOMAIN, INDUSTRY, and PRODUCT columns.')
+      throw new Error('Domain mapping must contain only DOMAIN, INDUSTRY, PRODUCT, and CAMPAIGN columns.')
     }
   }
 
@@ -385,6 +386,7 @@ export function parseDomainMappingFile(
     const nextValue: DomainMappingValue = {
       industry: row[1] ?? EMPTY,
       product: row[2] ?? EMPTY,
+      campaign: row[3] ?? EMPTY,
     }
 
     const existing = mapping.get(domain)
@@ -392,9 +394,10 @@ export function parseDomainMappingFile(
       const sameIndustry = comparableValue(existing.industry) === comparableValue(nextValue.industry)
       const sameProduct = comparableValue(existing.product) === comparableValue(nextValue.product)
 
-      if (!sameIndustry || !sameProduct) {
+      const sameCampaign = comparableValue(existing.campaign) === comparableValue(nextValue.campaign)
+      if (!sameIndustry || !sameProduct || !sameCampaign) {
         throw new Error(
-          'Domain mapping contains conflicting INDUSTRY/PRODUCT values for "' + domain + '".',
+          'Domain mapping contains conflicting INDUSTRY/PRODUCT/CAMPAIGN values for "' + domain + '".',
         )
       }
     } else {
@@ -434,9 +437,10 @@ function enrichmentForRow(
 
   return {
     domain,
+    ...defaults,
     industry: mapped?.industry ?? EMPTY,
     product: mapped?.product ?? EMPTY,
-    ...defaults,
+    campaign: mapped?.campaign ?? EMPTY,
   }
 }
 
