@@ -108,7 +108,6 @@ export type DefaultWorkbookResult = {
 const EMPTY = ''
 
 const OPERATIONAL_DEFAULT_COLUMNS = [
-  { header: 'Campaign', key: 'campaign' },
   { header: 'Week Number', key: 'weekNumber' },
   { header: 'Month', key: 'month' },
   { header: 'Year', key: 'year' },
@@ -248,7 +247,7 @@ function consistentNonBlankValue(
 }
 
 function readOperationalDefaults(callRows: WorksheetRows): OperationalDefaults {
-  const defaults = {} as OperationalDefaults
+  const defaults = { campaign: EMPTY } as OperationalDefaults
 
   for (const item of OPERATIONAL_DEFAULT_COLUMNS) {
     defaults[item.key] = consistentNonBlankValue(callRows, item.header)
