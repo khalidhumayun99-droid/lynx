@@ -341,3 +341,21 @@ test('Default export has exactly the canonical CALL_DATA and EMAIL_DATA sheets e
   assert.equal(callRows[0].length, 24)
   assert.equal(emailRows[0].length, 8)
 })
+
+test('AI domain mapping accepts an introductory sheet and title rows before the fixed table', () => {
+  const book = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Generated mapping — review before use']]), 'Instructions')
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+    ['AI mapping results'],
+    [],
+    ['DOMAIN', 'INDUSTRY', 'PRODUCT'],
+    ['eaton.com', 'Electrical Equipment', 'Power Management'],
+  ]), 'Mappings')
+  const bytes = XLSX.write(book, { type: 'array', bookType: 'xlsx' })
+  const result = parseDomainMappingFile(bytes, 'mapping.xlsx')
+  assert.equal(result.uniqueDomains, 1)
+  assert.deepEqual(result.mapping.get('eaton.com'), {
+    industry: 'Electrical Equipment',
+    product: 'Power Management',
+  })
+})
