@@ -24,6 +24,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Enforce MI-07 source integration boundary
+        if: github.event_name == 'pull_request' && github.head_ref == 'codex/mi-07-shared-evidence-20261023'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git diff --name-only -z "$BASE_SHA" HEAD | node scripts/check-mi07-scope.mjs --stdin-null
+
       - name: Enforce MI-06 source-only integration boundary
         if: github.event_name == 'pull_request' && github.head_ref == 'codex/mi-06-complete-20261023'
         shell: bash
@@ -36,7 +45,7 @@ jobs:
       - name: Keep PR changes inside owned feature and validation only
         # Other PRs retain strict feature scope. This exact integration branch has
         # a separate cross-feature allowlist and regression workflow.
-        if: github.event_name == 'pull_request' && github.head_ref != 'karan/lynx-unified-sdr-market-integration-20261015' && github.head_ref != 'codex/mi-06-complete-20261023'
+        if: github.event_name == 'pull_request' && github.head_ref != 'karan/lynx-unified-sdr-market-integration-20261015' && github.head_ref != 'codex/mi-06-complete-20261023' && github.head_ref != 'codex/mi-07-shared-evidence-20261023'
         shell: bash
         run: |
           set -euo pipefail
@@ -110,6 +119,7 @@ jobs:
           node src/features/karan/market-analytics/tests/mi05-browser-smoke.mjs
           node src/features/karan/market-analytics/tests/mi06-browser-smoke.mjs
           node src/features/karan/market-analytics/tests/mi06-browser-races.mjs
+          node src/features/karan/market-analytics/tests/mi07-external-browser-smoke.mjs
 
       - name: Preserve fictional browser screenshots for owner review
         if: always()

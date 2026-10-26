@@ -4,8 +4,10 @@ import { handlePublicCqiRequest } from './integrations/cqi/public-read.ts'
 import { handleMarketIntelligenceRequest } from './integrations/market-intelligence/private-gateway.ts'
 import {handleWorkspaceWrite} from './integrations/market-intelligence/workspace-write.ts'
 import type { MarketIntelligenceEnv } from './integrations/market-intelligence/authorization.ts'
+import {handleSharedIntelligence} from './integrations/market-intelligence/shared-gateway.ts'
+import type {SharedEnv} from './integrations/market-intelligence/shared-authorization.ts'
 
-interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv {
+interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv {
   ASSETS: Fetcher
   DOMAIN_ENGINE: Fetcher
   CQI_DIAGNOSTICS_TOKEN?: string
@@ -28,6 +30,8 @@ export default {
     if (DOMAIN_ENGINE_ROUTES.has(pathname)) {
       return env.DOMAIN_ENGINE.fetch(request)
     }
+
+    if(pathname.startsWith('/api/mi-shared/'))return handleSharedIntelligence(request,env)
 
     // MI-03: exact private Bremer read API. JWT, actor and client scope verified
     // inside the server gateway; never forward arbitrary API paths or writes.

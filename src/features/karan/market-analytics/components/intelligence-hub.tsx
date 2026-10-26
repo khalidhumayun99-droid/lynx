@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
 import { MarketAnalyticsWorkspace } from '../workspace'
+import {ExternalSharedLibrary} from './external-shared-library'
+import {invalidateSharedPrivate} from '../lib/external-private-api'
 import { getIntelligenceView, INTELLIGENCE_VIEWS } from '../lib/intelligence-navigation'
 import {
   EvidenceReviewPanel, ExternalIntelligenceIntroduction, IntelligenceImplicationsPanel,
@@ -18,6 +20,7 @@ export function IntelligenceHub(){
  const view=getIntelligenceView(pathname)??'overview'
  const [externalOpened,setExternalOpened]=useState(()=>view==='external')
  useEffect(()=>{if(view==='external')setExternalOpened(true)},[view])
+ useEffect(()=>{if(view!=='external')invalidateSharedPrivate()},[view])
 
  return <div className="lynx-mi-route min-h-dvh">
   <PageHeader section="Intelligence" title="Market Intelligence">
@@ -55,9 +58,10 @@ export function IntelligenceHub(){
      {view==='overview'&&<IntelligenceOverview/>}
      {view==='internal'&&<InternalIntelligencePanel/>}
      {view==='implications'&&<IntelligenceImplicationsPanel/>}
-     {view==='evidence'&&<EvidenceReviewPanel/>}
+     {view==='evidence'&&<div className="space-y-4"><EvidenceReviewPanel/><ExternalSharedLibrary/></div>}
      {externalOpened&&<section hidden={view!=='external'} aria-label="External research workspace" className="space-y-4">
       <ExternalIntelligenceIntroduction/>
+      {view==='external'&&<ExternalSharedLibrary/>}
       <MarketAnalyticsWorkspace/>
      </section>}
     </div>

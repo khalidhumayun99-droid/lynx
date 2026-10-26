@@ -21,7 +21,7 @@ export function validWorkspaceReadInput(route:WorkspaceReadRoute,body:Record<str
  if(typeof body.caseId!=='string'||!CASE.test(body.caseId))return false
  return route==='case'||body.offset===undefined||(Number.isSafeInteger(body.offset)&&Number(body.offset)>=0&&Number(body.offset)<=50&&Number(body.offset)%10===0)
 }
-export function projectWorkspaceRead(route:WorkspaceReadRoute,raw:unknown):Record<string,unknown>|null{
+export function projectWorkspaceRead(route:WorkspaceReadRoute,raw:unknown,scope:{visibility:string;clientId?:string}={visibility:'client_private',clientId:'bremer'}):Record<string,unknown>|null{
  if(!obj(raw)||raw.ok!==true)return null
  if(['stale','not_found'].includes(String(raw.status)))return {ok:true,status:raw.status}
  if(raw.status!=='current')return null
@@ -41,12 +41,12 @@ export function projectWorkspaceRead(route:WorkspaceReadRoute,raw:unknown):Recor
  if(route==='case'){
   const c=raw.case
   if(!obj(c)||c.schema!=='CHUCK_INTELLIGENCE_CASE/v1'||c.caseId!==raw.caseId||c.revision!==raw.revision||
-   !obj(c.scope)||c.scope.visibility!=='client_private'||c.scope.clientId!=='bremer'||!SUBJECT.test(String(c.ownerId))||
+   !obj(c.scope)||c.scope.visibility!==scope.visibility||c.scope.clientId!==scope.clientId||!SUBJECT.test(String(c.ownerId))||
    !HASH.test(String(raw.revisionHash))||!array(c.history,51)||!array(c.eventRefs,50)||
    !array(c.companyRoles,100)||!array(c.evidenceRefs,300)||!array(c.observationRefs,300)||!array(c.blockers,80)||!array(c.nextQuestions,80)||
    !Number.isSafeInteger(raw.eventsCount)||raw.eventsCount!==c.eventRefs.length)return null
   const projected={...pick(c,['schema','caseId','revision','domain','ownerId','question','hypothesis','market','application','lifecycle','verificationStatus','processingStatus','reviewStatus','updatedAt']),
-   scope:{visibility:'client_private',clientId:'bremer'},companyRoles:c.companyRoles.map(x=>pick(x,['entityId','role'])),
+   scope:{...scope},companyRoles:c.companyRoles.map(x=>pick(x,['entityId','role'])),
    evidenceRefs:c.evidenceRefs.map(x=>({...pick(x,['stance']),evidence:obj(x)?evidence([x.evidence])[0]:{}})),
    observationRefs:c.observationRefs.map(x=>({...pick(x,['stance']),recordRef:obj(x)?ref(x.recordRef):{}})),
    demand:dimension(c.demand),fit:dimension(c.fit),accessibility:dimension(c.accessibility),
