@@ -143,8 +143,8 @@ const defaults = {
 }
 
 const mapping = new Map([
-  ['domain.example', { industry: 'Precision Manufacturing', product: 'Components' }],
-  ['extra.example', { industry: 'Unused Industry', product: 'Unused Product' }],
+  ['domain.example', { industry: 'Precision Manufacturing', product: 'Components', campaign: 'Campaign X' }],
+  ['extra.example', { industry: 'Unused Industry', product: 'Unused Product', campaign: 'Campaign Unused' }],
 ])
 
 test('Seamless inspection extracts only consistent campaign-level defaults', () => {
