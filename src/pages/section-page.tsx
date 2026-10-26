@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { PageHeader } from '@/components/page-header'
 import type { Section } from '@/lib/sections'
+import { CoeOpsTestPage } from '@/features/karan/coe-ops/page'
 
 export function SectionPage({ section }: { section: Section }) {
   useEffect(() => {
@@ -11,6 +12,8 @@ export function SectionPage({ section }: { section: Section }) {
       document.title = 'Domain Engine — Prospecting Intelligence'
     }
   }, [section.title])
+
+  if (section.path === 'COEOps') return <CoeOpsTestPage />
 
   return (
     <>

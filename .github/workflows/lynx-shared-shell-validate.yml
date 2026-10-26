@@ -4,8 +4,10 @@ on:
   pull_request:
     paths:
       - "src/App.tsx"
+      - "src/pages/section-page.tsx"
       - "src/components/app-layout.tsx"
       - "src/features/karan/domain-engine/**"
+      - "src/features/karan/coe-ops/**"
       - "src/lib/api.ts"
       - "src/worker.ts"
       - "src/integrations/market-intelligence/**"
@@ -38,7 +40,7 @@ jobs:
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
             case "$file" in
-              src/features/karan/market-analytics/*|src/features/karan/domain-engine/*|src/integrations/cqi/*|src/integrations/market-intelligence/*|src/lib/api.ts|src/App.tsx|src/components/app-layout.tsx|src/components/sdr-chat.tsx|src/worker.ts|wrangler.jsonc|package.json|package-lock.json|docs/MI_03_SECURE_GATEWAY.md|docs/DOMAIN_ENGINE_LIVE_HANDOFF.md|docs/SDR_CHAT_HANDOFF.md|docs/MI_04_LAYOUT.md|docs/MI_05_SOURCE_VIEW.md|.github/workflows/market-analytics-validate.yml|.github/workflows/sdr-chat-validate.yml|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/lynx-production-source-audit.yml)
+              src/features/karan/market-analytics/*|src/features/karan/domain-engine/*|src/features/karan/coe-ops/*|src/integrations/cqi/*|src/integrations/market-intelligence/*|src/lib/api.ts|src/App.tsx|src/pages/section-page.tsx|src/components/app-layout.tsx|src/components/sdr-chat.tsx|src/worker.ts|wrangler.jsonc|package.json|package-lock.json|docs/MI_03_SECURE_GATEWAY.md|docs/DOMAIN_ENGINE_LIVE_HANDOFF.md|docs/SDR_CHAT_HANDOFF.md|docs/MI_04_LAYOUT.md|docs/MI_05_SOURCE_VIEW.md|docs/COE_OPS_TEST.md|.github/workflows/market-analytics-validate.yml|.github/workflows/sdr-chat-validate.yml|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/lynx-production-source-audit.yml)
                 ;;
               *)
                 echo "::error file=$file::Not part of the approved SDR/Market Intelligence integration boundary"
@@ -73,5 +75,7 @@ jobs:
         run: node --experimental-strip-types --test src/features/karan/market-analytics/lib/*.test.mjs
       - name: Run Domain Engine workbook validation
         run: node --experimental-strip-types --test src/features/karan/domain-engine/*.test.mjs
+      - name: Run COE OPS pilot workflow tests
+        run: node --experimental-strip-types --test src/features/karan/coe-ops/*.test.mjs
       - name: Dry-run Worker compilation without deploy
         run: npx --yes wrangler@latest deploy --dry-run
