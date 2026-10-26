@@ -88,3 +88,27 @@ can replace this manual export once schema and access are verified.
 - Which campaign/lead/industry metadata exists, and where?
 - What fields do SIR managers still need to type manually?
 - What are the minimum daily report totals and filters managers need?
+
+
+## Accepted direction: weekly manager review + ONE new table in existing coecleanerdb
+SIR records actions every day. Managers may review the prior 7 days (or a custom period) later.
+Browser localStorage is a temporary prototype technique and MUST NOT be the source of truth.
+
+- Keep existing cleaner identity/metadata in \`coecleanerdb.coe_workbooks\`.
+- Add exactly one table \`coecleanerdb.coe_ops_events\` for SDR shares, client verification sends, client replies, and focus/priority notes.
+- The additive, unexecuted table schema is in \`src/features/karan/coe-ops/001_coe_ops_schema.sql\`.
+- Never modify or delete existing cleaner tables, and do not run schema SQL against live D1 without a backup, review, and local migration test.
+- On each saved action, a protected server API inserts an event row with workbook ID, activity date, trusted actor identity and server timestamp. Never overwrite older days.
+- To display the page, the API reads \`coe_workbooks\` and summarizes linked \`coe_ops_events\` rows by workbook ID.
+- Managers choose Today, Yesterday, Last 7 Days, or Custom Range; the Excel summary and movement history come from D1, not the browser.
+- Check whether \`workbook_id\` is unique and stable and verify cleaner ownership/retention before adding referential constraints. The proposed table intentionally has no FK to existing tables pending that check.
+- Verify LYNX Worker and the cleaner database belong to the same Cloudflare account for a direct D1 binding; otherwise, route through a controlled cleaner Worker service binding. Do not expose the D1 credentials or general SQL to the browser.
+- No cloud writes are enabled by this commit. V1 write endpoints must be fail-closed until Cloudflare Access JWT verification, role authorization, origin/CSRF protections and payload validation are ready.
+- Test with a local database copy and two separate authenticated browsers. Confirm records survive 7+ days and the manager's weekly totals reconcile with saved action rows.
+
+### Proposed safe implementation sequence
+1. Read-only schema inspection: \`PRAGMA table_info(coe_workbooks);\` and \`SELECT COUNT(*) FROM coe_workbooks;\`.
+2. Review database backup and the one-table migration, test locally, then schedule additive application in the existing \`coecleanerdb\` (not done yet).
+3. Configure a restricted server-side D1 binding and exact operations endpoints; verify authentication before writes.
+4. Replace browser-only action storage with D1 APIs and add simple manager date-range controls.
+5. Confirm real cross-device persistence and reporting before production rollout.
