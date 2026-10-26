@@ -205,7 +205,7 @@ test('domain mapping accepts CSV and rejects conflicting duplicate domains', () 
         ]),
         'mapping.csv',
       ),
-    /conflicting INDUSTRY\/PRODUCT values/,
+    /conflicting.*CAMPAIGN values/,
   )
 })
 
