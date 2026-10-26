@@ -122,6 +122,7 @@ function value(row: CoeMasterExportRow, key: string): CellValue {
 
 function normalizedHeader(input: CellValue): string {
   return String(input ?? '')
+    .replace(/[\uFEFF\u200B-\u200D]/g, '')
     .replace(/\u00a0/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -296,27 +297,37 @@ function readAndValidateSeamlessWorkbook(data: ArrayBuffer): {
 
 function mappingRowsFromFile(data: ArrayBuffer, fileName: string): WorksheetRows {
   const lowerName = fileName.trim().toLowerCase()
+  let workbook: XLSX.WorkBook
 
   if (lowerName.endsWith('.csv')) {
-    const text = new TextDecoder().decode(new Uint8Array(data))
-    const workbook = XLSX.read(text, { type: 'string', raw: true })
-    const firstSheetName = workbook.SheetNames[0]
-
-    if (!firstSheetName) {
-      throw new Error('The domain mapping CSV is empty.')
-    }
-
-    return readRows(workbook.Sheets[firstSheetName])
+    const csv = new TextDecoder().decode(new Uint8Array(data))
+    workbook = XLSX.read(csv, { type: 'string', raw: true })
+  } else if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
+    workbook = XLSX.read(data, { type: 'array', cellDates: true })
+  } else {
+    throw new Error('Domain mapping must be a CSV, XLSX, or XLS file.')
   }
 
-  const workbook = XLSX.read(data, { type: 'array', cellDates: true })
-  const firstSheetName = workbook.SheetNames[0]
-
-  if (!firstSheetName) {
-    throw new Error('The domain mapping workbook is empty.')
+  if (workbook.SheetNames.length === 0) {
+    throw new Error('The domain mapping file is empty.')
   }
 
-  return readRows(workbook.Sheets[firstSheetName])
+  // AI-generated workbooks sometimes contain a cover sheet or explanatory
+  // title rows. Find the actual mapping table without relaxing its fixed
+  // DOMAIN | INDUSTRY | PRODUCT schema.
+  for (const sheetName of workbook.SheetNames) {
+    const rows = readRows(workbook.Sheets[sheetName])
+    const headerIndex = rows.findIndex((row) =>
+      DOMAIN_MAPPING_HEADERS.every(
+        (header, index) => normalizedHeader(row[index]) === normalizedHeader(header),
+      ),
+    )
+    if (headerIndex >= 0) return rows.slice(headerIndex)
+  }
+
+  throw new Error(
+    'No DOMAIN | INDUSTRY | PRODUCT header row found. The mapping must have these three columns in order, in a worksheet or CSV. Title rows and cover sheets are allowed.',
+  )
 }
 
 export function inspectSeamlessWorkbook(data: ArrayBuffer): SeamlessWorkbookSummary {
