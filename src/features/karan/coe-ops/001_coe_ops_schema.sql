@@ -1,46 +1,55 @@
--- COE OPS dedicated Cloudflare D1 database, never apply to coecleanerdb.
--- Separate workbook identity from immutable daily operational events.
--- Apply ONLY to an approved, newly created coe-ops database.
-PRAGMA foreign_keys = ON;
+-- COE OPS V1: one NEW table in EXISTING Cloudflare D1 database "coecleanerdb".
+-- Proposed additive migration ONLY. Never apply before reviewing the real DB
+-- schema, confirming a backup and testing against a separate local D1 copy.
+-- This SQL does not ALTER or DROP any existing Cleaner tables.
+--
+-- Keep source metadata in coe_workbooks (already exists).
+-- Use coe_ops_events for all daily SIR actions and manager reporting.
+-- Deliberately no foreign key to coe_workbooks until workbook_id uniqueness,
+-- types, cleaner versioning and cleanup behavior are verified.
 
-CREATE TABLE IF NOT EXISTS ops_workbooks (
-  workbook_id TEXT PRIMARY KEY NOT NULL,
-  workbook_name TEXT NOT NULL,
-  workbook_owner TEXT NOT NULL DEFAULT '',
-  client TEXT,
-  campaign TEXT,
-  focus TEXT,
-  contacts INTEGER CHECK (contacts IS NULL OR contacts >= 0),
-  file_url TEXT,
-  cleaner_timestamp TEXT,
-  first_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  last_synced_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-);
+CREATE TABLE IF NOT EXISTS coe_ops_events (
+  event_id TEXT PRIMARY KEY NOT NULL,
+  workbook_id TEXT NOT NULL,
+  action_type TEXT NOT NULL CHECK (
+    action_type IN ('sdr_share','client_sent','client_reply','focus_change')
+  ),
+  activity_date TEXT NOT NULL CHECK (length(activity_date) = 10),
+  logged_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  logged_by TEXT NOT NULL CHECK (length(trim(logged_by)) > 0),
 
-CREATE TABLE IF NOT EXISTS ops_events (
-  id TEXT PRIMARY KEY NOT NULL,
-  workbook_id TEXT NOT NULL REFERENCES ops_workbooks(workbook_id),
-  kind TEXT NOT NULL CHECK (kind IN ('sdr_share','client_sent','client_reply','focus_change')),
-  occurred_on TEXT NOT NULL CHECK (length(occurred_on) = 10),
-  recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  actor_id TEXT NOT NULL,
+  -- Present only on actions that need them.
   recipient TEXT,
   channel TEXT,
   contacts INTEGER CHECK (contacts IS NULL OR contacts >= 0),
-  due_on TEXT,
-  request_id TEXT REFERENCES ops_events(id),
-  outcome TEXT CHECK (outcome IS NULL OR outcome IN ('received','approved','changes_requested','clarification','rejected')),
-  focus TEXT,
-  priority TEXT CHECK (priority IS NULL OR priority IN ('normal','high')),
+  follow_up_on TEXT,
+  verification_id TEXT,
+  reply_outcome TEXT CHECK (
+    reply_outcome IS NULL OR reply_outcome IN
+    ('received','approved','changes_requested','clarification','rejected')
+  ),
+  sheet_focus TEXT,
+  importance TEXT CHECK (importance IS NULL OR importance IN ('normal','high')),
   note TEXT,
-  CHECK (kind != 'client_reply' OR request_id IS NOT NULL),
-  CHECK (kind != 'sdr_share' OR recipient IS NOT NULL),
-  CHECK (kind != 'client_sent' OR recipient IS NOT NULL),
-  CHECK (kind != 'focus_change' OR focus IS NOT NULL)
+
+  CHECK (action_type NOT IN ('sdr_share','client_sent') OR
+    (recipient IS NOT NULL AND length(trim(recipient)) > 0)),
+  CHECK (action_type != 'client_reply' OR
+    (verification_id IS NOT NULL AND reply_outcome IS NOT NULL)),
+  CHECK (action_type != 'focus_change' OR
+    (sheet_focus IS NOT NULL AND length(trim(sheet_focus)) > 0))
 );
 
-CREATE INDEX IF NOT EXISTS idx_ops_events_day ON ops_events(occurred_on DESC, id);
-CREATE INDEX IF NOT EXISTS idx_ops_events_workbook ON ops_events(workbook_id, recorded_at DESC);
-CREATE INDEX IF NOT EXISTS idx_ops_events_kind ON ops_events(kind, occurred_on DESC);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_ops_client_reply_once ON ops_events(request_id) WHERE kind = 'client_reply';
-CREATE INDEX IF NOT EXISTS idx_ops_workbooks_owner ON ops_workbooks(workbook_owner);
+CREATE INDEX IF NOT EXISTS idx_coe_ops_events_day
+  ON coe_ops_events(activity_date DESC, logged_at DESC);
+CREATE INDEX IF NOT EXISTS idx_coe_ops_events_workbook
+  ON coe_ops_events(workbook_id, logged_at DESC);
+CREATE INDEX IF NOT EXISTS idx_coe_ops_events_request
+  ON coe_ops_events(verification_id, logged_at DESC);
+CREATE INDEX IF NOT EXISTS idx_coe_ops_events_actor
+  ON coe_ops_events(logged_by, activity_date DESC);
+
+-- The server must validate workbook_id exists in coe_workbooks before INSERT,
+-- validate linked client_sent verification_id belongs to the same workbook,
+-- authorize the actor, validate ISO dates and prevent duplicate retries.
+-- Client-side "SIR" selection is not authentication.
