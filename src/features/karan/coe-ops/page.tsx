@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { AlertTriangle, Check, Download, FileSpreadsheet, Mail, MessageCircle, RotateCcw, Search, Send, Upload, X } from 'lucide-react'
+import { AlertTriangle, Check, Download, Mail, MessageCircle, RotateCcw, Search, Send, Upload, X } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import { PageHeader } from '@/components/page-header'
 import {
-  ACTIVITY_LABELS, OPS_PREVIEW_STORAGE_KEY, OUTCOME_LABELS, buildDailyReportWorkbook,
+  OPS_PREVIEW_STORAGE_KEY, OUTCOME_LABELS, buildDailyReportWorkbook,
   currentFocus, dailyStats, dispatchesFor, parseCleanerExport, pendingVerifications,
   samplePreview, verificationLabel,
-  type ActivityKind, type CleanerWorkbook, type OpsActivity, type PreviewState, type ReplyOutcome,
+  type ActivityKind, type OpsActivity, type PreviewState, type ReplyOutcome,
 } from './model'
 
 const field = 'w-full rounded-lg border bg-background px-3 py-2 text-[12px] outline-none focus:ring-2 focus:ring-ring/20'
