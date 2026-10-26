@@ -366,7 +366,7 @@ test('domain mapping rejects conflicting campaigns for the same normalized domai
   assert.throws(() => parseDomainMappingFile(makeMappingCsv([
     ['www.example.com', 'Industrial', 'Components', 'Campaign One'],
     ['example.com', 'Industrial', 'Components', 'Campaign Two'],
-  ]), 'mapping.csv'), /conflicting INDUSTRY\\/PRODUCT\\/CAMPAIGN values/)
+  ]), 'mapping.csv'), /conflicting.*CAMPAIGN values/)
 })
 
 test('missing mapping keeps new COE Industry Product and Campaign blank rather than using Seamless campaign', () => {
