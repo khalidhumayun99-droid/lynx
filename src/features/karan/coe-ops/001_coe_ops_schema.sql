@@ -11,6 +11,11 @@
 CREATE TABLE IF NOT EXISTS coe_ops_events (
   event_id TEXT PRIMARY KEY NOT NULL,
   workbook_id TEXT NOT NULL,
+  -- Auto-captured from coe_workbooks at save time so weekly reports still
+  -- identify the sheet if the cleaner later renames or removes its source row.
+  workbook_name_snapshot TEXT NOT NULL,
+  workbook_owner_snapshot TEXT,
+  campaign_snapshot TEXT,
   action_type TEXT NOT NULL CHECK (
     action_type IN ('sdr_share','client_sent','client_reply','focus_change')
   ),
@@ -50,6 +55,7 @@ CREATE INDEX IF NOT EXISTS idx_coe_ops_events_actor
   ON coe_ops_events(logged_by, activity_date DESC);
 
 -- The server must validate workbook_id exists in coe_workbooks before INSERT,
+-- and fill snapshot fields from the trusted DB, never from browser-provided values,
 -- validate linked client_sent verification_id belongs to the same workbook,
 -- authorize the actor, validate ISO dates and prevent duplicate retries.
 -- Client-side "SIR" selection is not authentication.
