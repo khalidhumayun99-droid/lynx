@@ -379,7 +379,7 @@ export function DomainEngineLivePage() {
     }
 
     if (exportMode === 'default' && !domainMappingForExport) {
-      setError('Upload the DOMAIN | INDUSTRY | PRODUCT mapping file before exporting the Default Format.')
+      setError('Upload the DOMAIN | INDUSTRY | PRODUCT | CAMPAIGN mapping file before exporting the Default Format.')
       return
     }
 
@@ -421,13 +421,13 @@ export function DomainEngineLivePage() {
           result.summary.seamlessEmailRows.toLocaleString() +
             ' Seamless EMAIL_DATA row(s) preserved',
           result.summary.mappedDomainEngineRows.toLocaleString() +
-            ' Domain Engine row(s) received Industry/Product from the domain mapping',
+            ' Domain Engine row(s) received Industry/Product/Campaign from the domain mapping',
         )
 
         if (result.summary.missingMappingDomains.length > 0) {
           parts.push(
             result.summary.missingMappingDomains.length.toLocaleString() +
-              ' selected domain(s) were missing from the mapping, so Industry/Product stayed blank for those Domain Engine rows',
+              ' selected domain(s) were missing from the mapping, so Industry/Product/Campaign stayed blank for those Domain Engine rows',
           )
         }
 
@@ -845,7 +845,7 @@ export function DomainEngineLivePage() {
               <div>
                 <div className="text-[11px] font-semibold">2. Domain mapping</div>
                 <div className="mt-0.5 max-w-md text-[10px] text-muted-foreground">
-                  Required for Default Format. Upload CSV/XLSX with DOMAIN | INDUSTRY | PRODUCT. Extra domains are ignored.
+                  Required for Default Format. Upload CSV/XLSX with DOMAIN | INDUSTRY | PRODUCT | CAMPAIGN. Extra domains are ignored.
                 </div>
               </div>
 
