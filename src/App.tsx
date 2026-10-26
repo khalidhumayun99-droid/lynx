@@ -9,6 +9,7 @@ import { SectionPage } from '@/pages/section-page'
 import { SECTIONS } from '@/lib/sections'
 import { MarketAnalyticsPage, MarketIntelligencePage } from '@/features/karan/market-analytics/page'
 import { DomainEngineLivePage } from '@/features/karan/domain-engine/page'
+import { CoeOpsTestPage } from '@/features/karan/coe-ops/page'
 import { WorkspaceSwitchProvider } from '@/lib/workspace-switch'
 
 export function App() {
@@ -91,19 +92,7 @@ export function App() {
             <Route path="implications" element={null} />
             <Route path="evidence" element={null} />
           </Route>
-          <Route
-            path="COEOps"
-            element={
-              <SectionPage
-                section={{
-                  path: 'COEOps',
-                  group: 'SIR',
-                  title: 'COE OPS',
-                  body: 'COE operations workspace shell. Feature modules can be connected here without changing Domain Engine or Market Intelligence.',
-                }}
-              />
-            }
-          />
+          <Route path="COEOps" element={<CoeOpsTestPage />} />
           {SECTIONS.map((section) => (
             <Route key={section.path} path={section.path} element={<SectionPage section={section} />} />
           ))}
