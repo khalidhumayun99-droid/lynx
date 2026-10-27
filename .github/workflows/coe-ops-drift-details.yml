@@ -1,0 +1,109 @@
+name: Inspect live LYNX frontend drift (READ ONLY)
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/coe-ops-drift-details.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    name: Identify source differences before COE OPS production release
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Build GitHub baseline before COE OPS (no Cloudflare writes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach /tmp/lynx-baseline bc342e528de5d6a48cdb6c35755a50524f2840b4
+          cd /tmp/lynx-baseline
+          npm ci
+          npm run build
+      - name: Fetch only publicly served LYNX frontend assets (GET)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises'
+          import crypto from 'node:crypto'
+          const origin = 'https://lynx.injindiaops.workers.dev'
+          const html = await fs.readFile('/tmp/lynx-baseline/dist/index.html','utf8')
+          const script = html.match(/<script[^>]*src="([^"]+\.js)"/)?.[1]
+          if(!script) throw Error('Cannot find baseline JS asset')
+          const baselineJs = await fs.readFile('/tmp/lynx-baseline/dist' + script)
+          const liveRes = await fetch(origin + '/', {signal:AbortSignal.timeout(15000)})
+          if(!liveRes.ok) throw Error('Live HTML HTTP '+liveRes.status)
+          const liveHtml = await liveRes.text()
+          const liveScript = liveHtml.match(/<script[^>]*src="([^"]+\.js)"/)?.[1]
+          if(!liveScript) throw Error('Cannot find live JS asset')
+          const jsRes = await fetch(new URL(liveScript,origin),{signal:AbortSignal.timeout(15000)})
+          if(!jsRes.ok) throw Error('Live JS HTTP '+jsRes.status)
+          const liveJs = Buffer.from(await jsRes.arrayBuffer())
+          const liveSvgRes=await fetch(origin+'/icon.svg',{signal:AbortSignal.timeout(15000)})
+          if(!liveSvgRes.ok)throw Error('Live SVG HTTP '+liveSvgRes.status)
+          const liveSvg=await liveSvgRes.text()
+          const baselineSvg=await fs.readFile('/tmp/lynx-baseline/dist/icon.svg','utf8')
+          await Promise.all([
+            fs.writeFile('/tmp/lynx-baseline.js',baselineJs),
+            fs.writeFile('/tmp/lynx-live.js',liveJs),
+            fs.writeFile('/tmp/lynx-baseline.html',html),
+            fs.writeFile('/tmp/lynx-live.html',liveHtml),
+            fs.writeFile('/tmp/lynx-baseline-icon.svg',baselineSvg),
+            fs.writeFile('/tmp/lynx-live-icon.svg',liveSvg),
+          ])
+          console.log('Baseline JS name '+script+', bytes '+baselineJs.length)
+          console.log('Live JS name '+liveScript+', bytes '+liveJs.length)
+          console.log('Live HTML differs from baseline: '+(html!==liveHtml))
+          console.log('Live SVG differs from baseline: '+(baselineSvg!==liveSvg))
+          console.log('Baseline JS SHA '+crypto.createHash('sha256').update(baselineJs).digest('hex'))
+          console.log('Live JS SHA '+crypto.createHash('sha256').update(liveJs).digest('hex'))
+          NODE
+      - name: Format publicly served JavaScript for readable diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes prettier@3.6.2 --parser babel /tmp/lynx-baseline.js > /tmp/lynx-baseline.pretty.js
+          npx --yes prettier@3.6.2 --parser babel /tmp/lynx-live.js > /tmp/lynx-live.pretty.js
+      - name: Summarize exact differences for owner reconciliation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import difflib,os
+          from pathlib import Path
+          old=Path('/tmp/lynx-baseline.pretty.js').read_text().splitlines()
+          new=Path('/tmp/lynx-live.pretty.js').read_text().splitlines()
+          print('Formatted baseline JS lines:',len(old),'live JS lines:',len(new))
+          matcher=difflib.SequenceMatcher(None,old,new,autojunk=True)
+          changes=[x for x in matcher.get_opcodes() if x[0]!='equal']
+          print('Formatted JS changed blocks:',len(changes))
+          for n,(tag,a,b,c,d) in enumerate(changes[:24],1):
+            print(f'CHANGE {n}/{len(changes)}: {tag}; baseline lines {a+1}-{b}; live lines {c+1}-{d}')
+            for label,arr,start,end in [('BASELINE',old,a,b),('LIVE',new,c,d)]:
+              chunk='\n'.join(arr[max(0,start-1):min(len(arr),end+1)])
+              print(f'{label}:',chunk[:900].replace('\n','\\n'))
+          if len(changes)>24:print('Additional changed blocks:',len(changes)-24)
+          old_svg=Path('/tmp/lynx-baseline-icon.svg').read_text().splitlines()
+          live_svg=Path('/tmp/lynx-live-icon.svg').read_text().splitlines()
+          print('SVG DIFF (first 25 lines):')
+          print('\n'.join(list(difflib.unified_diff(old_svg,live_svg,fromfile='baseline/icon.svg',tofile='live/icon.svg'))[:25])[:3200])
+          summary=[
+            '## Live LYNX frontend drift detail (READ ONLY)',
+            f'- Formatted JavaScript changed blocks: {len(changes)}',
+            f'- Baseline JS lines: {len(old)}; live JS lines: {len(new)}',
+            '- Full change context and SVG diff shown in build logs.',
+            '- HTTP GET only; no Worker or D1 mutations.',
+            '- Drift must be reconciled before deploying LYNX to production.',
+          ]
+          with open(os.environ.get('GITHUB_STEP_SUMMARY','/dev/null'),'a') as f:f.write('\n'.join(summary)+'\n')
+          PY
