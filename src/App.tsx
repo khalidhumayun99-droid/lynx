@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
 import { IdentityGate, type SirDestination, type UserRole } from '@/components/identity-gate'
 import { SdrChat } from '@/components/sdr-chat'
@@ -55,7 +55,13 @@ export function App() {
       return
     }
 
-    navigate('/COEOps')
+    navigate('/coeops')
+  }
+
+  // Cloudflare Access protects the lowercase /coeops path. Canonicalize
+  // historical /COEOps links so login is never bypassed by case variation.
+  if (isCoeOps && pathname !== '/coeops') {
+    return <Navigate to="/coeops" replace />
   }
 
   if (!role && !isDirectSdrChat && !isMarketRoute && !isCoeOps) {
@@ -92,7 +98,7 @@ export function App() {
             <Route path="implications" element={null} />
             <Route path="evidence" element={null} />
           </Route>
-          <Route path="COEOps" element={<CoeOpsPage />} />
+          <Route path="coeops" element={<CoeOpsPage />} />
           {SECTIONS.map((section) => (
             <Route key={section.path} path={section.path} element={<SectionPage section={section} />} />
           ))}
