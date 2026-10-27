@@ -45,4 +45,3 @@ test('MI09A LYNX not-found projection cannot forward nested backend fields',asyn
  const response=await handleMarketIntelligenceRequest(request({jobId},await jwt()),e);assert.equal(response.status,200);
  assert.deepEqual(await response.json(),{ok:true,schema:'CHUCK_MI09_JOB_STATUS/v1',status:'not_found',jobId})
 }))
-
