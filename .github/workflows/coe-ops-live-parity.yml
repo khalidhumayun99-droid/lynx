@@ -1,0 +1,98 @@
+name: LYNX Pre-COE Live Asset Parity (READ ONLY)
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/coe-ops-live-parity.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare public LYNX assets to pre-COE GitHub build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout LYNX history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Prepare Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Build LYNX before COE OPS integration (no deploy)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git worktree add --detach /tmp/lynx-before-coe-ops bc342e528de5d6a48cdb6c35755a50524f2840b4
+          cd /tmp/lynx-before-coe-ops
+          npm ci
+          npm run build
+      - name: Compare each generated static asset against live Cloudflare URLs (GET only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs/promises'
+          import path from 'node:path'
+          import crypto from 'node:crypto'
+
+          const root = '/tmp/lynx-before-coe-ops/dist'
+          const origin = 'https://lynx.injindiaops.workers.dev'
+          const files = []
+          async function visit(dir) {
+            for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name)
+              if (entry.isDirectory()) await visit(full)
+              else if (entry.isFile()) files.push(full)
+            }
+          }
+          await visit(root)
+          files.sort()
+          if (!files.includes(path.join(root, 'index.html'))) throw Error('No index.html in baseline build.')
+          if (!files.some(f => f.endsWith('.js'))) throw Error('No JS assets in baseline build.')
+          const sha = b => crypto.createHash('sha256').update(b).digest('hex')
+          const problems = []
+          let verified = 0
+          let verifiedBytes = 0
+          for (const file of files) {
+            const rel = path.relative(root, file).split(path.sep).join('/')
+            const target = rel === 'index.html' ? origin + '/' : origin + '/' + rel.split('/').map(encodeURIComponent).join('/')
+            const expected = await fs.readFile(file)
+            try {
+              const response = await fetch(target, { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { 'Cache-Control': 'no-cache' } })
+              if (!response.ok) throw Error('HTTP ' + response.status)
+              const actual = Buffer.from(await response.arrayBuffer())
+              if (sha(expected) !== sha(actual)) {
+                problems.push(rel + ': live SHA-256 differs from GitHub baseline (' + sha(actual).slice(0, 12) + ' vs ' + sha(expected).slice(0, 12) + ')')
+              } else {
+                verified++
+                verifiedBytes += expected.length
+              }
+            } catch (err) {
+              problems.push(rel + ': ' + String(err))
+            }
+          }
+          console.log('Baseline GitHub SHA: bc342e528de5d6a48cdb6c35755a50524f2840b4')
+          console.log('Live Worker: ' + origin)
+          console.log('Static files generated: ' + files.length)
+          console.log('Byte-identical live assets: ' + verified)
+          console.log('Verified bytes: ' + verifiedBytes)
+          for (const issue of problems.slice(0, 60)) console.error('::error::' + issue)
+          if (problems.length > 60) console.error('::error::Additional differences: ' + (problems.length - 60))
+          const lines = [
+            '## LYNX pre-COE asset parity (GET ONLY)',
+            '- Baseline GitHub commit: bc342e528de5d6a48cdb6c35755a50524f2840b4',
+            '- Live Worker: ' + origin,
+            '- Identical files: ' + verified + ' of ' + files.length,
+            '- Mismatches/GET errors: ' + problems.length,
+            '- No Cloudflare writes, deployments, database mutations or secret handling.',
+            '- Backend Worker code equivalence is **not** proven by this frontend parity check.'
+          ]
+          await fs.appendFile(process.env.GITHUB_STEP_SUMMARY || '/dev/null', lines.join('\n') + '\n')
+          if (problems.length) process.exitCode = 1
+          NODE
