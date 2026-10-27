@@ -29,6 +29,10 @@
     {
       "binding": "CHUCK_DATA_ENGINE",
       "service": "chuck-data-engine"
+    },
+    {
+      "binding": "COE_OPS_API",
+      "service": "coe-ops-api"
     }
   ],
   "ratelimits": [

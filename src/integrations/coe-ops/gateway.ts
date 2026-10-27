@@ -9,10 +9,11 @@ export type CoeOpsEnv = {
   COE_OPS_API_KEY?: string
   COE_OPS_ACCESS_TEAM_DOMAIN?: string
   COE_OPS_ACCESS_AUD?: string
+  COE_OPS_API?: Fetcher
 }
 
 const PREFIX = '/api/coe-ops'
-const UPSTREAM = 'https://coe-ops-api.injindiaops.workers.dev'
+const UPSTREAM = 'https://coe-ops-api.internal'
 const REPLY_HEADERS = {
   'Cache-Control': 'no-store, private',
   'X-Content-Type-Options': 'nosniff',
@@ -76,7 +77,7 @@ export async function handleCoeOpsRequest(request: Request, env: CoeOpsEnv): Pro
   })
   if (!actor || !(await authorizedCompanyEmployee(request, actor.userId))) return denied()
   const secret = env.COE_OPS_API_KEY
-  if (typeof secret !== 'string' || secret.length < 32 || secret.length > 256) {
+  if (typeof secret !== 'string' || secret.length < 32 || secret.length > 256 || !env.COE_OPS_API?.fetch) {
     return error(503, 'COE OPS server connection is not configured.')
   }
   if (method !== 'GET') {
@@ -98,7 +99,7 @@ export async function handleCoeOpsRequest(request: Request, env: CoeOpsEnv): Pro
       const parsed: unknown = JSON.parse(body)
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return error(400, 'Expected a JSON object.')
     }
-    const response = await fetch(UPSTREAM + '/api' + subpath, {
+    const upstreamRequest = new Request(UPSTREAM + '/api' + subpath, {
       method,
       headers: {
         Authorization: 'Bearer ' + secret,
@@ -106,8 +107,9 @@ export async function handleCoeOpsRequest(request: Request, env: CoeOpsEnv): Pro
       },
       ...(body === undefined ? {} : { body }),
       redirect: 'error',
-      signal: AbortSignal.timeout(12000),
     })
+    // Use the private Worker-to-Worker binding, never an external workers.dev fetch.
+    const response = await env.COE_OPS_API.fetch(upstreamRequest)
     const length = Number(response.headers.get('content-length'))
     if (Number.isFinite(length) && length > 2_000_000) return error(502, 'COE OPS response exceeded limit.')
     const text = await response.text()
