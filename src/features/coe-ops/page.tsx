@@ -149,7 +149,7 @@ export function CoeOpsPage() {
     setBusy(true)
     try {
       const result = await apiRequest<{ record: Sheet }>(
-        '/api/sheets/' + encodeURIComponent(sheet.id),
+        '/sheets/' + encodeURIComponent(sheet.id),
         'PUT',
         { version: sheet.version, ...changes },
       )
@@ -162,7 +162,7 @@ export function CoeOpsPage() {
       setMessage('NOT SAVED: ' + text)
       setError(true)
       if (/someone else updated/i.test(text)) {
-        const result = await apiRequest<{ records: Sheet[] }>('//api/sheets').catch(() => null)
+        const result = await apiRequest<{ records: Sheet[] }>('/sheets').catch(() => null)
         if (result) setSheets(result.records || [])
       }
       return false
@@ -198,7 +198,7 @@ export function CoeOpsPage() {
         rows: leads,
         processed: newDate + 'T00:00:00Z',
       })
-      const response = await apiRequest<{ records: Sheet[] }>('//api/sheets')
+      const response = await apiRequest<{ records: Sheet[] }>('/sheets')
       setSheets(response.records || [])
       setAdding(false)
       setNewName('')
@@ -223,7 +223,7 @@ export function CoeOpsPage() {
       }
       if (!window.confirm('Import ' + payload.records.length + ' sheets? Existing workbook IDs will not be overwritten.')) return
       const result = await apiRequest<{ inserted: number; skipped: number }>('/import', 'POST', { records: payload.records })
-      const response = await apiRequest<{ records: Sheet[] }>('//api/sheets')
+      const response = await apiRequest<{ records: Sheet[] }>('/sheets')
       setSheets(response.records || [])
       setMessage('Imported ' + result.inserted + ' sheets; ' + result.skipped + ' already existed.')
       setError(false)
