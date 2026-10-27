@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
 import { IdentityGate, type SirDestination, type UserRole } from '@/components/identity-gate'
 import { SdrChat } from '@/components/sdr-chat'
 import { NewRunPage } from '@/pages/new-run'
 import { NotFoundPage } from '@/pages/not-found'
 import { SectionPage } from '@/pages/section-page'
-import { CoeOpsPage } from '@/features/coe-ops/page'
 import { SECTIONS } from '@/lib/sections'
 import { MarketAnalyticsPage, MarketIntelligencePage } from '@/features/karan/market-analytics/page'
 import { DomainEngineLivePage } from '@/features/karan/domain-engine/page'
@@ -55,13 +54,7 @@ export function App() {
       return
     }
 
-    navigate('/coeops')
-  }
-
-  // Cloudflare Access protects the lowercase /coeops path. Canonicalize
-  // historical /COEOps links so login is never bypassed by case variation.
-  if (isCoeOps && pathname !== '/coeops') {
-    return <Navigate to="/coeops" replace />
+    navigate('/COEOps')
   }
 
   if (!role && !isDirectSdrChat && !isMarketRoute && !isCoeOps) {
@@ -98,7 +91,19 @@ export function App() {
             <Route path="implications" element={null} />
             <Route path="evidence" element={null} />
           </Route>
-          <Route path="coeops" element={<CoeOpsPage />} />
+          <Route
+            path="COEOps"
+            element={
+              <SectionPage
+                section={{
+                  path: 'COEOps',
+                  group: 'SIR',
+                  title: 'COE OPS',
+                  body: 'COE operations workspace shell. Feature modules can be connected here without changing Domain Engine or Market Intelligence.',
+                }}
+              />
+            }
+          />
           {SECTIONS.map((section) => (
             <Route key={section.path} path={section.path} element={<SectionPage section={section} />} />
           ))}
