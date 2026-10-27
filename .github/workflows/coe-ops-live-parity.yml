@@ -78,6 +78,21 @@ jobs:
                   const liveScriptResponse = await fetch(new URL(script, origin), { signal: AbortSignal.timeout(15000) })
                   const scriptBody = Buffer.from(await liveScriptResponse.arrayBuffer())
                   console.log('Live JS: ' + script + ' HTTP ' + liveScriptResponse.status + ', bytes ' + scriptBody.length + ', SHA ' + sha(scriptBody).slice(0, 16))
+                  const oldBundlePath = files.find(p => p.endsWith('.js'))
+                  if (oldBundlePath) {
+                    const oldBundle = await fs.readFile(oldBundlePath)
+                    let prefix = 0
+                    while (prefix < oldBundle.length && prefix < scriptBody.length && oldBundle[prefix] === scriptBody[prefix]) prefix++
+                    let suffix = 0
+                    while (suffix < oldBundle.length - prefix && suffix < scriptBody.length - prefix &&
+                      oldBundle[oldBundle.length - 1 - suffix] === scriptBody[scriptBody.length - 1 - suffix]) suffix++
+                    const clean = b => b.toString('utf8').replace(/[\\r\\n]/g, ' ').slice(0, 550)
+                    console.log('Live vs old bundle common prefix bytes: ' + prefix + '; common suffix bytes: ' + suffix)
+                    console.log('OLD JS near first change: ' + clean(oldBundle.subarray(Math.max(0,prefix-80), prefix+550)))
+                    console.log('LIVE JS near first change: ' + clean(scriptBody.subarray(Math.max(0,prefix-80), prefix+550)))
+                    console.log('OLD JS near last change: ' + clean(oldBundle.subarray(Math.max(0,oldBundle.length-suffix-450),oldBundle.length-suffix+80)))
+                    console.log('LIVE JS near last change: ' + clean(scriptBody.subarray(Math.max(0,scriptBody.length-suffix-450),scriptBody.length-suffix+80)))
+                  }
                 }
               }
               if (sha(expected) !== sha(actual)) {
