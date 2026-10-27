@@ -3,9 +3,8 @@ import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/se
 import { handlePublicCqiRequest } from './integrations/cqi/public-read.ts'
 import { handleMarketIntelligenceRequest } from './integrations/market-intelligence/private-gateway.ts'
 import type { MarketIntelligenceEnv } from './integrations/market-intelligence/authorization.ts'
-import { handleCoeOpsRequest, type CoeOpsEnv } from './integrations/coe-ops/gateway.ts'
 
-interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, CoeOpsEnv {
+interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv {
   ASSETS: Fetcher
   DOMAIN_ENGINE: Fetcher
   CQI_DIAGNOSTICS_TOKEN?: string
@@ -24,10 +23,6 @@ const DOMAIN_ENGINE_ROUTES = new Set([
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url)
-
-    if (pathname.startsWith('/api/coe-ops/')) {
-      return handleCoeOpsRequest(request, env)
-    }
 
     if (DOMAIN_ENGINE_ROUTES.has(pathname)) {
       return env.DOMAIN_ENGINE.fetch(request)
