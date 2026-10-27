@@ -112,6 +112,85 @@ jobs:
             process.exitCode=1
           }
           NODE
+      - name: Compare live Worker routes and staging API behavior (GET ONLY)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          npx --yes wrangler@latest deploy --dry-run --outdir /tmp/lynx-compiled
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          import path from 'node:path'
+          import crypto from 'node:crypto'
+
+          const base='/tmp/lynx-compiled'
+          function recursive(dir) {
+            const out=[]
+            for(const item of fs.readdirSync(dir,{withFileTypes:true})) {
+              const full=path.join(dir,item.name)
+              if(item.isDirectory())out.push(...recursive(full))
+              else if(item.isFile()&&full.endsWith('.js'))out.push(full)
+            }
+            return out
+          }
+          const paths=recursive(base).sort((a,b)=>fs.statSync(b).size-fs.statSync(a).size)
+          if(!paths.length)throw Error('Wrangler dry-run produced no JS files; cannot compare.')
+          const compiled=fs.readFileSync(paths[0],'utf8')
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID
+          const token=process.env.CLOUDFLARE_API_TOKEN
+          if(!account||!token)throw Error('Cloudflare API credentials missing.')
+          const api='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/lynx/content/v2'
+          const response=await fetch(api,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(30000)})
+          if(!response.ok)throw Error('Read-only Worker script GET returned HTTP '+response.status)
+          const live=await response.text()
+          const sha=t=>crypto.createHash('sha256').update(t).digest('hex')
+          const routes=t=>[...new Set(t.match(/\/api\/[A-Za-z0-9_/-]+/g)||[])].sort()
+          const liveRoutes=routes(live),compiledRoutes=routes(compiled)
+          const missing=liveRoutes.filter(x=>!compiledRoutes.includes(x))
+          const extra=compiledRoutes.filter(x=>!liveRoutes.includes(x))
+          const report=[
+            '## Live vs GitHub backend Worker pre-deployment audit (NO DEPLOY)',
+            '- Live Worker script response Content-Type: '+(response.headers.get('content-type')||'unknown'),
+            '- Live script response bytes: '+Buffer.byteLength(live),
+            '- GitHub Wrangler dry-run bundle: '+path.relative(base,paths[0])+'; bytes: '+Buffer.byteLength(compiled),
+            '- Live script SHA-256: '+sha(live),
+            '- GitHub compiled script SHA-256: '+sha(compiled),
+            '- Live API route strings: '+JSON.stringify(liveRoutes),
+            '- Compiled GitHub API route strings: '+JSON.stringify(compiledRoutes),
+            '- Routes in live script absent from compiled script: '+JSON.stringify(missing),
+            '- Routes in compiled script absent from live script: '+JSON.stringify(extra),
+            '- Source text hash equality: '+(sha(live)===sha(compiled)),
+          ]
+          const checks=[
+            '/api/health',
+            '/api/cqi/public/status',
+            '/api/cqi/diagnostics/ready',
+            '/api/mi-private/session',
+            '/api/verification-queue',
+          ]
+          const liveUrl='https://lynx.injindiaops.workers.dev'
+          const stageUrl='https://coeops-stage-lynx.injindiaops.workers.dev'
+          let statusMismatch=0
+          for (const route of checks) {
+            const [left,right]=await Promise.all([liveUrl,stageUrl].map(async origin=>{
+              try {
+                const resp=await fetch(origin+route,{redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'Cache-Control':'no-store'}})
+                return {status:resp.status,contentType:(resp.headers.get('content-type')||'').split(';')[0]}
+              }catch(e){return {error:e instanceof Error?e.message:String(e)}}
+            }))
+            const same=JSON.stringify(left)===JSON.stringify(right)
+            if(!same)statusMismatch++
+            report.push('- Runtime GET '+route+': production '+JSON.stringify(left)+'; staging '+JSON.stringify(right)+'; same='+same)
+          }
+          report.push('- This does **not** by itself prove full semantic source parity; review any differences before production deployment.')
+          for(const line of report)console.log(line)
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY||'/dev/null',report.join('\n')+'\n')
+          if(missing.length||statusMismatch) {
+            console.error('::error::Potential backend drift or staging runtime mismatch detected; do not overwrite production.')
+            process.exitCode=1
+          }
+          NODE
       - name: No production mutation occurred
         if: always()
         run: echo 'This workflow uses Cloudflare GET only. No Worker source or bindings were changed.'
