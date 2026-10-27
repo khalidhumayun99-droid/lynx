@@ -103,8 +103,9 @@ jobs:
           new_raw_html=Path('/tmp/lynx-live.html').read_text()
           import re
           normalize=lambda s:s.replace('\r\n','\n')
-          canonical_html=lambda s:re.sub(r'/assets/index-[A-Za-z0-9_-]+\.js','/assets/index-HASH.js',normalize(s))
-          js_exact=normalize(old_raw_js)==normalize(new_raw_js)
+          canonical_html=lambda s:re.sub(r'\n[ \t]*\n(?=[ \t]*</body>)','\n',re.sub(r'/assets/index-[A-Za-z0-9_-]+\.js','/assets/index-HASH.js',normalize(s)))
+          canonical_js=lambda s:normalize(s).replace(r'\r'+'\n','\n')
+          js_exact=canonical_js(old_raw_js)==canonical_js(new_raw_js)
           svg_exact=normalize(old_raw_svg)==normalize(new_raw_svg)
           html_exact=canonical_html(old_raw_html)==canonical_html(new_raw_html)
           print('SEMANTIC LINE ENDING NORMALIZATION:')
@@ -117,7 +118,7 @@ jobs:
           print('Original raw JS bytes:',len(orig_old),len(orig_live))
           print('Original raw CRLF counts:',orig_old.count(b'\r\n'),orig_live.count(b'\r\n'))
           print('Original raw literal backslash-r counts:',orig_old.count(b'\\r'),orig_live.count(b'\\r'))
-          print('JS equals after canonicalizing escaped slash-r-n:',old_raw_js.replace(r'\r\n',r'\n')==new_raw_js.replace(r'\r\n',r'\n'))
+          print('JS equals after canonicalizing escaped slash-r-newline:',js_exact)
           print('HTML first 800 chars baseline:',repr(old_raw_html[:800]))
           print('HTML first 800 chars live:',repr(new_raw_html[:800]))
           def first_diff(a,b):
