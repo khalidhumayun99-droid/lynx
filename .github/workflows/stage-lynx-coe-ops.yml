@@ -19,12 +19,12 @@ concurrency:
 jobs:
   stage:
     name: Upload LYNX version for COE OPS review (0% live traffic)
-    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_stage_only }
+    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_stage_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Require credentials and main branch
         run: |
@@ -75,7 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --retry 3 https://lynx.injindiaops.workers.dev/ -o /tmp/lynx-live-after.html
-          before="${{ steps.before.outputs.sha }"
+          before="${{ steps.before.outputs.sha }}"
           after="$(sha256sum /tmp/lynx-live-after.html | cut -d' ' -f1)"
           if [ "$before" != "$after" ]; then
             echo "::error::Production HTML changed; investigate concurrent deployment before continuing."
