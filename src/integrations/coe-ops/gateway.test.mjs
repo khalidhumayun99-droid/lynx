@@ -13,6 +13,16 @@ const ENV = {
   COE_OPS_ACCESS_TEAM_DOMAIN: ISSUER,
   COE_OPS_ACCESS_AUD: AUD,
   COE_OPS_API_KEY: SERVER_KEY,
+  COE_OPS_API: {
+    async fetch(req) {
+      upstreamCalls.push({ url: req.url, method: req.method, headers: req.headers })
+      assert.equal(req.headers.get('Authorization'), 'Bearer ' + SERVER_KEY)
+      assert.equal(req.headers.get('Cf-Access-Jwt-Assertion'), null)
+      return Response.json(req.method === 'GET'
+        ? { records: [{ client: 'acro', leads: 300 }] }
+        : { record: { id: '1', sdr: 'SHARED' } })
+    },
+  },
 }
 const pair = await crypto.subtle.generateKey(
   { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
@@ -49,12 +59,6 @@ globalThis.fetch = async (requestOrUrl, init) => {
   const url = String(requestOrUrl)
   if (url === ISSUER + '/cdn-cgi/access/certs')
     return Response.json({ keys: [{ ...publicJwk, kid: keyHeader.kid, alg: 'RS256', use: 'sig' }] })
-  if (url.startsWith('https://coe-ops-api.injindiaops.workers.dev/api/')) {
-    upstreamCalls.push({ url, method: init?.method, headers: init?.headers })
-    if (init?.headers?.Authorization !== 'Bearer ' + SERVER_KEY) throw Error('Wrong server-side credential')
-    if (init?.headers?.['Cf-Access-Jwt-Assertion']) throw Error('Browser JWT forwarded to upstream')
-    return Response.json(init?.method === 'GET' ? { records: [{ client: 'acro', leads: 300 }] } : { record: { id: '1', sdr: 'SHARED' } })
-  }
   throw Error('Unexpected network request: ' + url)
 }
 const clear = () => { upstreamCalls = [] }
@@ -66,7 +70,7 @@ try {
     assert.equal(res.status, 200)
     assert.equal((await res.json()).records[0].client, 'acro')
     assert.equal(upstreamCalls.length, 1)
-    assert.equal(upstreamCalls[0].url, 'https://coe-ops-api.injindiaops.workers.dev/api/sheets')
+    assert.equal(upstreamCalls[0].url, 'https://coe-ops-api.internal/api/sheets')
   })
   await test('no Access JWT fails closed without contacting the database', async () => {
     clear()
@@ -98,6 +102,13 @@ try {
   await test('missing Worker secret fails closed for authorized employee', async () => {
     clear()
     const env = { ...ENV, COE_OPS_API_KEY: undefined }
+    const res = await handleCoeOpsRequest(request('/api/coe-ops/sheets', await token('ops@insidejobsales.com')), env)
+    assert.equal(res.status, 503)
+    assert.equal(upstreamCalls.length, 0)
+  })
+  await test('missing Worker service binding fails closed for authorized employee', async () => {
+    clear()
+    const env = { ...ENV, COE_OPS_API: undefined }
     const res = await handleCoeOpsRequest(request('/api/coe-ops/sheets', await token('ops@insidejobsales.com')), env)
     assert.equal(res.status, 503)
     assert.equal(upstreamCalls.length, 0)
