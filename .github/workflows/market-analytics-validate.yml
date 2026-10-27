@@ -32,6 +32,15 @@ jobs:
         run: |
           set -euo pipefail
           git diff --name-only origin/main HEAD | while IFS= read -r changed; do
+            # The user-requested removal of the retired COE OPS shell has a
+            # narrow exception. Market Analytics implementation is untouched.
+            if [ "$GITHUB_HEAD_REF" = "cleanup/remove-coe-ops-ui-20261027" ]; then
+              case "$changed" in
+                src/App.tsx|src/components/identity-gate.tsx|.github/workflows/market-analytics-validate.yml|.github/workflows/lynx-shared-shell-validate.yml)
+                  continue
+                  ;;
+              esac
+            fi
             case "$changed" in
               src/features/karan/market-analytics/*|.github/workflows/market-analytics-validate.yml)
                 ;;

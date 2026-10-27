@@ -22,14 +22,13 @@ export function App() {
   const isMarketIntelligence = pathname.toLowerCase() === '/marketintelligence' ||
     pathname.toLowerCase().startsWith('/marketintelligence/')
   const isLegacyMarketAnalytics = pathname.toLowerCase() === '/market-analytics'
-  const isCoeOps = pathname.toLowerCase() === '/coeops'
   const isMarketRoute = isMarketIntelligence || isLegacyMarketAnalytics
 
   useEffect(() => {
     // A direct Market Intelligence link should also keep the SIR shell
     // available when the visitor later navigates to another SIR page.
-    if (isMarketRoute || isCoeOps) setRole('sir')
-  }, [isMarketRoute, isCoeOps])
+    if (isMarketRoute) setRole('sir')
+  }, [isMarketRoute])
 
   function switchWorkspace() {
     setRole(null)
@@ -44,20 +43,15 @@ export function App() {
   function selectSirDestination(destination: SirDestination) {
     setRole('sir')
 
-    if (destination === 'domain-engine') {
-      navigate('/')
-      return
-    }
-
     if (destination === 'market-intelligence') {
       navigate('/MarketIntelligence')
       return
     }
 
-    navigate('/COEOps')
+    navigate('/')
   }
 
-  if (!role && !isDirectSdrChat && !isMarketRoute && !isCoeOps) {
+  if (!role && !isDirectSdrChat && !isMarketRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -67,7 +61,7 @@ export function App() {
   }
 
   // Browser Back from /SDRChat must not leave an SDR-only view at '/'.
-  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute && !isCoeOps) {
+  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -91,19 +85,6 @@ export function App() {
             <Route path="implications" element={null} />
             <Route path="evidence" element={null} />
           </Route>
-          <Route
-            path="COEOps"
-            element={
-              <SectionPage
-                section={{
-                  path: 'COEOps',
-                  group: 'SIR',
-                  title: 'COE OPS',
-                  body: 'COE operations workspace shell. Feature modules can be connected here without changing Domain Engine or Market Intelligence.',
-                }}
-              />
-            }
-          />
           {SECTIONS.map((section) => (
             <Route key={section.path} path={section.path} element={<SectionPage section={section} />} />
           ))}

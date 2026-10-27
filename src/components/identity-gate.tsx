@@ -4,14 +4,13 @@ import {
   BriefcaseBusiness,
   ChevronRight,
   Database,
-  Factory,
   ShieldCheck,
   TrendingUp,
 } from 'lucide-react'
 import { LynxLogo } from '@/components/lynx-logo'
 
 export type UserRole = 'sir' | 'sdr'
-export type SirDestination = 'coe-ops' | 'domain-engine' | 'market-intelligence'
+export type SirDestination = 'domain-engine' | 'market-intelligence'
 
 function ManufacturingBackdrop() {
   return (
@@ -83,12 +82,6 @@ function ManufacturingBackdrop() {
 }
 
 const SIR_DESTINATIONS = [
-  {
-    id: 'coe-ops' as const,
-    label: 'COE OPS',
-    description: 'Operations workspace for COE workflows.',
-    icon: Factory,
-  },
   {
     id: 'domain-engine' as const,
     label: 'DOMAIN ENGINE',
@@ -172,7 +165,7 @@ export function IdentityGate({
                 </div>
                 <div className="text-lg font-semibold tracking-[-0.02em]">SIR</div>
                 <p className="mt-1.5 text-[12px] leading-5 text-primary-foreground/70">
-                  Open intelligence and operations workspaces.
+                  Open intelligence workspaces.
                 </p>
               </div>
 
@@ -198,7 +191,7 @@ export function IdentityGate({
           ].join(' ')}
         >
           <div className="overflow-hidden">
-            <div className="grid gap-2 rounded-2xl border bg-card/85 p-2 shadow-[0_16px_44px_rgba(15,23,42,0.08)] backdrop-blur-xl sm:grid-cols-3">
+            <div className="grid gap-2 rounded-2xl border bg-card/85 p-2 shadow-[0_16px_44px_rgba(15,23,42,0.08)] backdrop-blur-xl sm:grid-cols-2">
               {SIR_DESTINATIONS.map((destination, index) => {
                 const Icon = destination.icon
 
