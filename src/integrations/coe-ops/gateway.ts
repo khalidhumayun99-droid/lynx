@@ -9,7 +9,7 @@ export type CoeOpsEnv = {
   COE_OPS_API_KEY?: string
   COE_OPS_ACCESS_TEAM_DOMAIN?: string
   COE_OPS_ACCESS_AUD?: string
-  COE_OPS_ALLOWED_ACTORS?: string
+  COE_OPS_ALLOWED_EMAILS?: string
 }
 
 const PREFIX = '/api/coe-ops'
@@ -25,12 +25,17 @@ function denied(status = 403) {
 function error(status: number, message: string) {
   return Response.json({ error: message }, { status, headers: REPLY_HEADERS })
 }
-function authorizedActor(env: CoeOpsEnv, userId: string) {
-  const raw = env.COE_OPS_ALLOWED_ACTORS
-  if (!raw || raw.length > 4096) return false
-  const actors = raw.split(',').map(x => x.trim()).filter(Boolean)
-  return actors.length > 0 && actors.length <= 100 &&
-    actors.every(x => /^U_[a-f0-9]{32}$/.test(x)) && actors.includes(userId)
+async function authorizedActor(env: CoeOpsEnv, userId: string): Promise<boolean> {
+  const raw = env.COE_OPS_ALLOWED_EMAILS
+  if (!raw || raw.length > 8192) return false
+  const emails = raw.split(',').map(x => x.trim().toLowerCase()).filter(Boolean)
+  if (!emails.length || emails.length > 100 || emails.some(x => !/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(x))) return false
+  for (const email of emails) {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(email))
+    const id = 'U_' + Array.from(new Uint8Array(bytes)).slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('')
+    if (id === userId) return true
+  }
+  return false
 }
 export async function handleCoeOpsRequest(request: Request, env: CoeOpsEnv): Promise<Response> {
   const url = new URL(request.url)
@@ -49,7 +54,7 @@ export async function handleCoeOpsRequest(request: Request, env: CoeOpsEnv): Pro
     CQI_ACCESS_TEAM_DOMAIN: env.COE_OPS_ACCESS_TEAM_DOMAIN,
     CQI_ACCESS_AUD: env.COE_OPS_ACCESS_AUD,
   })
-  if (!actor || !authorizedActor(env, actor.userId)) return denied()
+  if (!actor || !(await authorizedActor(env, actor.userId))) return denied()
   const secret = env.COE_OPS_API_KEY
   if (typeof secret !== 'string' || secret.length < 32 || secret.length > 256) {
     return error(503, 'COE OPS server connection is not configured.')
