@@ -40,3 +40,9 @@ test('MI09A LYNX rejects malformed IDs and unsafe downstream shapes',async()=>wi
  assert.equal(calls,1)
 }))
 
+test('MI09A LYNX not-found projection cannot forward nested backend fields',async()=>withKey(async()=>{
+ const e=await environment(async()=>Response.json({ok:true,schema:'CHUCK_MI09_JOB_STATUS/v1',status:'not_found',jobId,progress:{rawContent:'private text'},sourceUrl:'https://private.invalid'}));
+ const response=await handleMarketIntelligenceRequest(request({jobId},await jwt()),e);assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{ok:true,schema:'CHUCK_MI09_JOB_STATUS/v1',status:'not_found',jobId})
+}))
+

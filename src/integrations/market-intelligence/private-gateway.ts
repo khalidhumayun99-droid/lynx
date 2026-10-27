@@ -56,6 +56,8 @@ const RESPONSE_HEADERS={
 }
 const obj=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x)
 const own=(x:Record<string,unknown>,k:string)=>Object.prototype.hasOwnProperty.call(x,k)
+const integer=(x:unknown,min:number,max:number):x is number=>Number.isSafeInteger(x)&&(x as number)>=min&&(x as number)<=max
+const iso=(x:unknown):x is string=>typeof x==='string'&&Number.isFinite(Date.parse(x))&&new Date(Date.parse(x)).toISOString()===x
 function json(result:Record<string,unknown>,status:number):Response{
   return Response.json(result,{status,headers:RESPONSE_HEADERS})
 }
@@ -128,15 +130,17 @@ function safePayload(route:keyof typeof ROUTES,raw:unknown):Record<string,unknow
        !Number.isSafeInteger(raw.assessmentCount)))))return null
   if(route==='assessment'&&raw.status==='current'&&(
      typeof raw.reportHash!=='string'||!obj(raw.assessment)))return null
-  if(route==='workspace-job-status'&&(
-     !JOB.test(String(raw.jobId||''))||raw.schema!=='CHUCK_MI09_JOB_STATUS/v1'||
-     (raw.status==='current'&&(!HASH.test(String(raw.workId||''))||raw.scopeKey!=='client_private:bremer'||
-      !new Set(['capture','extract','connect','case_assess','external_refresh','reconcile']).has(String(raw.operation||''))||
-      !Number.isSafeInteger(raw.sourceVersion)||!Number.isSafeInteger(raw.revision)||!HASH.test(String(raw.revisionHash||''))||
-      !new Set(['admitted','running','paused','succeeded','failed','cancelled']).has(String(raw.state||''))||!obj(raw.progress)||
-      Object.keys(raw.progress).some(k=>!['changedMeetingRevisions','externalFetches','retryCount'].includes(k))||
-      !Number.isSafeInteger(raw.progress.changedMeetingRevisions)||!Number.isSafeInteger(raw.progress.externalFetches)||!Number.isSafeInteger(raw.progress.retryCount)||
-      typeof raw.createdAt!=='string'||typeof raw.updatedAt!=='string'))))return null
+  if(route==='workspace-job-status'){
+    if(!JOB.test(String(raw.jobId||''))||raw.schema!=='CHUCK_MI09_JOB_STATUS/v1')return null
+    if(raw.status==='not_found')return pick(raw,['ok','schema','status','jobId'])
+    if(!HASH.test(String(raw.workId||''))||raw.scopeKey!=='client_private:bremer'||
+       !new Set(['capture','extract','connect','case_assess','external_refresh','reconcile']).has(String(raw.operation||''))||
+       !integer(raw.sourceVersion,1,1_000_000)||!integer(raw.revision,1,100)||!HASH.test(String(raw.revisionHash||''))||
+       !new Set(['admitted','running','paused','succeeded','failed','cancelled']).has(String(raw.state||''))||!obj(raw.progress)||
+       Object.keys(raw.progress).some(k=>!['changedMeetingRevisions','externalFetches','retryCount'].includes(k))||
+       !integer(raw.progress.changedMeetingRevisions,0,25)||!integer(raw.progress.externalFetches,0,10)||!integer(raw.progress.retryCount,0,3)||
+       !iso(raw.createdAt)||!iso(raw.updatedAt))return null
+  }
   if(route==='meetings'){
     shaped.meetings=(raw.meetings as unknown[]).map(x=>obj(x)?pick(x,[
       'id','title','meetingType','date','collectedAt','messageCount','sourceHash','sourceVersion'
