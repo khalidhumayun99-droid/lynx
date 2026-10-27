@@ -21,6 +21,7 @@ export type AuthorizedWorkspaceActor = {
 export type MarketIntelligenceEnv = {
   MI_PRIVATE_ENABLED?: string
   MI_WORKSPACE_WRITE_ENABLED?: string
+  MI_WORKSPACE_REFRESH_ENABLED?: string
   MI_ACCESS_TEAM_DOMAIN?: string
   MI_ACCESS_AUD?: string
   MI_ACCESS_POLICY_JSON?: string
