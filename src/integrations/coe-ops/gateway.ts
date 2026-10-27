@@ -1,7 +1,7 @@
 /**
  * COE OPS: same-origin LYNX -> COE OPS Worker gateway.
  * No employee-facing API key. All requests require independently verified
- * Cloudflare Access JWT and explicit permitted actor IDs.
+ * Cloudflare Access JWT from an employee @insidejobsales.com identity.
  */
 import { verifyAccessActor } from '../cqi/access-verify.ts'
 
@@ -9,7 +9,6 @@ export type CoeOpsEnv = {
   COE_OPS_API_KEY?: string
   COE_OPS_ACCESS_TEAM_DOMAIN?: string
   COE_OPS_ACCESS_AUD?: string
-  COE_OPS_ALLOWED_EMAILS?: string
 }
 
 const PREFIX = '/api/coe-ops'
@@ -25,18 +24,39 @@ function denied(status = 403) {
 function error(status: number, message: string) {
   return Response.json({ error: message }, { status, headers: REPLY_HEADERS })
 }
-async function authorizedActor(env: CoeOpsEnv, userId: string): Promise<boolean> {
-  const raw = env.COE_OPS_ALLOWED_EMAILS
-  if (!raw || raw.length > 8192) return false
-  const emails = raw.split(',').map(x => x.trim().toLowerCase()).filter(Boolean)
-  if (!emails.length || emails.length > 100 || emails.some(x => !/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(x))) return false
-  for (const email of emails) {
-    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(email))
-    const id = 'U_' + Array.from(new Uint8Array(bytes)).slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('')
-    if (id === userId) return true
+const EMPLOYEE_DOMAIN = '@insidejobsales.com'
+
+/**
+ * The JWT's email can only be used AFTER verifyAccessActor has validated its
+ * signature, issuer, audience and expiry against the pinned Access application.
+ * Bind the decoded email back to that verified actor's SHA-256 identity.
+ * Do not accept a browser-supplied email header or unverified token claims.
+ */
+async function authorizedCompanyEmployee(request: Request, verifiedUserId: string): Promise<boolean> {
+  try {
+    const token = request.headers.get('Cf-Access-Jwt-Assertion') || ''
+    const parts = token.split('.')
+    if (parts.length !== 3 || !parts[1] || parts[1].length > 6000 ||
+        !/^[A-Za-z0-9_-]+$/.test(parts[1])) return false
+    const pad = '='.repeat((4 - parts[1].length % 4) % 4)
+    const raw = atob(parts[1].replaceAll('-', '+').replaceAll('_', '/') + pad)
+    const json = new TextDecoder('utf-8', { fatal: true }).decode(
+      Uint8Array.from(raw, char => char.charCodeAt(0)),
+    )
+    const claims: unknown = JSON.parse(json)
+    if (!claims || typeof claims !== 'object' || Array.isArray(claims) ||
+        !('email' in claims) || typeof claims.email !== 'string') return false
+    const email = claims.email.toLowerCase()
+    if (!email.endsWith(EMPLOYEE_DOMAIN)) return false
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(email))
+    const hex = Array.from(new Uint8Array(digest)).slice(0, 16)
+      .map(b => b.toString(16).padStart(2, '0')).join('')
+    return verifiedUserId === 'U_' + hex
+  } catch {
+    return false
   }
-  return false
 }
+
 export async function handleCoeOpsRequest(request: Request, env: CoeOpsEnv): Promise<Response> {
   const url = new URL(request.url)
   const path = url.pathname
@@ -54,7 +74,7 @@ export async function handleCoeOpsRequest(request: Request, env: CoeOpsEnv): Pro
     CQI_ACCESS_TEAM_DOMAIN: env.COE_OPS_ACCESS_TEAM_DOMAIN,
     CQI_ACCESS_AUD: env.COE_OPS_ACCESS_AUD,
   })
-  if (!actor || !(await authorizedActor(env, actor.userId))) return denied()
+  if (!actor || !(await authorizedCompanyEmployee(request, actor.userId))) return denied()
   const secret = env.COE_OPS_API_KEY
   if (typeof secret !== 'string' || secret.length < 32 || secret.length > 256) {
     return error(503, 'COE OPS server connection is not configured.')
