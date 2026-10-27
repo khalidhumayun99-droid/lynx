@@ -6,6 +6,7 @@ import { SdrChat } from '@/components/sdr-chat'
 import { NewRunPage } from '@/pages/new-run'
 import { NotFoundPage } from '@/pages/not-found'
 import { SectionPage } from '@/pages/section-page'
+import { CoeOpsPage } from '@/features/coe-ops/page'
 import { SECTIONS } from '@/lib/sections'
 import { MarketAnalyticsPage, MarketIntelligencePage } from '@/features/karan/market-analytics/page'
 import { DomainEngineLivePage } from '@/features/karan/domain-engine/page'
@@ -91,19 +92,7 @@ export function App() {
             <Route path="implications" element={null} />
             <Route path="evidence" element={null} />
           </Route>
-          <Route
-            path="COEOps"
-            element={
-              <SectionPage
-                section={{
-                  path: 'COEOps',
-                  group: 'SIR',
-                  title: 'COE OPS',
-                  body: 'COE operations workspace shell. Feature modules can be connected here without changing Domain Engine or Market Intelligence.',
-                }}
-              />
-            }
-          />
+          <Route path="COEOps" element={<CoeOpsPage />} />
           {SECTIONS.map((section) => (
             <Route key={section.path} path={section.path} element={<SectionPage section={section} />} />
           ))}
