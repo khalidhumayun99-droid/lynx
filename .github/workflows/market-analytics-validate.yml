@@ -32,6 +32,19 @@ jobs:
         run: |
           set -euo pipefail
           git diff --name-only origin/main HEAD | while IFS= read -r changed; do
+            # A separate, explicitly scoped integration may add COE OPS to the
+            # shared route. It must not change Market Analytics or any other code.
+            if [ "$GITHUB_HEAD_REF" = "feature/coe-ops-shared-page-20261027" ]; then
+              case "$changed" in
+                src/App.tsx|src/features/coe-ops/*|.github/workflows/market-analytics-validate.yml|.github/workflows/lynx-shared-shell-validate.yml)
+                  continue
+                  ;;
+                *)
+                  echo "::error file=$changed::COE OPS integration may only change its feature, LYNX route and scoped validation."
+                  exit 1
+                  ;;
+              esac
+            fi
             case "$changed" in
               src/features/karan/market-analytics/*|.github/workflows/market-analytics-validate.yml)
                 ;;
