@@ -1,32 +1,49 @@
-# COE OPS — no employee API key
+# COE OPS — automatic company-email access
 
-## Goal
+## Result for employees
 
-A teammate visits `/COEOps`, signs in with their company email through Cloudflare Access when necessary, and the sheet table loads automatically. Staff never sees, types, or stores a COE OPS API key.
+Open `https://lynx.injindiaops.workers.dev/COEOps`, authenticate using an `@insidejobsales.com` company account if Cloudflare Access asks, and the sheet table loads automatically. Employees must **never** enter a Worker URL or API key. Opening another tab or refreshing reuses the Cloudflare Access login session, subject to session expiry.
 
-## Server architecture
+## Architecture and authorization
 
-Browser -> LYNX same-origin `/api/coe-ops/*` -> verified Cloudflare Access JWT and employee email allowlist -> LYNX server-side `COE_OPS_API_KEY` -> existing `coe-ops-api` Worker -> existing D1 `coecleanerdb.coe_ops_sheets`.
+Browser -> same-origin LYNX `/api/coe-ops/*` -> verify signed Cloudflare Access JWT (issuer, audience, expiry) -> verify that the **signed JWT's email** ends with exactly `@insidejobsales.com` -> LYNX server-side `COE_OPS_API_KEY` -> existing `coe-ops-api` Worker -> existing `coecleanerdb.coe_ops_sheets` table.
 
-The LYNX SIR/SDR picker is navigation, not authentication. Do not remove Access validation to make the interface appear to work.
+The LYNX SIR/SDR workspace selector is **not authentication**. The gateway denies missing/invalid Access JWTs even if the page HTML is publicly reachable. Do not disable or bypass these checks. Domain authorization gives access to all *verified* email identities at the company domain, not to an arbitrary entered string.
 
-## Required administrator configuration (one time)
+## Cloudflare administrator setup (one time, no employee keys)
 
-1. Create a Cloudflare Access application covering the LYNX COE OPS routes (at minimum `/COEOps` and `/api/coe-ops/*`), configured to require eligible employees' email identity; verify its matching hostname/path coverage including static asset access. The backend remains deny-by-default even if a public page route accidentally remains visible.
-2. Obtain the Cloudflare Access team domain (`https://<team>.cloudflareaccess.com`) and the exact application AUD tag from the Zero Trust dashboard.
-3. In the **lynx** Worker's environment, configure the server secrets `COE_OPS_ACCESS_TEAM_DOMAIN`, `COE_OPS_ACCESS_AUD`, `COE_OPS_ALLOWED_EMAILS` (comma-separated verified employee email addresses) and `COE_OPS_API_KEY` (same key used by the existing `coe-ops-api` Worker). Treat all four as server-side config. Never use `VITE_` and never commit key values.
-4. Because `wrangler.jsonc` declares `keep_vars: true`, confirm these secrets are retained during versions upload/promotion and in the preview environment. Do not promote until configured and tested.
-5. Keep the existing separate `coe-ops-api` endpoint protected by its own Bearer-token check; restrict its public exposure where possible. Rotate any key previously shown in screenshots after updating both Workers.
+1. In **Cloudflare Zero Trust > Access controls > Applications**, create a **Self-hosted** Access application for COE OPS only, not for the entire LYNX Worker. Configure **both** the COE OPS page URL and the API route (under the **same application/AUD**, using multiple public destinations if supported):
+   - `lynx.injindiaops.workers.dev/COEOps`
+   - `lynx.injindiaops.workers.dev/api/coe-ops/*`
+   - For testing a preview alias, also cover `coeops-stage-lynx.injindiaops.workers.dev/COEOps` and `coeops-stage-lynx.injindiaops.workers.dev/api/coe-ops/*` under that same application.
+   - Note: `/api/coe-ops/*` does not automatically include `/api/coe-ops`. The Worker deliberately has no useful handler on that parent URL.
+   - Do not accidentally apply Access to all LYNX paths or the separate `coe-ops-api` Worker, which could disrupt existing services. Verify path coverage.
+2. Add an **Allow** policy with **Include > Emails ending in > `@insidejobsales.com`**. Everyone else remains denied. Configure your company identity provider or one-time email PIN; choose an appropriate session duration. Do not add an `Everyone` bypass or permissive policy.
+3. Open the Access application's settings and copy its **Application Audience (AUD) tag**; also note your team domain `https://YOUR-TEAM.cloudflareaccess.com`. The Access app protects the browser route and provides a signed `Cf-Access-Jwt-Assertion` header for verification by the Worker.
+4. In **Workers & Pages > lynx > Settings > Variables and Secrets**, configure these three **server-only** secrets in the LYNX Worker, ensuring they are available to a newly uploaded version:
+   - `COE_OPS_ACCESS_TEAM_DOMAIN`: exact team URL such as `https://YOUR-TEAM.cloudflareaccess.com` (**not** your email domain)
+   - `COE_OPS_ACCESS_AUD`: the app's exact AUD tag (**not** the team domain)
+   - `COE_OPS_API_KEY`: the current Bearer key already used by the separate `coe-ops-api` Worker
+   No `COE_OPS_ALLOWED_EMAILS` list is needed. The verified company-domain check is in the gateway source. Never commit secret values, put them in `VITE_*`, or ask teammates to type them.
+5. Rotate the original shared key if it appeared in screenshots or messages and update **both Workers' secrets** in a controlled sequence. If the key changes in only one Worker, the dashboard will temporarily fail to connect.
 
-## Checks before promotion
+Cloudflare documentation:
+- Access email-domain policy: https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/
+- Worker Access path protection: https://developers.cloudflare.com/workers/configuration/cloudflare-access/
+- Signed JWT validation: https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/
 
-- Authorized employee can access the page and read the existing ACRO sheet with no input field.
-- Page reload and a new browser tab load automatically after Access session is established.
-- Unauthorized employee and anonymous callers get 403 or an Access login/denial, never sheet contents.
-- POST/PUT from another origin fails, and legitimate same-origin writes still use conflict version checks.
-- Confirm existing Domain Engine, MI, and SDR Chat routes still work.
-- No live D1 schema migration is required.
+## Rollout checks before any production update
 
-## Operational notes
+- Open a **newly staged version** under the protected preview path using an authorized employee account; the ACRO sheet loads with no key prompt.
+- Refresh and open another tab; sheets load without entering a credential.
+- Sign in with an address **outside** `@insidejobsales.com`, or try anonymously: the API returns 403 / Access denial; no sheets are disclosed.
+- Confirm a legitimate same-origin update succeeds and survives refresh; a cross-site mutation fails.
+- Confirm a Worker without these settings fails **closed** (403 or 503), rather than fetching any data.
+- Smoke-test Domain Engine, SDR Chat, Market Intelligence, and the live `coe-ops-api`.
+- The existing database schema and records must remain unchanged.
 
-The end user may occasionally need to sign in to their **employee identity**, depending on Cloudflare Access session policy. They never need to supply a technical API key. The COE OPS API key is stored in the Worker server environment rather than localStorage or sessionStorage. A server-side key shared between Workers is still an interim integration credential; move to Cloudflare service-to-service authentication later if needed.
+A signed-in user may occasionally see their company's normal Cloudflare Access login/SSO prompt after session expiry. They will **never** need a technical API key.
+
+## Existing pilot
+
+The old production UI still asks for a key until PR #38 is merged and its candidate version is staged, configured, tested and promoted. This document does **not** claim the new code is already live.
