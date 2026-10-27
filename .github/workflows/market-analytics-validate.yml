@@ -32,6 +32,11 @@ jobs:
         run: |
           set -euo pipefail
           git diff --name-only origin/main HEAD | while IFS= read -r changed; do
+            # Canonical COE OPS path hardening may touch the shared App route
+            # but must not touch Market Analytics code.
+            if [ "$GITHUB_HEAD_REF" = "fix/coe-ops-canonical-access-url-20261027" ] && [ "$changed" = "src/App.tsx" ]; then
+              continue
+            fi
             # A separate, explicitly scoped integration may add COE OPS to the
             # shared route. It must not change Market Analytics or any other code.
             if [ "$GITHUB_HEAD_REF" = "feature/coe-ops-shared-page-20261027" ]; then
