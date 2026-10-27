@@ -67,6 +67,19 @@ jobs:
               const response = await fetch(target, { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { 'Cache-Control': 'no-cache' } })
               if (!response.ok) throw Error('HTTP ' + response.status)
               const actual = Buffer.from(await response.arrayBuffer())
+              if (rel === 'index.html') {
+                const liveHtml = actual.toString('utf8')
+                const baselineHtml = expected.toString('utf8')
+                const links = html => [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(match => match[1])
+                console.log('Baseline asset references: ' + JSON.stringify(links(baselineHtml)))
+                console.log('Current live asset references: ' + JSON.stringify(links(liveHtml)))
+                const liveScripts = links(liveHtml).filter(p => p.endsWith('.js'))
+                for (const script of liveScripts) {
+                  const liveScriptResponse = await fetch(new URL(script, origin), { signal: AbortSignal.timeout(15000) })
+                  const scriptBody = Buffer.from(await liveScriptResponse.arrayBuffer())
+                  console.log('Live JS: ' + script + ' HTTP ' + liveScriptResponse.status + ', bytes ' + scriptBody.length + ', SHA ' + sha(scriptBody).slice(0, 16))
+                }
+              }
               if (sha(expected) !== sha(actual)) {
                 problems.push(rel + ': live SHA-256 differs from GitHub baseline (' + sha(actual).slice(0, 12) + ' vs ' + sha(expected).slice(0, 12) + ')')
               } else {
