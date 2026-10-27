@@ -6,7 +6,9 @@ Open `https://lynx.injindiaops.workers.dev/COEOps`, authenticate using an `@insi
 
 ## Architecture and authorization
 
-Browser -> same-origin LYNX `/api/coe-ops/*` -> verify signed Cloudflare Access JWT (issuer, audience, expiry) -> verify that the **signed JWT's email** ends with exactly `@insidejobsales.com` -> LYNX server-side `COE_OPS_API_KEY` -> existing `coe-ops-api` Worker -> existing `coecleanerdb.coe_ops_sheets` table.
+Browser -> same-origin LYNX `/api/coe-ops/*` -> verify signed Cloudflare Access JWT (issuer, audience, expiry) -> verify that the **signed JWT's email** ends with exactly `@insidejobsales.com` -> LYNX server-side `COE_OPS_API_KEY` plus private **`COE_OPS_API` service binding** -> existing `coe-ops-api` Worker -> existing `coecleanerdb.coe_ops_sheets` table.
+
+The LYNX Worker calls `coe-ops-api` through `env.COE_OPS_API.fetch(...)` inside Cloudflare. It must not fetch the other Worker's public `workers.dev` address.
 
 The LYNX SIR/SDR workspace selector is **not authentication**. The gateway denies missing/invalid Access JWTs even if the page HTML is publicly reachable. Do not disable or bypass these checks. Domain authorization gives access to all *verified* email identities at the company domain, not to an arbitrary entered string.
 
@@ -25,7 +27,8 @@ The LYNX SIR/SDR workspace selector is **not authentication**. The gateway denie
    - `COE_OPS_ACCESS_AUD`: the app's exact AUD tag (**not** the team domain)
    - `COE_OPS_API_KEY`: the current Bearer key already used by the separate `coe-ops-api` Worker
    No `COE_OPS_ALLOWED_EMAILS` list is needed. The verified company-domain check is in the gateway source. Never commit secret values, put them in `VITE_*`, or ask teammates to type them.
-5. Rotate the original shared key if it appeared in screenshots or messages and update **both Workers' secrets** in a controlled sequence. If the key changes in only one Worker, the dashboard will temporarily fail to connect.
+5. Verify that `lynx` has a Service Binding named `COE_OPS_API` pointing to `coe-ops-api`, as declared in the repository `wrangler.jsonc`. The Cloudflare deployment binding summary must show it.
+6. Rotate the original shared key if it appeared in screenshots or messages and update **both Workers' secrets** in a controlled sequence. If the key changes in only one Worker, the dashboard will temporarily fail to connect.
 
 Cloudflare documentation:
 - Access email-domain policy: https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/
@@ -46,4 +49,4 @@ A signed-in user may occasionally see their company's normal Cloudflare Access l
 
 ## Existing pilot
 
-The old production UI still asks for a key until PR #38 is merged and its candidate version is staged, configured, tested and promoted. This document does **not** claim the new code is already live.
+The currently deployed UI may still ask for a key until the new keyless version is staged with proper Access configuration, tested and promoted. This document does **not** claim the new code is already live.
