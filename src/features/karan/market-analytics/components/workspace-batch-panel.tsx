@@ -1,5 +1,7 @@
 import {useState} from 'react'
-import {advanceWorkspaceBatch,clearPendingBatchKey,loadPendingBatchKey,pauseWorkspaceBatch,previewWorkspaceBatch,readWorkspaceBatchStatus,reconcileWorkspaceBatch,resumeWorkspaceBatch,startWorkspaceBatch,type BatchResult,type SourcePin} from '../lib/workspace-batch-api'
+import {clearPendingBatchCommand,clearPendingBatchKey,executePendingBatchCommand,loadPendingBatchKey,preparePendingBatchCommand,
+ previewWorkspaceBatch,readPendingBatchCommand,readWorkspaceBatchStatus,startWorkspaceBatch,
+ type BatchResult,type PendingBatchCommand,type SourcePin} from '../lib/workspace-batch-api'
 
 const field='w-full rounded-md border border-border bg-background px-3 py-2 text-xs'
 const button='rounded-md border border-border bg-background px-3 py-2 text-xs font-medium disabled:opacity-50'
@@ -13,8 +15,10 @@ const displayTime=(iso?:string)=>{if(!iso||!Number.isFinite(Date.parse(iso)))ret
 export function WorkspaceBatchPanel(){
  const [limit,setLimit]=useState('5'),[preview,setPreview]=useState<BatchResult|null>(null),[selected,setSelected]=useState<string[]>([])
  const [batchId,setBatchId]=useState(''),[status,setStatus]=useState<BatchResult|null>(null),[busy,setBusy]=useState(false)
+ const [pending,setPending]=useState<PendingBatchCommand|null>(null)
  const [message,setMessage]=useState('No batch loaded. Nothing runs automatically.')
  const current=status?.status==='current'?status:null
+ const activeItem=current?.items?.[current.cursor??0]
  async function run(command:()=>Promise<BatchResult>):Promise<BatchResult|null>{
   if(busy)return null;setBusy(true)
   try{
@@ -52,14 +56,23 @@ export function WorkspaceBatchPanel(){
   const result=await run(()=>startWorkspaceBatch({previewToken:preview.previewToken!,selectedSources:chosen,idempotencyKey:key}))
   if(result?.status==='current')clearPendingBatchKey('start',identity)
  }
+ async function readStatus(){
+  const result=await run(()=>readWorkspaceBatchStatus(batchId))
+  if(result?.status==='current')setPending(readPendingBatchCommand(batchId))
+ }
  async function command(kind:'advance'|'pause'|'resume'|'reconcile'){
   if(!current?.batchId||!current.revision)return
-  const source=current.items?.[current.cursor??0]
-  const identity=current.batchId,key=loadPendingBatchKey(kind,identity)
-  const input={batchId:identity,expectedBatchRevision:current.revision,idempotencyKey:key}
-  const result=await run(()=>kind==='advance'?advanceWorkspaceBatch({...input,expectedActiveJobRevision:source?.jobRevision??null}):
-   kind==='pause'?pauseWorkspaceBatch(input):kind==='resume'?resumeWorkspaceBatch(input):reconcileWorkspaceBatch(input))
-  if(result?.status==='current'||result?.status==='replayed')clearPendingBatchKey(kind,identity)
+  if(readPendingBatchCommand(current.batchId)){setPending(readPendingBatchCommand(current.batchId));setMessage('Recover the previous command receipt before starting another checkpoint.');return}
+  const saved=preparePendingBatchCommand(kind,{batchId:current.batchId,expectedBatchRevision:current.revision,
+   ...(kind==='advance'?{expectedActiveJobRevision:activeItem?.jobRevision??null}:{})})
+  setPending(saved);const result=await run(()=>executePendingBatchCommand(saved))
+  if(result?.status==='current'||result?.status==='replayed'){clearPendingBatchCommand(current.batchId);setPending(null)}
+ }
+ async function recover(){
+  if(!current?.batchId)return
+  const saved=readPendingBatchCommand(current.batchId);if(!saved){setPending(null);return}
+  const result=await run(()=>executePendingBatchCommand(saved))
+  if(result?.status==='current'||result?.status==='replayed'){clearPendingBatchCommand(current.batchId);setPending(null)}
  }
  return <section aria-label="Internal selective archived-source batch" className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm">
   <div><h3 className="text-sm font-semibold">Selective batch — 9C-1</h3>
@@ -79,13 +92,15 @@ export function WorkspaceBatchPanel(){
   </div>}
   <div className="flex flex-wrap items-end gap-2">
    <label className="min-w-64 flex-1 text-xs">Batch ID<input className={field} value={batchId} onChange={(e:{target:{value:string}})=>setBatchId(e.target.value)} placeholder="batch_<40 hex digits>"/></label>
-   <button type="button" className={button} disabled={busy||!/^batch_[a-f0-9]{40}$/.test(batchId)} onClick={()=>run(()=>readWorkspaceBatchStatus(batchId))}>Read current status</button>
+   <button type="button" className={button} disabled={busy||!/^batch_[a-f0-9]{40}$/.test(batchId)} onClick={readStatus}>Read current status</button>
   </div>
   <div className="flex flex-wrap gap-2">
-   <button type="button" className={button} disabled={busy||current?.phase!=='ready'} onClick={()=>command('advance')}>Advance one source</button>
-   <button type="button" className={button} disabled={busy||current?.phase!=='ready'} onClick={()=>command('pause')}>Pause batch</button>
-   <button type="button" className={button} disabled={busy||current?.phase!=='paused'} onClick={()=>command('resume')}>Resume batch</button>
-   <button type="button" className={button} disabled={busy||current?.phase!=='blocked'||(current.counts?.needs_operator??0)<1} onClick={()=>command('reconcile')}>Reconcile observed outcome</button>
+   <button type="button" className={button} disabled={busy||pending!==null||current?.phase!=='ready'} onClick={()=>command('advance')}>Advance one source</button>
+   <button type="button" className={button} disabled={busy||pending!==null||current?.phase!=='ready'} onClick={()=>command('pause')}>Pause batch</button>
+   <button type="button" className={button} disabled={busy||pending!==null||current?.phase!=='paused'} onClick={()=>command('resume')}>Resume batch</button>
+   <button type="button" className={button} disabled={busy||pending===null} onClick={recover}>Recover previous command receipt</button>
+   <button type="button" className={button} disabled={busy||pending!==null||!((current?.phase==='blocked'&&(current.counts?.needs_operator??0)>0)||
+    (current?.phase==='running'&&activeItem?.phase==='executing'))} onClick={()=>command('reconcile')}>Reconcile observed outcome</button>
   </div>
   {current&&<div className="rounded bg-muted p-3 text-xs">
    <dl className="grid gap-2 sm:grid-cols-3"><div><dt>Batch phase</dt><dd>{current.phase}</dd></div>
@@ -95,6 +110,7 @@ export function WorkspaceBatchPanel(){
     <div><dt>Completed source receipts</dt><dd>{current.counts?.completed??0} (not human-verified)</dd></div>
     <div><dt>Requires review</dt><dd>{(current.counts?.stale??0)+(current.counts?.needs_operator??0)+(current.counts?.quarantined??0)} source(s)</dd></div></dl>
    {current.phase==='running'&&<p>Interrupted or in-progress checkpoint: verify the original command before retrying. No automatic recovery was started.</p>}
+   {activeItem?.jobId&&<p>Admitted Step 9B job: <code>{activeItem.jobId}</code>. If reconciliation leaves this source needing operator review, use that ID in the existing manual refresh controls.</p>}
   </div>}
   <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{message}</p>
  </section>

@@ -15,6 +15,12 @@ const idem=(x:unknown)=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{4,64}$/.
 const integer=(x:unknown,min:number,max:number)=>Number.isSafeInteger(x)&&Number(x)>=min&&Number(x)<=max
 const primitive=(x:unknown)=>x===null||['string','number','boolean'].includes(typeof x)
 const pick=(x:Record<string,unknown>,fields:readonly string[])=>Object.fromEntries(fields.filter(k=>Object.hasOwn(x,k)&&primitive(x[k])).map(k=>[k,x[k]]))
+const identifier=(x:unknown)=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(x)
+const utcDay=(x:unknown):x is string=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&new Date(x+'T00:00:00.000Z').toISOString().slice(0,10)===x
+const instant=(x:unknown):x is string=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x)&&new Date(x).toISOString()===x
+const cursor=(x:unknown)=>x===null||typeof x==='string'&&/^[A-Za-z0-9_-]{40,4096}$/.test(x)
+const reasons=new Set([null,'operator_review','source_stale','transient_failure','permanent_failure','retry_exhausted'])
+const reason=(x:unknown):x is string|null=>x===null||typeof x==='string'&&reasons.has(x)
 
 async function readBoundedJson(message:Request|Response,maxBytes:number):Promise<unknown>{
  const declared=message.headers.get('content-length')
@@ -99,13 +105,19 @@ async function project(name:string,raw:unknown,write:string,actorId:string,origi
  if(name==='preview'){
   if(raw.schema!=='CHUCK_MI09C_DISCOVERY_PREVIEW/v1'||raw.status!=='ready'||!hash(raw.discoveryRevision)||
     !Array.isArray(raw.candidates)||raw.candidates.length>5||!raw.candidates.every(pin)||
-    !integer(raw.candidateCount,0,5)||raw.candidateCount!==raw.candidates.length||!integer(raw.scanned,0,12)||!obj(raw.quota)||!obj(raw.receipt))return null
+    !integer(raw.candidateCount,0,5)||raw.candidateCount!==raw.candidates.length||!integer(raw.scanned,0,12)||!cursor(raw.nextCursor)||!obj(raw.quota)||!obj(raw.receipt)||
+    Object.keys(raw.quota).sort().join('|')!=='limit|policyVersion|remaining|revision|used|utcDay'||!utcDay(raw.quota.utcDay)||
+    !integer(raw.quota.revision,0,1000000)||!identifier(raw.quota.policyVersion)||!integer(raw.quota.limit,1,25)||
+    !integer(raw.quota.used,0,25)||!integer(raw.quota.remaining,0,25)||Number(raw.quota.used)+Number(raw.quota.remaining)!==Number(raw.quota.limit))return null
   const receipt=raw.receipt
   const keys=['schema','actorId','scopeKey','discoveryRevision','candidates','parserExtractorVersion','processorRulebookVersion','permissionPolicyRevision','quotaUtcDay','quotaRevision','quotaPolicyVersion','quotaRemaining','issuedAt','expiresAt','signature']
   if(Object.keys(receipt).sort().join('|')!==keys.sort().join('|')||receipt.schema!=='CHUCK_MI09C_BATCH_PREVIEW_RECEIPT/v1'||
     receipt.actorId!==actorId||receipt.scopeKey!=='client_private:bremer'||receipt.discoveryRevision!==raw.discoveryRevision||
     !hash(receipt.signature)||!Array.isArray(receipt.candidates)||JSON.stringify(receipt.candidates)!==JSON.stringify(raw.candidates)||
-    typeof receipt.issuedAt!=='string'||typeof receipt.expiresAt!=='string')return null
+    !identifier(receipt.parserExtractorVersion)||!identifier(receipt.processorRulebookVersion)||!identifier(receipt.permissionPolicyRevision)||
+    !utcDay(receipt.quotaUtcDay)||receipt.quotaUtcDay!==raw.quota.utcDay||!integer(receipt.quotaRevision,0,1000000)||receipt.quotaRevision!==raw.quota.revision||
+    !identifier(receipt.quotaPolicyVersion)||receipt.quotaPolicyVersion!==raw.quota.policyVersion||!integer(receipt.quotaRemaining,0,25)||receipt.quotaRemaining!==raw.quota.remaining||
+    !instant(receipt.issuedAt)||!instant(receipt.expiresAt)||Date.parse(receipt.expiresAt)<=Date.parse(receipt.issuedAt))return null
   return {ok:true,schema:'CHUCK_MI09C_DISCOVERY_PREVIEW/v1',status:'ready',discoveryRevision:raw.discoveryRevision,
    candidates:raw.candidates.map(x=>({...x})),candidateCount:raw.candidateCount,scanned:raw.scanned,
    nextCursor:typeof raw.nextCursor==='string'&&raw.nextCursor.length<=4096?raw.nextCursor:null,
@@ -116,7 +128,8 @@ async function project(name:string,raw:unknown,write:string,actorId:string,origi
  if(raw.status==='not_found')return {ok:true,schema:'CHUCK_MI09C_BATCH_STATUS/v1',status:'not_found'}
  if(!batch(raw.batchId)||!integer(raw.revision,1,100)||!hash(raw.revisionHash)||!['ready','running','paused','blocked','completed'].includes(String(raw.phase))||
    !integer(raw.cursor,0,5)||!integer(raw.total,1,5)||Number(raw.cursor)>Number(raw.total))return null
- if(raw.status==='replayed'&&!Array.isArray(raw.items))return pick(raw,['ok','schema','status','batchId','revision','revisionHash','phase','cursor','total','recordedAt'])
+ if(raw.status==='replayed'&&!Array.isArray(raw.items))return instant(raw.recordedAt)?pick(raw,['ok','schema','status','batchId','revision','revisionHash','phase','cursor','total','recordedAt']):null
+ if(!hash(raw.discoveryRevision)||!utcDay(raw.quotaUtcDay)||!instant(raw.createdAt)||!instant(raw.updatedAt))return null
  if(!Array.isArray(raw.items)||raw.items.length!==raw.total||!raw.items.every(obj))return null
  const items=raw.items.map(x=>({sourceId:pinSource(x.sourceId)?x.sourceId:null,sourceHash:hash(x.sourceHash)?x.sourceHash:null,
   sourceVersion:integer(x.sourceVersion,1,1000000)?x.sourceVersion:null,
@@ -124,14 +137,14 @@ async function project(name:string,raw:unknown,write:string,actorId:string,origi
   jobId:typeof x.jobId==='string'&&/^job_[a-f0-9]{40}$/.test(x.jobId)?x.jobId:null,
   workId:hash(x.workId)?x.workId:null,jobRevision:integer(x.jobRevision,1,100)?x.jobRevision:null,
   executionRevision:integer(x.executionRevision,1,100)?x.executionRevision:null,
-  reasonCode:typeof x.reasonCode==='string'&&/^[a-z_]{2,40}$/.test(x.reasonCode)?x.reasonCode:null}))
- if(items.some(i=>i.sourceId===null||i.sourceHash===null||i.sourceVersion===null||i.phase===null))return null
+  reasonCode:reason(x.reasonCode)?x.reasonCode:null}))
+ if(items.some((i,index)=>i.sourceId===null||i.sourceHash===null||i.sourceVersion===null||i.phase===null||
+  !reason((raw.items as Record<string,unknown>[])[index].reasonCode)))return null
  const safeCounts=obj(raw.counts)?raw.counts:{}
  const counts=Object.fromEntries(['pending','intent','started','executing','paused','completed','stale','needs_operator','quarantined'].filter(k=>integer(safeCounts[k],0,5)).map(k=>[k,safeCounts[k]]))
  return {ok:true,schema:'CHUCK_MI09C_BATCH_STATUS/v1',status:raw.status,batchId:raw.batchId,revision:raw.revision,revisionHash:raw.revisionHash,
   phase:raw.phase,cursor:raw.cursor,total:raw.total,discoveryRevision:hash(raw.discoveryRevision)?raw.discoveryRevision:null,
-  quotaUtcDay:typeof raw.quotaUtcDay==='string'?raw.quotaUtcDay:null,counts,items,
-  createdAt:typeof raw.createdAt==='string'?raw.createdAt:null,updatedAt:typeof raw.updatedAt==='string'?raw.updatedAt:null}
+  quotaUtcDay:raw.quotaUtcDay,counts,items,createdAt:raw.createdAt,updatedAt:raw.updatedAt}
 }
 function pinSource(x:unknown){return typeof x==='string'&&/^cb_[a-f0-9]{40}$/.test(x)}
 async function cryptKey(secret:string,actor:string,origin:string){

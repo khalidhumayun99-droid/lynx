@@ -46,6 +46,22 @@ test('batch status safely projects an executing claim and never leaks its privat
  assert.equal(response.status,200);const body=await response.json();assert.equal(body.phase,'running');assert.equal(body.items[0].phase,'executing');assert(!JSON.stringify(body).includes('SECRET'));
 }));
 
+test('gateway rejects private text hidden in metadata, cursors, reasons, and replay timestamps',async()=>withKey(async()=>{
+ const privateText='FICTIONAL PRIVATE SOURCE EVIDENCE';
+ for(const forged of [
+  {...status(),quotaUtcDay:privateText,createdAt:privateText,updatedAt:privateText},
+  {...preview(),nextCursor:privateText},
+  {...status(),items:[{...status().items[0],reasonCode:'private_source_evidence'}]},
+  {...status(),status:'replayed',items:undefined,recordedAt:privateText}
+ ]){
+  const e=await environment(async()=>Response.json(forged));
+  const name=forged.schema==='CHUCK_MI09C_DISCOVERY_PREVIEW/v1'?'preview':'status';
+  const input=name==='preview'?{expectedDiscoveryRevision:null,limit:5,cursor:null}:{batchId:status().batchId};
+  const response=await handleWorkspaceBatch(await req(name,input),e);
+  assert.equal(response.status,503);assert(!JSON.stringify(await response.json()).includes(privateText));
+ }
+}));
+
 test('reconcile is an explicit reviewer CSRF mutation and forwards only the bounded command',async()=>withKey(async()=>{
  const blocked={...status(),phase:'blocked',revision:5,counts:{needs_operator:1},items:[{...source,phase:'needs_operator',
   jobId:'job_'+'6'.repeat(40),workId:'7'.repeat(64),jobRevision:1,executionRevision:1,reasonCode:'operator_review'}]};

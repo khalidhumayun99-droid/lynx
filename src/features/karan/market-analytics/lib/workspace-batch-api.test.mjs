@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {previewWorkspaceBatch,startWorkspaceBatch,advanceWorkspaceBatch,reconcileWorkspaceBatch,readWorkspaceBatchStatus,loadPendingBatchKey,clearPendingBatchKey} from './workspace-batch-api.ts';
+import {previewWorkspaceBatch,startWorkspaceBatch,advanceWorkspaceBatch,reconcileWorkspaceBatch,readWorkspaceBatchStatus,loadPendingBatchKey,clearPendingBatchKey,
+ preparePendingBatchCommand,readPendingBatchCommand,executePendingBatchCommand,clearPendingBatchCommand} from './workspace-batch-api.ts';
 const source={sourceId:'cb_'+'1'.repeat(40),sourceHash:'2'.repeat(64),sourceVersion:7};
 const batchId='batch_'+'a'.repeat(40);
 const preview={ok:true,schema:'CHUCK_MI09C_DISCOVERY_PREVIEW/v1',status:'ready',discoveryRevision:'3'.repeat(64),candidates:[source],candidateCount:1,scanned:1,nextCursor:null,quota:{utcDay:'2026-10-26',remaining:25,limit:25},previewToken:'p'.repeat(160),confidentialRawText:'SECRET'};
@@ -33,4 +34,17 @@ test('browser API refuses forged IDs and malformed upstream terminal projections
  await assert.rejects(readWorkspaceBatchStatus(batchId),/MI09C_BATCH_UNAVAILABLE/);
  globalThis.fetch=async()=>Response.json({...status,phase:'completed',cursor:0});
  await assert.rejects(readWorkspaceBatchStatus(batchId),/MI09C_BATCH_UNAVAILABLE/);
+});
+
+test('pending mutation preserves the exact revision-bound command across status changes and reloads',async()=>{
+ store.clear();const first=preparePendingBatchCommand('advance',{batchId,expectedBatchRevision:2,expectedActiveJobRevision:null});
+ assert.equal(first.operation,'advance');assert.equal(first.input.expectedBatchRevision,2);assert.match(first.input.idempotencyKey,/^mi09c-[a-f0-9]{32}$/);
+ const afterStatus=preparePendingBatchCommand('advance',{batchId,expectedBatchRevision:9,expectedActiveJobRevision:7});
+ assert.deepEqual(afterStatus,first);assert.deepEqual(readPendingBatchCommand(batchId),first);
+ const calls=[];globalThis.fetch=async(url,opt)=>{calls.push({url:String(url),body:opt?.body&&JSON.parse(opt.body)});return Response.json(String(url).endsWith('/csrf')?{ok:true,csrfToken:'x'.repeat(64)}:{...status,status:'replayed'})};
+ const replay=await executePendingBatchCommand(readPendingBatchCommand(batchId));assert.equal(replay.status,'replayed');
+ assert.deepEqual(calls[1].body,first.input);assert.equal(calls[1].body.expectedBatchRevision,2);
+ clearPendingBatchCommand(batchId);assert.equal(readPendingBatchCommand(batchId),null);
+ const next=preparePendingBatchCommand('advance',{batchId,expectedBatchRevision:9,expectedActiveJobRevision:7});
+ assert.notEqual(next.input.idempotencyKey,first.input.idempotencyKey);clearPendingBatchCommand(batchId);
 });
