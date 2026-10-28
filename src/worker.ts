@@ -10,8 +10,9 @@ import {handleAssessmentIntelligence} from './integrations/market-intelligence/a
 import type {AssessmentEnv} from './integrations/market-intelligence/assessment-authorization.ts'
 import {handleWorkspaceRefresh} from './integrations/market-intelligence/workspace-refresh-gateway.ts'
 import {handleWorkspaceBatch} from './integrations/market-intelligence/workspace-batch-gateway.ts'
+import {handleWorkspaceConnectedRefresh,type ConnectedRefreshEnv} from './integrations/market-intelligence/workspace-connected-gateway.ts'
 
-interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv {
+interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv {
   ASSETS: Fetcher
   DOMAIN_ENGINE: Fetcher
   CQI_DIAGNOSTICS_TOKEN?: string
@@ -38,6 +39,7 @@ export default {
     if(pathname.startsWith('/api/mi-assessment/'))return handleAssessmentIntelligence(request,env)
     if(pathname.startsWith('/api/mi-refresh/'))return handleWorkspaceRefresh(request,env)
     if(pathname.startsWith('/api/mi-batch/'))return handleWorkspaceBatch(request,env)
+    if(pathname.startsWith('/api/mi-connected/'))return handleWorkspaceConnectedRefresh(request,env)
     if(pathname.startsWith('/api/mi-shared/'))return handleSharedIntelligence(request,env)
 
     // MI-03: exact private Bremer read API. JWT, actor and client scope verified
