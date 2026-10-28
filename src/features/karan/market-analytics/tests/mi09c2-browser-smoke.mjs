@@ -21,7 +21,7 @@ try{
  })
  await page.goto(BASE+'/MarketIntelligence/evidence',{waitUntil:'networkidle'})
  await page.getByRole('heading',{name:'Connected refresh — 9C-2'}).waitFor();assert.deepEqual(requests,[])
- await page.getByLabel('Completed 9C-1 batch ID').fill(BATCH);await page.getByRole('button',{name:'Start connected refresh'}).click();await page.getByText('extraction_committed',{exact:true}).waitFor();assert.deepEqual(requests,['csrf','start'])
+ await page.getByLabel('Completed 9C-1 batch reference').fill(BATCH);await page.getByRole('button',{name:'Start connected refresh'}).click();await page.getByText('extraction_committed',{exact:true}).waitFor();assert.deepEqual(requests,['csrf','start'])
  const count=requests.length;await page.waitForTimeout(250);assert.equal(requests.length,count,'background refresh request ran')
  await page.getByLabel('Connected refresh ID').fill(REFRESH);await page.getByRole('button',{name:'Read connected refresh status'}).click();await page.getByText('case_batch_ready',{exact:true}).waitFor()
  await page.getByText(/Affected case 1/).click();await page.getByRole('button',{name:'Confirm selected cases (1)'}).click();await page.getByText('case_batch_running',{exact:true}).waitFor()
