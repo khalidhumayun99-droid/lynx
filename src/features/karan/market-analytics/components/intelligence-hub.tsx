@@ -6,6 +6,7 @@ import {ExternalSharedLibrary} from './external-shared-library'
 import {CaseAssessmentPanel} from './case-assessment-panel'
 import {WorkspaceRefreshPanel} from './workspace-refresh-panel'
 import {WorkspaceBatchPanel} from './workspace-batch-panel'
+import {WorkspaceConnectedPanel} from './workspace-connected-panel'
 import {invalidateAssessments} from '../lib/assessment-private-api'
 import {invalidateSharedPrivate} from '../lib/external-private-api'
 import { getIntelligenceView, INTELLIGENCE_VIEWS } from '../lib/intelligence-navigation'
@@ -63,7 +64,7 @@ export function IntelligenceHub(){
      {view==='overview'&&<IntelligenceOverview/>}
      {view==='internal'&&<InternalIntelligencePanel/>}
      {view==='implications'&&<div className="space-y-4"><IntelligenceImplicationsPanel/><CaseAssessmentPanel/></div>}
-     {view==='evidence'&&<div className="space-y-4"><EvidenceReviewPanel/><WorkspaceRefreshPanel/><WorkspaceBatchPanel/><ExternalSharedLibrary/><CaseAssessmentPanel/></div>}
+     {view==='evidence'&&<div className="space-y-4"><EvidenceReviewPanel/><WorkspaceRefreshPanel/><WorkspaceBatchPanel/><WorkspaceConnectedPanel/><ExternalSharedLibrary/><CaseAssessmentPanel/></div>}
      {externalOpened&&<section hidden={view!=='external'} aria-label="External research workspace" className="space-y-4">
       <ExternalIntelligenceIntroduction/>
       {view==='external'&&<ExternalSharedLibrary/>}
