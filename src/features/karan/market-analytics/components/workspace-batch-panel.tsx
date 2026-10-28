@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {advanceWorkspaceBatch,clearPendingBatchKey,loadPendingBatchKey,pauseWorkspaceBatch,previewWorkspaceBatch,readWorkspaceBatchStatus,resumeWorkspaceBatch,startWorkspaceBatch,type BatchResult,type SourcePin} from '../lib/workspace-batch-api'
+import {advanceWorkspaceBatch,clearPendingBatchKey,loadPendingBatchKey,pauseWorkspaceBatch,previewWorkspaceBatch,readWorkspaceBatchStatus,reconcileWorkspaceBatch,resumeWorkspaceBatch,startWorkspaceBatch,type BatchResult,type SourcePin} from '../lib/workspace-batch-api'
 
 const field='w-full rounded-md border border-border bg-background px-3 py-2 text-xs'
 const button='rounded-md border border-border bg-background px-3 py-2 text-xs font-medium disabled:opacity-50'
@@ -52,13 +52,13 @@ export function WorkspaceBatchPanel(){
   const result=await run(()=>startWorkspaceBatch({previewToken:preview.previewToken!,selectedSources:chosen,idempotencyKey:key}))
   if(result?.status==='current')clearPendingBatchKey('start',identity)
  }
- async function command(kind:'advance'|'pause'|'resume'){
+ async function command(kind:'advance'|'pause'|'resume'|'reconcile'){
   if(!current?.batchId||!current.revision)return
   const source=current.items?.[current.cursor??0]
   const identity=current.batchId,key=loadPendingBatchKey(kind,identity)
   const input={batchId:identity,expectedBatchRevision:current.revision,idempotencyKey:key}
   const result=await run(()=>kind==='advance'?advanceWorkspaceBatch({...input,expectedActiveJobRevision:source?.jobRevision??null}):
-   kind==='pause'?pauseWorkspaceBatch(input):resumeWorkspaceBatch(input))
+   kind==='pause'?pauseWorkspaceBatch(input):kind==='resume'?resumeWorkspaceBatch(input):reconcileWorkspaceBatch(input))
   if(result?.status==='current'||result?.status==='replayed')clearPendingBatchKey(kind,identity)
  }
  return <section aria-label="Internal selective archived-source batch" className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm">
@@ -85,6 +85,7 @@ export function WorkspaceBatchPanel(){
    <button type="button" className={button} disabled={busy||current?.phase!=='ready'} onClick={()=>command('advance')}>Advance one source</button>
    <button type="button" className={button} disabled={busy||current?.phase!=='ready'} onClick={()=>command('pause')}>Pause batch</button>
    <button type="button" className={button} disabled={busy||current?.phase!=='paused'} onClick={()=>command('resume')}>Resume batch</button>
+   <button type="button" className={button} disabled={busy||current?.phase!=='blocked'||(current.counts?.needs_operator??0)<1} onClick={()=>command('reconcile')}>Reconcile observed outcome</button>
   </div>
   {current&&<div className="rounded bg-muted p-3 text-xs">
    <dl className="grid gap-2 sm:grid-cols-3"><div><dt>Batch phase</dt><dd>{current.phase}</dd></div>

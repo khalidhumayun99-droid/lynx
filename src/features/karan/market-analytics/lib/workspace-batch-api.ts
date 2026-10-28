@@ -2,7 +2,7 @@
 export type SourcePin={sourceId:string;sourceHash:string;sourceVersion:number}
 export type BatchItem=SourcePin&{phase:string;jobId:string|null;workId:string|null;jobRevision:number|null;executionRevision:number|null;reasonCode:string|null}
 export type BatchResult={ok:true;schema:string;status:string;previewToken?:string;discoveryRevision?:string;candidates?:SourcePin[];candidateCount?:number;scanned?:number;nextCursor?:string|null;quota?:{remaining:number;utcDay?:string};batchId?:string;revision?:number;revisionHash?:string;phase?:string;cursor?:number;total?:number;items?:BatchItem[];counts?:Record<string,number>;quotaUtcDay?:string;createdAt?:string;updatedAt?:string}
-type Mutation='start'|'advance'|'pause'|'resume'
+type Mutation='start'|'advance'|'pause'|'resume'|'reconcile'
 const HASH=/^[a-f0-9]{64}$/,
  SOURCE=/^cb_[a-f0-9]{40}$/,
  BATCH=/^batch_[a-f0-9]{40}$/,
@@ -69,13 +69,14 @@ export function advanceWorkspaceBatch(input:{batchId:string;expectedBatchRevisio
 }
 export function pauseWorkspaceBatch(input:{batchId:string;expectedBatchRevision:number;idempotencyKey:string}){return simple('pause',input)}
 export function resumeWorkspaceBatch(input:{batchId:string;expectedBatchRevision:number;idempotencyKey:string}){return simple('resume',input)}
-function simple(name:'pause'|'resume',input:{batchId:string;expectedBatchRevision:number;idempotencyKey:string}){
+export function reconcileWorkspaceBatch(input:{batchId:string;expectedBatchRevision:number;idempotencyKey:string}){return simple('reconcile',input)}
+function simple(name:'pause'|'resume'|'reconcile',input:{batchId:string;expectedBatchRevision:number;idempotencyKey:string}){
  if(!BATCH.test(input.batchId)||!integer(input.expectedBatchRevision,1,100)||!IDEM.test(input.idempotencyKey))return Promise.reject(Error('INVALID_MI09C_BATCH_INPUT'))
  return post(name,input,true)
 }
 export function readWorkspaceBatchStatus(batchId:string){if(!BATCH.test(batchId))return Promise.reject(Error('INVALID_MI09C_BATCH_INPUT'));return post('status',{batchId})}
 export function loadPendingBatchKey(operation:Mutation,identity:string){
- if(!['start','advance','pause','resume'].includes(operation)||!/^(?:batch_[a-f0-9]{40}|[a-f0-9]{64})$/.test(identity))throw Error('INVALID_MI09C_BATCH_INPUT')
+ if(!['start','advance','pause','resume','reconcile'].includes(operation)||!/^(?:batch_[a-f0-9]{40}|[a-f0-9]{64})$/.test(identity))throw Error('INVALID_MI09C_BATCH_INPUT')
  const storageKey=`mi09c1:${operation}:${identity}`,value=sessionStorage.getItem(storageKey)
  if(value&&IDEM.test(value))return value
  const generated='mi09c-'+crypto.randomUUID().replace(/-/g,'');sessionStorage.setItem(storageKey,generated);return generated

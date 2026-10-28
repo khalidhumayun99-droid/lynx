@@ -45,3 +45,18 @@ test('batch status safely projects an executing claim and never leaks its privat
  const response=await handleWorkspaceBatch(await req('status',{batchId:running.batchId}),e);
  assert.equal(response.status,200);const body=await response.json();assert.equal(body.phase,'running');assert.equal(body.items[0].phase,'executing');assert(!JSON.stringify(body).includes('SECRET'));
 }));
+
+test('reconcile is an explicit reviewer CSRF mutation and forwards only the bounded command',async()=>withKey(async()=>{
+ const blocked={...status(),phase:'blocked',revision:5,counts:{needs_operator:1},items:[{...source,phase:'needs_operator',
+  jobId:'job_'+'6'.repeat(40),workId:'7'.repeat(64),jobRevision:1,executionRevision:1,reasonCode:'operator_review'}]};
+ const calls=[];const e=await environment(async r=>{calls.push({url:r.url,body:await r.json(),token:r.headers.get('x-chuck-lynx-write-token')});return Response.json(blocked)});
+ const input={batchId:blocked.batchId,expectedBatchRevision:blocked.revision,idempotencyKey:'reconcile-explicit-001'};
+ assert.equal((await handleWorkspaceBatch(await req('reconcile',input),e)).status,403);
+ const minted=await handleWorkspaceBatch(await req('csrf',{}, {Origin:'https://lynx.example.org','Sec-Fetch-Site':'same-origin'},'GET'),e);
+ const {csrfToken}=await minted.json(),cookie=minted.headers.get('set-cookie').split(';')[0];
+ const response=await handleWorkspaceBatch(await req('reconcile',input,{Origin:'https://lynx.example.org','Sec-Fetch-Site':'same-origin','x-mi-csrf-token':csrfToken,Cookie:cookie}),e);
+ assert.equal(response.status,200);const value=await response.json();assert.equal(value.phase,'blocked');assert.equal(value.items[0].phase,'needs_operator');
+ assert.deepEqual(calls[0].body,input);assert.match(calls[0].url,/workspace\/batch-reconcile$/);assert.equal(calls[0].token,WRITE);
+ const reader=await environment(async()=>{throw Error('MUST_NOT_CALL')},{MI_ACCESS_POLICY_JSON:JSON.stringify({version:'mi-03/v1',actors:{[userId]:{roles:['reader'],clientIds:['bremer']}}})});
+ assert.equal((await handleWorkspaceBatch(await req('reconcile',input),reader)).status,403);
+}));

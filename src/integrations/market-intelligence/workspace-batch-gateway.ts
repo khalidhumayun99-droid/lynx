@@ -3,8 +3,8 @@ import {authorizeWorkspaceActor,type MarketIntelligenceEnv} from './authorizatio
 import {issueWorkspaceCsrf,verifyWorkspaceCsrf} from './workspace-csrf.ts'
 
 const BASE='/api/mi-batch/'
-const ROUTES:Record<string,readonly string[]>={preview:['expectedDiscoveryRevision','limit','cursor'],start:['previewToken','selectedSources','idempotencyKey'],advance:['batchId','expectedBatchRevision','expectedActiveJobRevision','idempotencyKey'],pause:['batchId','expectedBatchRevision','idempotencyKey'],resume:['batchId','expectedBatchRevision','idempotencyKey'],status:['batchId']}
-const MUTATIONS=new Set(['start','advance','pause','resume'])
+const ROUTES:Record<string,readonly string[]>={preview:['expectedDiscoveryRevision','limit','cursor'],start:['previewToken','selectedSources','idempotencyKey'],advance:['batchId','expectedBatchRevision','expectedActiveJobRevision','idempotencyKey'],pause:['batchId','expectedBatchRevision','idempotencyKey'],resume:['batchId','expectedBatchRevision','idempotencyKey'],reconcile:['batchId','expectedBatchRevision','idempotencyKey'],status:['batchId']}
+const MUTATIONS=new Set(['start','advance','pause','resume','reconcile'])
 const HEADERS={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}
 const json=(body:Record<string,unknown>,status=200,extra:Record<string,string>={})=>Response.json(body,{status,headers:{...HEADERS,...extra}})
 const obj=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x)

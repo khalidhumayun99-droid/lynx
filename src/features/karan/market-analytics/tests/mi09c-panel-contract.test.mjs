@@ -5,6 +5,7 @@ test('MI09C1 reviewer UI is manual only, mounted in evidence review, and does no
  assert.match(hub,/import \{WorkspaceBatchPanel\}/);assert.match(hub,/<WorkspaceBatchPanel\s*\/>/);
  assert.match(ui,/previewWorkspaceBatch/);assert.match(ui,/startWorkspaceBatch/);assert.match(ui,/advanceWorkspaceBatch/);
  assert.match(ui,/pauseWorkspaceBatch/);assert.match(ui,/resumeWorkspaceBatch/);assert.match(ui,/readWorkspaceBatchStatus/);
+ assert.match(ui,/reconcileWorkspaceBatch/);assert.match(ui,/Reconcile observed outcome/);
  assert.doesNotMatch(ui,/\buseEffect\b|\bsetInterval\b|\bsetTimeout\b|\bfetch\s*\(/);
  assert.match(ui,/onClick/);assert.match(ui,/role="status"/);
 });
