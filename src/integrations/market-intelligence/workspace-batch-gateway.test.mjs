@@ -60,3 +60,22 @@ test('reconcile is an explicit reviewer CSRF mutation and forwards only the boun
  const reader=await environment(async()=>{throw Error('MUST_NOT_CALL')},{MI_ACCESS_POLICY_JSON:JSON.stringify({version:'mi-03/v1',actors:{[userId]:{roles:['reader'],clientIds:['bremer']}}})});
  assert.equal((await handleWorkspaceBatch(await req('reconcile',input),reader)).status,403);
 }));
+
+test('chunked request overflow is cancelled at the byte cap before JSON parsing',async()=>withKey(async()=>{
+ let cancelled=false,pulls=0,calls=0;const body=new ReadableStream({pull(controller){
+  if(pulls++<100)controller.enqueue(enc.encode('x'.repeat(7000)));else controller.close();
+ },cancel(){cancelled=true}});
+ const request=new Request('https://lynx.example.org/api/mi-batch/preview',{method:'POST',headers:{'content-type':'application/json','Cf-Access-Jwt-Assertion':await jwt()},body,duplex:'half'});
+ const e=await environment(async()=>{calls++;throw Error('MUST_NOT_CALL')});
+ const response=await handleWorkspaceBatch(request,e);
+ assert.equal(response.status,413);assert.equal(cancelled,true);assert.equal(calls,0);
+}));
+
+test('chunked CHUCK response overflow is cancelled and mapped to a safe bad-gateway response',async()=>withKey(async()=>{
+ let cancelled=false,pulls=0;const e=await environment(async()=>new Response(new ReadableStream({pull(controller){
+  if(pulls++<6)controller.enqueue(enc.encode('x'.repeat(7000)));else controller.close();
+ },cancel(){cancelled=true}}),{headers:{'content-type':'application/json'}}));
+ const response=await handleWorkspaceBatch(await req('status',{batchId:'batch_'+'a'.repeat(40)}),e);
+ assert.equal(response.status,502);assert.equal(cancelled,true);
+ const value=await response.json();assert.deepEqual(value,{ok:false,error:'Workspace unavailable',code:'unavailable'});
+}));

@@ -16,6 +16,23 @@ const integer=(x:unknown,min:number,max:number)=>Number.isSafeInteger(x)&&Number
 const primitive=(x:unknown)=>x===null||['string','number','boolean'].includes(typeof x)
 const pick=(x:Record<string,unknown>,fields:readonly string[])=>Object.fromEntries(fields.filter(k=>Object.hasOwn(x,k)&&primitive(x[k])).map(k=>[k,x[k]]))
 
+async function readBoundedJson(message:Request|Response,maxBytes:number):Promise<unknown>{
+ const declared=message.headers.get('content-length')
+ if(declared!==null&&/^\d+$/.test(declared)&&Number(declared)>maxBytes){await message.body?.cancel();throw Error('TOO_LARGE')}
+ const reader=message.body?.getReader();if(!reader)throw Error('INVALID_JSON')
+ const chunks:Uint8Array[]=[];let length=0
+ try{
+  while(true){const part=await reader.read();if(part.done)break
+   length+=part.value.byteLength
+   if(length>maxBytes){await reader.cancel();throw Error('TOO_LARGE')}
+   chunks.push(part.value)
+  }
+ }finally{reader.releaseLock()}
+ const bytes=new Uint8Array(length);let offset=0
+ for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}
+ return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)) as unknown
+}
+
 export async function handleWorkspaceBatch(request:Request,env:MarketIntelligenceEnv):Promise<Response>{
  const url=new URL(request.url),name=url.pathname.startsWith(BASE)?url.pathname.slice(BASE.length):''
  if(env.MI_WORKSPACE_REFRESH_ENABLED!=='true'||env.MI09C_SELECTIVE_BATCH_ENABLED!=='true'||(name!=='csrf'&&!Object.hasOwn(ROUTES,name)))return json({ok:false,error:'Endpoint not configured',code:'disabled'},404)
@@ -41,13 +58,14 @@ export async function handleWorkspaceBatch(request:Request,env:MarketIntelligenc
  }
  if((request.headers.get('content-type')??'').split(';')[0].trim().toLowerCase()!=='application/json')return json({ok:false,error:'JSON required',code:'invalid'},415)
  let input:unknown
- try{const body=await request.text();if(body.length>16384)return json({ok:false,error:'Request too large',code:'invalid'},413);input=JSON.parse(body)}catch{return json({ok:false,error:'Invalid request',code:'invalid'},400)}
+ try{input=await readBoundedJson(request,16384)}catch(error){return (error as Error).message==='TOO_LARGE'?
+  json({ok:false,error:'Request too large',code:'invalid'},413):json({ok:false,error:'Invalid request',code:'invalid'},400)}
  const selected=await validateInput(name,input,write,actor.userId,origin)
  if(!selected)return json({ok:false,error:'Invalid request',code:'invalid'},400)
  try{
   const reply=await env.CHUCK_DATA_ENGINE.fetch(new Request('https://chuck-data-engine.internal/v1/lynx/bremer/workspace/batch-'+name,{
    method:'POST',redirect:'error',headers:{'content-type':'application/json','x-chuck-lynx-write-token':write,'x-mi-actor-subject':actor.userId,'x-mi-actor-role':'reviewer'},body:JSON.stringify(selected)}))
-  let raw:unknown;try{const text=await reply.text();if(text.length>32768)throw Error('TOO_LARGE');raw=JSON.parse(text)}catch{return json({ok:false,error:'Workspace unavailable',code:'unavailable'},503)}
+   let raw:unknown;try{raw=await readBoundedJson(reply,32768)}catch(error){return json({ok:false,error:'Workspace unavailable',code:'unavailable'},(error as Error).message==='TOO_LARGE'?502:503)}
   if(!reply.ok){
    const code=reply.status===409?'stale':reply.status===403?'unauthorized':reply.status===404?'not_found':obj(raw)&&['disabled','invalid','unavailable'].includes(String(raw.code))?String(raw.code):'unavailable'
    return json({ok:false,error:code==='stale'?'Conflicting or stale revision':code==='unauthorized'?'Access denied':code==='disabled'?'Batch disabled':'Workspace unavailable',code},[400,403,404,409,413,429].includes(reply.status)?reply.status:503)
