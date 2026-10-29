@@ -1,10 +1,18 @@
 /** MI-06 allowlisted public projections; arbitrary upstream fields never cross the gateway. */
-export type WorkspaceReadRoute='cases'|'case'|'case-events'
+export type WorkspaceReadRoute='cases'|'case'|'case-events'|'overview'
 const CASE=/^case_[a-f0-9]{40}$/,EVENT=/^event_[a-f0-9]{40}$/,HASH=/^[a-f0-9]{64}$/
 const SUBJECT=/^U_[a-f0-9]{32}$/
+const OVERVIEW_METRICS=new Set([
+ 'visible_cases','cases_draft','cases_investigating','cases_contacted','cases_advanced',
+ 'cases_disqualified','cases_closed','cases_review_pending','cases_review_in_review',
+ 'cases_review_approved','cases_review_rejected','human_reviews_completed','human_decisions','actions_recorded',
+ 'reported_outcomes_unverified','verified_outcomes'
+])
 const obj=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+const exact=(v:Record<string,unknown>,keys:string[])=>Object.keys(v).length===keys.length&&Object.keys(v).every(key=>keys.includes(key))
 const array=(v:unknown,max:number):v is unknown[]=>Array.isArray(v)&&v.length<=max
 const revision=(v:unknown)=>Number.isSafeInteger(v)&&Number(v)>=1&&Number(v)<=51
+const iso=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v
 const pick=(v:unknown,keys:string[]):Record<string,unknown>=>{
  const out:Record<string,unknown>={};if(obj(v))for(const key of keys)if(Object.hasOwn(v,key))out[key]=v[key];return out
 }
@@ -15,6 +23,13 @@ const evidence=(v:unknown)=>Array.isArray(v)?v.map(x=>({...pick(x,['unitId','uni
 const dimension=(v:unknown)=>obj(v)?{state:v.state,evidenceRefs:evidence(v.evidenceRefs)}:{}
 
 export function validWorkspaceReadInput(route:WorkspaceReadRoute,body:Record<string,unknown>):boolean{
+ if(route==='overview'){
+  if(Object.keys(body).some(key=>!['periodStart','periodEnd'].includes(key))||
+   (body.periodStart===undefined)!==(body.periodEnd===undefined))return false
+  if(body.periodStart===undefined)return true
+  return iso(body.periodStart)&&iso(body.periodEnd)&&Date.parse(body.periodStart)<Date.parse(body.periodEnd)&&
+   Date.parse(body.periodEnd)-Date.parse(body.periodStart)<=366*86_400_000
+ }
  const keys=route==='cases'?['cursor']:route==='case'?['caseId']:['caseId','offset']
  if(Object.keys(body).some(k=>!keys.includes(k)))return false
  if(route==='cases')return body.cursor===undefined||(typeof body.cursor==='string'&&body.cursor.length>0&&body.cursor.length<=256)
@@ -23,6 +38,54 @@ export function validWorkspaceReadInput(route:WorkspaceReadRoute,body:Record<str
 }
 export function projectWorkspaceRead(route:WorkspaceReadRoute,raw:unknown,scope:{visibility:string;clientId?:string}={visibility:'client_private',clientId:'bremer'}):Record<string,unknown>|null{
  if(!obj(raw)||raw.ok!==true)return null
+ if(route==='overview'){
+  const topKeys=['ok','schema','status','scopeDescriptor','period','metrics','sourceAvailability','reconciliationState','computedAt']
+  if(!exact(raw,topKeys)||raw.schema!=='CHUCK_MI10_WORKSPACE_OVERVIEW/v1'||
+   !['current','partial'].includes(String(raw.status))||raw.scopeDescriptor!=='client_private:bremer'||
+   !obj(raw.period)||!exact(raw.period,['start','end'])||!iso(raw.period.start)||!iso(raw.period.end)||
+   Date.parse(raw.period.start)>=Date.parse(raw.period.end)||!iso(raw.computedAt)||
+   Date.parse(raw.period.end)>Date.parse(raw.computedAt)||
+   Date.parse(raw.period.end)-Date.parse(raw.period.start)>366*86_400_000||
+   raw.reconciliationState!==raw.status||!obj(raw.sourceAvailability)||
+   !exact(raw.sourceAvailability,['r2','indexedSearch'])||
+   raw.sourceAvailability.r2!==(raw.status==='partial'?'partial':'revalidated_per_request')||
+   raw.sourceAvailability.indexedSearch!=='not_used'||!array(raw.metrics,16)||raw.metrics.length!==16)return null
+  const seen=new Set(),metrics=[]
+  const metricKeys=['id','value','unit','periodStart','periodEnd','sampleSize','denominator','sourceSets',
+   'permissionScope','lastComputedAt','dataAsOf','basis','state','exclusions','reliabilityNote']
+  for(const candidate of raw.metrics){
+   if(!obj(candidate)||!exact(candidate,metricKeys)||typeof candidate.id!=='string'||
+    !OVERVIEW_METRICS.has(candidate.id)||seen.has(candidate.id)||
+    (candidate.value!==null&&(!Number.isSafeInteger(candidate.value)||Number(candidate.value)<0))||
+    (candidate.id==='verified_outcomes'?(candidate.value!==null||candidate.state!=='unavailable'):
+     (candidate.value===null||Number(candidate.value)>Number(candidate.sampleSize)))||
+    !['cases','events'].includes(String(candidate.unit))||
+    candidate.periodStart!==raw.period.start||candidate.periodEnd!==raw.period.end||
+    !Number.isSafeInteger(candidate.sampleSize)||Number(candidate.sampleSize)<0||Number(candidate.sampleSize)>2500||
+    candidate.denominator!==null||!array(candidate.sourceSets,1)||
+    candidate.sourceSets[0]!=='client_private:bremer'||candidate.permissionScope!=='current_actor'||
+    candidate.lastComputedAt!==raw.computedAt||(candidate.dataAsOf!==null&&!iso(candidate.dataAsOf))||
+    (candidate.dataAsOf!==null&&Date.parse(candidate.dataAsOf)>Date.parse(raw.computedAt))||
+    candidate.basis!==((candidate.id==='visible_cases'||candidate.id.startsWith('cases_'))?'current_snapshot':'recorded_at_in_period')||
+    candidate.state!==(candidate.id==='verified_outcomes'?'unavailable':raw.status)||
+    candidate.unit!==((candidate.id==='visible_cases'||candidate.id.startsWith('cases_'))?'cases':'events')||
+    !array(candidate.exclusions,4)||candidate.exclusions.some(value=>typeof value!=='string'||value.length>100)||
+    (candidate.id==='verified_outcomes'&&!candidate.exclusions.includes('current_event_contract_does_not_support_independent_outcome_verification'))||
+    typeof candidate.reliabilityNote!=='string'||candidate.reliabilityNote.length>260)return null
+   seen.add(candidate.id)
+   metrics.push(pick(candidate,metricKeys))
+  }
+  if(seen.size!==OVERVIEW_METRICS.size)return null
+  const visible=metrics.find(metric=>metric.id==='visible_cases')!
+  if(Number(visible.value)>50||visible.sampleSize!==visible.value||
+   metrics.some(metric=>metric.unit==='cases'&&metric.sampleSize!==visible.value)||
+   metrics.filter(metric=>String(metric.id).startsWith('cases_')&&!String(metric.id).startsWith('cases_review_'))
+    .reduce((sum,metric)=>sum+Number(metric.value),0)!==visible.value||
+   metrics.filter(metric=>String(metric.id).startsWith('cases_review_'))
+    .reduce((sum,metric)=>sum+Number(metric.value),0)!==visible.value)return null
+  return {...pick(raw,topKeys),period:pick(raw.period,['start','end']),
+   metrics,sourceAvailability:pick(raw.sourceAvailability,['r2','indexedSearch'])}
+ }
  if(['stale','not_found'].includes(String(raw.status)))return {ok:true,status:raw.status}
  if(raw.status!=='current')return null
  if(route==='cases'){

@@ -2,6 +2,7 @@
 import {authorizeWorkspaceActor,authorizeWorkspaceWriteRequest,type MarketIntelligenceEnv} from './authorization.ts'
 import {validateCaseWrite,type WorkspaceWriteRoute} from '../../features/karan/market-analytics/lib/workspace-forms.ts'
 import {issueWorkspaceCsrf} from './workspace-csrf.ts'
+import {readBoundedJson} from './bounded-json.ts'
 const PREFIX='/api/mi-private/'
 const WRITE=new Set(['case-create','event-record','review-record'])
 const responseHeaders={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer',
@@ -43,8 +44,8 @@ export async function handleWorkspaceWrite(request:Request,env:MarketIntelligenc
  if((request.headers.get('content-type')||'').split(';')[0].trim().toLowerCase()!=='application/json')
   return json({ok:false,error:'JSON required'},415)
  let body:unknown
- try{const raw=await request.text();if(raw.length>4096)return json({ok:false,error:'Request too large'},413);body=JSON.parse(raw)}
- catch{return json({ok:false,error:'Invalid request'},400)}
+ try{body=await readBoundedJson(request,4096)}
+ catch(error){return (error as Error).message==='TOO_LARGE'?json({ok:false,error:'Request too large'},413):json({ok:false,error:'Invalid request'},400)}
  const selected=validateCaseWrite(key as WorkspaceWriteRoute,body)
  if(!selected)return json({ok:false,error:'Invalid request'},400)
  try{
@@ -55,8 +56,7 @@ export async function handleWorkspaceWrite(request:Request,env:MarketIntelligenc
   },body:JSON.stringify(selected),redirect:'error'}))
   if(result.status===409)return json({ok:false,error:'The case changed or this submission conflicts. Refresh before retrying.'},409)
   if(!result.ok)return unavailable()
-  const raw=await result.text();if(raw.length>10240)return unavailable()
-  const data:unknown=JSON.parse(raw)
+  const data:unknown=await readBoundedJson(result,10240)
   if(!obj(data)||data.ok!==true||data.status!=='recorded'||
     typeof data.caseId!=='string'||!/^case_[a-f0-9]{40}$/.test(data.caseId)||
     !Number.isSafeInteger(data.revision)||Number(data.revision)<1||Number(data.revision)>51||typeof data.revisionHash!=='string'||

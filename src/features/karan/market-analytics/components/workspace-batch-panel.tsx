@@ -2,6 +2,7 @@ import {useState} from 'react'
 import {clearPendingBatchCommand,clearPendingBatchKey,executePendingBatchCommand,loadPendingBatchKey,preparePendingBatchCommand,
  previewWorkspaceBatch,readPendingBatchCommand,readWorkspaceBatchStatus,startWorkspaceBatch,
  type BatchResult,type PendingBatchCommand,type SourcePin} from '../lib/workspace-batch-api'
+import {clearPendingDispatchKey,loadPendingDispatchKey,queueApprovedWorkDispatch,readApprovedWorkDispatch,reconcileApprovedWorkDispatch,controlApprovedWorkDispatch,type ApprovedDispatchResult} from '../lib/workspace-refresh-api'
 
 const field='w-full rounded-md border border-border bg-background px-3 py-2 text-xs'
 const button='rounded-md border border-border bg-background px-3 py-2 text-xs font-medium disabled:opacity-50'
@@ -15,6 +16,7 @@ const displayTime=(iso?:string)=>{if(!iso||!Number.isFinite(Date.parse(iso)))ret
 export function WorkspaceBatchPanel(){
  const [limit,setLimit]=useState('5'),[preview,setPreview]=useState<BatchResult|null>(null),[selected,setSelected]=useState<string[]>([])
  const [batchId,setBatchId]=useState(''),[status,setStatus]=useState<BatchResult|null>(null),[busy,setBusy]=useState(false)
+ const [dispatchId,setDispatchId]=useState(''),[dispatchStatus,setDispatchStatus]=useState<ApprovedDispatchResult|null>(null)
  const [pending,setPending]=useState<PendingBatchCommand|null>(null)
  const [message,setMessage]=useState('No batch loaded. Nothing runs automatically.')
  const current=status?.status==='current'?status:null
@@ -74,6 +76,35 @@ export function WorkspaceBatchPanel(){
   const result=await run(()=>executePendingBatchCommand(saved))
   if(result?.status==='current'||result?.status==='replayed'){clearPendingBatchCommand(current.batchId);setPending(null)}
  }
+ async function queueDispatch(){
+  if(!current?.batchId||!current.revision||current.phase!=='ready')return
+  const key=loadPendingDispatchKey(current.batchId)
+  try{setBusy(true);const result=await queueApprovedWorkDispatch({target:'selective_batch',batchId:current.batchId,
+   expectedBatchRevision:current.revision,expectedActiveJobRevision:activeItem?.jobRevision??null,idempotencyKey:key})
+   clearPendingDispatchKey(current.batchId);setDispatchId(result.dispatchId);setDispatchStatus(result)
+   setMessage('One explicitly approved batch checkpoint was queued. No following batch item is authorized.')
+  }catch(error){setMessage(String((error as Error).message||'Dispatch unavailable')+'. No automatic retry occurred.')}
+  finally{setBusy(false)}
+ }
+ async function readDispatch(){
+  if(!dispatchId)return
+  try{setBusy(true);setDispatchStatus(await readApprovedWorkDispatch(dispatchId));setMessage('Signed dispatch status loaded. No polling or retry was started.')}
+  catch(error){setMessage(String((error as Error).message||'Dispatch unavailable'))}finally{setBusy(false)}
+ }
+ async function reconcileDispatch(){
+  if(!dispatchStatus||dispatchStatus.status!=='outcome_unknown')return
+  const key=loadPendingDispatchKey(dispatchId+'-reconcile')
+  try{setBusy(true);const result=await reconcileApprovedWorkDispatch({dispatchId,expectedRevision:dispatchStatus.revision??0,idempotencyKey:key})
+   clearPendingDispatchKey(dispatchId+'-reconcile');setDispatchStatus(result);setMessage('Outcome reconciled without re-running source processing. Review the batch status before another action.')
+  }catch(error){setMessage(String((error as Error).message||'Reconciliation unavailable'))}finally{setBusy(false)}
+ }
+ async function controlDispatch(action:'pause'|'resume'){
+  if(!dispatchStatus)return
+  const identity=dispatchId+'-'+action,key=loadPendingDispatchKey(identity)
+  try{setBusy(true);const result=await controlApprovedWorkDispatch(action,{dispatchId,expectedRevision:dispatchStatus.revision??0,idempotencyKey:key})
+   clearPendingDispatchKey(identity);setDispatchStatus(result);setMessage(action==='pause'?'Dispatch paused. No further queue delivery will execute it.':'Dispatch resumed and one queue delivery submitted.')
+  }catch(error){setMessage(String((error as Error).message||'Dispatch control unavailable'))}finally{setBusy(false)}
+ }
  return <section aria-label="Internal selective archived-source batch" className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-sm">
   <div><h3 className="text-sm font-semibold">Selective batch — 9C-1</h3>
    <p className="text-xs leading-5 text-muted-foreground">Reviewer-only, approved archived Bremer revisions. No new source collection, crawling, scheduling or automatic processing. Each advance processes at most one source revision.</p></div>
@@ -96,12 +127,14 @@ export function WorkspaceBatchPanel(){
   </div>
   <div className="flex flex-wrap gap-2">
    <button type="button" className={button} disabled={busy||pending!==null||current?.phase!=='ready'} onClick={()=>command('advance')}>Advance one source</button>
+   <button type="button" className={button} disabled={busy||pending!==null||current?.phase!=='ready'} onClick={queueDispatch}>Queue one approved source</button>
    <button type="button" className={button} disabled={busy||pending!==null||current?.phase!=='ready'} onClick={()=>command('pause')}>Pause batch</button>
    <button type="button" className={button} disabled={busy||pending!==null||current?.phase!=='paused'} onClick={()=>command('resume')}>Resume batch</button>
    <button type="button" className={button} disabled={busy||pending===null} onClick={recover}>Recover previous command receipt</button>
    <button type="button" className={button} disabled={busy||pending!==null||!((current?.phase==='blocked'&&(current.counts?.needs_operator??0)>0)||
     (current?.phase==='running'&&activeItem?.phase==='executing'))} onClick={()=>command('reconcile')}>Reconcile observed outcome</button>
   </div>
+  {dispatchId&&<div className="space-y-2 rounded bg-muted p-3 text-xs"><div className="flex flex-wrap items-end gap-2"><label className="min-w-64 flex-1">Dispatch ID<input className={field} value={dispatchId} onChange={e=>setDispatchId(e.target.value)}/></label><button type="button" className={button} disabled={busy} onClick={readDispatch}>Read dispatch status</button><button type="button" className={button} disabled={busy||dispatchStatus?.status!=='queued'&&dispatchStatus?.status!=='retry_wait'} onClick={()=>controlDispatch('pause')}>Pause dispatch</button><button type="button" className={button} disabled={busy||dispatchStatus?.status!=='paused'} onClick={()=>controlDispatch('resume')}>Resume dispatch</button><button type="button" className={button} disabled={busy||dispatchStatus?.status!=='outcome_unknown'} onClick={reconcileDispatch}>Reconcile observed outcome</button></div>{dispatchStatus&&<dl className="grid gap-2 sm:grid-cols-3"><div><dt>Queue status</dt><dd>{dispatchStatus.status}</dd></div><div><dt>Attempts</dt><dd>{dispatchStatus.attempts??'—'} / {dispatchStatus.maxAttempts??'—'}</dd></div><div><dt>Batch phase</dt><dd>{dispatchStatus.targetPhase??'unknown'}</dd></div><div><dt>Batch revision</dt><dd>{dispatchStatus.targetRevision??'unknown'}</dd></div><div><dt>Last issue</dt><dd>{dispatchStatus.lastErrorCode??'none'}</dd></div></dl>}</div>}
   {current&&<div className="rounded bg-muted p-3 text-xs">
    <dl className="grid gap-2 sm:grid-cols-3"><div><dt>Batch phase</dt><dd>{current.phase}</dd></div>
     <div><dt>Processed / total</dt><dd>{current.cursor??0} / {current.total??0}</dd></div>

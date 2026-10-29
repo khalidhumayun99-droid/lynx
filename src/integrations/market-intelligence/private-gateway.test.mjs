@@ -30,12 +30,30 @@ async function jwt(overrides={},header={}){
 }
 const PATH='/api/mi-private/'
 const json=data=>Response.json(data)
+const overviewMetricIds=['visible_cases','cases_draft','cases_investigating','cases_contacted','cases_advanced',
+ 'cases_disqualified','cases_closed','cases_review_pending','cases_review_in_review','cases_review_approved',
+ 'cases_review_rejected','human_reviews_completed','human_decisions','actions_recorded','reported_outcomes_unverified','verified_outcomes']
+const overviewComputedAt='2026-10-29T12:00:00.000Z'
+const overviewPeriod={start:'2026-10-01T00:00:00.000Z',end:overviewComputedAt}
+const overviewReply={ok:true,schema:'CHUCK_MI10_WORKSPACE_OVERVIEW/v1',status:'current',
+ scopeDescriptor:'client_private:bremer',period:overviewPeriod,
+ metrics:overviewMetricIds.map(id=>({id,value:id==='verified_outcomes'?null:0,
+  unit:id.startsWith('cases_')||id==='visible_cases'?'cases':'events',
+  periodStart:overviewPeriod.start,periodEnd:overviewPeriod.end,sampleSize:0,denominator:null,
+  sourceSets:['client_private:bremer'],permissionScope:'current_actor',lastComputedAt:overviewComputedAt,
+  dataAsOf:null,basis:id==='visible_cases'||id.startsWith('cases_')?'current_snapshot':'recorded_at_in_period',
+  state:id==='verified_outcomes'?'unavailable':'current',
+  exclusions:id==='verified_outcomes'?['current_event_contract_does_not_support_independent_outcome_verification']:[],
+  reliabilityNote:'Actor-scoped R2 records were revalidated during this request; this is not an atomic point-in-time snapshot.'})),
+ sourceAvailability:{r2:'revalidated_per_request',indexedSearch:'not_used'},
+ reconciliationState:'current',computedAt:overviewComputedAt}
 const REPLIES={
  meetings:{ok:true,status:'archived',clientId:'bremer',offset:0,hasMore:false,meetings:[]},
  meeting:{ok:true,status:'not_found'},
  connected:{ok:true,status:'missing',graphHash:null,sourceCount:0,coverage:null,processingStatus:null},
  assessments:{ok:true,status:'missing',items:[]},
- assessment:{ok:true,status:'not_found'}
+ assessment:{ok:true,status:'not_found'},
+ overview:overviewReply
 }
 async function env(downstream=()=>json(REPLIES.meetings),overrides={}){
  await init()
@@ -80,7 +98,7 @@ test('MI-03 defaults OFF, no identity check or downstream when unconfigured',asy
  assert.equal(res.headers.get('cache-control'),'private, no-store')
 })
 
-test('MI-03 routes exactly five read operations using a server-only token, never actor fields',async()=>{
+test('MI-03 routes exact read operations using a server-only token, never actor fields',async()=>{
  await withKeys(async keys=>{
   const j=await jwt(),seen=[]
   const e=await env(async request=>{
@@ -90,7 +108,8 @@ test('MI-03 routes exactly five read operations using a server-only token, never
   })
   for(const [route,payload] of [
    ['meetings',{offset:0}],['meeting',{meetingId:'cb_'+'1'.repeat(40),page:0}],
-   ['connected',{}],['assessments',{}],['assessment',{assessmentId:'asm_'+'2'.repeat(40)}]
+   ['connected',{}],['assessments',{}],['assessment',{assessmentId:'asm_'+'2'.repeat(40)}],
+   ['overview',{}]
   ]){
    const r=await worker.fetch(req(route,j,{...payload,actor:'FORGED',roles:['admin']}),e)
    // A browser-supplied actor/role is always rejected, never forwarded.
@@ -101,14 +120,30 @@ test('MI-03 routes exactly five read operations using a server-only token, never
    assert.equal(ok.headers.get('access-control-allow-origin'),null)
    assert.equal((await ok.json()).ok,true)
   }
-  assert.equal(seen.length,5)
-  assert.equal(keys.length,10) // 5 denied browser-role attempts and 5 authorized reads
+  assert.equal(seen.length,6)
+  assert.equal(keys.length,12) // 6 denied browser-role attempts and 6 authorized reads
   for(const s of seen){
    assert.equal(s.headers.get('x-chuck-lynx-read-token'),READ_SECRET)
    assert.equal(s.headers.get('cf-access-jwt-assertion'),null)
    assert.equal(s.headers.get('authorization'),null)
    assert(!JSON.stringify(s.data).includes('FORGED'))
   }
+ })
+})
+
+test('MI-10 overview denies expired identities and wrong scope before any aggregate read',async()=>{
+ await withKeys(async()=>{
+  let calls=0
+  const e=await env(()=>{calls++;return json(overviewReply)})
+  for(const j of [null,await jwt({exp:Math.floor(Date.now()/1000)-30})])
+   assert.equal((await worker.fetch(req('overview',j),e)).status,403)
+  const other=await env(()=>{calls++;return json(overviewReply)}, {
+   MI_ACCESS_POLICY_JSON:JSON.stringify({version:'mi-03/v1',actors:{[readerId]:{roles:['reader'],clientIds:['fictional-other']}}})
+  })
+  const denied=await worker.fetch(req('overview',await jwt()),other)
+  assert.equal(denied.status,403);assert.equal(calls,0)
+  assert.equal(denied.headers.get('cache-control'),'private, no-store')
+  assert.equal(JSON.stringify(await denied.json()).includes('visible_cases'),false)
  })
 })
 

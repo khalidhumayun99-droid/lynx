@@ -17,8 +17,9 @@ try{
   if(name==='dispatch-reconcile')dispatch={...dispatch,revision:5,lastErrorCode:'operator_required'}
   return route.fulfill({json:current(dispatch)})
  })
- await page.goto(BASE+'/MarketIntelligence/evidence',{waitUntil:'networkidle'});await page.getByRole('button',{name:'Queue one approved checkpoint'}).waitFor();assert.deepEqual(requests,[])
- await page.getByLabel('Connected refresh ID').fill(REFRESH);await page.getByRole('button',{name:'Read connected refresh status'}).click();await page.getByRole('button',{name:'Queue one approved checkpoint'}).click();await page.getByText('queued',{exact:true}).waitFor()
+ const connected=page.getByRole('region',{name:'Connected intelligence refresh',exact:true})
+ await page.goto(BASE+'/MarketIntelligence/evidence',{waitUntil:'networkidle'});await connected.getByRole('button',{name:'Queue one approved checkpoint',exact:true}).waitFor();assert.deepEqual(requests,[])
+ await page.getByLabel('Connected refresh ID').fill(REFRESH);await page.getByRole('button',{name:'Read connected refresh status'}).click();await connected.getByRole('button',{name:'Queue one approved checkpoint',exact:true}).click();await page.getByText('queued',{exact:true}).waitFor()
  await page.getByRole('button',{name:'Pause dispatch',exact:true}).click();await page.getByRole('button',{name:'Recover dispatch control'}).waitFor()
  await page.getByRole('button',{name:'Read connected refresh status'}).click();await page.getByText('paused',{exact:true}).waitFor();await page.getByRole('button',{name:'Recover dispatch control'}).click();await page.getByRole('button',{name:'Recover dispatch control'}).waitFor({state:'hidden'});assert.equal(pauseBodies.length,2);assert.deepEqual(pauseBodies[0],pauseBodies[1]);assert.equal(pauseBodies[0].expectedRevision,1)
  await page.getByRole('button',{name:'Resume dispatch',exact:true}).click();await page.getByText('queued',{exact:true}).waitFor()

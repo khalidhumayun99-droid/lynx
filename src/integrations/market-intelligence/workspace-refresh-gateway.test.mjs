@@ -17,6 +17,24 @@ test('MI09B LYNX refresh defaults off and makes zero backend calls',async()=>{
  assert.equal((await handleWorkspaceRefresh(await req('preview',{meetingId,expectedSourceHash:hash,sourceVersion:1}),e)).status,404);assert.equal(calls,0);
 });
 
+test('MI09C generic dispatch stays dark by default and exposes only signed status fields when enabled',async()=>withKey(async()=>{
+ let calls=0,seen;const dispatchId='dispatch_'+'f'.repeat(40),payload={ok:true,schema:'CHUCK_MI09_APPROVED_DISPATCH_STATUS/v1',
+  status:'queued',dispatchId,target:'manual_refresh',targetId:jobId,revision:1,attempts:0,maxAttempts:4,retryAt:null,lastErrorCode:null,
+  targetPhase:null,targetRevision:null,targetCursor:null,updatedAt:'2026-10-29T12:00:00.000Z',privateSourceText:'MUST_NOT_LEAK'};
+ const fetch=async request=>{calls++;seen={url:request.url,body:await request.json()};return Response.json(payload)};
+ const disabled=await environment(fetch),input={target:'manual_refresh',jobId,expectedJobRevision:1,expectedExecutionRevision:1,idempotencyKey:'dispatch-ui-manual-001'};
+ const dark=await handleWorkspaceRefresh(await req('approved-dispatch',input),disabled)
+ assert.equal(dark.status,404);assert.equal(calls,0)
+ const enabled=await environment(fetch,{MI09C_QUEUE_DISPATCH_ENABLED:'true'})
+ const challenge=await handleWorkspaceRefresh(await req('csrf',{}, {Origin:'https://lynx.example.org','Sec-Fetch-Site':'same-origin'},'GET'),enabled)
+ const {csrfToken}=await challenge.json(),cookie=challenge.headers.get('set-cookie').split(';')[0]
+ const queued=await handleWorkspaceRefresh(await req('approved-dispatch',input,{Origin:'https://lynx.example.org','Sec-Fetch-Site':'same-origin','x-mi-csrf-token':csrfToken,Cookie:cookie}),enabled)
+ assert.equal(queued.status,200);assert.deepEqual(seen.body,input);assert.match(seen.url,/workspace\/refresh-approved-dispatch$/)
+ const returned=await queued.json();assert.equal(returned.dispatchId,dispatchId);assert.equal(Object.hasOwn(returned,'privateSourceText'),false)
+ const read=await handleWorkspaceRefresh(await req('approved-dispatch-status',{dispatchId}),enabled)
+ assert.equal(read.status,200);assert.equal((await read.json()).targetPhase,null);assert.equal(calls,2)
+}))
+
 test('MI09B preview requires a signed reviewer and forwards only server identity',async()=>withKey(async()=>{
  let seen;const e=await environment(async request=>{seen={headers:request.headers,body:await request.json(),url:request.url};return Response.json({ok:true,schema:'CHUCK_MI09B_REFRESH_PREVIEW/v1',status:'ready',source:{meetingId,sourceHash:hash,sourceVersion:1},processor:{schema:'CHUCK_MI09_PROCESSOR_DESCRIPTOR/v1',parserExtractorVersion:'ci-deterministic-1.0.0',rulebookVersion:'1.0.0'},quota:{schema:'CHUCK_MI09_QUOTA_PREVIEW/v1',scopeKey:'client_private:bremer',operation:'extract',utcDay:'2026-10-27',revision:0,used:0,limit:25,remaining:25,policyVersion:'mi09-pilot-001'},estimatedChangedRevisions:1,wouldReuseOutput:false,receipt:{schema:'CHUCK_MI09B_PREVIEW_RECEIPT/v1',actorId:userId,scopeKey:'client_private:bremer',sourceId:meetingId,expectedSourceHash:hash,sourceVersion:1,parserExtractorVersion:'ci-deterministic-1.0.0',processorRulebookVersion:'1.0.0',permissionPolicyRevision:'mi-03-v1',quotaUtcDay:'2026-10-27',quotaRevision:0,quotaPolicyVersion:'mi09-pilot-001',estimatedChangedRevisions:1,wouldReuseOutput:false,issuedAt:'2026-10-27T00:00:00.000Z',expiresAt:'2026-10-27T00:10:00.000Z',signature:'4'.repeat(64)},private:'LEAK'})});
  const response=await handleWorkspaceRefresh(await req('preview',{meetingId,expectedSourceHash:hash,sourceVersion:1}),e);assert.equal(response.status,200);const data=await response.json();
@@ -31,3 +49,29 @@ test('MI09B mutations require same-origin CSRF and strict allowlists',async()=>w
  assert.equal((await handleWorkspaceRefresh(await req('advance',{...body,actor:'forged'},{Origin:'https://lynx.example.org','Sec-Fetch-Site':'same-origin','x-mi-csrf-token':csrfToken,Cookie:cookie}),e)).status,400);
  const ok=await handleWorkspaceRefresh(await req('advance',body,{Origin:'https://lynx.example.org','Sec-Fetch-Site':'same-origin','x-mi-csrf-token':csrfToken,Cookie:cookie}),e);assert.equal(ok.status,200);assert.equal(calls,1);
 }));
+
+test('MI09B oversized chunked request is cancelled before the Data Engine call',async()=>withKey(async()=>{
+ let calls=0,cancelled=false,reads=0
+ const body=new ReadableStream({
+  pull(controller){reads++;controller.enqueue(new Uint8Array(12000).fill(32))},
+  cancel(){cancelled=true}
+ },{highWaterMark:0})
+ const request=new Request('https://lynx.example.org/api/mi-refresh/preview',{
+  method:'POST',headers:{'content-type':'application/json','Cf-Access-Jwt-Assertion':await jwt()},
+  body,duplex:'half'
+ })
+ const response=await handleWorkspaceRefresh(request,await environment(async()=>{calls++;return Response.json({})}))
+ assert.equal(response.status,413);assert.equal(cancelled,true);assert.equal(calls,0);assert.equal(reads,2)
+}))
+
+test('MI09B oversized chunked upstream response is cancelled and never returned',async()=>withKey(async()=>{
+ let cancelled=false,reads=0
+ const upstream=new Response(new ReadableStream({
+  pull(controller){reads++;controller.enqueue(new Uint8Array(300000).fill(32))},
+  cancel(){cancelled=true}
+ },{highWaterMark:0}),{status:200,headers:{'content-type':'application/json'}})
+ const response=await handleWorkspaceRefresh(await req('preview',{meetingId,expectedSourceHash:hash,sourceVersion:1}),
+  await environment(async()=>upstream))
+ assert.equal(response.status,502);assert.equal(cancelled,true);assert.equal(reads,2)
+ assert.deepEqual(await response.json(),{ok:false,error:'Workspace unavailable',code:'unavailable'})
+}))

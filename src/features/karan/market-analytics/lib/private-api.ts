@@ -4,6 +4,7 @@
  * ALL current MI-04 components leave enabled=false. Step 5 wires approved data.
  */
 import {validWorkspaceReadInput,projectWorkspaceRead} from '../../../../integrations/market-intelligence/workspace-read.ts'
+import {readBoundedJson} from '../../../../integrations/market-intelligence/bounded-json.ts'
 export type PrivateDataState<T> =
  | {state:'disabled'}
  | {state:'unauthorized'}
@@ -14,10 +15,11 @@ export type PrivateDataState<T> =
  | {state:'error'}
  | {state:'current';data:T}
 
-export type PrivateReadRoute='meetings'|'meeting'|'evidence-page'|'intelligence-page'|'connected'|'assessments'|'assessment'|'cases'|'case'|'case-events'
+export type PrivateReadRoute='meetings'|'meeting'|'evidence-page'|'intelligence-page'|'connected'|'assessments'|'assessment'|'cases'|'case'|'case-events'|'overview'
 
 const PATHS:Record<PrivateReadRoute,string>={
  cases:'/api/mi-private/cases',case:'/api/mi-private/case','case-events':'/api/mi-private/case-events',
+ overview:'/api/mi-private/overview',
  meetings:'/api/mi-private/meetings',
  meeting:'/api/mi-private/meeting',
  'evidence-page':'/api/mi-private/evidence-page',
@@ -44,10 +46,10 @@ function plain(value:unknown):value is Record<string,unknown>{
 }
 function selected(route:PrivateReadRoute,body:unknown):body is Record<string,unknown>{
  if(!plain(body))return false
- if(route==='cases'||route==='case'||route==='case-events')return validWorkspaceReadInput(route,body)
+ if(route==='cases'||route==='case'||route==='case-events'||route==='overview')return validWorkspaceReadInput(route,body)
  const keys=Object.keys(body)
  const allow:Record<PrivateReadRoute,ReadonlyArray<string>>={
-  cases:['cursor'],case:['caseId'],'case-events':['caseId','offset'],
+  cases:['cursor'],case:['caseId'],'case-events':['caseId','offset'],overview:['periodStart','periodEnd'],
   meetings:['offset'],meeting:['meetingId','page'],
   'evidence-page':['meetingId','sourceHash','sourceVersion','unitId','cursor'],
   'intelligence-page':['meetingId','sourceHash','sourceVersion','kind','offset'],
@@ -73,7 +75,7 @@ function selected(route:PrivateReadRoute,body:unknown):body is Record<string,unk
  return keys.length===0
 }
 function safeResponse(route:PrivateReadRoute,data:Record<string,unknown>):boolean{
- if(route==='cases'||route==='case'||route==='case-events')return projectWorkspaceRead(route,data)!==null
+ if(route==='cases'||route==='case'||route==='case-events'||route==='overview')return projectWorkspaceRead(route,data)!==null
  const status=data.status
  if(data.ok!==true||typeof status!=='string')return false
  if(['missing','not_found','not_processed','stale'].includes(status))return true
@@ -113,9 +115,13 @@ export async function readPrivateIntelligence<T=Record<string,unknown>>(
   if(response.status===404)return {state:'disabled'}
   if(response.status===409)return {state:'stale'}
   if(!response.ok)return {state:'error'}
-  const text=await response.text()
-  if(text.length>MAX_BYTES)return {state:'error'}
-  const decoded:unknown=JSON.parse(text)
+  let decoded:unknown
+  if(route==='overview')decoded=await readBoundedJson(response,MAX_BYTES)
+  else{
+   const text=await response.text()
+   if(text.length>MAX_BYTES)return {state:'error'}
+   decoded=JSON.parse(text)
+  }
   if(!plain(decoded)||!safeResponse(route,decoded))return {state:'error'}
   if(decoded.status==='stale')return {state:'stale'}
   if(decoded.status==='not_processed')return {state:'unprocessed'}
