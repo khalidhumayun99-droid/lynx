@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
 import {createGuidedEvidenceCase,addGuidedEvidenceNote} from '../chuck-core/lynxGuidedEvidence.js'
-const BASE='http://127.0.0.1:4173',ID='src_'+'a'.repeat(40),HASH='b'.repeat(64),scope={visibility:'company_internal'}
+const BASE=process.env.MI_BROWSER_BASE_URL??'http://127.0.0.1:4173',ID='src_'+'a'.repeat(40),HASH='b'.repeat(64),scope={visibility:'company_internal'}
 let local=createGuidedEvidenceCase({origin:'fictional_demo',asOfDate:'2026-10-23',market:'Fictional casting',region:'United States',question:'Which fictional signals need independent review?',lookbackDays:90,signalTypes:['demand']})
 const note=(n)=>({publisher:'Fictional publisher '+n,url:'https://fictional.example.org/source-'+n,title:'Fictional source '+n,publishedOn:'2026-10-20',signalType:'demand',polarity:'context_only',note:'PRIVATE LOCAL OPERATOR NOTE '+n+' must never leave the editor.',rootGroup:'',sourceRole:'operator_note',indicatorId:'context_observation',unit:'qualitative',geography:'US',referenceYear:'',naicsVintage:'',naicsCode:'',methodologyId:'operator_notes',valueStatus:'not_applicable',value:''})
 local=addGuidedEvidenceNote(local,note(1));local=addGuidedEvidenceNote(local,note(2))

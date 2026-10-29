@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url'
 import { mkdir, readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 
-const BASE = 'http://127.0.0.1:4173'
+const BASE = process.env.MI_BROWSER_BASE_URL??'http://127.0.0.1:4173'
 const SHOTS = new URL('./_browser-artifacts/', import.meta.url)
 const timeLimit = 20_000
 await mkdir(SHOTS, { recursive: true })

@@ -5,7 +5,7 @@ import {mkdir} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
 const browser=await chromium.launch({headless:true,...(process.env.MI_BROWSER_CHANNEL?{channel:process.env.MI_BROWSER_CHANNEL}:{})})
-const BASE='http://127.0.0.1:4173',CASE='case_'+'a'.repeat(40),HASH='b'.repeat(64),EVENT='event_'+'c'.repeat(40)
+const BASE=process.env.MI_BROWSER_BASE_URL??'http://127.0.0.1:4173',CASE='case_'+'a'.repeat(40),HASH='b'.repeat(64),EVENT='event_'+'c'.repeat(40)
 const csrf='e'.repeat(64),received=[]
 let revision=1,blocked=false,failFirstEvent=true
 const recorded=[],violations=[]

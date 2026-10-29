@@ -1,7 +1,7 @@
 // Fictional-only race regressions. Every API call is intercepted locally.
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
-const BASE='http://127.0.0.1:4173',A='case_'+'a'.repeat(40),B='case_'+'b'.repeat(40),HASH='c'.repeat(64)
+const BASE=process.env.MI_BROWSER_BASE_URL??'http://127.0.0.1:4173',A='case_'+'a'.repeat(40),B='case_'+'b'.repeat(40),HASH='c'.repeat(64)
 const browser=await chromium.launch({headless:true,...(process.env.MI_BROWSER_CHANNEL?{channel:process.env.MI_BROWSER_CHANNEL}:{})})
 const deferred=()=>{let release;const promise=new Promise(r=>release=r);return {promise,release}}
 const aDetail=deferred(),submission=deferred(),calls=[],errors=[]
