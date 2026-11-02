@@ -1,0 +1,27 @@
+name: Operations Hub - Offline Validation
+on:
+  pull_request:
+    paths:
+      - "operations/**"
+      - ".github/workflows/operations-validate.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Offline D1 migration and mapping validation
+        run: python3 -m unittest discover -s operations/tests -p '*_test.py' -v
+      - name: Workbook parsing and timezone unit tests
+        run: node --experimental-strip-types --test operations/tests/*.test.mjs
+      - name: Typecheck entire LYNX including Operations worker
+        run: npm run build
+      - name: Operations Worker dry-run only (no deploy)
+        run: npx --yes wrangler@latest deploy --config operations/wrangler.jsonc --dry-run
