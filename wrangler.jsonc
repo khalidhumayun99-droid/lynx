@@ -7,7 +7,8 @@
   "keep_vars": true,
   "vars": {
     "MI_PRIVATE_ENABLED": "false",
-    "MI_WORKSPACE_WRITE_ENABLED": "false"
+    "MI_WORKSPACE_WRITE_ENABLED": "false",
+    "OPS_PILOT_ENABLED": "false"
   },
   "assets": {
     "directory": "./dist",
@@ -29,6 +30,10 @@
     {
       "binding": "CHUCK_DATA_ENGINE",
       "service": "chuck-data-engine"
+    },
+    {
+      "binding": "OPERATIONS_API",
+      "service": "lynx-operations-api"
     }
   ],
   "ratelimits": [

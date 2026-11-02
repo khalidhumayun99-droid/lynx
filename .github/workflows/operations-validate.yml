@@ -3,6 +3,13 @@ on:
   pull_request:
     paths:
       - "operations/**"
+      - "src/features/operations/**"
+      - "src/integrations/operations/**"
+      - "src/App.tsx"
+      - "src/components/identity-gate.tsx"
+      - "src/components/app-layout.tsx"
+      - "src/worker.ts"
+      - "wrangler.jsonc"
       - ".github/workflows/operations-validate.yml"
   workflow_dispatch:
 permissions:
@@ -19,6 +26,8 @@ jobs:
       - run: npm ci
       - name: Offline D1 migration and mapping validation
         run: python3 -m unittest discover -s operations/tests -p '*_test.py' -v
+      - name: Network restrictions
+        run: node --experimental-strip-types --test src/integrations/operations/*.test.mjs
       - name: Workbook parsing and timezone unit tests
         run: node --experimental-strip-types --test operations/tests/*.test.mjs
       - name: Typecheck entire LYNX including Operations worker

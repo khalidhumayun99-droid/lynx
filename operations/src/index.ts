@@ -1,8 +1,18 @@
 import {actor} from "./auth";
+async function pilotTokenOk(request:Request,secret:string|undefined):Promise<boolean>{
+ const received=request.headers.get('X-Lynx-Ops-Internal');
+ if(!secret||secret.length<32||!received||received.length!==secret.length)return false;
+ const encode=new TextEncoder();
+ const [a,b]=await Promise.all([crypto.subtle.digest('SHA-256',encode.encode(secret)),crypto.subtle.digest('SHA-256',encode.encode(received))]);
+ const x=new Uint8Array(a),y=new Uint8Array(b);let diff=0;
+ for(let i=0;i<x.length;i++)diff|=x[i]^y[i];
+ return diff===0;
+}
+
 import {parse,indexAccounts,dateOK,dayIST,type Account} from "./core";
 type Statement={bind(...args:(string|number|null)[]):Statement;first<T>():Promise<T|null>;all<T>():Promise<{results:T[]}>;run():Promise<{meta?:{changes?:number}}>}
 type DB={prepare(sql:string):Statement};
-type Env={DB:DB;OPS_ACCESS_TEAM_DOMAIN?:string;OPS_ACCESS_AUD?:string;OPS_ALLOWED_EMAIL_DOMAIN?:string;OPS_MANAGER_EMAILS?:string};
+type Env={DB:DB;OPS_ACCESS_TEAM_DOMAIN?:string;OPS_ACCESS_AUD?:string;OPS_ALLOWED_EMAIL_DOMAIN?:string;OPS_MANAGER_EMAILS?:string;OPS_PILOT_MODE?:string;OPS_PILOT_SHARED_SECRET?:string};
 type Sheet={workbook_id:string;workbook_name:string;processed_at:string|null;total_rows:number;sdr_sharing_status:string|null;sdr_shared_date:string|null;shared_to_atl_name:string|null;client_verification_status:string|null;client_shared_date:string|null;client_response_date:string|null;client_followup_due_date:string|null;campaign_focus:string|null;priority_notes:string|null;manager_notes:string|null;record_version:number|null};
 const ok=(x:unknown,status=200)=>Response.json(x,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const error=(msg:string,status:number)=>ok({ok:false,error:msg},status);
@@ -22,8 +32,10 @@ return v as {expectedVersion:number;[k:string]:unknown};
 }
 async function json(req:Request):Promise<unknown>{if(req.headers.get("Content-Type")?.split(";")[0]!=="application/json")throw Error("content type");const t=await req.text();if(t.length>12000)throw Error("size");return JSON.parse(t) as unknown;}
 export default {async fetch(req:Request,env:Env):Promise<Response>{try{
-const a=await actor(req,env);if(!a)return error("Authentication required",401);if(!env.DB)return error("D1 binding unavailable",503);
-const manager=!!env.OPS_MANAGER_EMAILS?.split(",").some(v=>v.trim().toLowerCase()===a.email);
+const pilot=env.OPS_PILOT_MODE==='true';
+const a=pilot?(await pilotTokenOk(req,env.OPS_PILOT_SHARED_SECRET)?{email:'operations-pilot@internal.invalid',sub:'operations-pilot'}:null):await actor(req,env);
+if(!a)return error("Authentication required",401);if(!env.DB)return error("D1 binding unavailable",503);
+const manager=pilot||!!env.OPS_MANAGER_EMAILS?.split(",").some(v=>v.trim().toLowerCase()===a.email);
 const accounts=(await env.DB.prepare("SELECT * FROM ops_account_mapping").all<Account>()).results;
 const owned=(c:Account)=>manager||c.sir_email?.toLowerCase()===a.email||c.atl_email?.toLowerCase()===a.email;
 const visible=accounts.filter(c=>c.is_active===1&&owned(c));if(!manager&&!visible.length)return error("No account access assigned",403);
