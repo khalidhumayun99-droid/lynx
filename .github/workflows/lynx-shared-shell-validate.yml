@@ -78,7 +78,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if grep -R -E -n 'CHUCK_LYNX_READ_TOKEN|CHUCK_LYNX_WRITE_TOKEN|MI_ACCESS_POLICY_JSON|MI_ACCESS_AUD' dist; then
+          if grep -R -E -n 'CHUCK_LYNX_READ_TOKEN|CHUCK_LYNX_WRITE_TOKEN|MI_ACCESS_POLICY_JSON|MI_ACCESS_AUD|OPS_PILOT_SHARED_SECRET|OPS_PILOT_ALLOWED_IPS' dist; then
             echo "::error::Private server-only identifiers leaked into public LYNX assets."
             exit 1
           fi
