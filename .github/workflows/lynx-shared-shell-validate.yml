@@ -67,6 +67,11 @@ jobs:
             echo "::error::Retired COE OPS page or navigation still present"
             exit 1
           fi
+      - name: Verify Operations Hub route and navigation
+        shell: bash
+        run: |
+          grep -q 'path="operations"' src/App.tsx
+          grep -q "to: '/operations'" src/components/app-layout.tsx
       - name: Typecheck and build full LYNX
         run: npm run build
       - name: Prove private Worker credential names never entered the public Vite bundle

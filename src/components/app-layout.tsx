@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  ClipboardList,
   Database,
   History,
   Layers3,
@@ -62,6 +63,11 @@ const NAV_ITEMS = [
     label: 'Market Analytics',
     to: '/market-analytics',
     icon: TrendingUp,
+  },
+  {
+    label: 'Operations Hub',
+    to: '/operations',
+    icon: ClipboardList,
   },
   {
     label: 'SDR Chat',

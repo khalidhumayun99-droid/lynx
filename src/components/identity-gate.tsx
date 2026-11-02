@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   BriefcaseBusiness,
   ChevronRight,
+  ClipboardList,
   Database,
   ShieldCheck,
   TrendingUp,
@@ -10,7 +11,7 @@ import {
 import { LynxLogo } from '@/components/lynx-logo'
 
 export type UserRole = 'sir' | 'sdr'
-export type SirDestination = 'domain-engine' | 'market-intelligence'
+export type SirDestination = 'domain-engine' | 'market-intelligence' | 'operations'
 
 function ManufacturingBackdrop() {
   return (
@@ -179,6 +180,24 @@ export function IdentityGate({
                 />
               </div>
             </div>
+          </button>
+                    <button
+            type="button"
+            onClick={() => {
+              if (onSelectSirDestination) onSelectSirDestination('operations')
+              else onSelect('sir')
+            }}
+            className="group flex items-start gap-4 rounded-2xl border bg-card/90 p-5 text-left shadow-[0_16px_44px_rgba(15,23,42,0.08)] transition-all hover:-translate-y-1 hover:border-foreground/20 hover:shadow-lg sm:col-span-2"
+          >
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border bg-muted/60">
+              <ClipboardList className="size-5 text-muted-foreground" strokeWidth={1.8}/>
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold tracking-tight">OPERATIONS HUB</div>
+              <p className="mt-1 text-[12px] leading-5 text-muted-foreground">Shared SIR and ATL workspace for cleaned sheets, approvals and delivery dates.</p>
+              <p className="mt-2 text-[10px] font-medium text-muted-foreground">No employee login during the network-restricted pilot.</p>
+            </div>
+            <ChevronRight className="mt-2 size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-1"/>
           </button>
         </div>
 

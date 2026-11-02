@@ -30,6 +30,8 @@ jobs:
         run: node --experimental-strip-types --test src/integrations/operations/*.test.mjs
       - name: Workbook parsing and timezone unit tests
         run: node --experimental-strip-types --test operations/tests/*.test.mjs
+      - name: Operations dashboard data formatting
+        run: node --experimental-strip-types --test src/features/operations/*.test.mjs
       - name: Typecheck entire LYNX including Operations worker
         run: npm run build
       - name: Operations Worker dry-run only (no deploy)
