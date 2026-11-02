@@ -1,0 +1,69 @@
+import {actor} from "./auth";
+import {norm,parse,indexAccounts,dateOK,dayIST,type Account} from "./core";
+type Statement={bind(...args:(string|number|null)[]):Statement;first<T>():Promise<T|null>;all<T>():Promise<{results:T[]}>;run():Promise<{meta?:{changes?:number}}>}
+type DB={prepare(sql:string):Statement};
+type Env={DB:DB;OPS_ACCESS_TEAM_DOMAIN?:string;OPS_ACCESS_AUD?:string;OPS_ALLOWED_EMAIL_DOMAIN?:string;OPS_MANAGER_EMAILS?:string};
+type Sheet={workbook_id:string;workbook_name:string;processed_at:string|null;total_rows:number;sdr_sharing_status:string|null;sdr_shared_date:string|null;shared_to_atl_name:string|null;client_verification_status:string|null;client_shared_date:string|null;client_response_date:string|null;client_followup_due_date:string|null;campaign_focus:string|null;priority_notes:string|null;manager_notes:string|null;record_version:number|null};
+const ok=(x:unknown,status=200)=>Response.json(x,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+const error=(msg:string,status:number)=>ok({ok:false,error:msg},status);
+const columns="w.workbook_id,w.workbook_name,w.processed_at,w.total_rows,t.sdr_sharing_status,t.sdr_shared_date,t.shared_to_atl_name,t.client_verification_status,t.client_shared_date,t.client_response_date,t.client_followup_due_date,t.campaign_focus,t.priority_notes,t.manager_notes,t.record_version";
+const textFields=["campaign_focus","priority_notes","manager_notes","delivery_schedule_note"];
+const dateFields=["sdr_shared_date","client_shared_date","client_response_date","client_followup_due_date","next_delivery_due_date"];
+const sheetFields=["sdr_sharing_status","sdr_shared_date","client_verification_status","client_shared_date","client_response_date","client_followup_due_date","campaign_focus","priority_notes","manager_notes"];
+function check(body:unknown,fields:string[]):{expectedVersion:number;[k:string]:unknown}|null{
+if(!body||typeof body!=="object"||Array.isArray(body))return null;const v=body as Record<string,unknown>;
+if(!Number.isInteger(v.expectedVersion)||Number(v.expectedVersion)<0)return null;
+const keys=Object.keys(v).filter(k=>k!=="expectedVersion");if(!keys.length||keys.some(k=>!fields.includes(k)))return null;
+for(const k of keys){const x=v[k];if(k==="sdr_sharing_status"&&x!==null&&!["SHARED","NOT_SHARED"].includes(x as string))return null;
+if(k==="client_verification_status"&&x!==null&&!["NOT_SENT","AWAITING_REPLY","APPROVED","CHANGES_REQUESTED"].includes(x as string))return null;
+if(dateFields.includes(k)&&x!==null&&!dateOK(x))return null;
+if(textFields.includes(k)&&x!==null&&(typeof x!=="string"||x.length>2000))return null;}
+return v as {expectedVersion:number;[k:string]:unknown};
+}
+async function json(req:Request):Promise<unknown>{if(req.headers.get("Content-Type")?.split(";")[0]!=="application/json")throw Error("content type");const t=await req.text();if(t.length>12000)throw Error("size");return JSON.parse(t) as unknown;}
+export default {async fetch(req:Request,env:Env):Promise<Response>{try{
+const a=await actor(req,env);if(!a)return error("Authentication required",401);if(!env.DB)return error("D1 binding unavailable",503);
+const manager=!!env.OPS_MANAGER_EMAILS?.split(",").some(v=>v.trim().toLowerCase()===a.email);
+const accounts=(await env.DB.prepare("SELECT * FROM ops_account_mapping").all<Account>()).results;
+const owned=(c:Account)=>manager||c.sir_email?.toLowerCase()===a.email||c.atl_email?.toLowerCase()===a.email;
+const visible=accounts.filter(c=>c.is_active===1&&owned(c));if(!manager&&!visible.length)return error("No account access assigned",403);
+const u=new URL(req.url),path=u.pathname;
+if(req.method==="GET"&&path==="/api/operations/accounts")return ok({ok:true,accounts:visible.map(c=>({account_id:c.account_id,client_name:c.client_name,sir_name:c.sir_name,atl_name:c.atl_name,next_delivery_due_date:c.next_delivery_due_date,delivery_schedule_note:c.delivery_schedule_note,record_version:c.record_version}))});
+const mapping=indexAccounts(accounts);
+if(req.method==="GET"&&(path==="/api/operations/sheets"||path==="/api/operations/summary")){
+const rows=(await env.DB.prepare("SELECT "+columns+" FROM coe_workbooks w LEFT JOIN ops_sheet_tracking t ON t.workbook_id=w.workbook_id WHERE w.stage=? AND w.status=? ORDER BY w.processed_at DESC,w.workbook_id DESC LIMIT 2000").bind("COMPLETED","COMPLETED").all<Sheet>()).results;
+const sheets=rows.flatMap(w=>{const p=parse(w.workbook_name),c=p?mapping.get(p.key):null;if(!manager&&(!c||!owned(c)))return [];return [{...w,total_leads:w.total_rows,account_id:c?.account_id??null,client_name:c?.client_name??p?.client??null,sir_name:c?.sir_name??null,atl_name:c?.atl_name??null,campaign:p?.campaign??null,year:p?.year??null,month:p?.month??null,week:p?.week??null,mapping_status:!p?"INVALID_NAME":!c?"UNMATCHED":"MATCHED",record_version:w.record_version??0}];});
+if(path.endsWith("/summary")){const today=dayIST(new Date().toISOString()),recent=sheets.filter(s=>s.processed_at&&dayIST(s.processed_at)===today);return ok({ok:true,today,cleaned_today:recent.length,total_leads_today:recent.reduce((n,s)=>n+s.total_leads,0),shared:sheets.filter(s=>s.sdr_sharing_status==="SHARED").length,not_shared:sheets.filter(s=>s.sdr_sharing_status==="NOT_SHARED").length,unrecorded:sheets.filter(s=>s.sdr_sharing_status===null).length,awaiting_reply:sheets.filter(s=>s.client_verification_status==="AWAITING_REPLY").length,scan_truncated:rows.length===2000});}
+const limit=Number(u.searchParams.get("limit")??100),offset=Number(u.searchParams.get("offset")??0);if(!Number.isInteger(limit)||limit<1||limit>100||!Number.isInteger(offset)||offset<0)return error("Bad pagination",400);
+return ok({ok:true,sheets:sheets.slice(offset,offset+limit),total:sheets.length,scan_truncated:rows.length===2000});}
+const sm=/^\/api\/operations\/sheets\/([a-z0-9-]+)$/i.exec(path);
+if(sm&&req.method==="PATCH"){
+const w=await env.DB.prepare("SELECT "+columns+" FROM coe_workbooks w LEFT JOIN ops_sheet_tracking t ON t.workbook_id=w.workbook_id WHERE w.workbook_id=? AND w.stage='COMPLETED' AND w.status='COMPLETED'").bind(sm[1]).first<Sheet>();
+if(!w)return error("Completed workbook not found",404);const p=parse(w.workbook_name),c=p?mapping.get(p.key):null;if(!c||!owned(c))return error("Account not assigned",403);
+const sir=manager||c.sir_email?.toLowerCase()===a.email;
+let body:unknown;try{body=await json(req)}catch{return error("Invalid JSON",400)}
+const patch=check(body,sir?sheetFields:["sdr_sharing_status","sdr_shared_date"]);if(!patch)return error("Invalid fields",400);
+const expected=patch.expectedVersion;if(expected!==(w.record_version??0))return error("Record changed: refresh",409);
+const final:Record<string,string|null>={};for(const k of sheetFields)final[k]=Object.hasOwn(patch,k)?patch[k] as string|null:(w as unknown as Record<string,string|null>)[k];
+const shared=Object.hasOwn(patch,"sdr_sharing_status")?final.sdr_sharing_status==="SHARED":w.sdr_sharing_status==="SHARED";
+if(!shared)final.sdr_shared_date=null;
+const recipient=shared?(w.shared_to_atl_name||c.atl_name):null;const keys=[...sheetFields.slice(0,2),"shared_to_atl_name",...sheetFields.slice(2)];
+const data=keys.map(k=>k==="shared_to_atl_name"?recipient:final[k]);
+const stamp=new Date().toISOString();
+const insertCols=["workbook_id",...keys,"record_version","updated_by","created_at","updated_at"];
+const sql="INSERT INTO ops_sheet_tracking ("+insertCols.join(",")+") VALUES ("+insertCols.map(()=>"?").join(",")+") ON CONFLICT(workbook_id) DO UPDATE SET "+[...keys,"record_version","updated_by","updated_at"].map(k=>k+"=excluded."+k).join(",")+" WHERE ops_sheet_tracking.record_version=?";
+const result=await env.DB.prepare(sql).bind(w.workbook_id,...data,expected+1,a.email,stamp,stamp,expected).run();
+if(result.meta?.changes!==1)return error("Record changed: refresh",409);return ok({ok:true,record_version:expected+1});
+}
+const am=/^\/api\/operations\/accounts\/([a-z0-9_-]+)$/i.exec(path);
+if(am&&req.method==="PATCH"){
+const c=accounts.find(v=>v.account_id===am[1]&&v.is_active===1);if(!c)return error("Account not found",404);
+if(!manager&&c.sir_email?.toLowerCase()!==a.email)return error("Only SIR or manager can update deadlines",403);
+let body:unknown;try{body=await json(req)}catch{return error("Invalid JSON",400)}
+const patch=check(body,["next_delivery_due_date","delivery_schedule_note"]);if(!patch)return error("Invalid fields",400);
+const due=Object.hasOwn(patch,"next_delivery_due_date")?patch.next_delivery_due_date as string|null:c.next_delivery_due_date;
+const note=Object.hasOwn(patch,"delivery_schedule_note")?patch.delivery_schedule_note as string|null:c.delivery_schedule_note;
+const result=await env.DB.prepare("UPDATE ops_account_mapping SET next_delivery_due_date=?,delivery_schedule_note=?,record_version=record_version+1,updated_by=?,updated_at=? WHERE account_id=? AND record_version=?").bind(due,note,a.email,new Date().toISOString(),c.account_id,patch.expectedVersion).run();
+if(result.meta?.changes!==1)return error("Record changed: refresh",409);return ok({ok:true,record_version:patch.expectedVersion+1});}
+return error("Not found",404);
+}catch{return error("Operations API unavailable",503);}}};
