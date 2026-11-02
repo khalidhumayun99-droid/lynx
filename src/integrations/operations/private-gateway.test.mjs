@@ -18,7 +18,7 @@ test('private backend forwarding and method rules',async()=>{
  assert.equal(a.headers.get('X-Lynx-Ops-Internal'),null)
  assert.equal((await handleOperationsRequest(req('/api/operations/sheets','1.2.3.4'),env)).status,403)
  assert.equal((await handleOperationsRequest(req('/api/operations/sheets/all'),env)).status,404)
- assert.equal((await handleOperationsRequest(req('/api/operations/accounts/acct_acro'),{...env,OPS_PILOT_SHARED_SECRET:''})).status,503)
+ assert.equal((await handleOperationsRequest(req('/api/operations/accounts'),{...env,OPS_PILOT_SHARED_SECRET:''})).status,503)
 })
 test('cross origin edits and non-json edits are rejected',async()=>{
  const u='https://lynx.example/api/operations/accounts/acct_acro'

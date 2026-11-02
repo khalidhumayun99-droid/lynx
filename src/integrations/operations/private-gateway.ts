@@ -23,8 +23,11 @@ export async function handleOperationsRequest(request:Request,env:OperationsPilo
  const headers=new Headers({'X-Lynx-Ops-Internal':env.OPS_PILOT_SHARED_SECRET});
  if(write)headers.set('Content-Type','application/json');
  try{
+  // Cap request size and use a text body instead of forwarding an unbounded stream.
+  const body=write?await request.text():undefined;
+  if(body && body.length>12000)return denied('Request too large',413);
   const upstream=new Request('https://operations.internal'+path+u.search,{
-   method:request.method,headers,body:write?request.body:undefined,
+   method:request.method,headers,body,
   });
   const response=await env.OPERATIONS_API.fetch(upstream);
   return new Response(response.body,{status:response.status,headers:{
