@@ -1,5 +1,5 @@
 import {actor} from "./auth";
-import {norm,parse,indexAccounts,dateOK,dayIST,type Account} from "./core";
+import {parse,indexAccounts,dateOK,dayIST,type Account} from "./core";
 type Statement={bind(...args:(string|number|null)[]):Statement;first<T>():Promise<T|null>;all<T>():Promise<{results:T[]}>;run():Promise<{meta?:{changes?:number}}>}
 type DB={prepare(sql:string):Statement};
 type Env={DB:DB;OPS_ACCESS_TEAM_DOMAIN?:string;OPS_ACCESS_AUD?:string;OPS_ALLOWED_EMAIL_DOMAIN?:string;OPS_MANAGER_EMAILS?:string};
