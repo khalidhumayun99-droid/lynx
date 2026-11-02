@@ -3,8 +3,9 @@ import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/se
 import { handlePublicCqiRequest } from './integrations/cqi/public-read.ts'
 import { handleMarketIntelligenceRequest } from './integrations/market-intelligence/private-gateway.ts'
 import type { MarketIntelligenceEnv } from './integrations/market-intelligence/authorization.ts'
+import { handleOperationsRequest, isOperationsPath, type OperationsPilotEnv } from './integrations/operations/private-gateway.ts'
 
-interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv {
+interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, OperationsPilotEnv {
   ASSETS: Fetcher
   DOMAIN_ENGINE: Fetcher
   CQI_DIAGNOSTICS_TOKEN?: string
@@ -27,6 +28,9 @@ export default {
     if (DOMAIN_ENGINE_ROUTES.has(pathname)) {
       return env.DOMAIN_ENGINE.fetch(request)
     }
+
+    // Restricted no-login pilot. Private Worker service binding, never public forwarding.
+    if (isOperationsPath(pathname)) return handleOperationsRequest(request, env)
 
     // MI-03: exact private Bremer read API. JWT, actor and client scope verified
     // inside the server gateway; never forward arbitrary API paths or writes.

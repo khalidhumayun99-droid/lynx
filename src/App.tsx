@@ -10,6 +10,7 @@ import { SECTIONS } from '@/lib/sections'
 import { MarketAnalyticsPage, MarketIntelligencePage } from '@/features/karan/market-analytics/page'
 import { DomainEngineLivePage } from '@/features/karan/domain-engine/page'
 import { WorkspaceSwitchProvider } from '@/lib/workspace-switch'
+import { OperationsHubPage } from '@/features/operations/page'
 
 export function App() {
   const [role, setRole] = useState<UserRole | null>(null)
@@ -23,12 +24,13 @@ export function App() {
     pathname.toLowerCase().startsWith('/marketintelligence/')
   const isLegacyMarketAnalytics = pathname.toLowerCase() === '/market-analytics'
   const isMarketRoute = isMarketIntelligence || isLegacyMarketAnalytics
+  const isOperationsRoute = pathname.toLowerCase() === '/operations'
 
   useEffect(() => {
     // A direct Market Intelligence link should also keep the SIR shell
     // available when the visitor later navigates to another SIR page.
-    if (isMarketRoute) setRole('sir')
-  }, [isMarketRoute])
+    if (isMarketRoute || isOperationsRoute) setRole('sir')
+  }, [isMarketRoute, isOperationsRoute])
 
   function switchWorkspace() {
     setRole(null)
@@ -43,6 +45,11 @@ export function App() {
   function selectSirDestination(destination: SirDestination) {
     setRole('sir')
 
+    if (destination === 'operations') {
+      navigate('/operations')
+      return
+    }
+
     if (destination === 'market-intelligence') {
       navigate('/MarketIntelligence')
       return
@@ -51,7 +58,7 @@ export function App() {
     navigate('/')
   }
 
-  if (!role && !isDirectSdrChat && !isMarketRoute) {
+  if (!role && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -61,7 +68,7 @@ export function App() {
   }
 
   // Browser Back from /SDRChat must not leave an SDR-only view at '/'.
-  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute) {
+  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -78,6 +85,7 @@ export function App() {
           <Route index element={<DomainEngineLivePage />} />
           <Route path="ProspectingPreview" element={<NewRunPage />} />
           <Route path="market-analytics" element={<MarketAnalyticsPage />} />
+          <Route path="operations" element={<OperationsHubPage />} />
           <Route path="MarketIntelligence" element={<MarketIntelligencePage />}>
             <Route index element={null} />
             <Route path="internal" element={null} />

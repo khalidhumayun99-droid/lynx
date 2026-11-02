@@ -1,0 +1,56 @@
+name: Operations Hub - Offline Validation
+on:
+  pull_request:
+    paths:
+      - "operations/**"
+      - "src/features/operations/**"
+      - "src/integrations/operations/**"
+      - "src/App.tsx"
+      - "src/components/identity-gate.tsx"
+      - "src/components/app-layout.tsx"
+      - "src/worker.ts"
+      - "wrangler.jsonc"
+      - ".github/workflows/operations-validate.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Offline D1 migration and mapping validation
+        run: python3 -m unittest discover -s operations/tests -p '*_test.py' -v
+      - name: Network restrictions
+        run: node --experimental-strip-types --test src/integrations/operations/*.test.mjs
+      - name: Workbook parsing and timezone unit tests
+        run: node --experimental-strip-types --test operations/tests/*.test.mjs
+      - name: Operations dashboard data formatting
+        run: node --experimental-strip-types --test src/features/operations/*.test.mjs
+      - name: Typecheck entire LYNX including Operations worker
+        run: npm run build
+      - name: Browser smoke test for sharing, approval and scheduling
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+          npx playwright install --with-deps chromium
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/operations-preview.log 2>&1 &
+          for attempt in $(seq 1 50); do
+            if curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node operations/tests/browser-smoke.mjs
+      - name: Upload Operations UI snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: operations-hub-browser-preview
+          path: operations/tests/operations-preview.png
+          if-no-files-found: ignore
+          retention-days: 5
+      - name: Operations Worker dry-run only (no deploy)
+        run: npx --yes wrangler@latest deploy --config operations/wrangler.jsonc --dry-run

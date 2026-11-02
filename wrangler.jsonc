@@ -29,6 +29,10 @@
     {
       "binding": "CHUCK_DATA_ENGINE",
       "service": "chuck-data-engine"
+    },
+    {
+      "binding": "OPERATIONS_API",
+      "service": "lynx-operations-api"
     }
   ],
   "ratelimits": [
