@@ -1,0 +1,45 @@
+name: Deploy LYNX Operations API (private)
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Ref to deploy; keep independent of LYNX UI
+        required: true
+        default: main
+        type: string
+      confirm_private_backend:
+        description: Confirm deployment of private Operations API only
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: deploy-lynx-operations-api
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: ${{ inputs.confirm_private_backend }}
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check Cloudflare deployment credentials
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Validate D1 schema and typecheck
+        run: |
+          python3 -m unittest discover -s operations/tests -p '*_test.py' -v
+          npm run build
+      - name: Deploy only the private Operations Worker
+        run: npx --yes wrangler@latest deploy --config operations/wrangler.jsonc
