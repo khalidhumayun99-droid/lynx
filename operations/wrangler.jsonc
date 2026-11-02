@@ -13,7 +13,7 @@
       "database_name": "coecleanerdb",
       "database_id": "69a21184-01c2-4ede-9d7c-be1ea7bdd56e",
       "migrations_dir": "migrations",
-      "migrations_table": "d1_migrations"
+      "migrations_table": "ops_d1_migrations"
     }
   ]
 }
