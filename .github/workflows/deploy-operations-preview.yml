@@ -1,0 +1,78 @@
+name: Deploy Operations Hub Preview (isolated)
+
+# Deliberately deploys only lynx-operations-preview. Never runs the
+# production "Deploy LYNX" workflow or modifies the existing lynx Worker.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "operations-preview/**"
+      - ".github/workflows/deploy-operations-preview.yml"
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Commit/branch containing the isolated preview
+        required: true
+        default: main
+        type: string
+      confirm_preview_only:
+        description: Deploy only lynx-operations-preview, not lynx
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: deploy-lynx-operations-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: ${{ github.event_name == 'push' || inputs.confirm_preview_only }}
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Verify Cloudflare deployment credentials
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || inputs.source_ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Ensure deployment target is exclusively the preview Worker
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const cfg=JSON.parse(fs.readFileSync('operations-preview/wrangler.jsonc','utf8'))
+          if (cfg.name !== 'lynx-operations-preview' ||
+              cfg.main !== 'src/worker.ts' ||
+              cfg.workers_dev !== true ||
+              cfg.assets?.run_worker_first !== true ||
+              cfg.d1_databases !== undefined ||
+              (cfg.services || []).length !== 1 ||
+              cfg.services[0].service !== 'lynx-operations-api') {
+            throw Error('Preview deployment target mismatch: refusing deployment')
+          }
+          console.log('Preview-only deployment target verified')
+          NODE
+      - name: Validate standalone frontend and network guard
+        run: |
+          npm run typecheck
+          node --experimental-strip-types --test operations-preview/tests/worker.test.mjs
+          npx vite build --config operations-preview/vite.config.ts
+      - name: Deploy isolated preview Worker only
+        run: npx --yes wrangler@latest deploy --config operations-preview/wrangler.jsonc
+      - name: Record production isolation
+        run: |
+          echo 'Only lynx-operations-preview was deployed.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'LYNX, CHUCK, and their existing Worker versions were not deployed.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Preview access remains blocked until the IP allowlist and private secret are set on the preview Worker.' >> "$GITHUB_STEP_SUMMARY"
