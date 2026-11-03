@@ -1,0 +1,49 @@
+name: Operations Hub - Isolated Preview Validation
+
+on:
+  pull_request:
+    paths:
+      - "operations-preview/**"
+      - ".github/workflows/operations-preview-validate.yml"
+      - ".github/workflows/deploy-operations-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Validate preview isolation and no-login network restrictions
+        run: node --experimental-strip-types --test operations-preview/tests/worker.test.mjs
+      - name: Typecheck LYNX source, without deployment
+        run: npm run typecheck
+      - name: Compile standalone preview assets
+        run: npx vite build --config operations-preview/vite.config.ts
+      - name: Preview Worker dry-run (does not deploy)
+        run: npx --yes wrangler@latest deploy --config operations-preview/wrangler.jsonc --dry-run
+      - name: Chromium test for dashboard edits, without real clients
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+          npx playwright install --with-deps chromium
+          npx vite preview --config operations-preview/vite.config.ts --host 127.0.0.1 --port 4174 --strictPort >/tmp/ops-preview.log 2>&1 &
+          for attempt in $(seq 1 50); do
+            if curl --fail --silent http://127.0.0.1:4174/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node operations-preview/tests/browser-smoke.mjs
+      - name: Attach preview screenshot (fictional data only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: operations-isolated-preview-screenshot
+          path: operations-preview/tests/preview.png
+          retention-days: 5
+          if-no-files-found: ignore
