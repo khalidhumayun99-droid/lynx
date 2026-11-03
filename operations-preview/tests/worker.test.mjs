@@ -42,10 +42,22 @@ test('standalone Wrangler target, private service, fail-closed asset routing', (
 
 test('unconfigured or unapproved network cannot load even static HTML', async () => {
   assetCount = 0
-  assert.equal((await worker.fetch(request('/operations'), {
+  const disabled = await worker.fetch(request('/operations'), {
     ...env, OPS_PILOT_ENABLED: undefined,
-  })).status, 403)
-  assert.equal((await worker.fetch(request('/operations', '198.51.100.10'), env)).status, 403)
+  })
+  assert.equal(disabled.status, 403)
+  assert.equal(disabled.headers.get('X-Ops-Preview-Denial'), 'pilot-flag-not-true')
+  assert.equal(disabled.headers.get('X-Ops-Preview-Your-IP'), '203.0.113.50')
+  const mismatched = await worker.fetch(request('/operations', '198.51.100.10'), env)
+  assert.equal(mismatched.status, 403)
+  assert.equal(mismatched.headers.get('X-Ops-Preview-Denial'), 'ip-not-in-allowlist')
+  assert.equal(mismatched.headers.get('X-Ops-Preview-Your-IP'), '198.51.100.10')
+  const noIp = await worker.fetch(new Request('https://preview.example/operations'), env)
+  assert.equal(noIp.headers.get('X-Ops-Preview-Denial'), 'connecting-ip-missing')
+  const noAllowlist = await worker.fetch(request('/operations'), {
+    ...env, OPS_PILOT_ALLOWED_IPS: '',
+  })
+  assert.equal(noAllowlist.headers.get('X-Ops-Preview-Denial'), 'allowlist-empty')
   assert.equal(assetCount, 0)
 })
 

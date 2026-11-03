@@ -23,8 +23,26 @@ export default {
   async fetch(request: Request, env: PreviewEnv): Promise<Response> {
     // Applies to the HTML and static assets as well as API requests.
     if (!operationsPilotAllowed(request, env)) {
+      // Temporary, non-sensitive preview diagnostics. Show only the requester's
+      // own Cloudflare-observed IP and which access gate failed. Never disclose
+      // the allowlist, shared secret, client records, or secret values.
+      const observedIp = request.headers.get('CF-Connecting-IP')
+      const hasAllowlist = Boolean(env.OPS_PILOT_ALLOWED_IPS?.trim())
+      const denial = env.OPS_PILOT_ENABLED !== 'true'
+        ? 'pilot-flag-not-true'
+        : !observedIp
+          ? 'connecting-ip-missing'
+          : !hasAllowlist
+            ? 'allowlist-empty'
+            : 'ip-not-in-allowlist'
       return new Response('Operations preview is unavailable on this network.', {
-        status: 403, headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' },
+        status: 403,
+        headers: {
+          ...headers,
+          'Content-Type': 'text/plain; charset=utf-8',
+          'X-Ops-Preview-Denial': denial,
+          'X-Ops-Preview-Your-IP': observedIp ?? 'unavailable',
+        },
       })
     }
 
