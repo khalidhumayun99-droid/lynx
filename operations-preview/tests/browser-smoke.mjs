@@ -63,7 +63,7 @@ try {
   assert.ok(!text.includes('DOMAIN ENGINE'), 'Preview must not show the LYNX workspace selector')
   await page.getByRole('button', { name: 'All sheets' }).click()
   await page.getByText('Sample Client', { exact: true }).first().waitFor()
-  await page.getByRole('button', { name: /Update Sample Client/i }).click()
+  await page.getByRole('button', { name: /Update Sample_Client_2026/i }).click()
   await page.getByRole('dialog', { name: 'Sample Client' }).waitFor()
   await page.getByRole('combobox', { name: 'Shared with ATL' }).selectOption('SHARED')
   await page.getByRole('combobox', { name: 'Verification status' }).selectOption('AWAITING_REPLY')
