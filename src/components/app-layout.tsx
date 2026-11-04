@@ -66,7 +66,7 @@ const NAV_ITEMS = [
   },
   {
     label: 'Operations Hub',
-    to: '/operations',
+    to: '/COEOps',
     icon: ClipboardList,
   },
   {
