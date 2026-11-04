@@ -40,7 +40,10 @@ await page.route('**/api/operations/**', async route => {
 try {
   await page.goto(base+'/',{waitUntil:'domcontentloaded'})
   await page.getByRole('button',{name:/OPERATIONS HUB/i}).click()
-  assert.ok(page.url().endsWith('/operations'))
+  assert.ok(page.url().endsWith('/COEOps'))
+  await page.getByRole('heading',{name:'Operations Hub'}).waitFor()
+  // A shared direct link must load the complete dashboard, not the retired shell.
+  await page.goto(base+'/COEOps',{waitUntil:'domcontentloaded'})
   await page.getByRole('heading',{name:'Operations Hub'}).waitFor()
   await page.getByText('398',{exact:true}).first().waitFor()
   await page.getByRole('button',{name:'All sheets'}).click()
