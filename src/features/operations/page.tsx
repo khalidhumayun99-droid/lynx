@@ -200,7 +200,7 @@ export function OperationsHubPage() {
         </div>
       </div>
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/70 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-200">
-        <span className="flex items-center gap-2"><ShieldAlert className="size-4 shrink-0"/>Pilot access is limited by network, not employee identity. SIR and ATL names are account assignments, not verified logins.</span>
+        <span className="flex items-center gap-2"><ShieldAlert className="size-4 shrink-0"/>Temporary open review: anyone with this page link can view and edit operations records. Employee identity is not verified.</span>
         <span className="text-[10px] opacity-70">{updatedAt ? 'Last refreshed ' + updatedAt.toLocaleTimeString('en-IN') : 'Updates every 30 seconds'}</span>
       </div>
       {error && <div role="alert" className="mt-5 flex items-start gap-3 rounded-2xl border border-rose-300/50 bg-rose-50 p-4 text-rose-950 dark:bg-rose-950/20 dark:text-rose-200">

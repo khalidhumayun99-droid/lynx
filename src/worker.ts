@@ -1,11 +1,19 @@
 import { checkCqiConnection } from './integrations/cqi/diagnostics.ts'
+import { handleOperationsRequest, isOperationsPath, type OperationsPilotEnv } from './integrations/operations/private-gateway.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
 import { handlePublicCqiRequest } from './integrations/cqi/public-read.ts'
 import { handleMarketIntelligenceRequest } from './integrations/market-intelligence/private-gateway.ts'
+import {handleWorkspaceWrite} from './integrations/market-intelligence/workspace-write.ts'
 import type { MarketIntelligenceEnv } from './integrations/market-intelligence/authorization.ts'
-import { handleOperationsRequest, isOperationsPath, type OperationsPilotEnv } from './integrations/operations/private-gateway.ts'
+import {handleSharedIntelligence} from './integrations/market-intelligence/shared-gateway.ts'
+import type {SharedEnv} from './integrations/market-intelligence/shared-authorization.ts'
+import {handleAssessmentIntelligence} from './integrations/market-intelligence/assessment-gateway.ts'
+import type {AssessmentEnv} from './integrations/market-intelligence/assessment-authorization.ts'
+import {handleWorkspaceRefresh} from './integrations/market-intelligence/workspace-refresh-gateway.ts'
+import {handleWorkspaceBatch} from './integrations/market-intelligence/workspace-batch-gateway.ts'
+import {handleWorkspaceConnectedRefresh,type ConnectedRefreshEnv} from './integrations/market-intelligence/workspace-connected-gateway.ts'
 
-interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, OperationsPilotEnv {
+interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv, OperationsPilotEnv {
   ASSETS: Fetcher
   DOMAIN_ENGINE: Fetcher
   CQI_DIAGNOSTICS_TOKEN?: string
@@ -29,12 +37,21 @@ export default {
       return env.DOMAIN_ENGINE.fetch(request)
     }
 
-    // Restricted no-login pilot. Private Worker service binding, never public forwarding.
+    // Preserve the live MI routes while enabling the existing private D1-backed Operations Hub.
     if (isOperationsPath(pathname)) return handleOperationsRequest(request, env)
+
+    if(pathname.startsWith('/api/mi-assessment/'))return handleAssessmentIntelligence(request,env)
+    if(pathname.startsWith('/api/mi-refresh/'))return handleWorkspaceRefresh(request,env)
+    if(pathname.startsWith('/api/mi-batch/'))return handleWorkspaceBatch(request,env)
+    if(pathname.startsWith('/api/mi-connected/'))return handleWorkspaceConnectedRefresh(request,env)
+    if(pathname.startsWith('/api/mi-shared/'))return handleSharedIntelligence(request,env)
 
     // MI-03: exact private Bremer read API. JWT, actor and client scope verified
     // inside the server gateway; never forward arbitrary API paths or writes.
     if (pathname.startsWith('/api/mi-private/')) {
+      if(['/api/mi-private/write-csrf','/api/mi-private/case-create',
+          '/api/mi-private/event-record','/api/mi-private/review-record'].includes(pathname))
+        return handleWorkspaceWrite(request,env)
       return handleMarketIntelligenceRequest(request, env)
     }
 

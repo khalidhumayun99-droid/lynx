@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict'
+import {chromium} from 'playwright'
+import {BASE,overview,isolate} from './mi10-browser-fixtures.mjs'
+const browser=await chromium.launch({headless:true,channel:process.env.MI_BROWSER_CHANNEL??'chrome'})
+try{
+ const page=await browser.newPage(),errors=await isolate(page),requests=[]
+ let status='current'
+ await page.route('**/api/mi-private/overview',route=>{
+  requests.push(route.request());return route.fulfill({json:overview(status),headers:{'Cache-Control':'private, no-store'}})
+ })
+ await page.goto(BASE+'/MarketIntelligence',{waitUntil:'networkidle'})
+ const panel=page.getByRole('region',{name:'Authorized operating overview',exact:true})
+ const load=()=>panel.getByRole('button',{name:'Load or refresh authorized summary',exact:true})
+ assert.equal(requests.length,0)
+ await load().focus();await page.keyboard.press('Enter')
+ await panel.getByRole('heading',{name:'Reported outcomes (unverified)',exact:true}).waitFor()
+ assert.equal(requests.length,1);assert.equal(requests[0].method(),'POST');assert.deepEqual(requests[0].postDataJSON(),{})
+ assert.match(requests[0].headers()['cache-control']??'no-cache',/no-cache|no-store/)
+ const verified=panel.locator('article').filter({has:page.getByRole('heading',{name:'Independently verified outcomes',exact:true})})
+ assert.match(await verified.innerText(),/Unavailable/)
+ assert.doesNotMatch(await verified.innerText(),/\b0\b|sale|order/)
+ await panel.getByRole('heading',{name:'Freshness',exact:true}).waitFor()
+ await panel.getByRole('heading',{name:'Operational attention',exact:true}).waitFor()
+ assert.match(await panel.innerText(),/Account usage[\s\S]*Unavailable/)
+ const storage=await page.evaluate(()=>({local:Object.values(localStorage).join(''),session:Object.values(sessionStorage).join('')}))
+ assert.doesNotMatch(JSON.stringify(storage),/CHUCK_MI10|visible_cases|reported_outcomes_unverified/)
+ await page.waitForTimeout(300);assert.equal(requests.length,1,'no polling')
+ status='partial';await load().click();await panel.getByText(/Partial read:/).waitFor()
+ assert.equal(requests.length,2)
+ await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')))
+ await panel.getByText(/Private source not loaded/).waitFor()
+ assert.equal(await panel.locator('article').count(),0)
+ await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')))
+ assert.equal(requests.length,2)
+ await load().click();await panel.locator('article').first().waitFor()
+ await page.evaluate(()=>{
+  Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'})
+  document.dispatchEvent(new Event('visibilitychange'))
+ })
+ await panel.getByText(/Private source not loaded/).waitFor()
+ await page.evaluate(()=>{
+  Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'})
+  document.dispatchEvent(new Event('visibilitychange'))
+ })
+ assert.equal(requests.length,3,'returning to page requires a fresh explicit read')
+ await load().click();await panel.locator('article').first().waitFor()
+ await page.getByRole('link',{name:'Internal Intelligence',exact:true}).first().click()
+ await page.goBack({waitUntil:'networkidle'});await panel.getByText(/Private source not loaded/).waitFor()
+ assert.equal(requests.length,4)
+ await page.setViewportSize({width:390,height:844});await load().click();await panel.locator('article').first().waitFor()
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'mobile layout must not overflow')
+ await page.reload({waitUntil:'networkidle'});await panel.getByText(/Private source not loaded/).waitFor()
+ assert.equal(requests.length,5)
+ assert.deepEqual(errors,[])
+ console.log('MI10 operating Chromium PASS: explicit keyboard load, scoped counts, partial/unavailable, freshness, unknown operations, no polling/persistence, lifecycle/back/reload clearing, mobile')
+}finally{await browser.close()}

@@ -16,6 +16,21 @@ Operations Hub is a shared SIR / ATL dashboard inside LYNX, with a private stand
 
 The user successfully applied migration `0001_create_ops_tables.sql` and `0002_seed_accounts.sql` to remote `coecleanerdb` and verified **42 mapped accounts**, **zero manually recorded tracking rows**, and **173 pre-existing CHUCK workbook records** as of the verification. **Do not rerun these migrations.**
 
+## Temporary open review on the existing LYNX page
+
+For the urgent manager review, the production `lynx` Wrangler configuration includes
+`OPS_TEMP_OPEN_MODE=true`, explicitly bypassing the pilot IP and enable
+flags **only on the production LYNX Worker**. This is a temporary user-requested
+access mode, not employee authentication. Anyone who knows the public
+`/COEOps` URL can view and edit client operations metadata until the
+flag is disabled. The API remains limited to the exact Operations endpoints
+and still uses a private Worker service binding and an internal shared secret
+between Workers; the database is not directly exposed.
+
+**Remove `OPS_TEMP_OPEN_MODE` before broader use.** Then use Zero Trust
+with employee access as previously planned. Existing D1 tables must not
+be recreated or reseeded. This branch never changes CHUCK Workers.
+
 ## No-login pilot architecture and security
 
 Until Zero Trust is added, individual SIR/ATL identity is *not* verified, and everyone allowed into the pilot can read and edit all pilot records.

@@ -7,7 +7,8 @@
   "keep_vars": true,
   "vars": {
     "MI_PRIVATE_ENABLED": "false",
-    "MI_WORKSPACE_WRITE_ENABLED": "false"
+    "MI_WORKSPACE_WRITE_ENABLED": "false",
+    "OPS_TEMP_OPEN_MODE": "true"
   },
   "assets": {
     "directory": "./dist",

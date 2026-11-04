@@ -11,6 +11,8 @@ test('route and network gate fail closed',()=>{
  assert.equal(operationsPilotAllowed(req('/api/operations/sheets','1.2.3.4'),env),false)
  assert.equal(operationsPilotAllowed(req('/api/operations/sheets'),{...env,OPS_PILOT_ALLOWED_IPS:''}),false)
  assert.equal(operationsPilotAllowed(req('/api/operations/sheets'),{...env,OPS_PILOT_ENABLED:'false'}),false)
+ assert.equal(operationsPilotAllowed(req('/api/operations/sheets','1.2.3.4'),{...env,OPS_PILOT_ENABLED:undefined,OPS_PILOT_ALLOWED_IPS:'',OPS_TEMP_OPEN_MODE:'true'}),true)
+ assert.equal(operationsPilotAllowed(req('/api/operations/sheets','1.2.3.4'),{...env,OPS_PILOT_ENABLED:undefined,OPS_PILOT_ALLOWED_IPS:'',OPS_TEMP_OPEN_MODE:'false'}),false)
 })
 test('private backend forwarding and method rules',async()=>{
  const a=await handleOperationsRequest(req('/api/operations/sheets'),env)
