@@ -59,19 +59,19 @@ jobs:
           grep -q 'path="market-analytics"' src/App.tsx
           grep -q 'overflow-x-auto' src/components/app-layout.tsx
           grep -q "to: '/SDRChat'" src/components/app-layout.tsx
-      - name: Verify retired COE OPS UI was fully removed
+      - name: Verify original placeholder is retired and COEOps mounts Operations Hub
         shell: bash
         run: |
           set -euo pipefail
-          if grep -E -i -n 'coe[ -]?ops' src/App.tsx src/components/identity-gate.tsx; then
-            echo "::error::Retired COE OPS page or navigation still present"
+          # The old empty COE OPS shell must not return. /COEOps now hosts the
+          # full OperationsHubPage, retaining /operations for older bookmarks.
+          if grep -E -i -n 'COE operations workspace shell|COE OPS page or navigation' src/App.tsx src/components/identity-gate.tsx; then
+            echo "::error::Retired placeholder or navigation was reintroduced"
             exit 1
           fi
-      - name: Verify Operations Hub route and navigation
-        shell: bash
-        run: |
-          grep -q 'path="operations"' src/App.tsx
-          grep -q "to: '/operations'" src/components/app-layout.tsx
+          grep -Fq 'path="COEOps" element={<OperationsHubPage />}' src/App.tsx
+          grep -Fq 'path="operations" element={<OperationsHubPage />}' src/App.tsx
+          grep -Fq "to: '/COEOps'" src/components/app-layout.tsx
       - name: Typecheck and build full LYNX
         run: npm run build
       - name: Prove private Worker credential names never entered the public Vite bundle
