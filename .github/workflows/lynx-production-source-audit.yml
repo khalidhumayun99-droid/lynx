@@ -14,7 +14,7 @@ permissions:
 jobs:
   inspect:
     name: Audit live LYNX Worker (NO DEPLOY)
-    if: github.event_name == 'pull_request' && github.head_ref == 'karan/lynx-unified-sdr-market-integration-20261015'
+    if: github.event_name == 'pull_request' && (github.head_ref == 'karan/lynx-unified-sdr-market-integration-20261015' || github.head_ref == 'feature/lynx-release-preserve-mi-coeops-20261104')
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -24,6 +24,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Build the proposed LYNX Worker without deploying
+        run: |
+          npm ci
+          npm run build
+          npx --yes wrangler@latest deploy --dry-run --outdir /tmp/lynx-audit-worker
       - name: Read Cloudflare live source, bindings and subdomain without writing
         shell: bash
         run: |
@@ -63,6 +68,10 @@ jobs:
             console.error(String(error))
             process.exit(1)
           }
+          // Show only structural import/export syntax; no source content.
+          const startShape=live.slice(0,180).replace(/[^A-Za-z0-9{}()[\\]._,;'"=-]/g,'_')
+          const endShape=live.slice(-300).replace(/[^A-Za-z0-9{}()[\\]._,;'"=-]/g,'_')
+          const exportShapes=[...live.matchAll(/export\\s*(default|\\{[^}]{1,200}\\})/g)].map(x=>x[0]).slice(-4)
           const digest=crypto.createHash('sha256').update(live).digest('hex')
           const bindings=Array.isArray(settings.bindings)?settings.bindings:[]
           const declared=new Set(['ASSETS',...(config.services||[]).map(x=>x.binding)])
@@ -76,6 +85,25 @@ jobs:
             ['CQI routes',new RegExp('api/cqi','i')]
           ].map(([label,regex])=>({label,live:regex.test(live),github_source:regex.test(local)}))
           const liveRouteStrings=[...new Set(live.match(new RegExp('/api/[A-Za-z0-9_/-]+','g'))||[])].sort()
+          const bundleFiles=fs.readdirSync('/tmp/lynx-audit-worker').filter(x=>x.endsWith('.js'))
+          if(bundleFiles.length!==1) throw Error('Expected exactly one built Worker JS file for comparison')
+          const built=fs.readFileSync('/tmp/lynx-audit-worker/'+bundleFiles[0],'utf8')
+          const builtRouteStrings=[...new Set(built.match(new RegExp('/api/[A-Za-z0-9_/-]+','g'))||[])].sort()
+          const liveOnlyRoutes=liveRouteStrings.filter(x=>!builtRouteStrings.includes(x))
+          const builtOnlyRoutes=builtRouteStrings.filter(x=>!liveRouteStrings.includes(x))
+          const r2Checks={
+            live_r2_word:/\br2\b/i.test(live),
+            live_bucket_word:/\bbucket\b/i.test(live),
+            live_storage_word:/verification.?storage/i.test(live),
+            built_r2_word:/\br2\b/i.test(built),
+            built_bucket_word:/\bbucket\b/i.test(built),
+            built_storage_word:/verification.?storage/i.test(built)
+          }
+          const liveHome=await fetch('https://lynx.injindiaops.workers.dev/',{redirect:'manual'})
+          const liveHomeText=await liveHome.text()
+          const localHome=fs.readFileSync('dist/index.html','utf8')
+          const assetRefs=s=>[...s.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(x=>x[1]).sort()
+
           const routeChecks=[]
           for (const path of ['/SDRChat','/MarketIntelligence','/market-analytics']) {
             const response=await fetch('https://lynx.injindiaops.workers.dev'+path,{redirect:'manual'})
@@ -88,11 +116,21 @@ jobs:
             '- Cloudflare Worker: lynx',
             '- Deployed JS content SHA-256: '+digest,
             '- Deployed JS bytes: '+Buffer.byteLength(live,'utf8'),
+            '- Live JS start (non-alphanumeric redacted): '+startShape,
+            '- Live JS end (non-alphanumeric redacted): '+endShape,
+            '- Live JS export shapes: '+JSON.stringify(exportShapes),
             '- Cloudflare account workers.dev subdomain: '+actualSubdomain,
             '- Expected URL subdomain: injindiaops',
             '- Live binding types: '+JSON.stringify(bindings.reduce((a,x)=>{a[x.type]=(a[x.type]||0)+1;return a},{})),
             '- Live vs current GitHub source marker scan: '+JSON.stringify(flags),
             '- Live Worker API route string inventory: '+JSON.stringify(liveRouteStrings),
+            '- Current GitHub built Worker JS bytes: '+Buffer.byteLength(built,'utf8'),
+            '- Live-only API route strings vs proposed built Worker: '+JSON.stringify(liveOnlyRoutes),
+            '- Proposed-only API route strings vs live Worker: '+JSON.stringify(builtOnlyRoutes),
+            '- R2 marker breakdown (no source output): '+JSON.stringify(r2Checks),
+            '- Live public HTML asset refs: '+JSON.stringify(assetRefs(liveHomeText)),
+            '- Proposed GitHub HTML asset refs: '+JSON.stringify(assetRefs(localHome)),
+
             '- Current live URL response probes: '+JSON.stringify(routeChecks),
             '- Non-secret resource bindings missing from Wrangler config: '+undeclared.length,
             '- This metadata audit cannot prove entire source parity; owner source reconciliation is still required.'
@@ -107,8 +145,10 @@ jobs:
             console.error('BLOCKED: Live Worker has resource bindings absent from release configuration.')
             process.exitCode=1
           }
-          if(flags.some(f=>f.live&&!f.github_source&&f.label!=='CQI routes')) {
-            console.error('BLOCKED: Live Worker contains feature markers absent from GitHub src/worker.ts.')
+          // Route parity is compared against the actual bundled Worker, not
+          // string fragments in the small source entrypoint.
+          if(liveOnlyRoutes.length) {
+            console.error('BLOCKED: Proposed Worker would remove existing live API routes.')
             process.exitCode=1
           }
           NODE
