@@ -1,11 +1,16 @@
 /** IP allowlisted no-login pilot. Internal service binding only. */
-export interface OperationsPilotEnv {OPERATIONS_API?:Fetcher; OPS_PILOT_ENABLED?:string; OPS_PILOT_ALLOWED_IPS?:string; OPS_PILOT_SHARED_SECRET?:string}
+export interface OperationsPilotEnv {OPERATIONS_API?:Fetcher; OPS_PILOT_ENABLED?:string; OPS_PILOT_ALLOWED_IPS?:string; OPS_PILOT_SHARED_SECRET?:string; OPS_TEMP_OPEN_MODE?:string}
 const sheet=/^\/api\/operations\/sheets\/[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
 const account=/^\/api\/operations\/accounts\/acct_[a-z0-9_]+$/i;
 const reads=new Set(['/api/operations/sheets','/api/operations/accounts','/api/operations/summary']);
 const denied=(error:string,status:number)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'no-store'}});
 export const isOperationsPath=(p:string)=>p==='/api/operations'||p.startsWith('/api/operations/');
 export function operationsPilotAllowed(request:Request,env:OperationsPilotEnv):boolean{
+ // Temporary, explicit public-review override. This exposes operational
+ // account metadata to anyone who can access the site, so remove this flag
+ // immediately after the review. Private backend service credentials remain
+ // server-only; exact-route, same-origin write, and validation gates still apply.
+ if(env.OPS_TEMP_OPEN_MODE==='true')return true;
  if(env.OPS_PILOT_ENABLED!=='true')return false;
  const ip=request.headers.get('CF-Connecting-IP');
  const allowed=(env.OPS_PILOT_ALLOWED_IPS??'').split(',').map(x=>x.trim()).filter(Boolean);
