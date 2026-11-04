@@ -88,17 +88,17 @@ jobs:
           const liveOnlyRoutes=liveRouteStrings.filter(x=>!builtRouteStrings.includes(x))
           const builtOnlyRoutes=builtRouteStrings.filter(x=>!liveRouteStrings.includes(x))
           const r2Checks={
-            live_r2_word:/\\br2\\b/i.test(live),
-            live_bucket_word:/\\bbucket\\b/i.test(live),
+            live_r2_word:/\br2\b/i.test(live),
+            live_bucket_word:/\bbucket\b/i.test(live),
             live_storage_word:/verification.?storage/i.test(live),
-            built_r2_word:/\\br2\\b/i.test(built),
-            built_bucket_word:/\\bbucket\\b/i.test(built),
+            built_r2_word:/\br2\b/i.test(built),
+            built_bucket_word:/\bbucket\b/i.test(built),
             built_storage_word:/verification.?storage/i.test(built)
           }
           const liveHome=await fetch('https://lynx.injindiaops.workers.dev/',{redirect:'manual'})
           const liveHomeText=await liveHome.text()
           const localHome=fs.readFileSync('dist/index.html','utf8')
-          const assetRefs=s=>[...s.matchAll(/(?:src|href)="(\\/assets\\/[^"]+)"/g)].map(x=>x[1]).sort()
+          const assetRefs=s=>[...s.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(x=>x[1]).sort()
 
           const routeChecks=[]
           for (const path of ['/SDRChat','/MarketIntelligence','/market-analytics']) {
