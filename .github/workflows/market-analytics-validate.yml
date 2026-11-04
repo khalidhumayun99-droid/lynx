@@ -51,9 +51,21 @@ jobs:
                   exit 1
                 fi
                 ;;
-              src/App.tsx|src/components/app-layout.tsx|docs/MI_04_LAYOUT.md)
-                if [ "$GITHUB_HEAD_REF" != "mi-04-five-section-intelligence-hub-20261023" ]; then
+              src/App.tsx|src/components/app-layout.tsx)
+                if [ "$GITHUB_HEAD_REF" != "mi-04-five-section-intelligence-hub-20261023" ] && [ "$GITHUB_HEAD_REF" != "feature/coeops-route-full-operations-hub" ]; then
                   echo "::error file=$changed::Shared shell changes require their own reviewed integration branch."
+                  exit 1
+                fi
+                ;;
+              docs/MI_04_LAYOUT.md)
+                if [ "$GITHUB_HEAD_REF" != "mi-04-five-section-intelligence-hub-20261023" ]; then
+                  echo "::error file=$changed::MI layout docs require MI-04 branch."
+                  exit 1
+                fi
+                ;;
+              .github/workflows/lynx-shared-shell-validate.yml)
+                if [ "$GITHUB_HEAD_REF" != "feature/coeops-route-full-operations-hub" ]; then
+                  echo "::error file=$changed::Shared-shell validation changes require reviewed COEOps integration."
                   exit 1
                 fi
                 ;;
