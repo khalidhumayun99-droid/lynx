@@ -68,6 +68,10 @@ jobs:
             console.error(String(error))
             process.exit(1)
           }
+          // Show only structural import/export syntax; no source content.
+          const startShape=live.slice(0,180).replace(/[^A-Za-z0-9{}()[\\]._,;'"=-]/g,'_')
+          const endShape=live.slice(-300).replace(/[^A-Za-z0-9{}()[\\]._,;'"=-]/g,'_')
+          const exportShapes=[...live.matchAll(/export\\s*(default|\\{[^}]{1,200}\\})/g)].map(x=>x[0]).slice(-4)
           const digest=crypto.createHash('sha256').update(live).digest('hex')
           const bindings=Array.isArray(settings.bindings)?settings.bindings:[]
           const declared=new Set(['ASSETS',...(config.services||[]).map(x=>x.binding)])
@@ -112,6 +116,9 @@ jobs:
             '- Cloudflare Worker: lynx',
             '- Deployed JS content SHA-256: '+digest,
             '- Deployed JS bytes: '+Buffer.byteLength(live,'utf8'),
+            '- Live JS start (non-alphanumeric redacted): '+startShape,
+            '- Live JS end (non-alphanumeric redacted): '+endShape,
+            '- Live JS export shapes: '+JSON.stringify(exportShapes),
             '- Cloudflare account workers.dev subdomain: '+actualSubdomain,
             '- Expected URL subdomain: injindiaops',
             '- Live binding types: '+JSON.stringify(bindings.reduce((a,x)=>{a[x.type]=(a[x.type]||0)+1;return a},{})),
