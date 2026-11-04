@@ -24,7 +24,7 @@ export function App() {
     pathname.toLowerCase().startsWith('/marketintelligence/')
   const isLegacyMarketAnalytics = pathname.toLowerCase() === '/market-analytics'
   const isMarketRoute = isMarketIntelligence || isLegacyMarketAnalytics
-  const isOperationsRoute = pathname.toLowerCase() === '/operations'
+  const isOperationsRoute = ['/operations', '/coeops'].includes(pathname.toLowerCase())
 
   useEffect(() => {
     // A direct Market Intelligence link should also keep the SIR shell
@@ -46,7 +46,7 @@ export function App() {
     setRole('sir')
 
     if (destination === 'operations') {
-      navigate('/operations')
+      navigate('/COEOps')
       return
     }
 
@@ -86,6 +86,7 @@ export function App() {
           <Route path="ProspectingPreview" element={<NewRunPage />} />
           <Route path="market-analytics" element={<MarketAnalyticsPage />} />
           <Route path="operations" element={<OperationsHubPage />} />
+          <Route path="COEOps" element={<OperationsHubPage />} />
           <Route path="MarketIntelligence" element={<MarketIntelligencePage />}>
             <Route index element={null} />
             <Route path="internal" element={null} />

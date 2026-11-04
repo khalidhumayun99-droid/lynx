@@ -45,15 +45,33 @@ jobs:
             case "$changed" in
               src/features/karan/market-analytics/*|.github/workflows/market-analytics-validate.yml)
                 ;;
-              src/integrations/market-intelligence/*|docs/MI_05_SOURCE_VIEW.md|.github/workflows/lynx-shared-shell-validate.yml)
+              src/integrations/market-intelligence/*|docs/MI_05_SOURCE_VIEW.md)
                 if [ "$GITHUB_HEAD_REF" != "mi-05-paginated-evidence-explorer-20261023" ]; then
                   echo "::error file=$changed::MI-05 security gateway changes require reviewed MI-05 branch."
                   exit 1
                 fi
                 ;;
-              src/App.tsx|src/components/app-layout.tsx|docs/MI_04_LAYOUT.md)
-                if [ "$GITHUB_HEAD_REF" != "mi-04-five-section-intelligence-hub-20261023" ]; then
+              src/App.tsx|src/components/app-layout.tsx)
+                if [ "$GITHUB_HEAD_REF" != "mi-04-five-section-intelligence-hub-20261023" ] && [ "$GITHUB_HEAD_REF" != "feature/coeops-route-full-operations-hub" ]; then
                   echo "::error file=$changed::Shared shell changes require their own reviewed integration branch."
+                  exit 1
+                fi
+                ;;
+              operations/tests/browser-smoke.mjs)
+                if [ "$GITHUB_HEAD_REF" != "feature/coeops-route-full-operations-hub" ]; then
+                  echo "::error file=$changed::Operations route browser validation requires reviewed COEOps integration."
+                  exit 1
+                fi
+                ;;
+              docs/MI_04_LAYOUT.md)
+                if [ "$GITHUB_HEAD_REF" != "mi-04-five-section-intelligence-hub-20261023" ]; then
+                  echo "::error file=$changed::MI layout docs require MI-04 branch."
+                  exit 1
+                fi
+                ;;
+              .github/workflows/lynx-shared-shell-validate.yml)
+                if [ "$GITHUB_HEAD_REF" != "feature/coeops-route-full-operations-hub" ]; then
+                  echo "::error file=$changed::Shared-shell validation changes require reviewed COEOps integration."
                   exit 1
                 fi
                 ;;
