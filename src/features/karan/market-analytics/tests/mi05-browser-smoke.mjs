@@ -3,9 +3,9 @@
 // production request, external company details, or real-user screenshots.
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
-const BASE='http://127.0.0.1:4173',HASH='b'.repeat(64),MID='cb_'+'a'.repeat(40),AID='asm_'+'a'.repeat(40)
+const BASE=process.env.MI_BROWSER_BASE_URL??'http://127.0.0.1:4173',HASH='b'.repeat(64),MID='cb_'+'a'.repeat(40),AID='asm_'+'a'.repeat(40)
 const UNIT='1792080555.790929',SOURCE='https://slack.com/archives/CFAKE/p1792080555790929'
-const browser=await chromium.launch({headless:true})
+const browser=await chromium.launch({headless:true,...(process.env.MI_BROWSER_CHANNEL?{channel:process.env.MI_BROWSER_CHANNEL}:{})})
 const view={id:MID,title:'Fictional supplier introduction',meetingType:'PROSPECT_INTRODUCTION',date:'2026-09-04',sourceHash:HASH,sourceVersion:2,messageCount:2,sourceUrl:'https://circleback.ai/meetings/fictional'}
 const replies={
  meetings:{ok:true,status:'archived',clientId:'bremer',offset:0,hasMore:false,meetings:[view]},

@@ -6,6 +6,7 @@ import {
   type EntryReview, type EntrySignal, type ReviewDraft,
 } from '../lib/offline-entry'
 import type {OfflineWorkspace} from '../lib/offline-workspace'
+import {ExternalPublishReview} from './external-publish-review'
 
 const field='lynx-mi-input w-full rounded-md border border-border bg-background px-3 py-2 text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const button='lynx-mi-action rounded-md border border-border bg-card px-3 py-2 text-[12px] font-medium hover:bg-muted'
@@ -147,7 +148,7 @@ export function NativeOfflineResearch({onReport}:Props){
  return <div className="space-y-4">
   <header className="lynx-mi-card rounded-lg border border-border bg-card p-4">
    <h2 className="text-[14px] font-semibold">Build research · offline</h2>
-   <p className={caption+' mt-1'}>Create a local research case, record unverified evidence, and log task-linked human work. The original CHUCK 10K–10N validation rules are reused. No search, source fetch, model, database or upload.</p>
+   <p className={caption+' mt-1'}>Create a local research case, record unverified evidence, and log task-linked human work. The original CHUCK 10K–10N validation rules are reused. Research stays local. Shared publication below requires selecting a record, previewing its exact payload and explicit consent.</p>
   </header>
   {error&&<div role="alert" className="rounded-md border border-destructive/40 p-3 text-[12px]">{error}</div>}
   {message&&<p role="status" className={caption}>{message}</p>}
@@ -208,6 +209,7 @@ export function NativeOfflineResearch({onReport}:Props){
    </div>
    <button type="button" className={prominent} onClick={add}>Add source note</button>
    <div className="space-y-2">{draft.brief.cards.map(c=><div key={c.sourceId} className="flex items-center justify-between gap-2 border-t border-border pt-2 text-[12px]"><span className="min-w-0 truncate">{c.publisher}: {c.title} · Unverified</span><button className={button} type="button" onClick={()=>remove(c.sourceId)}>Remove</button></div>)}</div>
+   <ExternalPublishReview draft={draft}/>
    <div className="flex flex-wrap items-center gap-3 border-t border-border pt-3">
     <button className={button} type="button" onClick={prepare}>Prepare human review queue</button><span className={caption}>Source changes reset task-linked review activity rather than silently carrying it forward.</span>
    </div>

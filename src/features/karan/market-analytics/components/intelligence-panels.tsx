@@ -1,7 +1,9 @@
 import {MeetingExplorer} from './meeting-explorer'
 import {StrategicAssessmentExplorer} from './assessment-panel'
+import {CaseWorkspace} from './case-detail'
 import { Link } from 'react-router-dom'
 import {ArrowUpRight,BookOpenCheck,Compass,Globe2,LockKeyhole} from 'lucide-react'
+import {OverviewIntelligenceDashboard} from './overview-intelligence-dashboard'
 
 type SourceStatus='Access-controlled'|'Local-only'|'Not connected'|'Review pending'
 
@@ -33,6 +35,7 @@ export function IntelligenceOverview(){
  return <section className="space-y-5" aria-label="Intelligence overview">
   <SectionHeading eyebrow="Workspace overview" title="One place to move from observations to decisions"
    description="Work across company history and market research without treating unpublished, unverified or unavailable information as a finding."/>
+  <OverviewIntelligenceDashboard/>
   <div className="grid gap-3 sm:grid-cols-2">
    {SECTIONS.map(item=>{
     const Icon=item.icon
@@ -50,7 +53,7 @@ export function IntelligenceOverview(){
    })}
   </div>
   <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/40 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-   <p className="max-w-2xl text-sm leading-6 text-muted-foreground"><strong className="font-medium text-foreground">No live metrics shown.</strong> Source availability, identity approval and evidence freshness must be verified before private findings appear in this workspace.</p>
+   <p className="max-w-2xl text-sm leading-6 text-muted-foreground"><strong className="font-medium text-foreground">Private metrics load only on request.</strong> They are limited to your current authorized scope; source availability and evidence freshness can still be partial or unavailable.</p>
    <Link to="/MarketIntelligence/external" className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Open local research <ArrowUpRight className="size-4" aria-hidden="true"/></Link>
   </div>
  </section>
@@ -80,16 +83,18 @@ export function IntelligenceImplicationsPanel(){
   <SectionHeading eyebrow="What it means to us" title="Direction, with the evidence attached"
    description="See already-published CHUCK rule-based opportunities, risks, blockers and missing information. A review priority is not a win probability or an approved action."/>
   <StrategicAssessmentExplorer variant="strategy"/>
+  <CaseWorkspace/>
  </section>
 }
 
 export function EvidenceReviewPanel(){
  return <section className="space-y-5" aria-label="Evidence and Review workspace">
   <SectionHeading eyebrow="Evidence & review" title="Trace findings to original archived sources"
-   description="Review source provenance, current strategic report evidence locators, and existing review status. This is read-only; signed decisions, actions and outcomes come in Step 6."/>
+   description="Review source provenance and record authorized human reviews, decisions, follow-up actions and reported outcomes. A human report remains separate from evidence verification."/>
   <div className="grid gap-4 xl:grid-cols-2">
    <MeetingExplorer variant="evidence"/>
    <StrategicAssessmentExplorer variant="review"/>
   </div>
+  <CaseWorkspace/>
  </section>
 }

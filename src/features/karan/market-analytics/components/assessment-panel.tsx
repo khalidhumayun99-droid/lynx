@@ -42,7 +42,8 @@ function ReviewDetails({item,list}:{item:AssessmentSummary;list:AssessmentList})
       </li>
     })}</ul>
    </DataCard>
-   <p className="text-xs text-muted-foreground">Existing review ledger: {data.review?`${data.review.status.replaceAll('_',' ')} · ${data.review.eventCount} events`:'No review ledger loaded'}. New signed decisions and outcomes are reserved for Step 6.</p>
+   <p className="text-xs text-muted-foreground">Existing assessment review ledger: {data.review?`${data.review.status.replaceAll('_',' ')} · ${data.review.eventCount} events`:'No review ledger loaded'}. Case reviews remain separate and never imply a verified sale.</p>
+   <Link className={control} to={'/MarketIntelligence/implications?'+new URLSearchParams({assessmentId:item.id,reportHash:data.reportHash}).toString()}>Create a case pinned to this assessment</Link>
   </div>}
  </div>
 }
