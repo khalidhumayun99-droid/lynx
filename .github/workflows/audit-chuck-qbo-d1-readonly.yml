@@ -1,5 +1,10 @@
 name: Audit live CHUCK D1 structure and QBO aggregates (read only)
 on:
+  push:
+    branches:
+      - feat/atl-cluster-intelligence
+    paths:
+      - ".github/workflows/audit-chuck-qbo-d1-readonly.yml"
   workflow_dispatch:
 
 permissions:
