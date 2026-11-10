@@ -111,6 +111,7 @@ export function IdentityGate({
 }) {
   const [sirOpen, setSirOpen] = useState(false)
   const [sdrOpen, setSdrOpen] = useState(false)
+  const isSdrPreview = import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW === 'true'
 
   function chooseSdrDestination(destination: SdrDestination){
     if(onSelectSdrDestination)onSelectSdrDestination(destination)
@@ -141,11 +142,11 @@ export function IdentityGate({
           </h1>
 
           <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-muted-foreground">
-            Choose your workspace.
+            {isSdrPreview?'SDR Insights design preview. Select SDR, then Insights or SDR Chat.':'Choose your workspace.'}
           </p>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className={isSdrPreview?"mx-auto grid max-w-lg gap-3":"grid gap-3 sm:grid-cols-2"}>
           <div className="min-w-0">
             <button
               type="button"
@@ -183,7 +184,7 @@ export function IdentityGate({
             type="button"
             onClick={() => setSirOpen((current) => !current)}
             aria-expanded={sirOpen}
-            className="group rounded-2xl border border-primary/30 bg-primary/95 p-5 text-left text-primary-foreground shadow-[0_16px_44px_rgba(15,23,42,0.16)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_20px_58px_rgba(15,23,42,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className={"group rounded-2xl border border-primary/30 bg-primary/95 p-5 text-left text-primary-foreground shadow-[0_16px_44px_rgba(15,23,42,0.16)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_20px_58px_rgba(15,23,42,0.22)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30" + (isSdrPreview?" hidden":"")}
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -213,7 +214,7 @@ export function IdentityGate({
               if (onSelectSirDestination) onSelectSirDestination('operations')
               else onSelect('sir')
             }}
-            className="group flex items-start gap-4 rounded-2xl border bg-card/90 p-5 text-left shadow-[0_16px_44px_rgba(15,23,42,0.08)] transition-all hover:-translate-y-1 hover:border-foreground/20 hover:shadow-lg sm:col-span-2"
+            className={"group flex items-start gap-4 rounded-2xl border bg-card/90 p-5 text-left shadow-[0_16px_44px_rgba(15,23,42,0.08)] transition-all hover:-translate-y-1 hover:border-foreground/20 hover:shadow-lg sm:col-span-2" + (isSdrPreview?" hidden":"")}
           >
             <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border bg-muted/60">
               <ClipboardList className="size-5 text-muted-foreground" strokeWidth={1.8}/>
@@ -230,6 +231,7 @@ export function IdentityGate({
         <div
           className={[
             'grid transition-[grid-template-rows,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            isSdrPreview && 'hidden',
             sirOpen
               ? 'mt-3 grid-rows-[1fr] opacity-100'
               : 'mt-0 grid-rows-[0fr] opacity-0',
