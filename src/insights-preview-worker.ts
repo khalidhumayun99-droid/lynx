@@ -9,7 +9,7 @@ const response=(status:number,message:string)=>Response.json(
 )
 function allowed(path:string){
  if(path==='/' || path==='/SDRChat' || path==='/ATLClusters')return true
- if(/^\/Insights(?:\/(?:sdrs|sdr\/demo-[a-z0-9-]+|clusters|meetings))?\/?$/.test(path))return true
+ if(/^\/Insights(?:\/(?:sdrs|sdr\/demo-[a-z0-9-]+|clusters|meetings|compare|pace|clients|client\/[A-Za-z0-9%_.-]+))?\/?$/.test(path))return true
  if(/^\/assets\/[a-zA-Z0-9_./-]+$/.test(path)&&!path.includes('..'))return true
  if(/^\/(?:favicon\.ico|icon(?:-light-32x32|-dark-32x32)?\.(?:svg|png)|apple-icon\.png)$/.test(path))return true
  return false
