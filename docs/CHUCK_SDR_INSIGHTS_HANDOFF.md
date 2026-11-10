@@ -77,22 +77,22 @@ All comparisons use the **same inclusive achievement_date** boundaries and dedup
 
 Pure deterministic implementation: \`src/features/sdr-insights/compare-model.ts\`. Behavioral tests: \`src/features/sdr-insights/compare-model.test.mjs\`. Preview is deployed by \`.github/workflows/deploy-insights-preview.yml\`, with built-in denial of all business APIs and all writes.
 
-### Live D1 inspection and access blocker
+### Correct D1 ownership: CHUCK, not LYNX
 
-GitHub and the user-provided Cloudflare screenshot both identify **injcoedb** (\`c1de84d1-1068-44e5-a59a-39a22cba4a84\`). Both CHUCK Workers bind this D1 database as \`CHUCK_DATA_DB\`. Relevant table names are visible in the screenshot and the canonical QFR sync source identifies \`qbo_records\` columns.
+The database is **injcoedb** (D1 ID \`c1de84d1-1068-44e5-a59a-39a22cba4a84\`), already bound to both CHUCK Workers as \`CHUCK_DATA_DB\`. The canonical CHUCK Data Engine reader is \`chuck-data-engine/src/data/db/qbo/operationalReader.js\`.
 
-A GitHub Actions read-only audit was attempted on this exact D1 ID using the repository's existing Cloudflare deploy token; Cloudflare returned **HTTP 403** on the first schema query. Thus **live schema, row counts, freshness and mapping contents are NOT VERIFIED**. The failure is an authorization limitation; no live records were read or changed.
+**Do not access D1 from LYNX GitHub Actions, the LYNX public Worker, browser code or a separate D1 token.** An earlier LYNX-hosted direct D1 audit attempt received HTTP 403 and was removed from this branch. The previously suggested LYNX repository secret \`CLOUDFLARE_D1_READ_TOKEN\` is **not required and should not be created for this purpose**.
 
-The audit workflow \`.github/workflows/audit-chuck-qbo-d1-readonly.yml\` is now manual-only. It requires a separate GitHub Actions secret named \`CLOUDFLARE_D1_READ_TOKEN\`, scoped to the Cloudflare account with **Account: D1 Read**. The existing \`CLOUDFLARE_ACCOUNT_ID\` secret can be reused. This token should not be committed, sent through chat, added to browser code, or expanded to D1 Write.
+CHUCK draft PR [#71](https://github.com/KaranBarua01/CHUCK/pull/71) implements a **default-off, token-gated SELECT-only aggregate/schema audit through CHUCK Data Engine's existing \`CHUCK_DATA_DB\` binding**. Its private service-binding path is \`/v1/private/qbo/audit\`. The CHUCK CI test suite passed; **the new endpoint is not deployed or enabled**. The existing CHUCK Cloudflare diagnostics workflow can query D1 usage metadata, but it is not a replacement for table-level verification.
 
-Once configured, run **Actions → Audit live CHUCK D1 structure and QBO aggregates (read only) → Run workflow** on the feature branch. It prints only schema column names and aggregate statistics, not personal/client records. Inspect its results and correct any schema assumptions before wiring production queries.
+Architecture: authenticated LYNX session → verified authorization scopes on the server → private \`CHUCK_DATA_ENGINE\` service binding → CHUCK-owned, role-scoped QBO read adapter → \`CHUCK_DATA_DB\`. No D1 credentials or raw records belong in the browser or synthetic preview.
 
 ### Live-data release gates
 
 1. Confirm \`qbo_records\` schema, current-run freshness, October/November QBO counts and mapping-table columns through authorized live audit.
 2. Verify whether any missing ATL/TL values can be assigned with effective-dated mappings. Do not change historical ownership based solely on current mapping.
 3. Authenticate users with verified Cloudflare Access JWT and implement **server-side** management/TL/ATL/SDR client and employee scopes. Merely hiding a React navigation option does not protect data.
-4. Create a private, GET-only D1 read adapter with parameterized, scoped queries and a hard record limit; deny writes. Access-control checks must happen before D1 queries.
+4. Implement a **CHUCK-owned, SELECT-only** and role-scoped analytics adapter behind private service bindings, with bound parameters, bounded result sets and server-side Access authorization enforced before queries. The current CHUCK PR is audit-only, not the finished real-data dashboard API.
 5. Confirm QFR last-successful-refresh semantics and prevent stale datasets from generating forecasts.
 6. Validate organizational working days, holidays, employee active capacity, target ownership, and approval/rejection business meanings before official rankings or goal percentages.
 7. Do not merge/deploy feature branch to production until legacy LYNX shared-shell checks and owner reviews are resolved.
