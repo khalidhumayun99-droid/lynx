@@ -9,13 +9,13 @@ const todayFor=(month:string)=>month==='2026-11'?'2026-11-10':'2026-10-31'
 function TrendPanel({records,month}:{records:QboInsightRecord[];month:string}){
  const data=weeklyTrend(records,month),max=Math.max(...data.map(x=>x.count),1),sum=data.reduce((n,x)=>n+x.count,0)
  return <section className={card+' p-6'}><PanelHeading title="QBO production trend" subtitle="QBO achievement date · weekly buckets" action={<div className="rounded-lg bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-600">{fmt(sum)} QBOs</div>}/>
- <div className="mt-8 flex h-48 items-end gap-4 border-b border-slate-100 pb-2 sm:gap-6">{data.map((item)=><div key={item.week} className="group flex h-full flex-1 flex-col justify-end gap-2 text-center"><span className="text-xs font-semibold text-slate-600">{item.count}</span><div title={item.label+' November: '+item.count+' QBOs'} className="w-full rounded-t-lg bg-[#6a67dd] transition-all group-hover:bg-[#504cce]" style={{height:(item.count===0?2:Math.max(7,item.count/max*100))+'%'}}/></div>)}</div>
+ <div className="mt-8 flex h-48 items-end gap-4 border-b border-slate-100 pb-2 sm:gap-6">{data.map((item)=><div key={item.week} className="group flex h-full flex-1 flex-col justify-end gap-2 text-center"><span className="text-xs font-semibold text-slate-600">{item.count}</span><div title={item.label+' ('+month+'): '+item.count+' QBOs'} className="w-full rounded-t-lg bg-[#6a67dd] transition-all group-hover:bg-[#504cce]" style={{height:(item.count===0?2:Math.max(7,item.count/max*100))+'%'}}/></div>)}</div>
  <div className="mt-2 flex gap-4 sm:gap-6">{data.map(item=><div key={item.week} className="flex-1 text-center text-[10px] font-semibold text-slate-400">{item.label}</div>)}</div>
  <p className="mt-5 text-[11px] text-slate-500">Meetings, NDAs and RFQs are counted once per Response ID. The chart shows achievement dates—not when meetings take place.</p></section>
 }
 function DecisionPanel({view}:{view:ReturnType<typeof buildInsightsOverview>}){
  const total=Math.max(view.approved+view.rejected+view.unrecorded,1)
- return <section className={card+' p-6'}><PanelHeading title="Approval decisions" subtitle="QFR approval flag — distinct from meeting attendance"/>
+ return <section className={card+' p-6'}><PanelHeading title="Meeting approval decisions" subtitle="QFR meeting approval flag — distinct from meeting attendance"/>
  <div className="mt-8 flex items-center gap-5"><div className="relative flex h-[142px] w-[142px] shrink-0 items-center justify-center rounded-full" style={{background:'conic-gradient(#32aa89 '+(view.approved/total*100)+'%, #e27b77 0 '+((view.approved+view.rejected)/total*100)+'%, #edc571 0 100%)'}}><div className="flex h-[106px] w-[106px] flex-col items-center justify-center rounded-full bg-white"><strong className="text-3xl text-[#192440]">{pct(view.approvalRate)}</strong><span className="text-[10px] text-slate-400">decision rate</span></div></div>
  <div className="min-w-0 flex-1 space-y-3">{[
  ['Approved',view.approved,'bg-emerald-500'],['Rejected',view.rejected,'bg-rose-400'],['Unrecorded',view.unrecorded,'bg-amber-400'],
@@ -53,7 +53,7 @@ function Dashboard({snapshot}:{snapshot:InsightsSnapshot}){
  <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
   <MetricCard title="Total QBOs" value={fmt(view.totalQbo)} subtitle={view.unattributed+' unattributed · '+view.ndas+' NDAs · '+view.rfqs+' RFQs'} icon={BarChart3}/>
   <MetricCard title="Meeting QBOs" value={fmt(view.meetings)} subtitle="Counted by achievement date" icon={CalendarDays} accent="sky"/>
-  <MetricCard title="Approval rate" value={pct(view.approvalRate)} subtitle={view.approved+' approved / '+view.rejected+' rejected · '+view.unrecorded+' unrecorded'} icon={CheckCircle2} accent="emerald"/>
+  <MetricCard title="Meeting approval rate" value={pct(view.approvalRate)} subtitle={view.approved+' approved / '+view.rejected+' rejected · '+view.unrecorded+' unrecorded'} icon={CheckCircle2} accent="emerald"/>
   <MetricCard title="Completed-meeting show rate" value={pct(view.showRate)} subtitle="Show / (Show + No Show); others excluded" icon={TrendingUp} accent="orange"/>
  </div>
  <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]"><TrendPanel records={all} month={month}/><DecisionPanel view={view}/></div>
