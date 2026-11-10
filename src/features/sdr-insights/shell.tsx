@@ -105,13 +105,13 @@ export function DataGuard({children}:{children:(snapshot:NonNullable<ReturnType<
 }
 export function RecordDrawer({record,onClose,today}:{record:QboInsightRecord|null;onClose:()=>void;today:string}){
  if(!record)return null
- const approval=normalizeApproval(record.approved)
+ const approval=record.qbo==='Meeting'?normalizeApproval(record.approved):null
  const outcome=record.qbo==='Meeting'?normalizeMeetingOutcome(record.verdict,record.event,record.actual_date,today):null
  return <div className="fixed inset-0 z-[80] flex justify-end bg-[#0b1630]/50" onClick={onClose}>
   <section role="dialog" aria-modal="true" aria-labelledby="record-drawer-title" onClick={e=>e.stopPropagation()} className="h-full w-full max-w-[610px] overflow-y-auto bg-[#f8faff] p-5 shadow-2xl sm:p-8">
    <div className="flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-[.19em] text-indigo-600">SOURCE RECORD · FICTIONAL EXAMPLE</span><button type="button" onClick={onClose} aria-label="Close record details" className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"><X className="h-5 w-5"/></button></div>
    <h2 id="record-drawer-title" className="mt-5 text-2xl font-bold tracking-tight text-[#1b2541]">{record.company_name||'Unknown company'}</h2><p className="mt-1 text-sm text-slate-500">{record.prospect_name||'Not recorded'} · {record.job_title||'Role not recorded'}</p>
-   <div className="mt-5 flex flex-wrap gap-2"><StatusPill kind={(record.qbo==='Meeting'?'meeting':record.qbo.toLowerCase()) as 'meeting'|'nda'|'rfq'}/><StatusPill kind={approval}/>{outcome&&<StatusPill kind={outcome}/>}</div>
+   <div className="mt-5 flex flex-wrap gap-2"><StatusPill kind={(record.qbo==='Meeting'?'meeting':record.qbo.toLowerCase()) as 'meeting'|'nda'|'rfq'}/>{approval&&<StatusPill kind={approval}/>} {outcome&&<StatusPill kind={outcome}/>}</div>
    <div className={card+' mt-7 p-5'}><p className="text-[11px] font-bold uppercase tracking-[.17em] text-slate-400">What was discussed</p><h3 className="mt-2 text-lg font-semibold text-[#1b2541]">Call / qualification summary</h3><p className="mt-4 whitespace-pre-line text-sm leading-7 text-slate-700">{record.call_summary?.trim()||'No call summary stored for this record.'}</p><p className="mt-5 border-t border-slate-100 pt-4 text-[11px] text-slate-500">This is a source-summary field, not a verbatim transcript. A rejected decision does not establish a rejection reason unless one is explicitly recorded.</p></div>
    <div className={card+' mt-4 p-5'}><h3 className="text-base font-semibold text-[#1b2541]">Record details</h3><dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 text-xs">{[
     ['Response ID',record.id],['Client account',record.account],
@@ -122,7 +122,7 @@ export function RecordDrawer({record,onClose,today}:{record:QboInsightRecord|nul
     ['Material',record.material],['Volume',record.volume],['Part / requirement',record.specific_part],
     ['Urgency',record.urgency],['Source',record.source]
    ].map(([label,value])=><div key={label}><dt className="text-slate-400">{label}</dt><dd className="mt-1 font-semibold text-[#1d2a47]">{value||'Not recorded'}</dd></div>)}</dl></div>
-   <div className={card+' mt-4 p-5'}><h3 className="text-base font-semibold text-[#1b2541]">Review and quality</h3><div className="mt-4 flex flex-wrap gap-3"><StatusPill kind={approval}/>{outcome&&<StatusPill kind={outcome}/>}</div><p className="mt-4 text-xs leading-6 text-slate-600">Approval flag: <strong>{record.approved||'Not recorded'}</strong>. Meeting verdict: <strong>{record.verdict||'Not recorded'}</strong>. Event: <strong>{record.event||'Not recorded'}</strong>.</p><p className="mt-3 text-xs text-slate-500">SDR rating: {record.sdr_rating??'N/A'} · TL rating: {record.tl_rating??'N/A'}</p><p className="mt-3 text-xs text-slate-500">Call recording: {record.call_recording?'Stored in source; playback must be separately authorized.':'Not available in this preview.'}</p></div>
+   <div className={card+' mt-4 p-5'}><h3 className="text-base font-semibold text-[#1b2541]">Review and quality</h3><div className="mt-4 flex flex-wrap gap-3">{approval&&<StatusPill kind={approval}/>} {outcome&&<StatusPill kind={outcome}/>}</div><p className="mt-4 text-xs leading-6 text-slate-600">Meeting approval flag: <strong>{record.qbo==='Meeting'?(record.approved||'Not recorded'):'Not applicable'}</strong>. Meeting verdict: <strong>{record.verdict||'Not recorded'}</strong>. Event: <strong>{record.event||'Not recorded'}</strong>.</p><p className="mt-3 text-xs text-slate-500">SDR rating: {record.sdr_rating??'N/A'} · TL rating: {record.tl_rating??'N/A'}</p><p className="mt-3 text-xs text-slate-500">Call recording: {record.call_recording?'Stored in source; playback must be separately authorized.':'Not available in this preview.'}</p></div>
   </section>
  </div>
 }
