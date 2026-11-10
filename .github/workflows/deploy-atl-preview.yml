@@ -7,6 +7,10 @@ on:
       - "src/atl-preview-worker.ts"
       - "src/atl-preview-worker.test.mjs"
       - "src/features/atl-clusters/**"
+      - "src/features/sdr-insights/**"
+      - "src/components/identity-gate.tsx"
+      - "src/components/app-layout.tsx"
+      - "src/App.tsx"
       - "wrangler.atl-preview.jsonc"
       - ".github/workflows/deploy-atl-preview.yml"
   workflow_dispatch:
@@ -54,7 +58,7 @@ jobs:
           NODE
       - name: Run ATL read-only and grouping tests
         run: |
-          node --experimental-strip-types --test src/atl-preview-worker.test.mjs src/features/atl-clusters/model.test.mjs
+          node --experimental-strip-types --test src/atl-preview-worker.test.mjs src/features/atl-clusters/model.test.mjs src/features/sdr-insights/model.test.mjs
       - name: Typecheck and build sample-data frontend
         run: npm run build
       - name: Deploy only lynx-atl-preview, never lynx
