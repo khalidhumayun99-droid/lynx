@@ -53,7 +53,7 @@ jobs:
           console.log('Safe preview: no business/service/database bindings.')
           NODE
       - name: Run CHUCK QBO model and preview security tests
-        run: node --experimental-strip-types --test src/features/sdr-insights/model.test.mjs src/insights-preview-worker.test.mjs
+        run: node --experimental-strip-types --test src/features/sdr-insights/model.test.mjs src/features/sdr-insights/compare-model.test.mjs src/insights-preview-worker.test.mjs
       - name: Typecheck and build LYNX preview assets
         run: npm run build
       - name: Confirm fictional data is bundled in preview
@@ -78,7 +78,7 @@ jobs:
           const origin='https://lynx-sdr-insights-preview.injindiaops.workers.dev'
           for(let retry=0;retry<10;retry++){
             try{
-              const paths=['/','/Insights','/Insights/sdrs','/Insights/sdr/demo-ava','/Insights/clusters','/Insights/meetings']
+              const paths=['/','/Insights','/Insights/sdrs','/Insights/sdr/demo-ava','/Insights/clusters','/Insights/meetings','/Insights/compare','/Insights/pace','/Insights/clients','/Insights/client/Example%20Precision%20Systems']
               const responses=await Promise.all(paths.map(p=>fetch(origin+p)))
               const denied=await fetch(origin+'/api/chuck/qbo')
               const coe=await fetch(origin+'/COEOps')
