@@ -143,11 +143,11 @@ export function forecastMonth(opts:{
  return {month,asOf,monthToDateQbos,elapsedWorkingDays,totalWorkingDays,remainingWorkingDays,dailyPace,projectedTotal,reason}
 }
 const monday=(iso:string)=>plus(iso,-((asUTC(iso).getUTCDay()+6)%7))
-export function groupPace(rows:readonly QboLike[],range:DateRange,grain:'day'|'week'|'month'){
+export function groupPace(rows:readonly QboLike[],range:DateRange,grain:'day'|'week'|'month',scope:{entity:Dimension;value?:string}={entity:'organization'}){
  const n=length(dateRange(range.start,range.end)),map=new Map<string,number>()
  const bucket=(iso:string)=>grain==='day'?iso:grain==='week'?monday(iso):iso.slice(0,7)
  for(let i=0;i<n;i++){const label=bucket(plus(range.start,i));if(!map.has(label))map.set(label,0)}
- for(const row of select(rows,range,'organization')){
+ for(const row of select(rows,range,scope.entity,scope.value)){
   const label=bucket(row.achievement_date!)
   map.set(label,(map.get(label)||0)+1)
  }
