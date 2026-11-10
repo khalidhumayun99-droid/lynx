@@ -83,11 +83,11 @@ function recordBucket(records:readonly QboInsightRecord[],today:string):Omit<Sdr
   if(r.qbo==='Meeting')meetings++
   if(r.qbo==='NDA')ndas++
   if(r.qbo==='RFQ')rfqs++
-  const approval=normalizeApproval(r.approved)
-  if(approval==='approved')approved++
-  else if(approval==='rejected')rejected++
-  else unrecorded++
   if(r.qbo==='Meeting'){
+   const approval=normalizeApproval(r.approved)
+   if(approval==='approved')approved++
+   else if(approval==='rejected')rejected++
+   else unrecorded++
    if(r.actual_date && r.actual_date>today)scheduledFuture++
    const outcome=normalizeMeetingOutcome(r.verdict,r.event,r.actual_date,today)
    if(outcome==='show')show++
@@ -128,10 +128,11 @@ export function buildInsightsOverview(people:readonly StaffMember[],records:read
 }
 export function weeklyTrend(records:readonly QboInsightRecord[],month:string):{label:string;count:number;week:number}[]{
  const selected=monthRecords(records,month)
- const weeks=Array.from({length:5},(_,i)=>({label:String(i*7+1).padStart(2,'0')+'–'+String(Math.min(i*7+7,new Date(Date.parse(month+'-01T00:00:00Z')+35*86400000).getUTCDate())).padStart(2,'0'),count:0,week:i+1}))
- // Last week covers days 29-31, including February's actual length.
  const last=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).getUTCDate()
- weeks[4].label='29–'+last
+ const weeks=Array.from({length:Math.ceil(last/7)},(_,i)=>({
+  label:String(i*7+1).padStart(2,'0')+'–'+String(Math.min((i+1)*7,last)).padStart(2,'0'),
+  count:0,week:i+1
+ }))
  for(const r of selected){
   const day=Number(r.achievement_date?.slice(8,10))
   if(day>=1&&day<=last)weeks[Math.min(4,Math.floor((day-1)/7))].count++
