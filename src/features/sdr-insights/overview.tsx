@@ -1,10 +1,9 @@
 import {useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
-import {ArrowRight,BarChart3,CalendarDays,CheckCircle2,Clock3,FileCheck2,
- Search,ShieldAlert,TrendingUp,UsersRound,XCircle,Layers3} from 'lucide-react'
-import {buildInsightsOverview,monthRecords,normalizeApproval,normalizeMeetingOutcome,weeklyTrend,type QboInsightRecord,type SdrSummary} from './model'
+import {ArrowRight,BarChart3,CalendarDays,CheckCircle2,Search,ShieldAlert,TrendingUp} from 'lucide-react'
+import {buildInsightsOverview,monthRecords,normalizeApproval,weeklyTrend,type QboInsightRecord} from './model'
 import type {InsightsSnapshot} from './demo'
-import {Avatar,DataGuard,EmptyState,InsightsShell,MetricCard,PanelHeading,RecordDrawer,StatusPill,card,fmt,pct,asDay,useInsightsPeriod} from './shell'
+import {Avatar,DataGuard,InsightsShell,MetricCard,PanelHeading,RecordDrawer,StatusPill,card,fmt,pct,asDay,useInsightsPeriod} from './shell'
 const todayFor=(month:string)=>month==='2026-11'?'2026-11-10':'2026-10-31'
 
 function TrendPanel({records,month}:{records:QboInsightRecord[];month:string}){
