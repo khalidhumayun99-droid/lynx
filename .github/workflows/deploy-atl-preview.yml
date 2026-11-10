@@ -1,0 +1,98 @@
+name: Deploy ATL Cluster preview (isolated synthetic)
+on:
+  push:
+    branches:
+      - feat/atl-cluster-intelligence
+    paths:
+      - "src/atl-preview-worker.ts"
+      - "src/atl-preview-worker.test.mjs"
+      - "src/features/atl-clusters/**"
+      - "wrangler.atl-preview.jsonc"
+      - ".github/workflows/deploy-atl-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-lynx-atl-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy-preview:
+    name: Build and deploy isolated ATL sample-data preview
+    runs-on: ubuntu-latest
+    env:
+      VITE_ATL_SYNTHETIC_PREVIEW: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Validate explicit target and absence of private backends
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const c = JSON.parse(fs.readFileSync('wrangler.atl-preview.jsonc','utf8'))
+          if(c.name !== 'lynx-atl-preview' ||
+             c.main !== 'src/atl-preview-worker.ts' ||
+             c.workers_dev !== true ||
+             c.assets?.directory !== './dist' ||
+             c.assets?.run_worker_first !== true ||
+             c.services !== undefined ||
+             c.d1_databases !== undefined ||
+             c.r2_buckets !== undefined ||
+             c.kv_namespaces !== undefined ||
+             c.queues !== undefined ||
+             c.durable_objects !== undefined ||
+             c.vars !== undefined) throw Error('Refusing non-isolated ATL Worker configuration')
+          console.log('Isolated ATL sample-data Worker target confirmed.')
+          NODE
+      - name: Run ATL read-only and grouping tests
+        run: |
+          node --experimental-strip-types --test src/atl-preview-worker.test.mjs src/features/atl-clusters/model.test.mjs
+      - name: Typecheck and build sample-data frontend
+        run: npm run build
+      - name: Deploy only lynx-atl-preview, never lynx
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Cloudflare API token secret is unavailable"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Cloudflare account ID secret is unavailable"; exit 1; }
+          npx --yes wrangler@latest deploy --config wrangler.atl-preview.jsonc
+      - name: Verify live preview is example-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const base='https://lynx-atl-preview.injindiaops.workers.dev'
+          let last='not available'
+          for(let i=0;i<8;i++){
+            try {
+              const r=await fetch(base+'/api/operations/accounts')
+              const body=await r.json()
+              const page=await fetch(base+'/ATLClusters')
+              if(r.ok && body.ok===true && body.preview===true &&
+                 r.headers.get('X-Preview-Data')==='synthetic' &&
+                 page.ok && (page.headers.get('content-type')||'').includes('text/html')){
+                console.log('ATL preview verified: '+base+'/ATLClusters')
+                process.exit(0)
+              }
+              last='API '+r.status+'; page '+page.status
+            }catch(e){last=String(e)}
+            await new Promise(resolve=>setTimeout(resolve,2000))
+          }
+          throw Error('Preview verification failed: '+last)
+          NODE
+      - name: Show preview URL
+        if: success()
+        run: |
+          echo 'ATL Preview (fictional data): https://lynx-atl-preview.injindiaops.workers.dev/ATLClusters' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Production LYNX and CHUCK were not deployed.' >> "$GITHUB_STEP_SUMMARY"
