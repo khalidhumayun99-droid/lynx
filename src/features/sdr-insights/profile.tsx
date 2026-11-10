@@ -1,9 +1,8 @@
 import {useMemo,useState} from 'react'
 import {Link,useParams} from 'react-router-dom'
-import {ArrowLeft,ArrowRight,BarChart3,BookOpenText,CalendarDays,CheckCircle2,
- Clock3,FileText,MessageCircleMore,ShieldAlert,Target,XCircle} from 'lucide-react'
+import {ArrowLeft,ArrowRight,BarChart3,BookOpenText,CalendarDays,CheckCircle2,ShieldAlert,Target} from 'lucide-react'
 import {normalizeApproval,normalizeMeetingOutcome,recordsForSdr,summarizeSdr,
- type QboInsightRecord,type StaffMember,type Approval,type MeetingOutcome} from './model'
+ type QboInsightRecord,type StaffMember} from './model'
 import type {InsightsSnapshot} from './demo'
 import {Avatar,DataGuard,InsightsShell,MetricCard,PanelHeading,RecordDrawer,StatusPill,
  card,pct,asDay,useInsightsPeriod} from './shell'
@@ -68,7 +67,7 @@ function Profile({snapshot,person}:{snapshot:InsightsSnapshot;person:StaffMember
   </div>
   <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(300px,.65fr)]">
    <section className={card+' overflow-hidden'}><div className="border-b border-slate-100 p-5 sm:p-6"><PanelHeading title="QBO activity & conversation evidence" subtitle="Select a record to inspect what was discussed, decision status and details."/>
-    <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="SDR profile sections">{tabs.map(([id,label,desc])=><button role="tab" key={id} type="button" aria-selected={tab===id} onClick={()=>{setTab(id);setKindFilter('all');setDecisionFilter('all')}} className={'rounded-lg px-3.5 py-2 text-xs font-semibold transition '+(tab===id?'bg-[#5654cb] text-white':'bg-[#f1f3f9] text-slate-600 hover:bg-[#e8eaf5]')}>{label}</button>)}</div>
+    <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="SDR profile sections">{tabs.map(([id,label])=><button role="tab" key={id} type="button" aria-selected={tab===id} onClick={()=>{setTab(id);setKindFilter('all');setDecisionFilter('all')}} className={'rounded-lg px-3.5 py-2 text-xs font-semibold transition '+(tab===id?'bg-[#5654cb] text-white':'bg-[#f1f3f9] text-slate-600 hover:bg-[#e8eaf5]')}>{label}</button>)}</div>
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-[11px] text-slate-400">{filtered.length} records displayed · {month} · QBO achievement date</p><div className="flex flex-wrap gap-2">
      <select aria-label="Filter QBO type" value={kindFilter} onChange={e=>setKindFilter(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600"><option value="all">All QBO types</option><option value="Meeting">Meetings</option><option value="NDA">NDA</option><option value="RFQ">RFQ</option></select>
      <select aria-label="Filter approval decision" value={decisionFilter} onChange={e=>setDecisionFilter(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600"><option value="all">All decisions</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="unrecorded">Unrecorded</option></select>
