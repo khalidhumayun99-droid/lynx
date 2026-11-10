@@ -1,6 +1,6 @@
 import {type ReactNode} from 'react'
 import {Link,useLocation,useSearchParams} from 'react-router-dom'
-import {Activity,ArrowLeft,CalendarDays,ChevronDown,LayoutDashboard,
+import {Activity,ArrowLeft,ArrowLeftRight,Building2,CalendarDays,ChevronDown,Gauge,LayoutDashboard,
  MessageCircleMore,ShieldCheck,UsersRound,Layers3,LockKeyhole,X} from 'lucide-react'
 import type {LucideIcon} from 'lucide-react'
 import {normalizeApproval,normalizeMeetingOutcome,type QboInsightRecord,type StaffMember} from './model'
@@ -8,6 +8,9 @@ import {useInsightsSnapshot} from './data'
 
 const navigation:{label:string;to:string;icon:LucideIcon;match:(p:string)=>boolean}[]=[
  {label:'Executive overview',to:'/Insights',icon:LayoutDashboard,match:p=>p==='/insights'},
+ {label:'Compare',to:'/Insights/compare',icon:ArrowLeftRight,match:p=>p==='/insights/compare'},
+ {label:'Pace & forecast',to:'/Insights/pace',icon:Gauge,match:p=>p==='/insights/pace'},
+ {label:'Client intelligence',to:'/Insights/clients',icon:Building2,match:p=>p==='/insights/clients'||p.startsWith('/insights/client/')},
  {label:'SDR performance',to:'/Insights/sdrs',icon:UsersRound,match:p=>p.startsWith('/insights/sdr')},
  {label:'ATL clusters',to:'/Insights/clusters',icon:Layers3,match:p=>p.startsWith('/insights/clusters')},
  {label:'Meeting records',to:'/Insights/meetings',icon:CalendarDays,match:p=>p.startsWith('/insights/meetings')},
@@ -68,6 +71,7 @@ export function PanelHeading({title,subtitle,action}:{title:string;subtitle?:str
 }
 export function InsightsShell({children,title='Insights',eyebrow='WORKFORCE INTELLIGENCE'}:{children:ReactNode;title?:string;eyebrow?:string}){
  const location=useLocation(), {month,label,setMonth,link}=useInsightsPeriod()
+ const hasOwnDates=/^\/insights\/(?:compare|pace|clients|client\/)/i.test(location.pathname)
  return <div className="min-h-screen bg-[#f6f8fc] font-sans text-[#24304b] lg:flex">
   <aside className="relative hidden min-h-screen w-[252px] shrink-0 flex-col bg-[#121b31] px-4 pb-8 pt-6 text-slate-300 lg:flex">
    <Link to="/" className="flex items-center gap-3 px-3" aria-label="Return to LYNX workspace selector"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#6b67e9] font-black text-white">C</div><div><p className="text-[17px] font-bold tracking-tight text-white">CHUCK<span className="text-indigo-400">.</span></p><p className="text-[9px] font-semibold uppercase tracking-[.2em] text-slate-400">insidejob intelligence</p></div></Link>
@@ -84,7 +88,7 @@ export function InsightsShell({children,title='Insights',eyebrow='WORKFORCE INTE
    <header className="sticky top-0 z-20 border-b border-[#e9edf4] bg-white/95 px-5 py-4 backdrop-blur sm:px-8">
     <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4">
      <div><p className="text-[10px] font-semibold uppercase tracking-[.18em] text-[#7576a8]">{eyebrow}</p><h1 className="mt-1 text-lg font-bold tracking-tight text-[#1d2945]">{title}</h1></div>
-     <div className="flex flex-wrap items-center gap-2"><div className="rounded-lg border border-[#d8dbff] bg-[#f3f2ff] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#5653b9]">Sample data</div><label className="relative flex items-center gap-2 rounded-xl border border-[#e4e8f0] bg-white px-3 py-2 text-xs font-semibold text-slate-600"><CalendarDays className="h-4 w-4 text-slate-400"/><span className="sr-only">Reporting period</span><select aria-label="Reporting period" value={month} onChange={e=>setMonth(e.target.value)} className="appearance-none bg-transparent pr-5 outline-none"><option value="2026-11">November 2026</option><option value="2026-10">October 2026</option></select><ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400"/></label></div>
+     <div className="flex flex-wrap items-center gap-2"><div className="rounded-lg border border-[#d8dbff] bg-[#f3f2ff] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#5653b9]">Sample data</div>{!hasOwnDates&&<label className="relative flex items-center gap-2 rounded-xl border border-[#e4e8f0] bg-white px-3 py-2 text-xs font-semibold text-slate-600"><CalendarDays className="h-4 w-4 text-slate-400"/><span className="sr-only">Reporting period</span><select aria-label="Reporting period" value={month} onChange={e=>setMonth(e.target.value)} className="appearance-none bg-transparent pr-5 outline-none"><option value="2026-11">November 2026</option><option value="2026-10">October 2026</option></select><ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400"/></label>}</div>
     </div>
    </header>
    <nav aria-label="Mobile insights navigation" className="flex gap-1 overflow-x-auto border-b border-[#e6eaf2] bg-white px-4 py-2 lg:hidden">{navigation.map(item=><Link key={item.to} to={link(item.to)} className={'whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold '+(item.match(location.pathname.toLowerCase())?'bg-indigo-50 text-indigo-700':'text-slate-500')}>{item.label}</Link>)}<Link to="/SDRChat" className="whitespace-nowrap px-3 py-2 text-xs font-semibold text-slate-500">SDR Chat</Link></nav>
