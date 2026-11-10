@@ -56,7 +56,7 @@ function mkRecords(month:string,start=1):QboInsightRecord[]{
     qbo:kind,record_type:kind==='Meeting'?'Meeting':'NonMeeting',
     account:a.account,company_name:a.company,prospect_name:prospects[(person+i)%prospects.length],
     job_title:['Procurement Manager','Plant Manager','Operations Director','Supply Chain Lead'][i%4],
-    approved:approval,verdict:kind==='Meeting'?outcome:null,event:kind==='Meeting'?event:null,
+    approved:kind==='Meeting'?approval:null,verdict:kind==='Meeting'?outcome:null,event:kind==='Meeting'?event:null,
     call_summary:call,call_recording:null,material:a.material,volume:a.volume,commodity_offered:a.process,
     specific_part:['Housings','Brackets','Pump bodies','Enclosures','Connectors','Fixtures'][i%6],
     urgency:['This quarter','Next 60 days','Exploratory'][i%3],os_update:null,source:'FICTIONAL PREVIEW',
