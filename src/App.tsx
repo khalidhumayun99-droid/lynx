@@ -14,6 +14,7 @@ import { OperationsHubPage } from '@/features/operations/page'
 import {InsightsDashboardPage,SdrDirectoryPage} from '@/features/sdr-insights/overview'
 import {SdrProfilePage} from '@/features/sdr-insights/profile'
 import {AtlClustersInsightsPage,MeetingsInsightsPage} from '@/features/sdr-insights/other-pages'
+import {CompareInsightsPage,PaceInsightsPage,ClientInsightsPage,ClientProfileInsightsPage} from '@/features/sdr-insights/comparison-pages'
 
 function SdrChatPreview({onBack}:{onBack:()=>void}){
   return <main className="flex min-h-screen items-center justify-center bg-[#f6f8fc] px-6"><section className="max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-wider text-indigo-500">SDR WORKSPACE · SAFE PREVIEW</p><h1 className="mt-3 text-2xl font-bold text-[#20304c]">SDR Chat</h1><p className="mt-3 text-sm leading-6 text-slate-600">The existing SDR Chat is preserved in production. This isolated example-data preview does not call live chat, CHUCK or Circleback services.</p><div className="mt-6 flex flex-wrap gap-3"><Link to="/Insights" className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Open Insights</Link><button type="button" onClick={onBack} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold">Back to workspaces</button></div></section></main>
@@ -103,6 +104,10 @@ export function App() {
         <Route path="Insights/sdr/:sdrId" element={<SdrProfilePage/>}/>
         <Route path="Insights/clusters" element={<AtlClustersInsightsPage/>}/>
         <Route path="Insights/meetings" element={<MeetingsInsightsPage/>}/>
+        <Route path="Insights/compare" element={<CompareInsightsPage/>}/>
+        <Route path="Insights/pace" element={<PaceInsightsPage/>}/>
+        <Route path="Insights/clients" element={<ClientInsightsPage/>}/>
+        <Route path="Insights/client/:clientName" element={<ClientProfileInsightsPage/>}/>
         <Route path="ATLClusters" element={<Navigate to="/Insights/clusters" replace/>}/>
         <Route element={<AppLayout />}>
           <Route index element={<DomainEngineLivePage />} />
