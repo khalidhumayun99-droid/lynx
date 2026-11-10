@@ -8,7 +8,7 @@ function harness(){
 }
 test('SDR demo preview serves workspaces, Insights, profiles, clusters, meetings and a safe chat route',async()=>{
  const {calls,env}=harness()
- const paths=['/','/Insights','/Insights/sdrs','/Insights/sdr/demo-ava','/Insights/clusters','/Insights/meetings','/SDRChat','/ATLClusters']
+ const paths=['/','/Insights','/Insights/sdrs','/Insights/sdr/demo-ava','/Insights/clusters','/Insights/meetings','/Insights/compare','/Insights/pace','/Insights/clients','/Insights/client/Example%20Precision%20Systems','/SDRChat','/ATLClusters']
  for(const path of paths){
   const response=await worker.fetch(new Request(origin+path),env)
   assert.equal(response.status,200,path)
