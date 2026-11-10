@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
-import { IdentityGate, type SirDestination, type UserRole } from '@/components/identity-gate'
+import { IdentityGate, type SdrDestination, type SirDestination, type UserRole } from '@/components/identity-gate'
 import { SdrChat } from '@/components/sdr-chat'
 import { NewRunPage } from '@/pages/new-run'
 import { NotFoundPage } from '@/pages/not-found'
@@ -11,7 +11,13 @@ import { MarketAnalyticsPage, MarketIntelligencePage } from '@/features/karan/ma
 import { DomainEngineLivePage } from '@/features/karan/domain-engine/page'
 import { WorkspaceSwitchProvider } from '@/lib/workspace-switch'
 import { OperationsHubPage } from '@/features/operations/page'
-import { AtlClustersPage } from '@/features/atl-clusters/page'
+import {InsightsDashboardPage,SdrDirectoryPage} from '@/features/sdr-insights/overview'
+import {SdrProfilePage} from '@/features/sdr-insights/profile'
+import {AtlClustersInsightsPage,MeetingsInsightsPage} from '@/features/sdr-insights/other-pages'
+
+function SdrChatPreview({onBack}:{onBack:()=>void}){
+  return <main className="flex min-h-screen items-center justify-center bg-[#f6f8fc] px-6"><section className="max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-wider text-indigo-500">SDR WORKSPACE · SAFE PREVIEW</p><h1 className="mt-3 text-2xl font-bold text-[#20304c]">SDR Chat</h1><p className="mt-3 text-sm leading-6 text-slate-600">The existing SDR Chat is preserved in production. This isolated example-data preview does not call live chat, CHUCK or Circleback services.</p><div className="mt-6 flex flex-wrap gap-3"><Link to="/Insights" className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Open Insights</Link><button type="button" onClick={onBack} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold">Back to workspaces</button></div></section></main>
+}
 
 export function App() {
   const [role, setRole] = useState<UserRole | null>(null)
@@ -21,17 +27,20 @@ export function App() {
   // These are direct, shareable browser URLs. The workspace selector is a
   // presentation choice, never authentication or authorization.
   const isDirectSdrChat = pathname.toLowerCase() === '/sdrchat'
+  const isInsightsRoute = pathname.toLowerCase() === '/insights' || pathname.toLowerCase().startsWith('/insights/')
+  const isLegacyAtlRoute = pathname.toLowerCase() === '/atlclusters'
   const isMarketIntelligence = pathname.toLowerCase() === '/marketintelligence' ||
     pathname.toLowerCase().startsWith('/marketintelligence/')
   const isLegacyMarketAnalytics = pathname.toLowerCase() === '/market-analytics'
   const isMarketRoute = isMarketIntelligence || isLegacyMarketAnalytics
-  const isOperationsRoute = ['/operations', '/coeops', '/atlclusters'].includes(pathname.toLowerCase())
+  const isOperationsRoute = ['/operations', '/coeops'].includes(pathname.toLowerCase())
 
   useEffect(() => {
     // A direct Market Intelligence link should also keep the SIR shell
     // available when the visitor later navigates to another SIR page.
     if (isMarketRoute || isOperationsRoute) setRole('sir')
-  }, [isMarketRoute, isOperationsRoute])
+    if (isInsightsRoute || isLegacyAtlRoute) setRole('sdr')
+  }, [isMarketRoute, isOperationsRoute, isInsightsRoute, isLegacyAtlRoute])
 
   function switchWorkspace() {
     setRole(null)
@@ -41,6 +50,11 @@ export function App() {
   function selectWorkspace(nextRole: UserRole) {
     setRole(nextRole)
     navigate(nextRole === 'sdr' ? '/SDRChat' : '/')
+  }
+
+  function selectSdrDestination(destination:SdrDestination){
+    setRole('sdr')
+    navigate(destination === 'insights' ? '/Insights' : '/SDRChat')
   }
 
   function selectSirDestination(destination: SirDestination) {
@@ -59,20 +73,22 @@ export function App() {
     navigate('/')
   }
 
-  if (!role && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute) {
+  if (!role && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
+        onSelectSdrDestination={selectSdrDestination}
         onSelectSirDestination={selectSirDestination}
       />
     )
   }
 
   // Browser Back from /SDRChat must not leave an SDR-only view at '/'.
-  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute) {
+  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
+        onSelectSdrDestination={selectSdrDestination}
         onSelectSirDestination={selectSirDestination}
       />
     )
@@ -81,14 +97,19 @@ export function App() {
   return (
     <WorkspaceSwitchProvider onSwitch={switchWorkspace}>
       <Routes>
-        <Route path="SDRChat" element={<SdrChat onBack={switchWorkspace} />} />
+        <Route path="SDRChat" element={import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'?<SdrChatPreview onBack={switchWorkspace}/>:<SdrChat onBack={switchWorkspace}/>} />
+        <Route path="Insights" element={<InsightsDashboardPage/>}/>
+        <Route path="Insights/sdrs" element={<SdrDirectoryPage/>}/>
+        <Route path="Insights/sdr/:sdrId" element={<SdrProfilePage/>}/>
+        <Route path="Insights/clusters" element={<AtlClustersInsightsPage/>}/>
+        <Route path="Insights/meetings" element={<MeetingsInsightsPage/>}/>
+        <Route path="ATLClusters" element={<Navigate to="/Insights/clusters" replace/>}/>
         <Route element={<AppLayout />}>
           <Route index element={<DomainEngineLivePage />} />
           <Route path="ProspectingPreview" element={<NewRunPage />} />
           <Route path="market-analytics" element={<MarketAnalyticsPage />} />
           <Route path="operations" element={<OperationsHubPage />} />
           <Route path="COEOps" element={<OperationsHubPage />} />
-          <Route path="ATLClusters" element={<AtlClustersPage />} />
           <Route path="MarketIntelligence" element={<MarketIntelligencePage />}>
             <Route index element={null} />
             <Route path="internal" element={null} />
