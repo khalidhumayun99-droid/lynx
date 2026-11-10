@@ -21,7 +21,7 @@ function sourceRows(records:QboInsightRecord[],today:string,onOpen:(r:QboInsight
  {records.map(r=><tr key={r.id} className="group hover:bg-indigo-50/40"><td className="px-5 py-3.5"><button type="button" onClick={()=>onOpen(r)} className="text-left text-xs font-bold text-indigo-600 hover:underline">{r.id}</button><p className="mt-1 text-[11px] text-slate-400">Achieved {asDay(r.achievement_date)}</p></td>
  <td className="px-4 py-3.5"><p className="text-xs font-semibold text-[#283650]">{r.company_name||'Not recorded'}</p><p className="mt-1 text-[11px] text-slate-400">{r.prospect_name||'Unknown'} · {r.account||'Unmapped client'}</p></td>
  <td className="px-4 py-3.5"><StatusPill kind={r.qbo.toLowerCase() as 'meeting'|'nda'|'rfq'}/>{r.qbo==='Meeting'&&<p className="mt-1.5 text-[10px] text-slate-400">Actual: {asDay(r.actual_date)}</p>}</td>
- <td className="px-4 py-3.5"><StatusPill kind={normalizeApproval(r.approved)}/></td>
+ <td className="px-4 py-3.5">{r.qbo==='Meeting'?<StatusPill kind={normalizeApproval(r.approved)}/>:<span className="text-xs text-slate-400">Not applicable</span>}</td>
  <td className="px-4 py-3.5">{r.qbo==='Meeting'?<StatusPill kind={normalizeMeetingOutcome(r.verdict,r.event,r.actual_date,today)}/>:<span className="text-xs text-slate-400">Not applicable</span>}</td>
  <td className="px-4 py-3.5"><button type="button" onClick={()=>onOpen(r)} className="inline-flex items-center gap-1 rounded-lg bg-[#eff0ff] px-3 py-2 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-100">View <ArrowRight className="h-3.5 w-3.5"/></button></td></tr>)}</tbody></table></div>
 }
@@ -32,6 +32,7 @@ function Profile({snapshot,person}:{snapshot:InsightsSnapshot;person:StaffMember
  const [tab,setTab]=useState<Tab>('records'),[kindFilter,setKindFilter]=useState('all')
  const [decisionFilter,setDecisionFilter]=useState('all'),[selected,setSelected]=useState<QboInsightRecord|null>(null)
  const filtered=records.filter(r=>{
+  if(tab==='approvals'&&r.qbo!=='Meeting')return false
   if(tab==='conversations'&&!r.call_summary?.trim())return false
   if(tab==='approvals'&&kindFilter==='all')return true
   if(kindFilter!=='all'&&r.qbo!==kindFilter)return false
