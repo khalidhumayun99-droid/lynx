@@ -11,6 +11,7 @@ import { MarketAnalyticsPage, MarketIntelligencePage } from '@/features/karan/ma
 import { DomainEngineLivePage } from '@/features/karan/domain-engine/page'
 import { WorkspaceSwitchProvider } from '@/lib/workspace-switch'
 import { OperationsHubPage } from '@/features/operations/page'
+import { AtlClustersPage } from '@/features/atl-clusters/page'
 
 export function App() {
   const [role, setRole] = useState<UserRole | null>(null)
@@ -24,7 +25,7 @@ export function App() {
     pathname.toLowerCase().startsWith('/marketintelligence/')
   const isLegacyMarketAnalytics = pathname.toLowerCase() === '/market-analytics'
   const isMarketRoute = isMarketIntelligence || isLegacyMarketAnalytics
-  const isOperationsRoute = ['/operations', '/coeops'].includes(pathname.toLowerCase())
+  const isOperationsRoute = ['/operations', '/coeops', '/atlclusters'].includes(pathname.toLowerCase())
 
   useEffect(() => {
     // A direct Market Intelligence link should also keep the SIR shell
@@ -87,6 +88,7 @@ export function App() {
           <Route path="market-analytics" element={<MarketAnalyticsPage />} />
           <Route path="operations" element={<OperationsHubPage />} />
           <Route path="COEOps" element={<OperationsHubPage />} />
+          <Route path="ATLClusters" element={<AtlClustersPage />} />
           <Route path="MarketIntelligence" element={<MarketIntelligencePage />}>
             <Route index element={null} />
             <Route path="internal" element={null} />
