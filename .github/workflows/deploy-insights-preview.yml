@@ -1,0 +1,102 @@
+name: Deploy SDR Insights Preview (separate / demo-only)
+
+on:
+  push:
+    branches:
+      - feat/atl-cluster-intelligence
+    paths:
+      - "src/features/sdr-insights/**"
+      - "src/components/identity-gate.tsx"
+      - "src/components/app-layout.tsx"
+      - "src/App.tsx"
+      - "src/insights-preview-worker.ts"
+      - "src/insights-preview-worker.test.mjs"
+      - "wrangler.insights-preview.jsonc"
+      - ".github/workflows/deploy-insights-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: deploy-lynx-sdr-insights-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    name: Validate and deploy SDR Insights only
+    runs-on: ubuntu-latest
+    env:
+      VITE_ATL_SYNTHETIC_PREVIEW: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Validate sample-only Worker target
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const c=JSON.parse(fs.readFileSync('wrangler.insights-preview.jsonc','utf8'))
+          if(c.name!=='lynx-sdr-insights-preview' ||
+            c.main!=='src/insights-preview-worker.ts' ||
+            c.workers_dev!==true ||
+            c.assets?.run_worker_first!==true ||
+            c.assets?.directory!=='./dist' ||
+            c.services!==undefined || c.d1_databases!==undefined ||
+            c.kv_namespaces!==undefined || c.r2_buckets!==undefined ||
+            c.queues!==undefined || c.vars!==undefined ||
+            c.durable_objects!==undefined)throw Error('Unsafe Insights deployment: preview target is not isolated.')
+          console.log('Safe preview: no business/service/database bindings.')
+          NODE
+      - name: Run CHUCK QBO model and preview security tests
+        run: node --experimental-strip-types --test src/features/sdr-insights/model.test.mjs src/insights-preview-worker.test.mjs
+      - name: Typecheck and build LYNX preview assets
+        run: npm run build
+      - name: Confirm fictional data is bundled in preview
+        shell: bash
+        run: |
+          grep -R -q 'FICTIONAL SAMPLE / NOT CHUCK D1' dist/assets || { echo 'Expected demo source marker was missing'; exit 1; }
+      - name: Deploy isolated SDR Insights Worker only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing Cloudflare API token"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing Cloudflare account ID"; exit 1; }
+          npx --yes wrangler@latest deploy --config wrangler.insights-preview.jsonc
+      - name: Verify public UI routes and fail-closed APIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const origin='https://lynx-sdr-insights-preview.injindiaops.workers.dev'
+          for(let retry=0;retry<10;retry++){
+            try{
+              const paths=['/','/Insights','/Insights/sdrs','/Insights/sdr/demo-ava','/Insights/clusters','/Insights/meetings']
+              const responses=await Promise.all(paths.map(p=>fetch(origin+p)))
+              const denied=await fetch(origin+'/api/chuck/qbo')
+              const coe=await fetch(origin+'/COEOps')
+              const write=await fetch(origin+'/Insights',{method:'POST'})
+              if(responses.every(r=>r.ok && (r.headers.get('content-type')||'').includes('text/html')) &&
+                denied.status===404 && coe.status===404 && write.status===405){
+                console.log('LIVE SDR INSIGHTS PREVIEW VERIFIED: '+origin+'/')
+                process.exit(0)
+              }
+              console.log('Retrying preview readiness: '+JSON.stringify(responses.map(r=>r.status))+
+                '; denied API '+denied.status+'; COE '+coe.status+'; write '+write.status)
+            }catch(e){console.log('Preview not ready: '+String(e))}
+            await new Promise(resolve=>setTimeout(resolve,2000))
+          }
+          throw Error('Preview readiness failed.')
+          NODE
+      - name: Report independent preview URL
+        if: success()
+        run: |
+          echo 'SDR Workspace → Insights: https://lynx-sdr-insights-preview.injindiaops.workers.dev/' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Only lynx-sdr-insights-preview was deployed. No production LYNX, CHUCK or Operations Worker was deployed.' >> "$GITHUB_STEP_SUMMARY"
