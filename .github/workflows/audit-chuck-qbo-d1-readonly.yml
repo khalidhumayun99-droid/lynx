@@ -1,10 +1,5 @@
 name: Audit live CHUCK D1 structure and QBO aggregates (read only)
 on:
-  push:
-    branches:
-      - feat/atl-cluster-intelligence
-    paths:
-      - ".github/workflows/audit-chuck-qbo-d1-readonly.yml"
   workflow_dispatch:
 
 permissions:
@@ -17,7 +12,7 @@ jobs:
     name: D1 schema and anonymous aggregate health
     runs-on: ubuntu-latest
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_READ_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Read D1 schema, freshness and aggregate metrics (no source rows)
@@ -28,7 +23,7 @@ jobs:
           const dbId = 'c1de84d1-1068-44e5-a59a-39a22cba4a84'
           const account = process.env.CLOUDFLARE_ACCOUNT_ID
           const token = process.env.CLOUDFLARE_API_TOKEN
-          if (!account || !token) throw Error('Cloudflare credentials not configured')
+          if (!account || !token) throw Error('Add GitHub Actions secret CLOUDFLARE_D1_READ_TOKEN with Cloudflare Account D1 Read permission before running this audit')
           if (account !== '9516a6377e8b5eee2c559fff3f69dd5c') throw Error('Cloudflare account mismatch')
           const url = 'https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+dbId+'/query'
           async function read(label, sql){
