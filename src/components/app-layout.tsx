@@ -7,7 +7,6 @@ import {
   ChevronUp,
   Compass,
   ClipboardList,
-  UsersRound,
   Database,
   History,
   Layers3,
@@ -69,11 +68,6 @@ const NAV_ITEMS = [
     label: 'Operations Hub',
     to: '/COEOps',
     icon: ClipboardList,
-  },
-  {
-    label: 'ATL Clusters',
-    to: '/ATLClusters',
-    icon: UsersRound,
   },
   {
     label: 'SDR Chat',
