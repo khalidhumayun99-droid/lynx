@@ -4,7 +4,7 @@ import {Activity,ArrowRight,CalendarDays,ChevronRight,Clock3,Compass,Layers3,
  TrendingDown,TrendingUp,UsersRound} from 'lucide-react'
 import {clientContributors,dateRange,forecastMonth,groupPace,previousWindow,
  priorMonthMatchedWorkdays,rollingWindow,summarizeComparison,type DateRange,
- type Dimension,type Counts,type QboLike} from './compare-model'
+ type Dimension,type QboLike} from './compare-model'
 import {DataGuard,InsightsShell,MetricCard,PanelHeading,RecordDrawer,
  card,fmt,pct,asDay} from './shell'
 import type {InsightsSnapshot} from './demo'
