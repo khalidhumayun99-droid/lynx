@@ -38,7 +38,7 @@ test('SDR profile deduplicates response ids and filters by achievement date and 
  ]
  const s=summarizeSdr(people[0],records,'2026-11','2026-11-10')
  assert.equal(s.total,3);assert.equal(s.meetings,2);assert.equal(s.rfqs,1)
- assert.equal(s.approved,1);assert.equal(s.rejected,1);assert.equal(s.unrecorded,1)
+ assert.equal(s.approved,1);assert.equal(s.rejected,1);assert.equal(s.unrecorded,0)
  assert.equal(s.approvalRate,50);assert.equal(s.showRate,100)
  assert.deepEqual(s.responseIds,['103','102','101'])
 })
@@ -62,4 +62,20 @@ test('weekly trend includes zero-activity weeks and only the specified achieveme
  const x=weeklyTrend([mk('401','ava@example.test','2026-11-04'),mk('402','ava@example.test','2026-11-05'),mk('403','raj@example.test','2026-10-22')],'2026-11')
  assert.equal(x.reduce((sum,w)=>sum+w.count,0),2)
  assert.ok(x.some(w=>w.count===0))
+ assert.deepEqual(x.map(w=>w.label),['01–07','08–14','15–21','22–28','29–30'])
+})
+
+test('meeting approval rate excludes NDA and RFQ rows even when those source fields have values',()=>{
+ const records=[
+  mk('501','ava@example.test','2026-11-01','Meeting',{approved:'Yes'}),
+  mk('502','ava@example.test','2026-11-02','Meeting',{approved:'No'}),
+  mk('503','ava@example.test','2026-11-03','RFQ',{approved:'No'}),
+  mk('504','ava@example.test','2026-11-03','NDA',{approved:'Yes'}),
+ ]
+ const s=summarizeSdr(people[0],records,'2026-11','2026-11-10')
+ assert.equal(s.total,4)
+ assert.equal(s.approved,1)
+ assert.equal(s.rejected,1)
+ assert.equal(s.unrecorded,0)
+ assert.equal(s.approvalRate,50)
 })
