@@ -2,6 +2,8 @@ import { useState } from 'react'
 import {
   ArrowLeft,
   BriefcaseBusiness,
+  BarChart3,
+  MessageSquareText,
   ChevronRight,
   ClipboardList,
   Database,
@@ -11,6 +13,7 @@ import {
 import { LynxLogo } from '@/components/lynx-logo'
 
 export type UserRole = 'sir' | 'sdr'
+export type SdrDestination = 'insights' | 'sdr-chat'
 export type SirDestination = 'domain-engine' | 'market-intelligence' | 'operations'
 
 function ManufacturingBackdrop() {
@@ -99,12 +102,20 @@ const SIR_DESTINATIONS = [
 
 export function IdentityGate({
   onSelect,
+  onSelectSdrDestination,
   onSelectSirDestination,
 }: {
   onSelect: (role: UserRole) => void
+  onSelectSdrDestination?: (destination: SdrDestination) => void
   onSelectSirDestination?: (destination: SirDestination) => void
 }) {
   const [sirOpen, setSirOpen] = useState(false)
+  const [sdrOpen, setSdrOpen] = useState(false)
+
+  function chooseSdrDestination(destination: SdrDestination){
+    if(onSelectSdrDestination)onSelectSdrDestination(destination)
+    else onSelect('sdr')
+  }
 
   function chooseSirDestination(destination: SirDestination) {
     if (onSelectSirDestination) {
@@ -135,23 +146,38 @@ export function IdentityGate({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => onSelect('sdr')}
-            className="group rounded-2xl border bg-card/90 p-5 text-left shadow-[0_16px_44px_rgba(15,23,42,0.08)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-1 hover:border-foreground/20 hover:shadow-[0_20px_54px_rgba(15,23,42,0.13)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-          >
-            <div className="mb-6 flex size-10 items-center justify-center rounded-xl border bg-muted/50">
-              <BriefcaseBusiness
-                className="size-4.5 text-muted-foreground transition-colors group-hover:text-foreground"
-                strokeWidth={1.8}
-                aria-hidden="true"
-              />
-            </div>
-            <div className="text-lg font-semibold tracking-[-0.02em]">SDR</div>
-            <p className="mt-1.5 text-[12px] leading-5 text-muted-foreground">
-              Open the SDR workspace.
-            </p>
-          </button>
+          <div className="min-w-0">
+            <button
+              type="button"
+              onClick={() => setSdrOpen(current => !current)}
+              aria-expanded={sdrOpen}
+              aria-controls="sdr-workspace-options"
+              className="group w-full rounded-2xl border bg-card/90 p-5 text-left shadow-[0_16px_44px_rgba(15,23,42,0.08)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-1 hover:border-foreground/20 hover:shadow-[0_20px_54px_rgba(15,23,42,0.13)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            >
+              <div className="flex items-start justify-between">
+                <span className="mb-6 flex size-10 items-center justify-center rounded-xl border bg-muted/50">
+                  <BriefcaseBusiness className="size-4.5 text-muted-foreground transition-colors group-hover:text-foreground" strokeWidth={1.8}/>
+                </span>
+                <ChevronRight className={'mt-2 size-4 text-muted-foreground transition-transform '+(sdrOpen?'rotate-90':'')}/>
+              </div>
+              <div className="text-lg font-semibold tracking-[-0.02em]">SDR</div>
+              <p className="mt-1.5 text-[12px] leading-5 text-muted-foreground">Open the SDR workspace.</p>
+            </button>
+            {sdrOpen && <div id="sdr-workspace-options" className="mt-3 grid gap-2 rounded-2xl border bg-card/90 p-3 shadow-sm">
+              <button type="button" onClick={()=>chooseSdrDestination('insights')}
+                className="group flex items-center gap-3 rounded-xl border bg-background px-4 py-3.5 text-left transition hover:border-indigo-300 hover:bg-indigo-50">
+                <span className="rounded-lg bg-indigo-50 p-2.5 text-indigo-600"><BarChart3 className="size-5"/></span>
+                <span className="flex-1"><strong className="block text-sm">INSIGHTS</strong><span className="mt-1 block text-xs text-muted-foreground">CHUCK performance dashboard</span></span>
+                <ChevronRight className="size-4 text-muted-foreground"/>
+              </button>
+              <button type="button" onClick={()=>chooseSdrDestination('sdr-chat')}
+                className="group flex items-center gap-3 rounded-xl border bg-background px-4 py-3.5 text-left transition hover:border-indigo-300 hover:bg-indigo-50">
+                <span className="rounded-lg bg-indigo-50 p-2.5 text-indigo-600"><MessageSquareText className="size-5"/></span>
+                <span className="flex-1"><strong className="block text-sm">SDR CHAT</strong><span className="mt-1 block text-xs text-muted-foreground">Existing SDR conversation workspace</span></span>
+                <ChevronRight className="size-4 text-muted-foreground"/>
+              </button>
+            </div>}
+          </div>
 
           <button
             type="button"
