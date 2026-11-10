@@ -3,7 +3,7 @@ import {Link} from 'react-router-dom'
 import {Activity,ArrowRight,CheckCircle2,Clock3,Layers3,RefreshCw,Search,ShieldAlert,TrendingUp,UsersRound} from 'lucide-react'
 import {PageHeader} from '@/components/page-header'
 import {fetchOperations,type OperationsAccount,type OperationsSheet} from '@/features/operations/api'
-import {buildAtlClusterOverview,type AtlClusterRow} from './model'
+import {buildAtlClusterOverview} from './model'
 
 const fmt=(n:number)=>n.toLocaleString('en-IN')
 const border='rounded-2xl border border-border bg-card p-5 shadow-sm'
