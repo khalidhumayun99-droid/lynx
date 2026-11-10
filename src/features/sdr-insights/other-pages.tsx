@@ -1,6 +1,6 @@
 import {useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
-import {ArrowRight,CalendarDays,ChevronRight,Layers3,Search,ShieldAlert,UsersRound,CheckCircle2} from 'lucide-react'
+import {ArrowRight,CalendarDays,ChevronRight,Layers3,Search,ShieldAlert} from 'lucide-react'
 import {buildInsightsOverview,monthRecords,normalizeApproval,normalizeMeetingOutcome,type QboInsightRecord} from './model'
 import type {InsightsSnapshot} from './demo'
 import {Avatar,DataGuard,InsightsShell,PanelHeading,RecordDrawer,StatusPill,card,pct,asDay,useInsightsPeriod} from './shell'
