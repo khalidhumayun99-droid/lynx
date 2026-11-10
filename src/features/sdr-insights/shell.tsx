@@ -1,7 +1,7 @@
-import {useMemo,type ReactNode} from 'react'
+import {type ReactNode} from 'react'
 import {Link,useLocation,useSearchParams} from 'react-router-dom'
-import {Activity,ArrowLeft,BarChart3,CalendarDays,ChevronDown,ClipboardCheck,LayoutDashboard,
- MessageCircleMore,ShieldCheck,UsersRound,Layers3,LockKeyhole,ChevronRight,X} from 'lucide-react'
+import {Activity,ArrowLeft,CalendarDays,ChevronDown,LayoutDashboard,
+ MessageCircleMore,ShieldCheck,UsersRound,Layers3,LockKeyhole,X} from 'lucide-react'
 import type {LucideIcon} from 'lucide-react'
 import {normalizeApproval,normalizeMeetingOutcome,type QboInsightRecord,type StaffMember} from './model'
 import {useInsightsSnapshot} from './data'
