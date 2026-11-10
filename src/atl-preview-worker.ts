@@ -82,7 +82,9 @@ const worker={
   if(request.method!=='GET' && request.method!=='HEAD')return json({ok:false,error:'Preview is read-only'},405)
   if(url.pathname==='/')return Response.redirect(new URL('/ATLClusters',url),302)
   // Restrict the preview to the ATL route and its compiled public assets.
+  // Legacy ATL preview route now redirects within the LYNX SPA to SDR Insights clusters.
   if(url.pathname!=='/ATLClusters' && url.pathname!=='/ATLClusters/' &&
+     !/^\/Insights(?:\/(?:clusters|sdrs|meetings|sdr\/demo-[a-z0-9-]+))?\/?$/.test(url.pathname) &&
      !url.pathname.startsWith('/assets/') &&
      !/^\/(?:icon(?:-light-32x32|-dark-32x32)?\.(?:svg|png)|apple-icon\.png|favicon\.ico)$/.test(url.pathname))
    return json({ok:false,error:'Not part of the ATL preview'},404)
