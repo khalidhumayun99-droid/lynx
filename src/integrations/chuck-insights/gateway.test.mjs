@@ -1,0 +1,96 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {derivePasswordHash,handleInsightsGateway} from './gateway.ts'
+const ORIGIN='https://lynx.example'
+function makeRequest(path,body=null,cookie=''){
+ const headers={'Origin':ORIGIN,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'}
+ if(cookie)headers.Cookie=cookie
+ return new Request(ORIGIN+path,{method:path.endsWith('/session')?'GET':'POST',headers,
+  ...(body===null?{}:{body:JSON.stringify(body)})})
+}
+async function harness(){
+ const saltA='aabbccdd00112233445566778899aabb',saltB='33445566778899aabbccdd001122aabb'
+ const password='management-secret-is-not-hardcoded',other='atl-secret-is-different'
+ const management={salt:saltA,hash:await derivePasswordHash(password,saltA)}
+ const atl={atl:'ATL North',salt:saltB,hash:await derivePasswordHash(other,saltB)}
+ const calls=[]
+ const env={
+  CHUCK_INSIGHTS_ENABLED:'true',
+  CHUCK_INSIGHTS_WORKSPACE_CONFIG_JSON:JSON.stringify({version:'v1',management,atls:[atl]}),
+  CHUCK_INSIGHTS_SESSION_KEY:'K'.repeat(48),
+  CHUCK_INSIGHTS_INTERNAL_TOKEN:'C'.repeat(48),
+  CHUCK_DATA_ENGINE:{fetch:async request=>{
+   const body=await request.json()
+   calls.push({path:new URL(request.url).pathname,auth:request.headers.get('x-chuck-insights-token'),body})
+   if(body.mode==='record')return Response.json({ok:true,record:{id:body.id,call_summary:'private note'}})
+   return Response.json({ok:true,schema:'CHUCK_QBO_INSIGHTS/v1',asOf:body.asOf,
+    records:[],people:[],eligible:{total:5,meetings:3,ndas:1,rfqs:1},
+    crossClusters:[{atl:'ATL North',eligibleQbos:3},{atl:'ATL South',eligibleQbos:2}],privacy:{scope:body.scope.role}})
+  }},
+  CHUCK_INSIGHTS_LOGIN_RATE_LIMITER:{limit:async()=>({success:true})},
+ }
+ return {env,calls,password,other}
+}
+test('login creates secure HttpOnly session; no passwords or D1 secrets returned to browser',async()=>{
+ const h=await harness()
+ const r=await handleInsightsGateway(makeRequest('/api/chuck-insights/login',{password:h.password}),h.env)
+ assert.equal(r.status,200)
+ const c=r.headers.get('Set-Cookie')
+ assert.match(c,/__Host-chuck-insights=/)
+ assert.match(c,/HttpOnly/);assert.match(c,/Secure/);assert.match(c,/SameSite=Strict/)
+ const text=await r.text()
+ assert(!text.includes(h.password)&&!text.includes(h.env.CHUCK_INSIGHTS_INTERNAL_TOKEN))
+ assert.equal(h.calls.length,0)
+})
+test('ATL password locks details to own ATL; cross-cluster metrics remain aggregated',async()=>{
+ const h=await harness()
+ const r=await handleInsightsGateway(makeRequest('/api/chuck-insights/login',{password:h.other}),h.env)
+ assert.equal(r.status,200)
+ const cookie=r.headers.get('Set-Cookie').split(';')[0]
+ const snapshot=await handleInsightsGateway(makeRequest('/api/chuck-insights/snapshot',{
+  start:'2026-11-01',end:'2026-11-10',asOf:'2026-11-10'
+ },cookie),h.env)
+ assert.equal(snapshot.status,200)
+ assert.deepEqual(h.calls[0].body.scope,{role:'atl',atl:'ATL North'})
+ assert.equal(h.calls[0].auth,h.env.CHUCK_INSIGHTS_INTERNAL_TOKEN)
+ assert.equal((await snapshot.json()).eligible.total,5)
+ const one=await handleInsightsGateway(makeRequest('/api/chuck-insights/record',{id:'record1'},cookie),h.env)
+ assert.equal(one.status,200)
+ assert.deepEqual(h.calls[1].body.scope,{role:'atl',atl:'ATL North'})
+})
+test('management password receives administrative CHUCK scope',async()=>{
+ const h=await harness()
+ const login=await handleInsightsGateway(makeRequest('/api/chuck-insights/login',{password:h.password}),h.env)
+ const cookie=login.headers.get('Set-Cookie').split(';')[0]
+ const r=await handleInsightsGateway(makeRequest('/api/chuck-insights/snapshot',{
+  start:'2026-11-01',end:'2026-11-10',asOf:'2026-11-10'
+ },cookie),h.env)
+ assert.equal(r.status,200)
+ assert.deepEqual(h.calls[0].body.scope,{role:'admin'})
+})
+test('invalid password, unsigned claims, malformed dates and cross-site requests never touch CHUCK',async()=>{
+ const h=await harness()
+ assert.equal((await handleInsightsGateway(makeRequest('/api/chuck-insights/login',{password:'wrong'}),h.env)).status,401)
+ assert.equal((await handleInsightsGateway(makeRequest('/api/chuck-insights/snapshot',{
+  start:'2026-11-01',end:'2026-11-10',asOf:'2026-11-10'
+ },'__Host-chuck-insights=forged'),h.env)).status,401)
+ const login=await handleInsightsGateway(makeRequest('/api/chuck-insights/login',{password:h.password}),h.env)
+ const cookie=login.headers.get('Set-Cookie').split(';')[0]
+ const invalid=await handleInsightsGateway(makeRequest('/api/chuck-insights/snapshot',{
+  start:'2026-11-10',end:'2026-11-01',asOf:'2026-11-10'
+ },cookie),h.env)
+ assert.equal(invalid.status,400)
+ const badOrigin=new Request(ORIGIN+'/api/chuck-insights/snapshot',{method:'POST',
+  headers:{'Origin':'https://attacker.example',Cookie:cookie},body:'{}'})
+ assert.equal((await handleInsightsGateway(badOrigin,h.env)).status,403)
+ assert.equal(h.calls.length,0)
+})
+test('disabled / unconfigured / missing rate limit fails closed',async()=>{
+ const h=await harness()
+ h.env.CHUCK_INSIGHTS_ENABLED='false'
+ assert.equal((await handleInsightsGateway(makeRequest('/api/chuck-insights/login',{password:h.password}),h.env)).status,404)
+ h.env.CHUCK_INSIGHTS_ENABLED='true'
+ delete h.env.CHUCK_INSIGHTS_LOGIN_RATE_LIMITER
+ assert.equal((await handleInsightsGateway(makeRequest('/api/chuck-insights/login',{password:h.password}),h.env)).status,503)
+ assert.equal(h.calls.length,0)
+})

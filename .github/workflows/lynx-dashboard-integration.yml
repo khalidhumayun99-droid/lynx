@@ -1,0 +1,72 @@
+name: LYNX - Integrated Dashboards Release Validation
+on:
+  pull_request:
+    paths:
+      - "src/integration/**"
+      - "src/features/sdr-insights/**"
+      - "src/features/admin-control/**"
+      - "src/integrations/chuck-insights/**"
+      - "src/integrations/admin-control/**"
+      - "src/components/sdr-workspace-navigation*"
+      - "src/App.tsx"
+      - "src/components/identity-gate.tsx"
+      - "src/worker.ts"
+      - "wrangler.jsonc"
+      - ".github/workflows/lynx-dashboard-integration.yml"
+  push:
+    branches: ["integration/lynx-dashboards-admin-20261111"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  full-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Verify all restored dashboards and private gateways
+        run: |
+          set -euo pipefail
+          node --experimental-strip-types --test src/features/sdr-insights/*.test.mjs src/integrations/chuck-insights/*.test.mjs src/integrations/admin-control/*.test.mjs src/components/sdr-workspace-navigation.test.mjs
+          node --experimental-strip-types --test src/integrations/operations/*.test.mjs src/integrations/cqi/*.test.mjs src/integrations/market-intelligence/*.test.mjs
+      - name: Parse and validate production release safety helper (NO DEPLOY)
+        run: node --check scripts/release-lynx-dashboards-20261111.mjs
+      - name: Compile LYNX web app and Cloudflare Worker
+        run: |
+          npm run build
+          npx --yes wrangler@latest deploy --dry-run
+      - name: Validate read-only production deployment preflight and rollback baseline
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          npx --yes wrangler@latest deploy --dry-run --outdir /tmp/lynx-dashboard-worker
+          node scripts/release-lynx-dashboards-20261111.mjs preflight
+      - name: Real browser verifies original-site navigation and existing SIR/Operations
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+          npx playwright install chromium
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/lynx-integration-preview.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node src/integration/lynx-dashboards.browser.mjs
+      - name: Verify browser assets contain no private keys or developer secrets
+        run: |
+          set -euo pipefail
+          if grep -R -E -n 'CHUCK_INSIGHTS_INTERNAL_TOKEN|CHUCK_INSIGHTS_SESSION_KEY|LYNX_ADMIN_SESSION_SECRET|LYNX_ADMIN_INTERNAL_TOKEN|ADMIN_CONTROL_INTERNAL_TOKEN' dist; then
+            echo "::error::Server-only credential identifier found in browser assets."
+            exit 1
+          fi
