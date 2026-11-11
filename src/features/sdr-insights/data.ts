@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react'
+import {useSearchParams} from 'react-router-dom'
 import type {InsightsSnapshot} from './demo'
 
 /** The synthetic preview has NO business API bindings. Real records come from
@@ -7,6 +8,8 @@ import type {InsightsSnapshot} from './demo'
 let cache:{snapshot:InsightsSnapshot;time:number}|null=null
 export function invalidateInsightsCache(){cache=null}
 export function useInsightsSnapshot(){
+ const [params]=useSearchParams()
+ const sample=import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'||params.get('sample')==='1'
  const [snapshot,setSnapshot]=useState<InsightsSnapshot|null>(null)
  const [error,setError]=useState<string|null>(null)
  const [loading,setLoading]=useState(true)
@@ -16,7 +19,7 @@ export function useInsightsSnapshot(){
   async function load(){
    if(alive){setLoading(true);setError(null)}
    try{
-    if(import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'){
+    if(sample){
      const {demoSnapshot}=await import('./demo')
      if(alive)setSnapshot(demoSnapshot)
      return
@@ -56,6 +59,6 @@ export function useInsightsSnapshot(){
   }
   void load()
   return ()=>{alive=false}
- },[revision])
+ },[revision,sample])
  return {snapshot,error,loading,reload:()=>{cache=null;setRevision(v=>v+1)}}
 }

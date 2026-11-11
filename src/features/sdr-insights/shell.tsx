@@ -17,9 +17,10 @@ export function useInsightsPeriod(){
  const [params,setParams]=useSearchParams()
  const month=params.get('period')==='2026-10'?'2026-10':'2026-11'
  const label=month==='2026-11'?'November 2026':'October 2026'
- const link=(path:string)=>path+'?period='+month
- function setMonth(next:string){setParams({period:next})}
- return {month,label,link,setMonth}
+ const sample=params.get('sample')==='1'||import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'
+ const link=(path:string)=>path+'?period='+month+(sample?'&sample=1':'')
+ function setMonth(next:string){setParams({period:next,...(sample?{sample:'1'}:{})})}
+ return {month,label,link,setMonth,sample}
 }
 export function useInsightsView(){
  const data=useInsightsSnapshot()
@@ -68,7 +69,7 @@ export function PanelHeading({title,subtitle,action}:{title:string;subtitle?:str
  return <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-[16px] font-bold tracking-tight text-[#1c2742]">{title}</h2>{subtitle&&<p className="mt-1 text-xs leading-5 text-slate-500">{subtitle}</p>}</div>{action}</div>
 }
 export function InsightsShell({children,title='Insights',eyebrow='WORKFORCE INTELLIGENCE'}:{children:ReactNode;title?:string;eyebrow?:string}){
- const location=useLocation(), {month,label,setMonth,link}=useInsightsPeriod()
+ const location=useLocation(), {month,label,setMonth,link,sample}=useInsightsPeriod()
  const hasOwnDates=/^\/insights\/(?:compare|pace|clients|client\/)/i.test(location.pathname)
  return <div className="min-h-screen bg-[#f6f8fc] font-sans text-[#24304b] lg:flex">
   <aside className="relative hidden min-h-screen w-[252px] shrink-0 flex-col bg-[#121b31] px-4 pb-8 pt-6 text-slate-300 lg:flex">
@@ -86,30 +87,37 @@ export function InsightsShell({children,title='Insights',eyebrow='WORKFORCE INTE
    <header className="sticky top-0 z-20 border-b border-[#e9edf4] bg-white/95 px-5 py-4 backdrop-blur sm:px-8">
     <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4">
      <div><p className="text-[10px] font-semibold uppercase tracking-[.18em] text-[#7576a8]">{eyebrow}</p><h1 className="mt-1 text-lg font-bold tracking-tight text-[#1d2945]">{title}</h1></div>
-     <div className="flex flex-wrap items-center gap-2"><div className="rounded-lg border border-[#d8dbff] bg-[#f3f2ff] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#5653b9]">{import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'?'Sample data':'CHUCK private source'}</div>{import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW!=='true'&&<button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600" onClick={async()=>{await fetch('/api/chuck-insights/logout',{method:'POST',credentials:'same-origin'});invalidateInsightsCache();window.location.assign('/Insights')}}>Sign out</button>}{!hasOwnDates&&<label className="relative flex items-center gap-2 rounded-xl border border-[#e4e8f0] bg-white px-3 py-2 text-xs font-semibold text-slate-600"><CalendarDays className="h-4 w-4 text-slate-400"/><span className="sr-only">Reporting period</span><select aria-label="Reporting period" value={month} onChange={e=>setMonth(e.target.value)} className="appearance-none bg-transparent pr-5 outline-none"><option value="2026-11">November 2026</option><option value="2026-10">October 2026</option></select><ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400"/></label>}</div>
+     <div className="flex flex-wrap items-center gap-2"><div className="rounded-lg border border-[#d8dbff] bg-[#f3f2ff] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#5653b9]">{sample?'Sample data':'CHUCK private source'}</div>{!sample&&<button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600" onClick={async()=>{await fetch('/api/chuck-insights/logout',{method:'POST',credentials:'same-origin'});invalidateInsightsCache();window.location.assign('/Insights')}}>Sign out</button>}{!hasOwnDates&&<label className="relative flex items-center gap-2 rounded-xl border border-[#e4e8f0] bg-white px-3 py-2 text-xs font-semibold text-slate-600"><CalendarDays className="h-4 w-4 text-slate-400"/><span className="sr-only">Reporting period</span><select aria-label="Reporting period" value={month} onChange={e=>setMonth(e.target.value)} className="appearance-none bg-transparent pr-5 outline-none"><option value="2026-11">November 2026</option><option value="2026-10">October 2026</option></select><ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400"/></label>}</div>
     </div>
    </header>
    <nav aria-label="Mobile insights navigation" className="flex gap-1 overflow-x-auto border-b border-[#e6eaf2] bg-white px-4 py-2 lg:hidden">{navigation.map(item=><Link key={item.to} to={link(item.to)} className={'whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold '+(item.match(location.pathname.toLowerCase())?'bg-indigo-50 text-indigo-700':'text-slate-500')}>{item.label}</Link>)}<Link to="/SDRChat" className="whitespace-nowrap px-3 py-2 text-xs font-semibold text-slate-500">SDR Chat</Link></nav>
    <main className="mx-auto max-w-[1440px] px-5 pb-16 pt-7 sm:px-8 sm:pt-9">
     {(location.pathname.toLowerCase()==='/insights/compare'||location.pathname.toLowerCase()==='/insights/pace')&&<div className="mb-5 flex flex-wrap gap-2 text-xs font-semibold"><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/compare')}>Compare entities</Link><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/pace')}>Pace & forecast</Link></div>}
     {(/^\/insights\/(sdr|clusters|meetings)/i.test(location.pathname))&&<div className="mb-5 flex flex-wrap gap-2 text-xs font-semibold"><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/sdrs')}>SDR performance</Link><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/clusters')}>ATL clusters</Link><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/meetings')}>Meeting register</Link></div>}
-    {import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'?<p className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-indigo-100 bg-[#efefff] px-4 py-3 text-[11px] leading-5 text-[#4b5188]"><ShieldCheck className="h-4 w-4 shrink-0"/><strong>Design preview:</strong> all people, companies, meetings and conversations are fictional. Real QFR/CHUCK access remains disabled until employee authentication is verified.</p>:<p className="mb-6 rounded-xl border border-indigo-100 bg-[#efefff] px-4 py-3 text-[11px] text-indigo-700">Restricted QBO insights are served by CHUCK Data Engine. Historical ATL mapping remains incomplete; unattributed QBOs are not assigned to a cluster.</p>}
+    {sample?<p className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-indigo-100 bg-[#efefff] px-4 py-3 text-[11px] leading-5 text-[#4b5188]"><ShieldCheck className="h-4 w-4 shrink-0"/><strong>Design preview:</strong> all people, companies, meetings and conversations are fictional. Real QFR/CHUCK access remains disabled until employee authentication is verified.</p>:<p className="mb-6 rounded-xl border border-indigo-100 bg-[#efefff] px-4 py-3 text-[11px] text-indigo-700">Restricted QBO insights are served by CHUCK Data Engine. Historical ATL mapping remains incomplete; unattributed QBOs are not assigned to a cluster.</p>}
     {children}
-    <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-[#e4e7ee] pt-5 text-[11px] text-slate-400"><span>CHUCK Insights · {label} · {import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'?'Fictional QBO demo':'CHUCK Data Engine'}</span><span>Read-only · No edits · {import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'?'No live employee data':'Restricted employee data'}</span></footer>
+    <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-[#e4e7ee] pt-5 text-[11px] text-slate-400"><span>CHUCK Insights · {label} · {sample?'Fictional QBO demo':'CHUCK Data Engine'}</span><span>Read-only · No edits · {sample?'No live employee data':'Restricted employee data'}</span></footer>
    </main>
   </div>
  </div>
 }
 export function EmptyState({message}:{message:string}){return <div className={card+' p-10 text-center'}><Activity className="mx-auto mb-3 h-6 w-6 text-slate-400"/><p className="text-sm font-semibold text-slate-700">{message}</p></div>}
+function useDemoLink(){
+ const location=useLocation()
+ const query=new URLSearchParams(location.search)
+ query.set('sample','1')
+ return location.pathname+'?'+query.toString()
+}
 export function DataGuard({children}:{children:(snapshot:NonNullable<ReturnType<typeof useInsightsSnapshot>['snapshot']>)=>ReactNode}){
  const {snapshot,error,loading,reload}=useInsightsSnapshot()
  if(loading)return <InsightsShell><div className={card+' p-10 text-center text-sm text-slate-500'}>Loading intelligence…</div></InsightsShell>
  if(error==='LOGIN_REQUIRED')return <InsightsShell><InsightsLogin onSuccess={reload}/></InsightsShell>
- if(error||!snapshot)return <InsightsShell><div role="alert" className={card+' p-8 text-sm text-rose-700'}>{error||'No verified data source'}</div></InsightsShell>
+ if(error||!snapshot)return <InsightsShell><section role="alert" className={card+' p-8'}><p className="text-sm text-slate-700">{error||'No verified data source'}</p><p className="mt-3 text-xs leading-5 text-slate-500">Live CHUCK data requires an authorized account. You can explore this same LYNX dashboard with explicitly fictional example data instead.</p><Link to={useDemoLink()} className="mt-4 inline-flex rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Explore fictional sample dashboards</Link></section></InsightsShell>
  return <>{children(snapshot)}</>
 }
 export function RecordDrawer({record,onClose,today}:{record:QboInsightRecord|null;onClose:()=>void;today:string}){
  const [loaded,setLoaded]=useState<QboInsightRecord|null>(null)
+ const sample=import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'||new URLSearchParams(useLocation().search).get('sample')==='1'
  const [fetching,setFetching]=useState(false)
  const [detailError,setDetailError]=useState('')
  useEffect(()=>{setLoaded(null);setDetailError('')},[record?.id])
@@ -129,11 +137,11 @@ export function RecordDrawer({record,onClose,today}:{record:QboInsightRecord|nul
  const outcome=record.qbo==='Meeting'?normalizeMeetingOutcome(record.verdict,record.event,record.actual_date,today):null
  return <div className="fixed inset-0 z-[80] flex justify-end bg-[#0b1630]/50" onClick={onClose}>
   <section role="dialog" aria-modal="true" aria-labelledby="record-drawer-title" onClick={e=>e.stopPropagation()} className="h-full w-full max-w-[610px] overflow-y-auto bg-[#f8faff] p-5 shadow-2xl sm:p-8">
-   <div className="flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-[.19em] text-indigo-600">SOURCE RECORD · {import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'?'FICTIONAL EXAMPLE':'AUTHORIZED CHUCK RECORD'}</span><button type="button" onClick={onClose} aria-label="Close record details" className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"><X className="h-5 w-5"/></button></div>
+   <div className="flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-[.19em] text-indigo-600">SOURCE RECORD · {sample?'FICTIONAL EXAMPLE':'AUTHORIZED CHUCK RECORD'}</span><button type="button" onClick={onClose} aria-label="Close record details" className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"><X className="h-5 w-5"/></button></div>
    <h2 id="record-drawer-title" className="mt-5 text-2xl font-bold tracking-tight text-[#1b2541]">{record.company_name||'Unknown company'}</h2><p className="mt-1 text-sm text-slate-500">{record.prospect_name||'Not recorded'} · {record.job_title||'Role not recorded'}</p>
    <div className="mt-5 flex flex-wrap gap-2"><StatusPill kind={(record.qbo==='Meeting'?'meeting':record.qbo.toLowerCase()) as 'meeting'|'nda'|'rfq'}/>{approval&&<StatusPill kind={approval}/>} {outcome&&<StatusPill kind={outcome}/>}</div>
    <div className={card+' mt-7 p-5'}><p className="text-[11px] font-bold uppercase tracking-[.17em] text-slate-400">What was discussed</p><h3 className="mt-2 text-lg font-semibold text-[#1b2541]">Call / qualification summary</h3><p className="mt-4 whitespace-pre-line text-sm leading-7 text-slate-700">{(loaded?.id===record.id?loaded.call_summary:record.call_summary)?.trim()||'No call summary loaded for this record.'}</p>
-   {import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW!=='true'&&!loaded&&<button type="button" disabled={fetching} onClick={()=>void loadSource()} className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 disabled:opacity-50">{fetching?'Checking authorization…':'Load authorized source summary'}</button>}
+   {!sample&&!loaded&&<button type="button" disabled={fetching} onClick={()=>void loadSource()} className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 disabled:opacity-50">{fetching?'Checking authorization…':'Load authorized source summary'}</button>}
    {detailError&&<p role="alert" className="mt-3 text-xs text-rose-600">{detailError}</p>}<p className="mt-5 border-t border-slate-100 pt-4 text-[11px] text-slate-500">This is a source-summary field, not a verbatim transcript. A rejected decision does not establish a rejection reason unless one is explicitly recorded.</p></div>
    <div className={card+' mt-4 p-5'}><h3 className="text-base font-semibold text-[#1b2541]">Record details</h3><dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 text-xs">{[
     ['Response ID',record.id],['Client account',record.account],

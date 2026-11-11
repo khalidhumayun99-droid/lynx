@@ -1,8 +1,12 @@
 import {useState,type FormEvent} from 'react'
 import {LockKeyhole,ShieldCheck} from 'lucide-react'
+import {Link,useLocation} from 'react-router-dom'
 
 /** Passwords are sent only to LYNX's same-origin server. No passwords in JS bundles. */
 export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
+ const location=useLocation()
+ const demoQuery=new URLSearchParams(location.search)
+ demoQuery.set('sample','1')
  const [password,setPassword]=useState('')
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState('')
@@ -37,6 +41,7 @@ export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
     <button disabled={busy||!password} className="w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" type="submit">
      {busy?'Verifying…':'Unlock Insights'}</button>
    </form>
+   <Link to={location.pathname+'?'+demoQuery.toString()} className="mt-4 inline-flex text-xs font-semibold text-indigo-700 hover:underline">Explore fictional sample dashboards</Link>
    <div className="mt-6 flex items-start gap-2 border-t border-slate-100 pt-5 text-xs leading-5 text-slate-500">
     <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500"/>
     <span>Credentials are checked on the server. No QBO records are available until your session is authorized. The SDR Chat workspace remains password-free.</span>
