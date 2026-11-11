@@ -12,8 +12,9 @@ import type {AssessmentEnv} from './integrations/market-intelligence/assessment-
 import {handleWorkspaceRefresh} from './integrations/market-intelligence/workspace-refresh-gateway.ts'
 import {handleWorkspaceBatch} from './integrations/market-intelligence/workspace-batch-gateway.ts'
 import {handleWorkspaceConnectedRefresh,type ConnectedRefreshEnv} from './integrations/market-intelligence/workspace-connected-gateway.ts'
+import {handleInsightsGateway,type InsightsEnv} from './integrations/chuck-insights/gateway.ts'
 
-interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv, OperationsPilotEnv {
+interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv, OperationsPilotEnv, InsightsEnv {
   ASSETS: Fetcher
   DOMAIN_ENGINE: Fetcher
   CQI_DIAGNOSTICS_TOKEN?: string
@@ -36,6 +37,9 @@ export default {
     if (DOMAIN_ENGINE_ROUTES.has(pathname)) {
       return env.DOMAIN_ENGINE.fetch(request)
     }
+
+    // Authenticated Insights uses CHUCK_DATA_ENGINE only. No LYNX D1 access.
+    if(pathname.startsWith('/api/chuck-insights/'))return handleInsightsGateway(request,env)
 
     // Preserve the live MI routes while enabling the existing private D1-backed Operations Hub.
     if (isOperationsPath(pathname)) return handleOperationsRequest(request, env)
