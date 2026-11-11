@@ -64,7 +64,8 @@ async function sessionScope(request:Request,env:InsightsEnv):Promise<Scope|null>
   if(data.scope?.role==='admin'&&Object.keys(data.scope).length===1)return {role:'admin'}
   if(data.scope?.role==='atl'&&typeof data.scope.atl==='string'&&data.scope.atl.trim().length>=2&&data.scope.atl.length<=90&&Object.keys(data.scope).length===2){
    const config=authConfig(env)
-   const entry=config?.atls.find(a=>a.atl.toLowerCase()===data.scope.atl.toLowerCase())
+   const atlName=data.scope.atl
+   const entry=config?.atls.find(a=>a.atl.toLowerCase()===atlName.toLowerCase())
    return entry?{role:'atl',atl:entry.atl}:null
   }
   return null
