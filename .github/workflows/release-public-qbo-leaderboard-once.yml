@@ -1,0 +1,97 @@
+name: Release live public CHUCK QBO leaderboard to original LYNX (guarded once)
+on:
+  push:
+    branches:
+      - release/public-qbo-leaderboard-production-20261112
+    paths:
+      - ".github/workflows/release-public-qbo-leaderboard-once.yml"
+permissions:
+  contents: read
+concurrency:
+  group: deploy-lynx-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    name: Deploy pinned main while preserving all LYNX production resources
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Checkout exact reviewed and merged main commit
+        uses: actions/checkout@v4
+        with:
+          ref: c51ef208c91fbe169a57b76356e4a92117dbca46
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Validate pinned release, existing private flags and public rate limiter
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "c51ef208c91fbe169a57b76356e4a92117dbca46"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'))
+          if(!process.env.CLOUDFLARE_API_TOKEN||!process.env.CLOUDFLARE_ACCOUNT_ID||
+             c.name!=='lynx'||c.account_id!==process.env.CLOUDFLARE_ACCOUNT_ID||
+             c.keep_vars!==true||c.main!=='src/worker.ts'||
+             c.vars?.CHUCK_INSIGHTS_ENABLED!=='false'||
+             c.vars?.LYNX_ADMIN_CONTROL_ENABLED!=='false'||
+             c.services?.find(x=>x.binding==='CHUCK_DATA_ENGINE')?.service!=='chuck-data-engine'||
+             !c.ratelimits?.some(x=>x.name==='CHUCK_PUBLIC_QBO_RATE_LIMITER')||
+             c.d1_databases?.length!==1||
+             c.d1_databases[0].binding!=='injcoedb'||
+             c.d1_databases[0].database_name!=='injcoedb'||
+             c.d1_databases[0].database_id!=='c1de84d1-1068-44e5-a59a-39a22cba4a84')
+           throw Error('Unsafe LYNX Worker, missing rate limiter, or lost protected resource')
+          console.log('Pinned LYNX release preserves existing private and legacy bindings')
+          NODE
+      - name: Run public gateway, private gateway and QBO regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --experimental-strip-types --test src/integrations/chuck-leaderboard/*.test.mjs src/features/sdr-insights/*.test.mjs src/integrations/chuck-insights/*.test.mjs src/integrations/admin-control/*.test.mjs
+      - name: Compile production Worker without deploying
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run build
+          npx --yes wrangler@latest deploy --dry-run --outdir /tmp/lynx-dashboard-worker
+      - name: Confirm all existing Cloudflare bindings, routes and rollback baseline
+        run: node scripts/release-lynx-dashboards-20261111.mjs preflight
+      - name: Deploy original LYNX Worker (same protected resource bindings)
+        run: npx --yes wrangler@latest deploy --config wrangler.jsonc
+      - name: Verify existing production routes, assets, bindings and private feature flags
+        run: node scripts/release-lynx-dashboards-20261111.mjs smoke
+      - name: Live scoreboard conservation + browser checks (without exposing record details)
+        shell: bash
+        env:
+          CHUCK_LEADERBOARD_URL: https://lynx.injindiaops.workers.dev
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+          npx playwright install chromium
+          node src/integration/chuck-public-leaderboard.browser.mjs
+      - name: Roll back previous original LYNX version on any failure after preflight
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f /tmp/lynx-dashboard-release-baseline.json ]; then
+            node scripts/release-lynx-dashboards-20261111.mjs rollback
+          else
+            echo 'No baseline present; no release deployment was permitted.'
+          fi
+      - name: Record verified release summary
+        if: success()
+        run: |
+          echo '## Live CHUCK QBO public leaderboard' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Original LYNX Worker deployed from pinned main commit c51ef208c91fbe169a57b76356e4a92117dbca46' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Verified no-login real QBO SDR/ATL rankings and unmapped conservation' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Verified existing bindings, assets, 14 routes, protected Management and sample preview' >> "$GITHUB_STEP_SUMMARY"
+          echo '- CHUCK private Insights and LYNX Admin Control remain OFF' >> "$GITHUB_STEP_SUMMARY"
+          echo '- https://lynx.injindiaops.workers.dev/Insights' >> "$GITHUB_STEP_SUMMARY"
