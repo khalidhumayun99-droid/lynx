@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {rollingWindow,previousWindow,dateRange,workingDays,priorMonthMatchedWorkdays,
- summarizeComparison,forecastMonth,groupPace,clientContributors} from './compare-model.ts'
+ summarizeComparison,summarizeCrossClusterDaily,forecastMonth,groupPace,clientContributors} from './compare-model.ts'
 const q=(id,achievement_date,qbo='Meeting',extra={})=>({
  id,achievement_date,qbo,record_type:qbo==='Meeting'?'Meeting':'NonMeeting',
  email:'ava@sample.invalid',account:'Client Alpha',atl:'ATL Alpha',
@@ -109,4 +109,22 @@ test('top clients show share and prior counts without claiming unknown ownership
   ['Client One',2,1,50,100],['Client Two',1,0,25,null]
  ])
  assert.equal(r.unattributed,1)
+})
+
+test('cross-cluster metrics use anonymous CHUCK daily totals, never rows or client identities',()=>{
+ const daily=[
+  {atl:'ATL South',date:'2026-10-25',eligibleQbos:1,meetings:0,ndas:0,rfqs:1},
+  {atl:'ATL South',date:'2026-11-05',eligibleQbos:1,meetings:1,ndas:0,rfqs:0},
+  {atl:'ATL South',date:'2026-11-06',eligibleQbos:1,meetings:0,ndas:1,rfqs:0},
+  {atl:'ATL North',date:'2026-11-07',eligibleQbos:8,meetings:8,ndas:0,rfqs:0},
+ ]
+ const result=summarizeCrossClusterDaily(daily,'ATL South',recent,previous)
+ assert.equal(result.current.total,2)
+ assert.equal(result.prior.total,1)
+ assert.equal(result.current.meetings,1)
+ assert.equal(result.current.ndas,1)
+ assert.equal(result.change.percent,100)
+ assert.equal(result.current.pacePerWorkingDay,0.29)
+ assert.equal(result.current.showRate,null)
+ assert.equal(result.current.approvalRate,null)
 })
