@@ -1,7 +1,7 @@
 /** Browser acceptance: pilot codes navigate real rendered UI, but not CHUCK APIs. */
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
-const base='https://lynx-chuck-pilot-preview.injindiaops.workers.dev'
+const base=process.env.CHUCK_PILOT_URL||'https://lynx-chuck-pilot-preview.injindiaops.workers.dev'
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']})
 try{
  const page=await browser.newPage()
