@@ -9,17 +9,17 @@ const privateRequests=[]
 page.on('request',r=>{if(r.url().includes('/api/chuck-insights/'))privateRequests.push(r.url())})
 try{
  await page.goto(origin+'/',{waitUntil:'domcontentloaded'})
- assert(await page.getByRole('heading',{name:'WHO AM I?'}).isVisible())
+ await page.getByRole('heading',{name:'WHO AM I?'}).waitFor({state:'visible',timeout:15000})
  await page.getByRole('button',{name:/SDR.*Open the SDR workspace/i}).click()
  await page.waitForURL(origin+'/SDR')
- assert(await page.getByRole('heading',{name:'Where would you like to go?'}).isVisible())
+ await page.getByRole('heading',{name:'Where would you like to go?'}).waitFor({state:'visible',timeout:15000})
  const menu=page.getByRole('navigation',{name:'Insights pages'})
  assert.equal(await menu.isVisible(),false)
  const expand=page.getByRole('button',{name:'Show Insights pages'})
  assert.equal(await expand.getAttribute('aria-expanded'),'false')
  await expand.click()
  assert.equal(await page.getByRole('button',{name:'Hide Insights pages'}).getAttribute('aria-expanded'),'true')
- assert.equal(await menu.isVisible(),true)
+ await menu.waitFor({state:'visible',timeout:10000})
  for(const [label,path] of [
   ['Executive Command Center','/Insights'],
   ['Compare & Forecast','/Insights/compare'],
@@ -32,7 +32,7 @@ try{
  }
  assert(await page.getByText('Fictional-data preview').isVisible())
  await page.getByRole('button',{name:'Hide Insights pages'}).click()
- assert.equal(await menu.isVisible(),false)
+ await menu.waitFor({state:'hidden',timeout:10000})
  await page.reload({waitUntil:'domcontentloaded'})
  assert(await page.getByRole('heading',{name:'Where would you like to go?'}).isVisible())
  await page.getByRole('link',{name:/SDR Chat.*Open the existing conversation workspace/i}).click()
