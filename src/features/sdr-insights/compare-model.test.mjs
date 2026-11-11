@@ -43,6 +43,24 @@ test('filters ATL and client activity, deduplicates response IDs, never guesses 
  assert.equal(c.current.total,1);assert.equal(c.change.percent,null)
  assert.equal(c.change.direction,'new')
 })
+test('QBO pace excludes rejected and pending meetings but preserves approval indicators',()=>{
+ const rows=[
+  q('eligible','2026-11-02'),
+  q('rejected','2026-11-03','Meeting',{approved:'No'}),
+  q('pending','2026-11-04','Meeting',{approved:''}),
+  q('nda','2026-11-05','NDA'),
+  q('rfq','2026-11-06','RFQ')
+ ]
+ const value=summarizeComparison(rows,{entity:'organization',current:recent,prior:previous})
+ assert.equal(value.current.total,3)
+ assert.equal(value.current.meetings,1)
+ assert.equal(value.current.ndas,1)
+ assert.equal(value.current.rfqs,1)
+ assert.equal(value.current.meetingRejected,1)
+ assert.equal(value.current.meetingApprovalUnrecorded,1)
+ assert.deepEqual(groupPace(rows,recent,'week').map(x=>x.qbos),[0,3,0])
+ assert.equal(clientContributors(rows,recent,previous).items[0].total,3)
+})
 test('meeting decision and attendance rates exclude NDA/RFQ and reschedules',()=>{
  const rows=[
   q('a','2026-11-02'),
@@ -51,7 +69,7 @@ test('meeting decision and attendance rates exclude NDA/RFQ and reschedules',()=
   q('d','2026-11-07','RFQ',{approved:'No'})
  ]
  const s=summarizeComparison(rows,{entity:'organization',current:recent,prior:previous})
- assert.equal(s.current.total,4);assert.equal(s.current.meetingApproved,1)
+ assert.equal(s.current.total,2);assert.equal(s.current.meetingApproved,1)
  assert.equal(s.current.meetingRejected,1);assert.equal(s.current.meetingApprovalUnrecorded,1)
  assert.equal(s.current.approvalRate,50);assert.equal(s.current.showRate,50)
 })
