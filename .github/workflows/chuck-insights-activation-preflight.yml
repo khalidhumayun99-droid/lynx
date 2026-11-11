@@ -1,0 +1,30 @@
+name: CHUCK Insights secure activation preflight (read only)
+on:
+  push:
+    branches:
+      - feat/chuck-insights-activation-readiness-20261111
+    paths:
+      - "scripts/check-chuck-insights-readiness.mjs"
+      - "scripts/check-chuck-insights-readiness.test.mjs"
+      - ".github/workflows/chuck-insights-activation-preflight.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test private metadata validation
+        run: |
+          node --test scripts/check-chuck-insights-readiness.test.mjs
+          node --experimental-strip-types --test src/features/sdr-insights/readiness-policy.test.mjs
+      - name: Inspect CHUCK and LYNX Worker binding presence only
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/check-chuck-insights-readiness.mjs

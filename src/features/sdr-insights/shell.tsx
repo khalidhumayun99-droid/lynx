@@ -6,6 +6,7 @@ import type {LucideIcon} from 'lucide-react'
 import {normalizeApproval,normalizeMeetingOutcome,type QboInsightRecord,type StaffMember} from './model'
 import {useInsightsSnapshot,invalidateInsightsCache} from './data'
 import {InsightsLogin} from './login'
+import {readPilotScope,clearPilotScope} from './pilot-workspace'
 
 const navigation:{label:string;to:string;icon:LucideIcon;match:(p:string)=>boolean}[]=[
  {label:'Executive overview',to:'/Insights',icon:LayoutDashboard,match:p=>p==='/insights'},
@@ -70,6 +71,7 @@ export function PanelHeading({title,subtitle,action}:{title:string;subtitle?:str
 }
 export function InsightsShell({children,title='Insights',eyebrow='WORKFORCE INTELLIGENCE'}:{children:ReactNode;title?:string;eyebrow?:string}){
  const location=useLocation(), {month,label,setMonth,link,sample}=useInsightsPeriod()
+ const pilotScope=sample?readPilotScope():null
  const hasOwnDates=/^\/insights\/(?:compare|pace|clients|client\/)/i.test(location.pathname)
  return <div className="min-h-screen bg-[#f6f8fc] font-sans text-[#24304b] lg:flex">
   <aside className="relative hidden min-h-screen w-[252px] shrink-0 flex-col bg-[#121b31] px-4 pb-8 pt-6 text-slate-300 lg:flex">
@@ -87,7 +89,7 @@ export function InsightsShell({children,title='Insights',eyebrow='WORKFORCE INTE
    <header className="sticky top-0 z-20 border-b border-[#e9edf4] bg-white/95 px-5 py-4 backdrop-blur sm:px-8">
     <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4">
      <div><p className="text-[10px] font-semibold uppercase tracking-[.18em] text-[#7576a8]">{eyebrow}</p><h1 className="mt-1 text-lg font-bold tracking-tight text-[#1d2945]">{title}</h1></div>
-     <div className="flex flex-wrap items-center gap-2"><div className="rounded-lg border border-[#d8dbff] bg-[#f3f2ff] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#5653b9]">{sample?'Sample data':'CHUCK private source'}</div>{!sample&&<button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600" onClick={async()=>{await fetch('/api/chuck-insights/logout',{method:'POST',credentials:'same-origin'});invalidateInsightsCache();window.location.assign('/Insights')}}>Sign out</button>}{!hasOwnDates&&<label className="relative flex items-center gap-2 rounded-xl border border-[#e4e8f0] bg-white px-3 py-2 text-xs font-semibold text-slate-600"><CalendarDays className="h-4 w-4 text-slate-400"/><span className="sr-only">Reporting period</span><select aria-label="Reporting period" value={month} onChange={e=>setMonth(e.target.value)} className="appearance-none bg-transparent pr-5 outline-none"><option value="2026-11">November 2026</option><option value="2026-10">October 2026</option></select><ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400"/></label>}</div>
+     <div className="flex flex-wrap items-center gap-2"><div className="rounded-lg border border-[#d8dbff] bg-[#f3f2ff] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#5653b9]">{sample?(pilotScope?(pilotScope.role==='admin'?'Admin/TL sample':'ATL '+pilotScope.atl+' sample'):'Sample data'):'CHUCK private source'}</div>{sample&&pilotScope&&<button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600" onClick={()=>{clearPilotScope();invalidateInsightsCache();window.location.assign('/Insights')}}>Switch pilot workspace</button>}{!sample&&<button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600" onClick={async()=>{await fetch('/api/chuck-insights/logout',{method:'POST',credentials:'same-origin'});invalidateInsightsCache();window.location.assign('/Insights')}}>Sign out</button>}{!hasOwnDates&&<label className="relative flex items-center gap-2 rounded-xl border border-[#e4e8f0] bg-white px-3 py-2 text-xs font-semibold text-slate-600"><CalendarDays className="h-4 w-4 text-slate-400"/><span className="sr-only">Reporting period</span><select aria-label="Reporting period" value={month} onChange={e=>setMonth(e.target.value)} className="appearance-none bg-transparent pr-5 outline-none"><option value="2026-11">November 2026</option><option value="2026-10">October 2026</option></select><ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400"/></label>}</div>
     </div>
    </header>
    <nav aria-label="Mobile insights navigation" className="flex gap-1 overflow-x-auto border-b border-[#e6eaf2] bg-white px-4 py-2 lg:hidden">{navigation.map(item=><Link key={item.to} to={link(item.to)} className={'whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold '+(item.match(location.pathname.toLowerCase())?'bg-indigo-50 text-indigo-700':'text-slate-500')}>{item.label}</Link>)}<Link to="/SDRChat" className="whitespace-nowrap px-3 py-2 text-xs font-semibold text-slate-500">SDR Chat</Link></nav>
@@ -112,7 +114,7 @@ export function DataGuard({children}:{children:(snapshot:NonNullable<ReturnType<
  const {snapshot,error,loading,reload}=useInsightsSnapshot()
  const demoLink=useDemoLink()
  if(loading)return <InsightsShell><div className={card+' p-10 text-center text-sm text-slate-500'}>Loading intelligence…</div></InsightsShell>
- if(error==='LOGIN_REQUIRED')return <InsightsShell><InsightsLogin onSuccess={reload}/></InsightsShell>
+ if(error==='LOGIN_REQUIRED'||error==='PILOT_LOGIN')return <InsightsShell><InsightsLogin onSuccess={reload}/></InsightsShell>
  if(error||!snapshot)return <InsightsShell><section role="alert" className={card+' p-8'}><p className="text-sm text-slate-700">{error||'No verified data source'}</p><p className="mt-3 text-xs leading-5 text-slate-500">Live CHUCK data requires an authorized account. You can explore this same LYNX dashboard with explicitly fictional example data instead.</p><Link to={demoLink} className="mt-4 inline-flex rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Explore fictional sample dashboards</Link></section></InsightsShell>
  return <>{children(snapshot)}</>
 }

@@ -8,6 +8,7 @@ import {clientContributors,dateRange,forecastMonth,groupPace,summarizeCrossClust
 import {DataGuard,InsightsShell,MetricCard,PanelHeading,RecordDrawer,
  card,fmt,pct,asDay} from './shell'
 import type {InsightsSnapshot} from './demo'
+import {isForecastSourceFresh} from './readiness-policy'
 import type {QboInsightRecord} from './model'
 
 type Preset='last7'|'last10'|'last30'|'mtd'|'custom'
@@ -179,8 +180,8 @@ function PaceView({snapshot}:{snapshot:InsightsSnapshot}){
  const cmp=aggregate?summarizeCrossClusterDaily(aggregate,selected?.value||'',w.current,w.prior):summarizeComparison(snapshot.records,{...scope,current:w.current,prior:w.prior})
  const mtd=dateRange(asOf.slice(0,7)+'-01',asOf)
  const base=aggregate?summarizeCrossClusterDaily(aggregate,selected?.value||'',mtd,previousWindow(mtd)):summarizeComparison(snapshot.records,{...scope,current:mtd,prior:previousWindow(mtd)})
- const prediction=forecastMonth({asOf,month:asOf.slice(0,7),monthToDateQbos:base.current.total,sourceFresh:true})
- const meetingForecast=forecastMonth({asOf,month:asOf.slice(0,7),monthToDateQbos:base.current.meetings,sourceFresh:true})
+ const prediction=forecastMonth({asOf,month:asOf.slice(0,7),monthToDateQbos:base.current.total,sourceFresh:isForecastSourceFresh(snapshot)})
+ const meetingForecast=forecastMonth({asOf,month:asOf.slice(0,7),monthToDateQbos:base.current.meetings,sourceFresh:isForecastSourceFresh(snapshot)})
  const gap=sourceGap(snapshot,w.prior)
  return <InsightsShell title="Pace & Forecast" eyebrow="WORKING-DAY INTELLIGENCE">
   <p className="text-[11px] font-bold uppercase tracking-widest text-indigo-500">ACTIVITY / MOMENTUM / FORECAST</p><h2 className="mt-2 text-3xl font-bold tracking-tight text-[#1d2945]">Understand pace. Anticipate month-end.</h2>
@@ -207,7 +208,7 @@ function PaceView({snapshot}:{snapshot:InsightsSnapshot}){
      ['Elapsed workdays',prediction.elapsedWorkingDays],['Remaining workdays',prediction.remainingWorkingDays],
      ['Projected QBOs',prediction.projectedTotal??'Unavailable'],['Projected meeting QBOs',meetingForecast.projectedTotal??'Unavailable']
     ].map(([label,n])=><div key={label}><dt className="text-[11px] text-slate-500">{label}</dt><dd className="mt-1 text-lg font-bold text-[#263454]">{n}</dd></div>)}</dl>
-    <p className="mt-5 text-[11px] leading-5 text-slate-500">Preview assumes a Monday–Friday calendar without holidays, leaves or staffing changes. The live version will disable estimates if QFR refresh is stale or elapsed workdays are insufficient.</p>
+    <p className="mt-5 text-[11px] leading-5 text-slate-500">Assumes Monday–Friday, excluding no verified holidays or staffing changes. Live forecasts are suppressed when CHUCK QFR publication is stale, failed, or unverified.{!snapshot.demo&&snapshot.dataQuality?.lastSuccessfulRefreshAt?' Latest successful QFR refresh: '+snapshot.dataQuality.lastSuccessfulRefreshAt:''}</p>
    </section>
    <section className={card+' p-6'}><PanelHeading title="Why the comparison matters" subtitle="Avoid mismatched month-to-date baselines"/>
     <p className="mt-5 text-sm leading-7 text-slate-600">The selected window includes only its stated dates. Choose <b>Current month to date</b> and <b>Previous month's matched working days</b> to compare equal elapsed business-day exposure. For rolling dates, select the preceding period of the same number of calendar days.</p>
@@ -262,7 +263,7 @@ function ClientDetail({snapshot}:{snapshot:InsightsSnapshot}){
  const [displayMonth]=useState(asOf.slice(0,7))
  const first=displayMonth+'-01'
  const forecastBase=summarizeComparison(snapshot.records,{entity:'client',value:name,current:dateRange(first,asOf),prior:previousWindow(dateRange(first,asOf))})
- const forecast=forecastMonth({asOf,month:displayMonth,monthToDateQbos:forecastBase.current.total,sourceFresh:true})
+ const forecast=forecastMonth({asOf,month:displayMonth,monthToDateQbos:forecastBase.current.total,sourceFresh:isForecastSourceFresh(snapshot)})
  const validName=snapshot.records.some(r=>r.account===name)
  return <InsightsShell title={'Client / '+name} eyebrow="CLIENT 360 / READ-ONLY EVIDENCE">
   <Link to="/Insights/clients" className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:underline">← Back to clients</Link>
