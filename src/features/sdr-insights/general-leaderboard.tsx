@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {Link,useSearchParams} from 'react-router-dom'
-import {ArrowRight,BarChart3,CalendarDays,RefreshCw,TrendingUp,Users,ShieldCheck,Trophy} from 'lucide-react'
+import {ArrowRight,BarChart3,CalendarDays,RefreshCw,TrendingUp,Users,ShieldCheck,Trophy,type LucideIcon} from 'lucide-react'
 import {InsightsShell,card,fmt} from './shell'
 import {InsightsDashboardPage} from './overview'
 
@@ -16,7 +16,7 @@ type Leaderboard={
  refresh:{lastSuccessfulRefreshAt:string|null;latestRefreshStatus:string|null;reason:string|null;forecastReady:boolean};
  atl:AtlRank[];sdr:SdrRank[];daily:{date:string;qbos:number}[]
 }
-function metric(label:string,value:string,subtitle:string,Icon:typeof Trophy){
+function metric(label:string,value:string,subtitle:string,Icon:LucideIcon){
  return <article className={card+' min-w-0 p-5'}>
   <div className="flex items-start justify-between gap-3"><span className="text-xs font-medium text-slate-500">{label}</span>
    <Icon className="h-5 w-5 text-indigo-500"/></div>
