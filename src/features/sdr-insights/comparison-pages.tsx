@@ -2,9 +2,9 @@ import {useMemo,useState} from 'react'
 import {Link,useParams} from 'react-router-dom'
 import {Activity,ArrowRight,CalendarDays,ChevronRight,Clock3,Compass,Layers3,
  TrendingDown,TrendingUp,UsersRound} from 'lucide-react'
-import {clientContributors,dateRange,forecastMonth,groupPace,previousWindow,
+import {clientContributors,dateRange,forecastMonth,groupPace,summarizeCrossClusterDaily,previousWindow,
  priorMonthMatchedWorkdays,rollingWindow,summarizeComparison,type DateRange,
- type Dimension,type QboLike} from './compare-model'
+ type Dimension,type QboLike,type CrossClusterDaily} from './compare-model'
 import {DataGuard,InsightsShell,MetricCard,PanelHeading,RecordDrawer,
  card,fmt,pct,asDay} from './shell'
 import type {InsightsSnapshot} from './demo'
@@ -59,12 +59,17 @@ function WindowToolbar({state,asOf}:{state:WindowState;asOf:string}){
  <p className="mt-3 text-[11px] leading-5 text-slate-500">Date boundaries are inclusive. Rolling windows count calendar days; pace uses eligible Monday–Friday working days. No holiday or staffing calendar is connected.</p>
  </section>
 }
+function outsideAtl(snapshot:InsightsSnapshot,kind:Dimension,name?:string){
+ return kind==='atl'&&snapshot.privacy?.scope==='atl'&&!!name&&
+  name.trim().toLowerCase()!==(snapshot.privacy.ownAtl||'').trim().toLowerCase()
+}
+
 type Choice={value:string;label:string}
 function choices(s:InsightsSnapshot,dimension:Dimension):Choice[]{
  if(dimension==='organization')return [{value:'',label:'Entire organization'}]
  if(dimension==='sdr')return s.people.map(p=>({value:p.email,label:p.name+' · '+p.atl}))
  const fields=dimension==='atl'
-  ?[...s.people.map(p=>p.atl),...s.records.map(r=>r.atl||'')]
+  ?[...s.people.map(p=>p.atl),...s.records.map(r=>r.atl||''),...(s.crossClusterDaily||[]).map(r=>r.atl)]
   :dimension==='tl'
    ?[...s.people.map(p=>p.teamLead||''),...s.records.map(r=>r.team_lead||'')]
    :s.records.map(r=>r.account||'')
@@ -107,8 +112,15 @@ function CompareCard({name,stats}:{name:string;stats:ReturnType<typeof summarize
   <div className="mt-4 flex justify-between gap-3 text-[11px] text-slate-600"><span>Meeting approval rate <b>{pct(stats.current.approvalRate)}</b></span><span>Show rate <b>{pct(stats.current.showRate)}</b></span></div>
  </section>
 }
-function MiniBars({rows,range,scope,grain='day'}:{rows:QboLike[];range:DateRange;scope:{entity:Dimension;value?:string};grain?:'day'|'week'|'month'}){
- const series=groupPace(rows,range,grain,scope),maximum=Math.max(1,...series.map(x=>x.qbos))
+function MiniBars({rows,range,scope,grain='day',otherClusters}:{rows:QboLike[];range:DateRange;scope:{entity:Dimension;value?:string};grain?:'day'|'week'|'month';otherClusters?:CrossClusterDaily[]}){
+ const series=otherClusters?groupPace([],range,grain).map(item=>{
+  const value=otherClusters.filter(x=>x.atl.toLowerCase()===String(scope.value||'').toLowerCase()&&x.date>=range.start&&x.date<=range.end)
+   .filter(x=>grain==='day'?x.date===item.key:grain==='month'?x.date.slice(0,7)===item.key:
+     (()=>{const d=new Date(x.date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10)===item.key})())
+   .reduce((n,x)=>n+x.eligibleQbos,0)
+  return {...item,qbos:value}
+ }):groupPace(rows,range,grain,scope)
+ const maximum=Math.max(1,...series.map(x=>x.qbos))
  return <div className="overflow-x-auto"><div className="mt-6 flex h-48 min-w-[340px] items-end gap-2 border-b border-slate-100 pb-2">
   {series.map(item=><div key={item.key} className="group flex min-w-[18px] flex-1 flex-col items-center justify-end gap-1.5" title={item.key+': '+item.qbos+' QBOs'}>
    <span className="text-[10px] font-semibold text-slate-500">{item.qbos}</span><div className="w-full rounded-t-lg bg-indigo-400 group-hover:bg-indigo-600" style={{height:Math.max(3,item.qbos/maximum*135)+'px'}}/>
@@ -116,7 +128,7 @@ function MiniBars({rows,range,scope,grain='day'}:{rows:QboLike[];range:DateRange
 }
 function sourceGap(snapshot:InsightsSnapshot,prior:DateRange):string|null{
  const first=snapshot.records.map(r=>r.achievement_date).filter((d):d is string=>!!d).sort()[0]
- return first&&prior.start<first?'The comparison starts before the earliest date in this demonstration dataset ('+first+'). A blank earlier period cannot be interpreted as zero production.':null
+ return first&&prior.start<first?'The comparison starts before the earliest date in the '+(snapshot.demo?'demonstration':'authorized')+' dataset ('+first+'). A missing earlier period cannot be interpreted as zero production.':null
 }
 
 export function CompareInsightsPage(){return <DataGuard>{s=><CompareView snapshot={s}/>}</DataGuard>}
@@ -126,8 +138,9 @@ function CompareView({snapshot}:{snapshot:InsightsSnapshot}){
  const opts=choices(snapshot,kind)
  const first=opts.find(x=>x.value===left)||opts[0]
  const second=opts.find(x=>x.value===right)||opts[1]||opts[0]
- const a=summarizeComparison(snapshot.records,{entity:kind,value:first?.value,current:w.current,prior:w.prior})
- const b=summarizeComparison(snapshot.records,{entity:kind,value:second?.value,current:w.current,prior:w.prior})
+ const scoped=(name?:string)=>outsideAtl(snapshot,kind,name)
+ const a=scoped(first?.value)?summarizeCrossClusterDaily(snapshot.crossClusterDaily||[],first?.value||'',w.current,w.prior):summarizeComparison(snapshot.records,{entity:kind,value:first?.value,current:w.current,prior:w.prior})
+ const b=scoped(second?.value)?summarizeCrossClusterDaily(snapshot.crossClusterDaily||[],second?.value||'',w.current,w.prior):summarizeComparison(snapshot.records,{entity:kind,value:second?.value,current:w.current,prior:w.prior})
  const gap=sourceGap(snapshot,w.prior)
  return <InsightsShell title="Comparison Intelligence" eyebrow="PERFORMANCE / ANY PERIOD">
   <p className="text-[11px] font-bold uppercase tracking-widest text-indigo-500">EVIDENCE-BASED COMPARISONS</p>
@@ -150,7 +163,7 @@ function CompareView({snapshot}:{snapshot:InsightsSnapshot}){
   <div className="mt-5 grid gap-5 lg:grid-cols-2"><CompareCard name={first?.label||'Not mapped'} stats={a}/><CompareCard name={second?.label||'Not mapped'} stats={b}/></div>
   <div className="mt-5 grid gap-5 lg:grid-cols-2">{[first,second].map((x,i)=><section key={i} className={card+' p-5'}>
    <PanelHeading title={(x?.label||'Unknown')+' · daily QBOs'} subtitle={display(w.current)}/>
-   <MiniBars rows={snapshot.records} range={w.current} scope={{entity:kind,value:x?.value}}/>
+   <MiniBars rows={snapshot.records} range={w.current} scope={{entity:kind,value:x?.value}} otherClusters={scoped(x?.value)?(snapshot.crossClusterDaily||[]):undefined}/>
   </section>)}</div>
   <p className="mt-5 text-xs leading-5 text-slate-500">Cross-cluster totals are not normalized for staffing. Historical ATL/TL ownership uses the QBO source field only. No manager ratings or employee scores are inferred.</p>
  </InsightsShell>
@@ -162,9 +175,10 @@ function PaceView({snapshot}:{snapshot:InsightsSnapshot}){
  const [grain,setGrain]=useState<'day'|'week'|'month'>('day')
  const opt=choices(snapshot,kind),selected=opt.find(x=>x.value===value)||opt[0]
  const scope={entity:kind,value:selected?.value}
- const cmp=summarizeComparison(snapshot.records,{...scope,current:w.current,prior:w.prior})
+ const aggregate=outsideAtl(snapshot,kind,selected?.value)?snapshot.crossClusterDaily:undefined
+ const cmp=aggregate?summarizeCrossClusterDaily(aggregate,selected?.value||'',w.current,w.prior):summarizeComparison(snapshot.records,{...scope,current:w.current,prior:w.prior})
  const mtd=dateRange(asOf.slice(0,7)+'-01',asOf)
- const base=summarizeComparison(snapshot.records,{...scope,current:mtd,prior:previousWindow(mtd)})
+ const base=aggregate?summarizeCrossClusterDaily(aggregate,selected?.value||'',mtd,previousWindow(mtd)):summarizeComparison(snapshot.records,{...scope,current:mtd,prior:previousWindow(mtd)})
  const prediction=forecastMonth({asOf,month:asOf.slice(0,7),monthToDateQbos:base.current.total,sourceFresh:true})
  const meetingForecast=forecastMonth({asOf,month:asOf.slice(0,7),monthToDateQbos:base.current.meetings,sourceFresh:true})
  const gap=sourceGap(snapshot,w.prior)
@@ -184,7 +198,7 @@ function PaceView({snapshot}:{snapshot:InsightsSnapshot}){
    <PanelHeading title="Production trend" subtitle={display(w.current)+' · '+grain+' groups'}/>
    <div className="flex gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="Pace chart grouping">
     {(['day','week','month'] as const).map(g=><button key={g} type="button" aria-pressed={grain===g} onClick={()=>setGrain(g)} className={'rounded-lg px-3 py-2 text-xs font-semibold '+(grain===g?'bg-white text-indigo-600 shadow-sm':'text-slate-500')}>{g==='day'?'Daily':g==='week'?'Weekly':'Monthly'}</button>)}
-   </div></div><MiniBars rows={snapshot.records} range={w.current} scope={scope} grain={grain}/>
+   </div></div><MiniBars rows={snapshot.records} range={w.current} scope={scope} grain={grain} otherClusters={aggregate}/>
   </section>
   <div className="mt-5 grid gap-5 lg:grid-cols-2">
    <section className={card+' p-6'}><PanelHeading title="Forecast assumptions" subtitle="Linear extrapolation from month-to-date QBO credit"/>
@@ -213,7 +227,7 @@ function ClientView({snapshot}:{snapshot:InsightsSnapshot}){
   <WindowToolbar state={w} asOf={asOf}/>
   {gap&&<p className="mt-3 text-xs text-amber-700">{gap}</p>}
   <div className="mt-5 grid gap-4 sm:grid-cols-3">
-   <MetricCard title="Organization QBOs" value={fmt(data.allQbos)} subtitle={display(w.current)} icon={Activity}/>
+   <MetricCard title={snapshot.privacy?.scope==='atl'?'Own-cluster QBOs':'Organization QBOs'} value={fmt(data.allQbos)} subtitle={display(w.current)} icon={Activity}/>
    <MetricCard title="Contributing clients" value={fmt(data.items.length)} subtitle="Clients with at least one QBO in window" icon={Layers3} accent="sky"/>
    <MetricCard title="Unattributed QBOs" value={fmt(data.unattributed)} subtitle="Not assigned to a named account" icon={UsersRound} accent="orange"/>
   </div>
