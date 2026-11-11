@@ -1,10 +1,11 @@
 import {useState,type FormEvent} from 'react'
 import {LockKeyhole,ShieldCheck} from 'lucide-react'
-import {Link,useLocation} from 'react-router-dom'
+import {Link,useLocation,useNavigate} from 'react-router-dom'
+import {resolvePilotCode,storePilotScope} from './pilot-workspace'
 
 /** Passwords are sent only to LYNX's same-origin server. No passwords in JS bundles. */
 export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
- const location=useLocation()
+ const location=useLocation(),navigate=useNavigate()
  const demoQuery=new URLSearchParams(location.search)
  demoQuery.set('sample','1')
  const [password,setPassword]=useState('')
@@ -20,6 +21,20 @@ export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
     headers:{'Content-Type':'application/json'},body:JSON.stringify({password})
    })
    if(res.ok){setPassword('');onSuccess();return}
+   // When Cloudflare bindings are not yet configured, pilot codes may open
+   // ONLY the explicitly fictional sample. Never grant a real CHUCK session.
+   if(res.status===404||res.status===503){
+    const scope=resolvePilotCode(password)
+    if(scope){
+     storePilotScope(scope)
+     setPassword('')
+     const destination=new URLSearchParams(location.search)
+     destination.set('sample','1')
+     navigate(location.pathname+'?'+destination.toString(),{replace:true})
+     onSuccess()
+     return
+    }
+   }
    setError(res.status===429?'Too many attempts. Try again later.':
     res.status===503?'The secure workspace is not yet enabled.':
     'Incorrect password or access unavailable.')
@@ -31,7 +46,7 @@ export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
     <LockKeyhole className="h-6 w-6"/></div>
    <h2 className="mt-5 text-2xl font-bold text-[#1c2742]">CHUCK Management Intelligence</h2>
-   <p className="mt-3 text-sm leading-6 text-slate-500">Enter your workspace password to access management or your assigned ATL cluster. Cross-cluster comparisons remain aggregate-only for ATL access.</p>
+   <p className="mt-3 text-sm leading-6 text-slate-500">Enter your workspace code to open Management or your assigned ATL cluster. Until Cloudflare credentials are configured, pilot codes open <strong>fictional sample data only</strong>. Cross-cluster comparisons remain aggregate-only in the ATL preview.</p>
    <form onSubmit={submit} className="mt-7 space-y-4">
     <label className="block text-xs font-semibold text-slate-600" htmlFor="chuck-insights-password">Workspace password</label>
     <input id="chuck-insights-password" type="password" value={password}
@@ -44,7 +59,7 @@ export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
    <Link to={location.pathname+'?'+demoQuery.toString()} className="mt-4 inline-flex text-xs font-semibold text-indigo-700 hover:underline">Explore fictional sample dashboards</Link>
    <div className="mt-6 flex items-start gap-2 border-t border-slate-100 pt-5 text-xs leading-5 text-slate-500">
     <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500"/>
-    <span>Credentials are checked on the server. No QBO records are available until your session is authorized. The SDR Chat workspace remains password-free.</span>
+    <span>Live CHUCK credentials are checked on the server. The temporary pilot codes are visible in the frontend and unlock <strong>only fictional sample dashboards</strong>; they never authorize production data. The SDR Chat workspace remains password-free.</span>
    </div>
   </section>
  </main>
