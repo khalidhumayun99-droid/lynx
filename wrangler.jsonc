@@ -38,6 +38,13 @@
       "service": "lynx-operations-api"
     }
   ],
+  "d1_databases": [
+    {
+      "binding": "injcoedb",
+      "database_name": "injcoedb",
+      "database_id": "c1de84d1-1068-44e5-a59a-39a22cba4a84"
+    }
+  ],
   "ratelimits": [
     {
       "name": "CQI_PUBLIC_RATE_LIMITER",

@@ -4,6 +4,8 @@ import type {CrossClusterDaily} from './compare-model'
 /**
  * PUBLIC FICTIONAL DATA ONLY.
  * No real staff, customers, phone numbers, recording links or conversation transcripts.
+ * Names Karan P, Karan H and Bedavyas label DEMO clusters only;
+ * every member and performance figure is fictional, not a real team roster.
  * This module is loaded exclusively in VITE_ATL_SYNTHETIC_PREVIEW builds.
  */
 export type InsightsSnapshot={
@@ -11,12 +13,12 @@ export type InsightsSnapshot={
  crossClusterDaily?:CrossClusterDaily[];privacy?:{scope:string;ownAtl?:string|null;crossClusterAggregatesOnly?:boolean}
 }
 const people:StaffMember[]=[
- {id:'demo-ava',name:'Ava Morgan',email:'ava@sample.invalid',atl:'Maya Solis',teamLead:'Example TL — North',active:true,avatarColor:'#5c6ad8'},
- {id:'demo-noah',name:'Noah Brooks',email:'noah@sample.invalid',atl:'Maya Solis',teamLead:'Example TL — North',active:true,avatarColor:'#c77b49'},
- {id:'demo-liam',name:'Liam Patel',email:'liam@sample.invalid',atl:'Priya Nolan',teamLead:'Example TL — Central',active:true,avatarColor:'#438a83'},
- {id:'demo-zara',name:'Zara Chen',email:'zara@sample.invalid',atl:'Priya Nolan',teamLead:'Example TL — Central',active:true,avatarColor:'#9b6d9f'},
- {id:'demo-ella',name:'Ella Reed',email:'ella@sample.invalid',atl:'Rohan Ellis',teamLead:'Example TL — West',active:true,avatarColor:'#cc9a3d'},
- {id:'demo-omar',name:'Omar Singh',email:'omar@sample.invalid',atl:'Rohan Ellis',teamLead:'Example TL — West',active:true,avatarColor:'#4179a6'},
+ {id:'demo-ava',name:'Ava Morgan',email:'ava@sample.invalid',atl:'Karan P',teamLead:'Example TL — North',active:true,avatarColor:'#5c6ad8'},
+ {id:'demo-noah',name:'Noah Brooks',email:'noah@sample.invalid',atl:'Karan P',teamLead:'Example TL — North',active:true,avatarColor:'#c77b49'},
+ {id:'demo-liam',name:'Liam Patel',email:'liam@sample.invalid',atl:'Karan H',teamLead:'Example TL — Central',active:true,avatarColor:'#438a83'},
+ {id:'demo-zara',name:'Zara Chen',email:'zara@sample.invalid',atl:'Karan H',teamLead:'Example TL — Central',active:true,avatarColor:'#9b6d9f'},
+ {id:'demo-ella',name:'Ella Reed',email:'ella@sample.invalid',atl:'Bedavyas',teamLead:'Example TL — West',active:true,avatarColor:'#cc9a3d'},
+ {id:'demo-omar',name:'Omar Singh',email:'omar@sample.invalid',atl:'Bedavyas',teamLead:'Example TL — West',active:true,avatarColor:'#4179a6'},
 ]
 const accounts=[
  {account:'Example Precision Systems',company:'Example Flight Components',process:'CNC machining',material:'Aluminum 6061',volume:'250 pieces / month',

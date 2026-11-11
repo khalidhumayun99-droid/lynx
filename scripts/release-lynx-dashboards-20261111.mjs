@@ -48,7 +48,7 @@ async function preflight(){
   cf('/workers/scripts/'+target+'/content/v2'),
  ])
  const declared=new Set(['ASSETS',...(config.services||[]).map(x=>x.binding),
-  ...(config.ratelimits||[]).map(x=>x.name)])
+  ...(config.ratelimits||[]).map(x=>x.name),...(config.d1_databases||[]).map(x=>x.binding)])
  const protectedTypes=new Set(['assets','service','r2_bucket','d1','kv_namespace','durable_object_namespace','queue','browser','ai','vectorize','hyperdrive'])
  const missing=(settings.bindings||[]).filter(x=>protectedTypes.has(x.type)&&!declared.has(x.name))
  if(missing.length)throw Error('Release config is missing '+missing.length+' protected binding(s)')
