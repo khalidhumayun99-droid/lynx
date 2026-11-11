@@ -5,6 +5,7 @@ on:
     paths:
       - "src/App.tsx"
       - "src/components/identity-gate.tsx"
+      - "src/components/sdr-workspace-navigation.*"
       - "src/components/app-layout.tsx"
       - "src/features/karan/domain-engine/**"
       - "src/lib/api.ts"
@@ -24,7 +25,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,7 +43,7 @@ jobs:
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
             case "$file" in
-              src/features/karan/market-analytics/*|src/features/karan/domain-engine/*|src/features/operations/*|src/integrations/operations/*|operations/*|src/integrations/cqi/*|src/integrations/market-intelligence/*|src/lib/api.ts|src/App.tsx|src/components/identity-gate.tsx|src/components/app-layout.tsx|src/components/sdr-chat.tsx|src/worker.ts|wrangler.jsonc|package.json|package-lock.json|docs/MI_03_SECURE_GATEWAY.md|docs/DOMAIN_ENGINE_LIVE_HANDOFF.md|docs/SDR_CHAT_HANDOFF.md|docs/MI_04_LAYOUT.md|docs/MI_05_SOURCE_VIEW.md|.github/workflows/market-analytics-validate.yml|.github/workflows/sdr-chat-validate.yml|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/lynx-production-source-audit.yml|.github/workflows/operations-validate.yml|.github/workflows/deploy-operations.yml)
+              src/features/karan/market-analytics/*|src/features/karan/domain-engine/*|src/features/operations/*|src/integrations/operations/*|operations/*|src/integrations/cqi/*|src/integrations/market-intelligence/*|src/lib/api.ts|src/App.tsx|src/components/identity-gate.tsx|src/components/sdr-workspace-navigation.*|src/components/app-layout.tsx|src/components/sdr-chat.tsx|src/worker.ts|wrangler.jsonc|package.json|package-lock.json|docs/MI_03_SECURE_GATEWAY.md|docs/DOMAIN_ENGINE_LIVE_HANDOFF.md|docs/SDR_CHAT_HANDOFF.md|docs/MI_04_LAYOUT.md|docs/MI_05_SOURCE_VIEW.md|.github/workflows/market-analytics-validate.yml|.github/workflows/sdr-chat-validate.yml|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/lynx-production-source-audit.yml|.github/workflows/operations-validate.yml|.github/workflows/deploy-operations.yml)
                 ;;
               *)
                 echo "::error file=$file::Not part of the approved SDR/Market Intelligence integration boundary"
@@ -72,8 +73,24 @@ jobs:
           grep -Fq 'path="COEOps" element={<OperationsHubPage />}' src/App.tsx
           grep -Fq 'path="operations" element={<OperationsHubPage />}' src/App.tsx
           grep -Fq "to: '/COEOps'" src/components/app-layout.tsx
+      - name: Test four-page SDR workspace navigation
+        run: node --experimental-strip-types --test src/components/sdr-workspace-navigation.test.mjs
       - name: Typecheck and build full LYNX
         run: npm run build
+      - name: Chromium smoke — SDR chooser and four direct Insights links
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+          npx playwright install --with-deps chromium
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/sdr-workspace-preview.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node src/components/sdr-workspace-navigation.browser.mjs
       - name: Prove private Worker credential names never entered the public Vite bundle
         shell: bash
         run: |
