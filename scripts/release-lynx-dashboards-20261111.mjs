@@ -1,0 +1,131 @@
+/* Guarded one-time original-LYNX production release.
+ * The scripts never expose credentials or private employee data and cannot
+ * deploy workers other than exact Cloudflare worker "lynx".
+ */
+import {readFileSync,writeFileSync,readdirSync} from 'node:fs'
+import {join} from 'node:path'
+const account=process.env.CLOUDFLARE_ACCOUNT_ID
+const token=process.env.CLOUDFLARE_API_TOKEN
+const target='lynx'
+const config=JSON.parse(readFileSync('wrangler.jsonc','utf8'))
+const base='https://api.cloudflare.com/client/v4/accounts/'+account
+const stateFile='/tmp/lynx-dashboard-release-baseline.json'
+const validId=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/i.test(v)
+if(config.name!==target||!account||account!==config.account_id||!token)
+ throw Error('LYNX exact Worker/account credentials unavailable')
+if(config.vars.CHUCK_INSIGHTS_ENABLED!=='false'||config.vars.LYNX_ADMIN_CONTROL_ENABLED!=='false')
+ throw Error('Private employee data and Admin Control must start disabled')
+if(config.keep_vars!==true)throw Error('Deployment must preserve current secret bindings')
+
+async function cf(path,method='GET',payload){
+ const response=await fetch(base+path,{method,headers:{
+  Authorization:'Bearer '+token,...(payload?{'Content-Type':'application/json'}:{})
+ },...(payload?{body:JSON.stringify(payload)}:{}),signal:AbortSignal.timeout(25000)})
+ let result
+ if(path.includes('/content/v2'))return response.text()
+ try{result=await response.json()}catch{throw Error('Invalid Cloudflare read response')}
+ if(!response.ok||result.success!==true)throw Error('Cloudflare request failed HTTP '+response.status)
+ return result.result
+}
+function routes(s){
+ return [...new Set(s.match(/\/api\/[A-Za-z0-9_/-]+/g)||[])].sort()
+}
+function assertProtected(bindings,baseline){
+ const now=new Set(bindings.map(x=>x.type+':'+x.name))
+ const lost=baseline.filter(x=>!now.has(x))
+ if(lost.length)throw Error('Existing Cloudflare resource binding removed: '+lost.length)
+}
+function versionOf(deployments){
+ const active=deployments?.deployments?.[0]?.versions
+ if(!Array.isArray(active)||active.length!==1||active[0].percentage!==100||
+  !validId(active[0].version_id))throw Error('Not a single-version deployment: refusing to overwrite')
+ return active[0].version_id
+}
+async function preflight(){
+ const [settings,deployments,live]=await Promise.all([
+  cf('/workers/scripts/'+target+'/settings'),
+  cf('/workers/scripts/'+target+'/deployments'),
+  cf('/workers/scripts/'+target+'/content/v2'),
+ ])
+ const declared=new Set(['ASSETS',...(config.services||[]).map(x=>x.binding),
+  ...(config.ratelimits||[]).map(x=>x.name)])
+ const protectedTypes=new Set(['assets','service','r2_bucket','d1','kv_namespace','durable_object_namespace','queue','browser','ai','vectorize','hyperdrive'])
+ const missing=(settings.bindings||[]).filter(x=>protectedTypes.has(x.type)&&!declared.has(x.name))
+ if(missing.length)throw Error('Release config is missing '+missing.length+' protected binding(s)')
+ const dry='/tmp/lynx-dashboard-worker'
+ const builds=readdirSync(dry).filter(x=>x.endsWith('.js'))
+ if(builds.length!==1)throw Error('Expected exactly one compiled Worker JavaScript')
+ const built=readFileSync(join(dry,builds[0]),'utf8')
+ const liveOnly=routes(live).filter(x=>!routes(built).includes(x))
+ if(liveOnly.length)throw Error('New Worker would remove '+liveOnly.length+' live API routes')
+ const beforeVersion=versionOf(deployments)
+ const bindingNames=(settings.bindings||[]).map(x=>x.type+':'+x.name)
+ writeFileSync(stateFile,JSON.stringify({beforeVersion,bindingNames,oldRoutes:routes(live),account}))
+ console.log(JSON.stringify({preflight:'passed',worker:target,routeCount:routes(live).length,
+  liveOnlyApiRoutes:0,preservedBindings:bindingNames.length,rollbackVersionRecorded:true}))
+}
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function checkedPage(path){
+ for(let i=0;i<10;i++){
+  try{
+   const res=await fetch('https://lynx.injindiaops.workers.dev'+path,{
+    redirect:'manual',signal:AbortSignal.timeout(15000),
+    headers:{'Cache-Control':'no-cache'}
+   })
+   const type=res.headers.get('content-type')||''
+   if(res.status===200&&type.includes('text/html')){
+    const html=await res.text()
+    if(html.includes('/assets/'))return true
+   }
+  }catch{}
+  if(i<9)await sleep(3000)
+ }
+ throw Error('LYNX HTML route is not responding: '+path)
+}
+async function smoke(){
+ const old=JSON.parse(readFileSync(stateFile,'utf8'))
+ const routesToCheck=['/','/SDR','/Insights','/Insights/compare','/Insights/pace',
+  '/Insights/clients','/Insights/sdrs','/Insights/clusters','/Insights/meetings',
+  '/AdminControl','/SDRChat','/COEOps','/MarketIntelligence','/market-analytics']
+ for(const path of routesToCheck)await checkedPage(path)
+ const [settings,live,deployments]=await Promise.all([
+  cf('/workers/scripts/'+target+'/settings'),
+  cf('/workers/scripts/'+target+'/content/v2'),
+  cf('/workers/scripts/'+target+'/deployments')
+ ])
+ assertProtected(settings.bindings||[],old.bindingNames)
+ for(const p of ['/api/admin-control/login','/api/chuck-insights/session'])
+  if(!routes(live).includes(p))throw Error('New private route missing from live Worker')
+ const active=versionOf(deployments)
+ if(active===old.beforeVersion)throw Error('New Worker version not active after deploy')
+ for(const p of ['/api/admin-control/session','/api/chuck-insights/session']){
+  const res=await fetch('https://lynx.injindiaops.workers.dev'+p,{signal:AbortSignal.timeout(15000)})
+  if(res.status!==404)throw Error('Disabled private route does not deny anonymous requests: '+p)
+ }
+ const response=await fetch('https://lynx.injindiaops.workers.dev/',{signal:AbortSignal.timeout(15000)})
+ const html=await response.text()
+ const refs=[...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(x=>x[1])
+ if(refs.length<2)throw Error('No versioned frontend assets found')
+ for(const ref of refs){
+  const asset=await fetch('https://lynx.injindiaops.workers.dev'+ref,{signal:AbortSignal.timeout(15000)})
+  if(asset.status!==200)throw Error('Frontend asset failed: '+ref)
+ }
+ console.log(JSON.stringify({deployment:'verified',worker:target,checkedPages:routesToCheck.length,
+  preservedBindings:old.bindingNames.length,checkedAssets:refs.length,
+  privateFeatures:'OFF',previousVersion:old.beforeVersion,activeVersion:active}))
+}
+async function rollback(){
+ const old=JSON.parse(readFileSync(stateFile,'utf8'))
+ if(old.account!==account||!validId(old.beforeVersion))throw Error('Missing rollback baseline')
+ await cf('/workers/scripts/'+target+'/deployments','POST',{
+  strategy:'percentage',versions:[{percentage:100,version_id:old.beforeVersion}]
+ })
+ const active=versionOf(await cf('/workers/scripts/'+target+'/deployments'))
+ if(active!==old.beforeVersion)throw Error('Rollback not confirmed on active Worker')
+ console.log(JSON.stringify({rollback:'verified',worker:target,activeVersion:active}))
+}
+const operation=process.argv[2]
+if(operation==='preflight')await preflight()
+else if(operation==='smoke')await smoke()
+else if(operation==='rollback')await rollback()
+else throw Error('Only preflight, smoke and rollback are supported')
