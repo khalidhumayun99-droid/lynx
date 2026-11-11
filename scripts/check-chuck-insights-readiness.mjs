@@ -26,7 +26,7 @@ export function evaluateSettings(lynx,chuck){
 }
 async function run(){
  const account=process.env.CLOUDFLARE_ACCOUNT_ID,token=process.env.CLOUDFLARE_API_TOKEN
- if(!account||!token||!/^[-0-9a-f]{36}$/i.test(account))throw Error('Cloudflare account/deployment token unavailable')
+ if(!account||!token||!/^[0-9a-f]{32}$/i.test(account))throw Error('Cloudflare account/deployment token unavailable')
  const base='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/'
  async function settings(name){
   const response=await fetch(base+name+'/settings',{
