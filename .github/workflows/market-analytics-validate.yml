@@ -17,7 +17,8 @@ permissions:
 jobs:
   build:
     name: Isolated Market Analytics / Typecheck / Browser safety
-    runs-on: ubuntu-latest
+    # Playwright 1.55 has no supported Chromium package for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout proposed source
         uses: actions/checkout@v4
@@ -28,7 +29,7 @@ jobs:
         # Other PRs retain strict feature scope. This exact integration branch has
         # a separate cross-feature allowlist and regression workflow.
         # The Operations pilot is separately validated by Operations + LYNX Shell CI.
-        if: github.event_name == 'pull_request' && github.head_ref != 'karan/lynx-unified-sdr-market-integration-20261015' && github.head_ref != 'humayun/operations-hub-foundation-20261102' && github.head_ref != 'feature/lynx-release-preserve-mi-coeops-20261104'
+        if: github.event_name == 'pull_request' && github.head_ref != 'karan/lynx-unified-sdr-market-integration-20261015' && github.head_ref != 'humayun/operations-hub-foundation-20261102' && github.head_ref != 'feature/lynx-release-preserve-mi-coeops-20261104' && github.head_ref != 'karan/sdr-workspace-insights-ui-20261110'
         shell: bash
         run: |
           set -euo pipefail

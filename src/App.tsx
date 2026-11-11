@@ -3,6 +3,8 @@ import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
 import { IdentityGate, type SirDestination, type UserRole } from '@/components/identity-gate'
 import { SdrChat } from '@/components/sdr-chat'
+import { SdrWorkspaceHome, SdrMindMapPage } from '@/features/sdr/workspace'
+import { SdrInsightsPage } from '../insights/page'
 import { NewRunPage } from '@/pages/new-run'
 import { NotFoundPage } from '@/pages/not-found'
 import { SectionPage } from '@/pages/section-page'
@@ -20,6 +22,7 @@ export function App() {
   // These are direct, shareable browser URLs. The workspace selector is a
   // presentation choice, never authentication or authorization.
   const isDirectSdrChat = pathname.toLowerCase() === '/sdrchat'
+  const isSdrWorkspace = ['/sdr', '/sdr/insights', '/sdr/mindmap'].includes(pathname.toLowerCase())
   const isMarketIntelligence = pathname.toLowerCase() === '/marketintelligence' ||
     pathname.toLowerCase().startsWith('/marketintelligence/')
   const isLegacyMarketAnalytics = pathname.toLowerCase() === '/market-analytics'
@@ -29,8 +32,9 @@ export function App() {
   useEffect(() => {
     // A direct Market Intelligence link should also keep the SIR shell
     // available when the visitor later navigates to another SIR page.
-    if (isMarketRoute || isOperationsRoute) setRole('sir')
-  }, [isMarketRoute, isOperationsRoute])
+    if (isSdrWorkspace || isDirectSdrChat) setRole('sdr')
+    else if (isMarketRoute || isOperationsRoute) setRole('sir')
+  }, [isDirectSdrChat, isSdrWorkspace, isMarketRoute, isOperationsRoute])
 
   function switchWorkspace() {
     setRole(null)
@@ -39,7 +43,7 @@ export function App() {
 
   function selectWorkspace(nextRole: UserRole) {
     setRole(nextRole)
-    navigate(nextRole === 'sdr' ? '/SDRChat' : '/')
+    navigate(nextRole === 'sdr' ? '/SDR' : '/')
   }
 
   function selectSirDestination(destination: SirDestination) {
@@ -58,7 +62,7 @@ export function App() {
     navigate('/')
   }
 
-  if (!role && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute) {
+  if (!role && !isDirectSdrChat && !isSdrWorkspace && !isMarketRoute && !isOperationsRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -67,8 +71,8 @@ export function App() {
     )
   }
 
-  // Browser Back from /SDRChat must not leave an SDR-only view at '/'.
-  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute) {
+  // Browser Back from an SDR page must still show the workspace selector at '/'.
+  if (role === 'sdr' && !isDirectSdrChat && !isSdrWorkspace && !isMarketRoute && !isOperationsRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -80,6 +84,9 @@ export function App() {
   return (
     <WorkspaceSwitchProvider onSwitch={switchWorkspace}>
       <Routes>
+        <Route path="SDR" element={<SdrWorkspaceHome />} />
+        <Route path="SDR/Insights" element={<SdrInsightsPage />} />
+        <Route path="SDR/MindMap" element={<SdrMindMapPage />} />
         <Route path="SDRChat" element={<SdrChat onBack={switchWorkspace} />} />
         <Route element={<AppLayout />}>
           <Route index element={<DomainEngineLivePage />} />
