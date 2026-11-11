@@ -110,9 +110,10 @@ function useDemoLink(){
 }
 export function DataGuard({children}:{children:(snapshot:NonNullable<ReturnType<typeof useInsightsSnapshot>['snapshot']>)=>ReactNode}){
  const {snapshot,error,loading,reload}=useInsightsSnapshot()
+ const demoLink=useDemoLink()
  if(loading)return <InsightsShell><div className={card+' p-10 text-center text-sm text-slate-500'}>Loading intelligence…</div></InsightsShell>
  if(error==='LOGIN_REQUIRED')return <InsightsShell><InsightsLogin onSuccess={reload}/></InsightsShell>
- if(error||!snapshot)return <InsightsShell><section role="alert" className={card+' p-8'}><p className="text-sm text-slate-700">{error||'No verified data source'}</p><p className="mt-3 text-xs leading-5 text-slate-500">Live CHUCK data requires an authorized account. You can explore this same LYNX dashboard with explicitly fictional example data instead.</p><Link to={useDemoLink()} className="mt-4 inline-flex rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Explore fictional sample dashboards</Link></section></InsightsShell>
+ if(error||!snapshot)return <InsightsShell><section role="alert" className={card+' p-8'}><p className="text-sm text-slate-700">{error||'No verified data source'}</p><p className="mt-3 text-xs leading-5 text-slate-500">Live CHUCK data requires an authorized account. You can explore this same LYNX dashboard with explicitly fictional example data instead.</p><Link to={demoLink} className="mt-4 inline-flex rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Explore fictional sample dashboards</Link></section></InsightsShell>
  return <>{children(snapshot)}</>
 }
 export function RecordDrawer({record,onClose,today}:{record:QboInsightRecord|null;onClose:()=>void;today:string}){
