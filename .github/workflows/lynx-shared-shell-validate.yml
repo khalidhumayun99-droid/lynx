@@ -5,6 +5,7 @@ on:
     paths:
       - "src/App.tsx"
       - "src/components/identity-gate.tsx"
+      - "src/components/sdr-workspace-navigation.*"
       - "src/components/app-layout.tsx"
       - "src/features/karan/domain-engine/**"
       - "src/lib/api.ts"
