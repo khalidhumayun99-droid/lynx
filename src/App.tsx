@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
-import { IdentityGate, type SdrDestination, type SirDestination, type UserRole } from '@/components/identity-gate'
+import { IdentityGate, SdrWorkspaceHub, type SirDestination, type UserRole } from '@/components/identity-gate'
 import { SdrChat } from '@/components/sdr-chat'
 import { NewRunPage } from '@/pages/new-run'
 import { NotFoundPage } from '@/pages/not-found'
@@ -28,6 +28,7 @@ export function App() {
   // These are direct, shareable browser URLs. The workspace selector is a
   // presentation choice, never authentication or authorization.
   const isDirectSdrChat = pathname.toLowerCase() === '/sdrchat'
+  const isSdrHub = pathname.toLowerCase() === '/sdr'
   const isInsightsRoute = pathname.toLowerCase() === '/insights' || pathname.toLowerCase().startsWith('/insights/')
   const isLegacyAtlRoute = pathname.toLowerCase() === '/atlclusters'
   const isMarketIntelligence = pathname.toLowerCase() === '/marketintelligence' ||
@@ -40,8 +41,8 @@ export function App() {
     // A direct Market Intelligence link should also keep the SIR shell
     // available when the visitor later navigates to another SIR page.
     if (isMarketRoute || isOperationsRoute) setRole('sir')
-    if (isInsightsRoute || isLegacyAtlRoute) setRole('sdr')
-  }, [isMarketRoute, isOperationsRoute, isInsightsRoute, isLegacyAtlRoute])
+    if (isInsightsRoute || isLegacyAtlRoute || isSdrHub) setRole('sdr')
+  }, [isMarketRoute, isOperationsRoute, isInsightsRoute, isLegacyAtlRoute, isSdrHub])
 
   function switchWorkspace() {
     setRole(null)
@@ -50,12 +51,7 @@ export function App() {
 
   function selectWorkspace(nextRole: UserRole) {
     setRole(nextRole)
-    navigate(nextRole === 'sdr' ? '/SDRChat' : '/')
-  }
-
-  function selectSdrDestination(destination:SdrDestination){
-    setRole('sdr')
-    navigate(destination === 'insights' ? '/Insights' : '/SDRChat')
+    navigate(nextRole === 'sdr' ? '/SDR' : '/')
   }
 
   function selectSirDestination(destination: SirDestination) {
@@ -74,22 +70,20 @@ export function App() {
     navigate('/')
   }
 
-  if (!role && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute) {
+  if (!role && !isDirectSdrChat && !isSdrHub && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
-        onSelectSdrDestination={selectSdrDestination}
         onSelectSirDestination={selectSirDestination}
       />
     )
   }
 
   // Browser Back from /SDRChat must not leave an SDR-only view at '/'.
-  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute) {
+  if (role === 'sdr' && !isDirectSdrChat && !isSdrHub && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
-        onSelectSdrDestination={selectSdrDestination}
         onSelectSirDestination={selectSirDestination}
       />
     )
@@ -98,6 +92,7 @@ export function App() {
   return (
     <WorkspaceSwitchProvider onSwitch={switchWorkspace}>
       <Routes>
+        <Route path="SDR" element={<SdrWorkspaceHub onBack={switchWorkspace}/>} />
         <Route path="SDRChat" element={import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'?<SdrChatPreview onBack={switchWorkspace}/>:<SdrChat onBack={switchWorkspace}/>} />
         <Route path="Insights" element={<InsightsDashboardPage/>}/>
         <Route path="Insights/sdrs" element={<SdrDirectoryPage/>}/>
