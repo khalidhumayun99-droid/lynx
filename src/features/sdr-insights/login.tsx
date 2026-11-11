@@ -1,6 +1,5 @@
 import {useState,type FormEvent} from 'react'
 import {LockKeyhole,ShieldCheck} from 'lucide-react'
-import {card} from './shell'
 
 /** Passwords are sent only to LYNX's same-origin server. No passwords in JS bundles. */
 export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
@@ -24,7 +23,7 @@ export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
   finally{setBusy(false)}
  }
  return <main className="flex min-h-[70vh] items-center justify-center px-4">
-  <section className={card+' w-full max-w-[490px] p-8 sm:p-10'}>
+  <section className="w-full max-w-[490px] rounded-2xl border border-slate-200 bg-white p-8 shadow-lg sm:p-10">
    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
     <LockKeyhole className="h-6 w-6"/></div>
    <h2 className="mt-5 text-2xl font-bold text-[#1c2742]">CHUCK Management Intelligence</h2>
