@@ -1,7 +1,7 @@
 import {useState,useEffect,type ReactNode} from 'react'
 import {Link,useLocation,useSearchParams} from 'react-router-dom'
-import {Activity,ArrowLeft,ArrowLeftRight,Building2,CalendarDays,ChevronDown,Gauge,LayoutDashboard,
- MessageCircleMore,ShieldCheck,UsersRound,Layers3,LockKeyhole,X} from 'lucide-react'
+import {Activity,ArrowLeft,ArrowLeftRight,Building2,CalendarDays,ChevronDown,LayoutDashboard,
+ MessageCircleMore,ShieldCheck,UsersRound,LockKeyhole,X} from 'lucide-react'
 import type {LucideIcon} from 'lucide-react'
 import {normalizeApproval,normalizeMeetingOutcome,type QboInsightRecord,type StaffMember} from './model'
 import {useInsightsSnapshot,invalidateInsightsCache} from './data'
@@ -119,7 +119,7 @@ export function RecordDrawer({record,onClose,today}:{record:QboInsightRecord|nul
   try{
    const res=await fetch('/api/chuck-insights/record',{method:'POST',credentials:'same-origin',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({id:record!.id})})
-   const result=await res.json()
+   const result=await res.json() as {ok?:boolean;record?:QboInsightRecord}
    if(!res.ok||result.ok!==true||result.record?.id!==record!.id)throw Error('Not authorized')
    setLoaded(result.record as QboInsightRecord)
   }catch{setDetailError('Evidence unavailable or this session lacks access.')}
