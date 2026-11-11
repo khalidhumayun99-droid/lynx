@@ -1,0 +1,46 @@
+import {useState,type FormEvent} from 'react'
+import {LockKeyhole,ShieldCheck} from 'lucide-react'
+
+/** Passwords are sent only to LYNX's same-origin server. No passwords in JS bundles. */
+export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
+ const [password,setPassword]=useState('')
+ const [busy,setBusy]=useState(false)
+ const [error,setError]=useState('')
+ async function submit(e:FormEvent){
+  e.preventDefault()
+  if(busy)return
+  setBusy(true);setError('')
+  try{
+   const res=await fetch('/api/chuck-insights/login',{
+    method:'POST',credentials:'same-origin',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({password})
+   })
+   if(res.ok){setPassword('');onSuccess();return}
+   setError(res.status===429?'Too many attempts. Try again later.':
+    res.status===503?'The secure workspace is not yet enabled.':
+    'Incorrect password or access unavailable.')
+  }catch{setError('Unable to reach the secure workspace.')}
+  finally{setBusy(false)}
+ }
+ return <main className="flex min-h-[70vh] items-center justify-center px-4">
+  <section className="w-full max-w-[490px] rounded-2xl border border-slate-200 bg-white p-8 shadow-lg sm:p-10">
+   <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+    <LockKeyhole className="h-6 w-6"/></div>
+   <h2 className="mt-5 text-2xl font-bold text-[#1c2742]">CHUCK Management Intelligence</h2>
+   <p className="mt-3 text-sm leading-6 text-slate-500">Enter your workspace password to access management or your assigned ATL cluster. Cross-cluster comparisons remain aggregate-only for ATL access.</p>
+   <form onSubmit={submit} className="mt-7 space-y-4">
+    <label className="block text-xs font-semibold text-slate-600" htmlFor="chuck-insights-password">Workspace password</label>
+    <input id="chuck-insights-password" type="password" value={password}
+     onChange={e=>setPassword(e.target.value)} autoComplete="current-password" required
+     className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"/>
+    {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
+    <button disabled={busy||!password} className="w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" type="submit">
+     {busy?'Verifying…':'Unlock Insights'}</button>
+   </form>
+   <div className="mt-6 flex items-start gap-2 border-t border-slate-100 pt-5 text-xs leading-5 text-slate-500">
+    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500"/>
+    <span>Credentials are checked on the server. No QBO records are available until your session is authorized. The SDR Chat workspace remains password-free.</span>
+   </div>
+  </section>
+ </main>
+}
