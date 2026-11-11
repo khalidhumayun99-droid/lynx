@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import {
   ArrowLeft,
+  ArrowLeftRight,
+  Building2,
+  UsersRound,
   BriefcaseBusiness,
   BarChart3,
   MessageSquareText,
@@ -11,9 +14,10 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { LynxLogo } from '@/components/lynx-logo'
+import { Link } from 'react-router-dom'
+import { getSdrInsightsDestinations } from '@/components/sdr-workspace-navigation'
 
 export type UserRole = 'sir' | 'sdr'
-export type SdrDestination = 'insights' | 'sdr-chat'
 export type SirDestination = 'domain-engine' | 'market-intelligence' | 'operations'
 
 function ManufacturingBackdrop() {
@@ -102,21 +106,13 @@ const SIR_DESTINATIONS = [
 
 export function IdentityGate({
   onSelect,
-  onSelectSdrDestination,
   onSelectSirDestination,
 }: {
   onSelect: (role: UserRole) => void
-  onSelectSdrDestination?: (destination: SdrDestination) => void
   onSelectSirDestination?: (destination: SirDestination) => void
 }) {
   const [sirOpen, setSirOpen] = useState(false)
-  const [sdrOpen, setSdrOpen] = useState(false)
   const isSdrPreview = import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW === 'true'
-
-  function chooseSdrDestination(destination: SdrDestination){
-    if(onSelectSdrDestination)onSelectSdrDestination(destination)
-    else onSelect('sdr')
-  }
 
   function chooseSirDestination(destination: SirDestination) {
     if (onSelectSirDestination) {
@@ -147,38 +143,23 @@ export function IdentityGate({
         </div>
 
         <div className={isSdrPreview?"mx-auto grid max-w-lg gap-3":"grid gap-3 sm:grid-cols-2"}>
-          <div className="min-w-0">
-            <button
-              type="button"
-              onClick={() => setSdrOpen(current => !current)}
-              aria-expanded={sdrOpen}
-              aria-controls="sdr-workspace-options"
-              className="group w-full rounded-2xl border bg-card/90 p-5 text-left shadow-[0_16px_44px_rgba(15,23,42,0.08)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-1 hover:border-foreground/20 hover:shadow-[0_20px_54px_rgba(15,23,42,0.13)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-            >
-              <div className="flex items-start justify-between">
-                <span className="mb-6 flex size-10 items-center justify-center rounded-xl border bg-muted/50">
-                  <BriefcaseBusiness className="size-4.5 text-muted-foreground transition-colors group-hover:text-foreground" strokeWidth={1.8}/>
-                </span>
-                <ChevronRight className={'mt-2 size-4 text-muted-foreground transition-transform '+(sdrOpen?'rotate-90':'')}/>
-              </div>
-              <div className="text-lg font-semibold tracking-[-0.02em]">SDR</div>
-              <p className="mt-1.5 text-[12px] leading-5 text-muted-foreground">Open the SDR workspace.</p>
-            </button>
-            {sdrOpen && <div id="sdr-workspace-options" className="mt-3 grid gap-2 rounded-2xl border bg-card/90 p-3 shadow-sm">
-              <button type="button" onClick={()=>chooseSdrDestination('insights')}
-                className="group flex items-center gap-3 rounded-xl border bg-background px-4 py-3.5 text-left transition hover:border-indigo-300 hover:bg-indigo-50">
-                <span className="rounded-lg bg-indigo-50 p-2.5 text-indigo-600"><BarChart3 className="size-5"/></span>
-                <span className="flex-1"><strong className="block text-sm">INSIGHTS</strong><span className="mt-1 block text-xs text-muted-foreground">CHUCK performance dashboard</span></span>
-                <ChevronRight className="size-4 text-muted-foreground"/>
-              </button>
-              <button type="button" onClick={()=>chooseSdrDestination('sdr-chat')}
-                className="group flex items-center gap-3 rounded-xl border bg-background px-4 py-3.5 text-left transition hover:border-indigo-300 hover:bg-indigo-50">
-                <span className="rounded-lg bg-indigo-50 p-2.5 text-indigo-600"><MessageSquareText className="size-5"/></span>
-                <span className="flex-1"><strong className="block text-sm">SDR CHAT</strong><span className="mt-1 block text-xs text-muted-foreground">Existing SDR conversation workspace</span></span>
-                <ChevronRight className="size-4 text-muted-foreground"/>
-              </button>
-            </div>}
-          </div>
+          <button
+            type="button"
+            onClick={() => onSelect('sdr')}
+            className="group rounded-2xl border bg-card/90 p-5 text-left shadow-[0_16px_44px_rgba(15,23,42,0.08)] backdrop-blur-xl transition-all duration-200 hover:-translate-y-1 hover:border-foreground/20 hover:shadow-[0_20px_54px_rgba(15,23,42,0.13)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+          >
+            <div className="mb-6 flex size-10 items-center justify-center rounded-xl border bg-muted/50">
+              <BriefcaseBusiness
+                className="size-4.5 text-muted-foreground transition-colors group-hover:text-foreground"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              />
+            </div>
+            <div className="text-lg font-semibold tracking-[-0.02em]">SDR</div>
+            <p className="mt-1.5 text-[12px] leading-5 text-muted-foreground">
+              Open the SDR workspace.
+            </p>
+          </button>
 
           <button
             type="button"
@@ -278,6 +259,106 @@ export function IdentityGate({
             </div>
           </div>
         </div>
+      </section>
+    </main>
+  )
+}
+
+export function SdrWorkspaceHub({onBack}:{onBack:()=>void}) {
+  const [insightsOpen,setInsightsOpen]=useState(false)
+  const liveInsights=import.meta.env.VITE_CHUCK_INSIGHTS_IN_LYNX==='true' ||
+    import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'
+  const insights=getSdrInsightsDestinations({liveInsights})
+  const overview=insights[0].href
+
+  return (
+    <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-background px-5 py-10 text-foreground">
+      <ManufacturingBackdrop/>
+      <section className="relative z-10 w-full max-w-3xl">
+        <div className="mb-10 flex items-center justify-between gap-4">
+          <button type="button" onClick={onBack}
+            className="inline-flex items-center gap-2 rounded-xl border bg-card/90 px-3.5 py-2.5 text-xs font-medium text-muted-foreground shadow-sm transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <ArrowLeft className="size-4" aria-hidden="true"/> All workspaces
+          </button>
+          <LynxLogo className="h-7 w-auto sm:h-8"/>
+        </div>
+        <header className="mb-8">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">SDR WORKSPACE</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">Where would you like to go?</h1>
+          <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
+            Start a conversation in SDR Chat, or open CHUCK Insights. Use the Insights arrow to jump directly to the analysis you need.
+          </p>
+        </header>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Link to="/SDRChat" className="group flex min-h-44 flex-col justify-between rounded-2xl border bg-card/95 p-5 text-left shadow-[0_16px_44px_rgba(15,23,42,0.08)] transition hover:-translate-y-0.5 hover:border-foreground/20 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <div className="flex items-start justify-between">
+              <span className="flex size-11 items-center justify-center rounded-xl border bg-muted/50">
+                <MessageSquareText className="size-5 text-muted-foreground" strokeWidth={1.8} aria-hidden="true"/>
+              </span>
+              <ChevronRight className="size-4 text-muted-foreground transition group-hover:translate-x-1" aria-hidden="true"/>
+            </div>
+            <div>
+              <h2 className="text-lg font-semibold tracking-tight">SDR Chat</h2>
+              <p className="mt-1 text-xs text-muted-foreground">Open the existing conversation workspace.</p>
+            </div>
+          </Link>
+          <section className="flex min-h-44 flex-col justify-between rounded-2xl border bg-card/95 p-5 shadow-[0_16px_44px_rgba(15,23,42,0.08)]">
+            <div className="flex items-start justify-between gap-3">
+              <span className="flex size-11 items-center justify-center rounded-xl border bg-muted/50">
+                <BarChart3 className="size-5 text-muted-foreground" strokeWidth={1.8} aria-hidden="true"/>
+              </span>
+              <button type="button" aria-label={insightsOpen?'Hide Insights pages':'Show Insights pages'}
+                aria-expanded={insightsOpen} aria-controls="sdr-insights-pages"
+                onClick={()=>setInsightsOpen(open=>!open)}
+                className="flex size-9 items-center justify-center rounded-full border bg-background text-muted-foreground transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title={insightsOpen?'Collapse Insights pages':'Show Insights pages'}>
+                <ChevronRight className={'size-4 transition-transform duration-200 '+(insightsOpen?'rotate-90':'')} aria-hidden="true"/>
+              </button>
+            </div>
+            <div>
+              <a href={overview} className="inline-flex items-center gap-2 text-lg font-semibold tracking-tight hover:text-indigo-700 focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                Insights <ChevronRight className="size-4" aria-hidden="true"/>
+              </a>
+              <p className="mt-1 text-xs text-muted-foreground">
+                CHUCK QBO performance, comparisons, clients and people.
+              </p>
+              {!liveInsights&&<span className="mt-2 inline-flex rounded-md bg-indigo-50 px-2 py-1 text-[10px] font-semibold text-indigo-700">Fictional-data preview</span>}
+            </div>
+          </section>
+        </div>
+
+        <div id="sdr-insights-pages" className={insightsOpen?'mt-4 rounded-2xl border bg-card/95 p-4 shadow-[0_16px_44px_rgba(15,23,42,0.08)] sm:p-5':'hidden'}>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold">Jump directly to an Insights page</h3>
+              <p className="mt-1 text-xs text-muted-foreground">Choose what you want to analyze.</p>
+            </div>
+            <button type="button" onClick={()=>setInsightsOpen(false)}
+              className="rounded-lg border px-3 py-2 text-[11px] font-medium text-muted-foreground hover:bg-muted"
+              aria-label="Collapse Insights pages">Close</button>
+          </div>
+          <nav aria-label="Insights pages" className="grid gap-2 sm:grid-cols-2">
+            {insights.map((page,index)=>{
+              const icons=[BarChart3,ArrowLeftRight,Building2,UsersRound]
+              const Icon=icons[index]
+              return (
+                <a href={page.href} key={page.id}
+                  className="group flex items-center gap-3 rounded-xl border bg-background/80 px-4 py-3.5 transition hover:border-indigo-300 hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700"><Icon className="size-4" aria-hidden="true"/></span>
+                  <span className="min-w-0 flex-1">
+                    <strong className="block text-[12px] font-semibold">{page.label}</strong>
+                    <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">{page.description}</span>
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5" aria-hidden="true"/>
+                </a>
+              )
+            })}
+          </nav>
+        </div>
+
+        {!liveInsights&&<p className="mt-5 text-center text-xs leading-5 text-muted-foreground">
+          Insights currently opens the isolated sample-data preview. Live employee data will be available here only after CHUCK access controls are activated.
+        </p>}
       </section>
     </main>
   )
