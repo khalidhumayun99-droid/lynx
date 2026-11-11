@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react'
 import {useSearchParams} from 'react-router-dom'
 import type {InsightsSnapshot} from './demo'
 import {shouldReuseInsightsCache} from './readiness-policy'
+import {readPilotScope,scopedSampleSnapshot} from './pilot-workspace'
 
 /** The synthetic preview has NO business API bindings. Real records come from
  * the signed LYNX session and are served ONLY by CHUCK Data Engine.
@@ -22,7 +23,7 @@ export function useInsightsSnapshot(){
    try{
     if(sample){
      const {demoSnapshot}=await import('./demo')
-     if(alive)setSnapshot(demoSnapshot)
+     if(alive)setSnapshot(scopedSampleSnapshot(demoSnapshot,readPilotScope()))
      return
     }
     if(cache&&shouldReuseInsightsCache({demo:sample,cacheAgeMs:Date.now()-cache.time})){
@@ -31,6 +32,7 @@ export function useInsightsSnapshot(){
     }
     const session=await fetch('/api/chuck-insights/session',{credentials:'same-origin',cache:'no-store'})
     if(session.status===401)throw Error('LOGIN_REQUIRED')
+    if(session.status===404||session.status===503)throw Error('PILOT_LOGIN')
     if(!session.ok)throw Error('The secure CHUCK workspace is not enabled yet.')
     const now=new Date()
     const end=now.toISOString().slice(0,10)
