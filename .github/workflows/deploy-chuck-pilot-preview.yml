@@ -40,7 +40,7 @@ jobs:
           const c=JSON.parse(fs.readFileSync('wrangler.chuck-pilot-preview.jsonc','utf8'))
           if(c.name!=='lynx-chuck-pilot-preview'||c.main!=='src/chuck-pilot-preview-worker.ts'||
              c.workers_dev!==true||c.assets?.directory!=='./dist'||
-             c.assets?.run_worker_first!==true||
+             JSON.stringify(c.assets?.run_worker_first)!=='["/api/*"]'||
              c.assets?.not_found_handling!=='single-page-application'||
              c.d1_databases||c.services||c.kv_namespaces||c.vars||c.queues||
              c.r2_buckets||c.routes||c.triggers)
