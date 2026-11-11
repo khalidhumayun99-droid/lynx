@@ -63,6 +63,7 @@ function kind(r:QboLike):'Meeting'|'NDA'|'RFQ'|null{
  const value=norm(r.qbo)
  return value==='meeting'?'Meeting':value==='nda'?'NDA':value==='rfq'?'RFQ':null
 }
+function eligibleQbo(row:QboLike){const q=kind(row);return q==='NDA'||q==='RFQ'||(q==='Meeting'&&norm(row.approved)==='yes')}
 function unique(rows:readonly QboLike[]):QboLike[]{
  const map=new Map<string,QboLike>()
  for(const r of rows){
@@ -85,16 +86,15 @@ function select(rows:readonly QboLike[],range:DateRange,entity:Dimension,value?:
 }
 const rate=(a:number,b:number)=>b?Math.round(a/b*1000)/10:null
 function count(rows:readonly QboLike[],range:DateRange,holidays:readonly string[]=[]):Counts{
- let meetings=0,ndas=0,rfqs=0,meetingApproved=0,meetingRejected=0,meetingApprovalUnrecorded=0
+ let eligibleTotal=0,meetings=0,ndas=0,rfqs=0,meetingApproved=0,meetingRejected=0,meetingApprovalUnrecorded=0
  let show=0,noShow=0,cancelled=0,rescheduled=0,unresolved=0
  for(const row of rows){
   const q=kind(row)
-  if(q==='NDA'){ndas++;continue}
-  if(q==='RFQ'){rfqs++;continue}
+  if(q==='NDA'){ndas++;eligibleTotal++;continue}
+  if(q==='RFQ'){rfqs++;eligibleTotal++;continue}
   if(q!=='Meeting')continue
-  meetings++
   const appr=norm(row.approved)
-  if(['yes','approved','true','1'].includes(appr))meetingApproved++
+  if(appr==='yes'){meetingApproved++;meetings++;eligibleTotal++}
   else if(['no','rejected','false','0'].includes(appr))meetingRejected++
   else meetingApprovalUnrecorded++
   const v=norm(row.verdict).replace(/[-_]/g,' '),e=norm(row.event).replace(/[-_]/g,' ')
@@ -107,10 +107,10 @@ function count(rows:readonly QboLike[],range:DateRange,holidays:readonly string[
  }
  const eligibleWorkingDays=workingDays(range,holidays)
  return {
-  total:rows.length,meetings,ndas,rfqs,meetingApproved,meetingRejected,
+  total:eligibleTotal,meetings,ndas,rfqs,meetingApproved,meetingRejected,
   meetingApprovalUnrecorded,approvalRate:rate(meetingApproved,meetingApproved+meetingRejected),
   show,noShow,cancelled,rescheduled,unresolved,showRate:rate(show,show+noShow),
-  eligibleWorkingDays,pacePerWorkingDay:eligibleWorkingDays?Math.round(rows.length/eligibleWorkingDays*100)/100:null
+  eligibleWorkingDays,pacePerWorkingDay:eligibleWorkingDays?Math.round(eligibleTotal/eligibleWorkingDays*100)/100:null
  }
 }
 export function summarizeComparison(rows:readonly QboLike[],opts:{
@@ -147,14 +147,14 @@ export function groupPace(rows:readonly QboLike[],range:DateRange,grain:'day'|'w
  const n=length(dateRange(range.start,range.end)),map=new Map<string,number>()
  const bucket=(iso:string)=>grain==='day'?iso:grain==='week'?monday(iso):iso.slice(0,7)
  for(let i=0;i<n;i++){const label=bucket(plus(range.start,i));if(!map.has(label))map.set(label,0)}
- for(const row of select(rows,range,scope.entity,scope.value)){
+ for(const row of select(rows,range,scope.entity,scope.value).filter(eligibleQbo)){
   const label=bucket(row.achievement_date!)
   map.set(label,(map.get(label)||0)+1)
  }
  return [...map].map(([key,qbos])=>({key,qbos}))
 }
 export function clientContributors(rows:readonly QboLike[],current:DateRange,prior:DateRange){
- const a=select(rows,current,'organization'),b=select(rows,prior,'organization')
+ const a=select(rows,current,'organization').filter(eligibleQbo),b=select(rows,prior,'organization').filter(eligibleQbo)
  const map=new Map<string,{client:string;total:number;prior:number}>()
  let unattributed=0
  for(const row of a){
