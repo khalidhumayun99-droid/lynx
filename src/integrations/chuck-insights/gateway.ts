@@ -113,7 +113,7 @@ export async function handleInsightsGateway(request:Request,env:InsightsEnv):Pro
    const raw=await request.text()
    if(raw.length>512)throw Error('Too long')
    const obj=JSON.parse(raw)
-   if(!obj||Object.keys(obj).length!==1||typeof obj.password!=='string'||obj.password.length<8||obj.password.length>256)throw Error('Invalid password')
+   if(!obj||Object.keys(obj).length!==1||typeof obj.password!=='string'||obj.password.length<1||obj.password.length>256)throw Error('Invalid password')
    password=obj.password
   }catch{return response({ok:false,error:'Invalid request'},400)}
   const config=authConfig(env)!
