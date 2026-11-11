@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   ArrowLeft,
   BriefcaseBusiness,
+  LockKeyhole,
   ChevronRight,
   ClipboardList,
   Database,
@@ -9,6 +10,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { LynxLogo } from '@/components/lynx-logo'
+import { Link } from 'react-router-dom'
 
 export type UserRole = 'sir' | 'sdr'
 export type SirDestination = 'domain-engine' | 'market-intelligence' | 'operations'
@@ -199,6 +201,17 @@ export function IdentityGate({
             </div>
             <ChevronRight className="mt-2 size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-1"/>
           </button>
+          <Link to="/AdminControl" className="group flex items-start gap-4 rounded-2xl border bg-card/90 p-5 text-left shadow-[0_16px_44px_rgba(15,23,42,0.08)] transition-all hover:-translate-y-1 hover:border-indigo-300 hover:shadow-lg sm:col-span-2">
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border bg-indigo-50 text-indigo-700">
+              <LockKeyhole className="size-5" strokeWidth={1.8}/>
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold tracking-tight">ADMIN CONTROL</div>
+              <p className="mt-1 text-[12px] leading-5 text-muted-foreground">Manage accounts, SDR assignments and ATL ownership with a complete change history.</p>
+              <p className="mt-2 text-[10px] font-medium text-indigo-600">Private operator password required · Changes audited</p>
+            </div>
+            <ChevronRight className="mt-2 size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-1"/>
+          </Link>
         </div>
 
         <div
