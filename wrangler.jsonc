@@ -63,6 +63,14 @@
       }
     },
     {
+      "name": "CHUCK_PUBLIC_QBO_RATE_LIMITER",
+      "namespace_id": "2026111201",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    },
+    {
       "name": "ADMIN_LOGIN_RATE_LIMITER",
       "namespace_id": "2026111109",
       "simple": {
