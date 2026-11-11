@@ -56,6 +56,7 @@ export function normalizeMeetingOutcome(verdict:unknown,event:unknown,actualDate
  if(['no show','noshow'].includes(v))return 'no_show'
  return 'unresolved'
 }
+export function isEligibleQbo(record:QboInsightRecord):boolean{return record.qbo!=='Meeting'||normalizeApproval(record.approved)==='approved'}
 function dedupe(records:readonly QboInsightRecord[]):QboInsightRecord[]{
  const byId=new Map<string,QboInsightRecord>()
  for(const r of records){
@@ -77,15 +78,14 @@ export function recordsForSdr(person:StaffMember,records:readonly QboInsightReco
    b.id.localeCompare(a.id))
 }
 function recordBucket(records:readonly QboInsightRecord[],today:string):Omit<SdrSummary,'sdr'|'responseIds'|'accounts'|'target'|'paceToTarget'> {
- let meetings=0,ndas=0,rfqs=0,approved=0,rejected=0,unrecorded=0
+ let totalEligible=0,meetings=0,ndas=0,rfqs=0,approved=0,rejected=0,unrecorded=0
  let show=0,noShow=0,cancelled=0,rescheduled=0,unresolved=0,scheduledFuture=0
  for(const r of records){
-  if(r.qbo==='Meeting')meetings++
-  if(r.qbo==='NDA')ndas++
-  if(r.qbo==='RFQ')rfqs++
+  if(r.qbo==='NDA'){ndas++;totalEligible++}
+  if(r.qbo==='RFQ'){rfqs++;totalEligible++}
   if(r.qbo==='Meeting'){
    const approval=normalizeApproval(r.approved)
-   if(approval==='approved')approved++
+   if(approval==='approved'){approved++;meetings++;totalEligible++}
    else if(approval==='rejected')rejected++
    else unrecorded++
    if(r.actual_date && r.actual_date>today)scheduledFuture++
@@ -98,7 +98,7 @@ function recordBucket(records:readonly QboInsightRecord[],today:string):Omit<Sdr
   }
  }
  return {
-  total:records.length,meetings,ndas,rfqs,approved,rejected,unrecorded,
+  total:totalEligible,meetings,ndas,rfqs,approved,rejected,unrecorded,
   approvalRate:rate(approved,approved+rejected),
   show,noShow,cancelled,rescheduled,unresolved,scheduledFuture,
   showRate:rate(show,show+noShow)
@@ -122,7 +122,7 @@ export function buildInsightsOverview(people:readonly StaffMember[],records:read
   totalQbo:all.total, meetings:all.meetings,ndas:all.ndas,rfqs:all.rfqs,
   approved:all.approved,rejected:all.rejected,unrecorded:all.unrecorded,
   approvalRate:all.approvalRate,showRate:all.showRate,
-  unattributed:selected.filter(r=>!known.has(emailKey(r.email))).length,
+  unattributed:selected.filter(r=>isEligibleQbo(r)&&!known.has(emailKey(r.email))).length,
   sdrs
  }
 }
@@ -133,7 +133,7 @@ export function weeklyTrend(records:readonly QboInsightRecord[],month:string):{l
   label:String(i*7+1).padStart(2,'0')+'–'+String(Math.min((i+1)*7,last)).padStart(2,'0'),
   count:0,week:i+1
  }))
- for(const r of selected){
+ for(const r of selected.filter(isEligibleQbo)){
   const day=Number(r.achievement_date?.slice(8,10))
   if(day>=1&&day<=last)weeks[Math.min(4,Math.floor((day-1)/7))].count++
  }
