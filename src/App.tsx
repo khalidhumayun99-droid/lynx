@@ -13,6 +13,7 @@ import { WorkspaceSwitchProvider } from '@/lib/workspace-switch'
 import { OperationsHubPage } from '@/features/operations/page'
 import { AdminControlPage } from '@/features/admin-control/page'
 import {InsightsDashboardPage,SdrDirectoryPage} from '@/features/sdr-insights/overview'
+import {GeneralLeaderboardPage} from '@/features/sdr-insights/general-leaderboard'
 import {SdrProfilePage} from '@/features/sdr-insights/profile'
 import {AtlClustersInsightsPage,MeetingsInsightsPage} from '@/features/sdr-insights/other-pages'
 import {CompareInsightsPage,PaceInsightsPage,ClientInsightsPage,ClientProfileInsightsPage} from '@/features/sdr-insights/comparison-pages'
@@ -97,7 +98,8 @@ export function App() {
         <Route path="SDR" element={<SdrWorkspaceHub onBack={switchWorkspace}/>} />
         <Route path="AdminControl" element={<AdminControlPage />} />
         <Route path="SDRChat" element={import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'?<SdrChatPreview onBack={switchWorkspace}/>:<SdrChat onBack={switchWorkspace}/>} />
-        <Route path="Insights" element={<InsightsDashboardPage/>}/>
+        <Route path="Insights" element={<GeneralLeaderboardPage/>}/>
+        <Route path="Insights/management" element={<InsightsDashboardPage/>}/>
         <Route path="Insights/sdrs" element={<SdrDirectoryPage/>}/>
         <Route path="Insights/sdr/:sdrId" element={<SdrProfilePage/>}/>
         <Route path="Insights/clusters" element={<AtlClustersInsightsPage/>}/>

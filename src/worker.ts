@@ -1,5 +1,6 @@
 import { checkCqiConnection } from './integrations/cqi/diagnostics.ts'
 import { handleInsightsGateway, type InsightsEnv } from './integrations/chuck-insights/gateway.ts'
+import {handlePublicLeaderboard} from './integrations/chuck-leaderboard/public-gateway.ts'
 import { handleAdminGateway, type AdminGatewayEnv } from './integrations/admin-control/gateway.ts'
 import { handleOperationsRequest, isOperationsPath, type OperationsPilotEnv } from './integrations/operations/private-gateway.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
@@ -16,6 +17,7 @@ import {handleWorkspaceBatch} from './integrations/market-intelligence/workspace
 import {handleWorkspaceConnectedRefresh,type ConnectedRefreshEnv} from './integrations/market-intelligence/workspace-connected-gateway.ts'
 
 interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv, OperationsPilotEnv, InsightsEnv, AdminGatewayEnv {
+  CHUCK_PUBLIC_QBO_RATE_LIMITER?:{limit(input:{key:string}):Promise<{success:boolean}>}
   ASSETS: Fetcher
   DOMAIN_ENGINE: Fetcher
   CQI_DIAGNOSTICS_TOKEN?: string
@@ -38,6 +40,9 @@ export default {
     if (DOMAIN_ENGINE_ROUTES.has(pathname)) {
       return env.DOMAIN_ENGINE.fetch(request)
     }
+
+    // Public aggregates have a separate bounded and rate-limited path; never D1 direct.
+    if(pathname==='/api/chuck-leaderboard')return handlePublicLeaderboard(request,env)
 
     // All employee data is scoped by server sessions and private service bindings.
     if (pathname.startsWith('/api/chuck-insights/')) return handleInsightsGateway(request, env)
