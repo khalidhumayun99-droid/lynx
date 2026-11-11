@@ -270,8 +270,9 @@ export function IdentityGate({
  */
 export function SdrWorkspaceHub({onBack}:{onBack:()=>void}) {
   const [insightsOpen,setInsightsOpen]=useState(false)
-  const liveInsights=import.meta.env.VITE_CHUCK_INSIGHTS_IN_LYNX==='true' ||
-    import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'
+  const previewBuild=import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'
+  const liveInsights=import.meta.env.VITE_CHUCK_INSIGHTS_IN_LYNX==='true' || previewBuild
+  const previewOnly=previewBuild || !liveInsights
   const insights=getSdrInsightsDestinations({liveInsights})
   const overview=insights[0].href
 
@@ -326,7 +327,7 @@ export function SdrWorkspaceHub({onBack}:{onBack:()=>void}) {
               <p className="mt-1 text-xs text-muted-foreground">
                 CHUCK QBO performance, comparisons, clients and people.
               </p>
-              {!liveInsights&&<span className="mt-2 inline-flex rounded-md bg-indigo-50 px-2 py-1 text-[10px] font-semibold text-indigo-700">Fictional-data preview</span>}
+              {previewOnly&&<span className="mt-2 inline-flex rounded-md bg-indigo-50 px-2 py-1 text-[10px] font-semibold text-indigo-700">Fictional-data preview</span>}
             </div>
           </section>
         </div>
@@ -360,7 +361,7 @@ export function SdrWorkspaceHub({onBack}:{onBack:()=>void}) {
           </nav>
         </div>
 
-        {!liveInsights&&<p className="mt-5 text-center text-xs leading-5 text-muted-foreground">
+        {previewOnly&&<p className="mt-5 text-center text-xs leading-5 text-muted-foreground">
           Insights currently opens the isolated sample-data preview. Live employee data will be available here only after CHUCK access controls are activated.
         </p>}
       </section>
