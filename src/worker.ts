@@ -1,6 +1,6 @@
 import { checkCqiConnection } from './integrations/cqi/diagnostics.ts'
 import { handleInsightsGateway, type InsightsEnv } from './integrations/chuck-insights/gateway.ts'
-import {handlePublicLeaderboard,type PublicLeaderboardEnv} from './integrations/chuck-leaderboard/public-gateway.ts'
+import {handlePublicLeaderboard} from './integrations/chuck-leaderboard/public-gateway.ts'
 import { handleAdminGateway, type AdminGatewayEnv } from './integrations/admin-control/gateway.ts'
 import { handleOperationsRequest, isOperationsPath, type OperationsPilotEnv } from './integrations/operations/private-gateway.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
@@ -16,7 +16,8 @@ import {handleWorkspaceRefresh} from './integrations/market-intelligence/workspa
 import {handleWorkspaceBatch} from './integrations/market-intelligence/workspace-batch-gateway.ts'
 import {handleWorkspaceConnectedRefresh,type ConnectedRefreshEnv} from './integrations/market-intelligence/workspace-connected-gateway.ts'
 
-interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv, OperationsPilotEnv, InsightsEnv, AdminGatewayEnv, PublicLeaderboardEnv {
+interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv, OperationsPilotEnv, InsightsEnv, AdminGatewayEnv {
+  CHUCK_PUBLIC_QBO_RATE_LIMITER?:{limit(input:{key:string}):Promise<{success:boolean}>}
   ASSETS: Fetcher
   DOMAIN_ENGINE: Fetcher
   CQI_DIAGNOSTICS_TOKEN?: string
