@@ -31,9 +31,22 @@ Both plaintext feature flags currently OFF:
 
 **These missing secrets are the current activation blocker; do not enable the flags while missing.**
 
+## Temporary hardcoded pilot workspace codes — fictional sample ONLY
+
+At the owner's request, the four short codes are now hardcoded in **client-side** `src/features/sdr-insights/pilot-workspace.ts`. Because browser code is publicly inspectable, these codes are **not passwords that protect private records**.
+
+While the private CHUCK service remains disabled, the `/Insights` login screen recognizes these codes and redirects to `?sample=1` with a demo-only role:
+- Admin/TL: full fictional roster and sample metrics.
+- Karan P, Karan H and Bedavyas: their specifically labeled fictional ATL cluster's SDR/record details, plus anonymous aggregate comparisons for other fictional clusters.
+- `?sample=1` remains publicly available without a code, as it always was. The codes are a convenience interface to demonstrate role-based navigation.
+- No CHUCK D1 query, private API session, Cloudflare Worker secret, or live employee/client data is enabled by pilot codes. Server-side `/api/chuck-insights/snapshot` and `/api/chuck-insights/record` remain protected and disabled until credentials, private service tokens and appropriate access verification exist.
+- Even though the demo labels carry real ATL names, every SDR, client, call note and performance measure is fictional. **Do not infer real cluster membership or performance from the sample.**
+
+This pilot-only mechanism must be retired or isolated before any future release that exposes real QBO records.
+
 ## Owner-controlled credential setup
 
-**Pilot decision (2026-11-11):** The owner chose short workspace codes for convenience rather than strong passwords. The generator now accepts distinct codes of **8–256 characters**. The Admin and TL share one code; separate ATL codes map to **Karan P**, **Karan H**, and **Bedavyas**. Do not include the code values themselves in repositories, CI, build assets or this handoff. A shared Admin/TL code provides identical access and no individual accountability. Short or previously shared codes are a **visibility gate, not effective confidentiality protection**; do not treat them as sufficient protection for sensitive employee or client data. Preserve backend authorization, the rate limiter, secure cookies and audited per-ATL data scoping.
+**Pilot decision (2026-11-11):** The owner chose short workspace codes for convenience rather than strong passwords. The generator now accepts distinct codes of **8–256 characters**. The Admin and TL share one code; separate ATL codes map to **Karan P**, **Karan H**, and **Bedavyas**. Do not treat the separately hardcoded **public sample codes** as the private production credentials; production secrets must not be added to repositories or CI output. A shared Admin/TL code provides identical access and no individual accountability. Short or previously shared codes are a **visibility gate, not effective confidentiality protection**; do not treat them as sufficient protection for sensitive employee or client data. Preserve backend authorization, the rate limiter, secure cookies and audited per-ATL data scoping.
 
 Do this in a secure local terminal, **not** GitHub Actions, chat, issues, React code, or public build logs:
 
