@@ -13,7 +13,7 @@ function invoke(management,atls){
 }
 test('short workspace codes generate salted hashes and private service tokens without printing raw passwords',()=>{
  const password='Admin@123'
- const atls={'ATL Alpha':'Alpha@12','ATL Beta':'Beta@123','ATL Gamma':'Gamma@1'}
+ const atls={'ATL Alpha':'Alpha@12','ATL Beta':'Beta@123','ATL Gamma':'Gamma@12'}
  const result=invoke(password,atls)
  assert.equal(result.status,0,result.stderr.slice(0,300))
  const payload=result.stdout
