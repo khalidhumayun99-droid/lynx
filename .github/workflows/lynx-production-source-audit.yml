@@ -14,7 +14,7 @@ permissions:
 jobs:
   inspect:
     name: Audit live LYNX Worker (NO DEPLOY)
-    if: github.event_name == 'pull_request' && (github.head_ref == 'karan/lynx-unified-sdr-market-integration-20261015' || github.head_ref == 'feature/lynx-release-preserve-mi-coeops-20261104')
+    if: github.event_name == 'pull_request' && (github.head_ref == 'karan/lynx-unified-sdr-market-integration-20261015' || github.head_ref == 'feature/lynx-release-preserve-mi-coeops-20261104' || github.head_ref == 'integration/lynx-dashboards-admin-20261111')
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

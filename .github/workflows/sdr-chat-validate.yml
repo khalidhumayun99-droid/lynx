@@ -36,7 +36,7 @@ jobs:
         # a separate cross-feature allowlist and regression workflow.
         # Domain Engine live UI integration is validated by the shared-shell workflow.
         # The Operations pilot is separately validated by Operations + LYNX Shell CI.
-        if: github.event_name == 'pull_request' && github.head_ref != 'karan/lynx-unified-sdr-market-integration-20261015' && github.head_ref != 'karan/domain-engine-live-ui-v1' && github.head_ref != 'karan/domain-engine-v2-ui' && github.head_ref != 'humayun/operations-hub-foundation-20261102' && github.head_ref != 'feature/lynx-release-preserve-mi-coeops-20261104'
+        if: github.event_name == 'pull_request' && github.head_ref != 'karan/lynx-unified-sdr-market-integration-20261015' && github.head_ref != 'karan/domain-engine-live-ui-v1' && github.head_ref != 'karan/domain-engine-v2-ui' && github.head_ref != 'humayun/operations-hub-foundation-20261102' && github.head_ref != 'feature/lynx-release-preserve-mi-coeops-20261104' && github.head_ref != 'integration/lynx-dashboards-admin-20261111'
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

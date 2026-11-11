@@ -8,7 +8,9 @@
   "vars": {
     "MI_PRIVATE_ENABLED": "false",
     "MI_WORKSPACE_WRITE_ENABLED": "false",
-    "OPS_TEMP_OPEN_MODE": "true"
+    "OPS_TEMP_OPEN_MODE": "true",
+    "CHUCK_INSIGHTS_ENABLED": "false",
+    "LYNX_ADMIN_CONTROL_ENABLED": "false"
   },
   "assets": {
     "directory": "./dist",
@@ -42,6 +44,22 @@
       "namespace_id": "2026101507",
       "simple": {
         "limit": 30,
+        "period": 60
+      }
+    },
+    {
+      "name": "CHUCK_INSIGHTS_LOGIN_RATE_LIMITER",
+      "namespace_id": "2026111108",
+      "simple": {
+        "limit": 5,
+        "period": 60
+      }
+    },
+    {
+      "name": "ADMIN_LOGIN_RATE_LIMITER",
+      "namespace_id": "2026111109",
+      "simple": {
+        "limit": 5,
         "period": 60
       }
     }

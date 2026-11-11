@@ -1,4 +1,6 @@
 import { checkCqiConnection } from './integrations/cqi/diagnostics.ts'
+import { handleInsightsGateway, type InsightsEnv } from './integrations/chuck-insights/gateway.ts'
+import { handleAdminGateway, type AdminGatewayEnv } from './integrations/admin-control/gateway.ts'
 import { handleOperationsRequest, isOperationsPath, type OperationsPilotEnv } from './integrations/operations/private-gateway.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
 import { handlePublicCqiRequest } from './integrations/cqi/public-read.ts'
@@ -13,7 +15,7 @@ import {handleWorkspaceRefresh} from './integrations/market-intelligence/workspa
 import {handleWorkspaceBatch} from './integrations/market-intelligence/workspace-batch-gateway.ts'
 import {handleWorkspaceConnectedRefresh,type ConnectedRefreshEnv} from './integrations/market-intelligence/workspace-connected-gateway.ts'
 
-interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv, OperationsPilotEnv {
+interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv, OperationsPilotEnv, InsightsEnv, AdminGatewayEnv {
   ASSETS: Fetcher
   DOMAIN_ENGINE: Fetcher
   CQI_DIAGNOSTICS_TOKEN?: string
@@ -36,6 +38,10 @@ export default {
     if (DOMAIN_ENGINE_ROUTES.has(pathname)) {
       return env.DOMAIN_ENGINE.fetch(request)
     }
+
+    // All employee data is scoped by server sessions and private service bindings.
+    if (pathname.startsWith('/api/chuck-insights/')) return handleInsightsGateway(request, env)
+    if (pathname.startsWith('/api/admin-control/')) return handleAdminGateway(request, env)
 
     // Preserve the live MI routes while enabling the existing private D1-backed Operations Hub.
     if (isOperationsPath(pathname)) return handleOperationsRequest(request, env)
