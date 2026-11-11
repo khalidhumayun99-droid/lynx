@@ -11,6 +11,7 @@ import { MarketAnalyticsPage, MarketIntelligencePage } from '@/features/karan/ma
 import { DomainEngineLivePage } from '@/features/karan/domain-engine/page'
 import { WorkspaceSwitchProvider } from '@/lib/workspace-switch'
 import { OperationsHubPage } from '@/features/operations/page'
+import { AdminControlPage } from '@/features/admin-control/page'
 
 export function App() {
   const [role, setRole] = useState<UserRole | null>(null)
@@ -20,6 +21,7 @@ export function App() {
   // These are direct, shareable browser URLs. The workspace selector is a
   // presentation choice, never authentication or authorization.
   const isDirectSdrChat = pathname.toLowerCase() === '/sdrchat'
+  const isAdminControl = pathname.toLowerCase() === '/admincontrol'
   const isMarketIntelligence = pathname.toLowerCase() === '/marketintelligence' ||
     pathname.toLowerCase().startsWith('/marketintelligence/')
   const isLegacyMarketAnalytics = pathname.toLowerCase() === '/market-analytics'
@@ -58,7 +60,7 @@ export function App() {
     navigate('/')
   }
 
-  if (!role && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute) {
+  if (!role && !isDirectSdrChat && !isAdminControl && !isMarketRoute && !isOperationsRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -68,7 +70,7 @@ export function App() {
   }
 
   // Browser Back from /SDRChat must not leave an SDR-only view at '/'.
-  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute) {
+  if (role === 'sdr' && !isDirectSdrChat && !isAdminControl && !isMarketRoute && !isOperationsRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -80,6 +82,7 @@ export function App() {
   return (
     <WorkspaceSwitchProvider onSwitch={switchWorkspace}>
       <Routes>
+        <Route path="AdminControl" element={<AdminControlPage />} />
         <Route path="SDRChat" element={<SdrChat onBack={switchWorkspace} />} />
         <Route element={<AppLayout />}>
           <Route index element={<DomainEngineLivePage />} />

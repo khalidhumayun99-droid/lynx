@@ -10,6 +10,8 @@ on:
       - "src/lib/api.ts"
       - "src/worker.ts"
       - "src/features/operations/**"
+      - "src/features/admin-control/**"
+      - "src/integrations/admin-control/**"
       - "src/integrations/operations/**"
       - "operations/**"
       - "src/integrations/market-intelligence/**"
@@ -42,7 +44,7 @@ jobs:
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
             case "$file" in
-              src/features/karan/market-analytics/*|src/features/karan/domain-engine/*|src/features/operations/*|src/integrations/operations/*|operations/*|src/integrations/cqi/*|src/integrations/market-intelligence/*|src/lib/api.ts|src/App.tsx|src/components/identity-gate.tsx|src/components/app-layout.tsx|src/components/sdr-chat.tsx|src/worker.ts|wrangler.jsonc|package.json|package-lock.json|docs/MI_03_SECURE_GATEWAY.md|docs/DOMAIN_ENGINE_LIVE_HANDOFF.md|docs/SDR_CHAT_HANDOFF.md|docs/MI_04_LAYOUT.md|docs/MI_05_SOURCE_VIEW.md|.github/workflows/market-analytics-validate.yml|.github/workflows/sdr-chat-validate.yml|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/lynx-production-source-audit.yml|.github/workflows/operations-validate.yml|.github/workflows/deploy-operations.yml)
+              src/features/karan/market-analytics/*|src/features/karan/domain-engine/*|src/features/operations/*|src/integrations/operations/*|src/features/admin-control/*|src/integrations/admin-control/*|scripts/generate-admin-control-secrets.mjs|docs/ADMIN_CONTROL_RELEASE_HANDOFF.md|operations/*|src/integrations/cqi/*|src/integrations/market-intelligence/*|src/lib/api.ts|src/App.tsx|src/components/identity-gate.tsx|src/components/app-layout.tsx|src/components/sdr-chat.tsx|src/worker.ts|wrangler.jsonc|package.json|package-lock.json|docs/MI_03_SECURE_GATEWAY.md|docs/DOMAIN_ENGINE_LIVE_HANDOFF.md|docs/SDR_CHAT_HANDOFF.md|docs/MI_04_LAYOUT.md|docs/MI_05_SOURCE_VIEW.md|.github/workflows/market-analytics-validate.yml|.github/workflows/sdr-chat-validate.yml|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/lynx-production-source-audit.yml|.github/workflows/operations-validate.yml|.github/workflows/deploy-operations.yml)
                 ;;
               *)
                 echo "::error file=$file::Not part of the approved SDR/Market Intelligence integration boundary"
@@ -72,13 +74,15 @@ jobs:
           grep -Fq 'path="COEOps" element={<OperationsHubPage />}' src/App.tsx
           grep -Fq 'path="operations" element={<OperationsHubPage />}' src/App.tsx
           grep -Fq "to: '/COEOps'" src/components/app-layout.tsx
+      - name: Test password-only Admin Control gateway and scope denial
+        run: node --experimental-strip-types --test src/integrations/admin-control/*.test.mjs
       - name: Typecheck and build full LYNX
         run: npm run build
       - name: Prove private Worker credential names never entered the public Vite bundle
         shell: bash
         run: |
           set -euo pipefail
-          if grep -R -E -n 'CHUCK_LYNX_READ_TOKEN|CHUCK_LYNX_WRITE_TOKEN|MI_ACCESS_POLICY_JSON|MI_ACCESS_AUD|OPS_PILOT_SHARED_SECRET|OPS_PILOT_ALLOWED_IPS' dist; then
+          if grep -R -E -n 'CHUCK_LYNX_READ_TOKEN|CHUCK_LYNX_WRITE_TOKEN|MI_ACCESS_POLICY_JSON|MI_ACCESS_AUD|OPS_PILOT_SHARED_SECRET|OPS_PILOT_ALLOWED_IPS|LYNX_ADMIN_OPERATORS_JSON|LYNX_ADMIN_SESSION_SECRET|LYNX_ADMIN_INTERNAL_TOKEN' dist; then
             echo "::error::Private server-only identifiers leaked into public LYNX assets."
             exit 1
           fi
