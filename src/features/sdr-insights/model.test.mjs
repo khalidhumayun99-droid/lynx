@@ -37,7 +37,7 @@ test('SDR profile deduplicates response ids and filters by achievement date and 
   mk('105','raj@example.test','2026-11-05'),
  ]
  const s=summarizeSdr(people[0],records,'2026-11','2026-11-10')
- assert.equal(s.total,3);assert.equal(s.meetings,2);assert.equal(s.rfqs,1)
+ assert.equal(s.total,2);assert.equal(s.meetings,1);assert.equal(s.rfqs,1)
  assert.equal(s.approved,1);assert.equal(s.rejected,1);assert.equal(s.unrecorded,0)
  assert.equal(s.approvalRate,50);assert.equal(s.showRate,100)
  assert.deepEqual(s.responseIds,['103','102','101'])
@@ -73,9 +73,26 @@ test('meeting approval rate excludes NDA and RFQ rows even when those source fie
   mk('504','ava@example.test','2026-11-03','NDA',{approved:'Yes'}),
  ]
  const s=summarizeSdr(people[0],records,'2026-11','2026-11-10')
- assert.equal(s.total,4)
+ assert.equal(s.total,3)
  assert.equal(s.approved,1)
  assert.equal(s.rejected,1)
  assert.equal(s.unrecorded,0)
  assert.equal(s.approvalRate,50)
+})
+
+test('QBO production and weekly trends exclude rejected and pending meetings',()=>{
+ const records=[
+  mk('601','ava@example.test','2026-11-02','Meeting',{approved:'Yes'}),
+  mk('602','ava@example.test','2026-11-03','Meeting',{approved:'No'}),
+  mk('603','ava@example.test','2026-11-04','Meeting',{approved:''}),
+  mk('604','ava@example.test','2026-11-05','NDA')
+ ]
+ const result=buildInsightsOverview(people,records,'2026-11','2026-11-10')
+ assert.equal(result.totalQbo,2)
+ assert.equal(result.meetings,1)
+ assert.equal(result.ndas,1)
+ assert.equal(result.approved,1)
+ assert.equal(result.rejected,1)
+ assert.equal(result.unrecorded,1)
+ assert.equal(weeklyTrend(records,'2026-11').reduce((n,w)=>n+w.count,0),2)
 })
