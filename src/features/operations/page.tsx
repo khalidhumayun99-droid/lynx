@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  ArrowRight, CalendarClock, CheckCircle2, ChevronRight, Clock3, Download,
-  FileSpreadsheet, LayoutDashboard, Loader2, PencilLine, RefreshCw,
+  ArrowRight, CalendarClock, CheckCircle2, Clock3, Download,
+  FileSpreadsheet, LayoutDashboard, Loader2, RefreshCw,
   Search, ShieldAlert, SlidersHorizontal, UsersRound, X,
 } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
-import { AccountEditor, SheetEditor } from './editors'
 import {
   displayDate, dueLevel, exportSheetRows, fetchOperations, sharingLabel, todayIST,
   verificationLabel, VERIFICATION_OPTIONS,
@@ -51,8 +50,8 @@ function Metric({ title, value, caption, icon: Icon }: { title: string; value: s
   </div>
 }
 
-function SheetTable({ rows, onEdit, emptyMessage }: {
-  rows: OperationsSheet[]; onEdit: (sheet: OperationsSheet) => void; emptyMessage?: string
+function SheetTable({ rows, emptyMessage }: {
+  rows: OperationsSheet[]; emptyMessage?: string
 }) {
   if (!rows.length) return <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
     <FileSpreadsheet className="mb-3 size-7 text-muted-foreground/50"/>
@@ -62,7 +61,7 @@ function SheetTable({ rows, onEdit, emptyMessage }: {
   return <div className="overflow-x-auto">
     <table className="w-full min-w-[970px] border-collapse text-left">
       <thead className="border-b border-border bg-muted/30">
-        <tr>{['Client / campaign','Cleaned','Total leads','SIR · ATL','SDR sharing','Client verification',''].map(name =>
+        <tr>{['Client / campaign','Cleaned','Total leads','SIR · ATL','SDR sharing','Client verification'].map(name =>
           <th key={name} className="px-4 py-3.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{name}</th>)}</tr>
       </thead>
       <tbody className="divide-y divide-border">
@@ -81,11 +80,6 @@ function SheetTable({ rows, onEdit, emptyMessage }: {
           </td>
           <td className="px-4 py-4"><SharedStatus value={sheet.sdr_sharing_status}/></td>
           <td className="px-4 py-4"><VerificationStatusBadge value={sheet.client_verification_status}/></td>
-          <td className="px-4 py-4 text-right">
-            <button type="button" disabled={sheet.mapping_status !== 'MATCHED'} onClick={() => onEdit(sheet)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold hover:bg-muted disabled:cursor-not-allowed disabled:opacity-30"
-              aria-label={'Update ' + sheet.workbook_name}><PencilLine className="size-3.5"/>Update</button>
-          </td>
         </tr>)}
       </tbody>
     </table>
@@ -97,12 +91,12 @@ function SectionHeader({ title, description, children }: { title: string; descri
     {children}
   </div>
 }
-function AccountTable({ accounts, countByAccount, onEdit }: {
-  accounts: OperationsAccount[]; countByAccount: Map<string, number>; onEdit: (account: OperationsAccount) => void
+function AccountTable({ accounts, countByAccount }: {
+  accounts: OperationsAccount[]; countByAccount: Map<string, number>
 }) {
   if (!accounts.length) return <p className="p-12 text-center text-sm text-muted-foreground">No accounts match these filters.</p>
   return <div className="overflow-x-auto"><table className="w-full min-w-[830px] text-left">
-    <thead className="border-b border-border bg-muted/30"><tr>{['Account','Assigned SIR','Assigned ATL','Cleaned workbooks','Next delivery',''].map(label =>
+    <thead className="border-b border-border bg-muted/30"><tr>{['Account','Assigned SIR','Assigned ATL','Cleaned workbooks','Next delivery'].map(label =>
       <th key={label} className="px-4 py-3.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{label}</th>)}</tr></thead>
     <tbody className="divide-y divide-border">{accounts.map(a => <tr key={a.account_id} className="hover:bg-muted/25">
       <td className="px-4 py-4 text-sm font-semibold">{a.client_name}</td>
@@ -110,7 +104,6 @@ function AccountTable({ accounts, countByAccount, onEdit }: {
       <td className="px-4 py-4 text-xs">{a.atl_name}</td>
       <td className="px-4 py-4 text-sm tabular-nums">{countByAccount.get(a.account_id) || 0}</td>
       <td className="px-4 py-4"><DueBadge value={a.next_delivery_due_date}/></td>
-      <td className="px-4 py-4 text-right"><button type="button" onClick={() => onEdit(a)} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold hover:bg-muted"><PencilLine className="size-3.5"/>Set date</button></td>
     </tr>)}</tbody>
   </table></div>
 }
@@ -130,8 +123,6 @@ export function OperationsHubPage() {
   const [atl, setAtl] = useState('')
   const [share, setShare] = useState('')
   const [verification, setVerification] = useState('')
-  const [sheetEditor, setSheetEditor] = useState<OperationsSheet | null>(null)
-  const [accountEditor, setAccountEditor] = useState<OperationsAccount | null>(null)
   const [moreFilters, setMoreFilters] = useState(false)
   const reload = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
@@ -183,7 +174,7 @@ export function OperationsHubPage() {
   }
   return <div className="min-h-screen bg-background text-foreground">
     <PageHeader section="Operations" title="Operations Hub">
-      <div className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:flex"><span className="size-1.5 rounded-full bg-amber-500"/>No-login pilot</div>
+      <div className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:flex"><span className="size-1.5 rounded-full bg-amber-500"/>Read-only pilot</div>
     </PageHeader>
     <main className="mx-auto w-full max-w-[1540px] px-4 pb-16 pt-8 sm:px-6 lg:px-10">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -200,7 +191,7 @@ export function OperationsHubPage() {
         </div>
       </div>
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/70 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-200">
-        <span className="flex items-center gap-2"><ShieldAlert className="size-4 shrink-0"/>Temporary open review: anyone with this page link can view and edit operations records. Employee identity is not verified.</span>
+        <span className="flex items-center gap-2"><ShieldAlert className="size-4 shrink-0"/>Read-only review: website edits are disabled in the interface and Operations API. Anyone with this page link can still view this pilot's data; employee identity is not verified.</span>
         <span className="text-[10px] opacity-70">{updatedAt ? 'Last refreshed ' + updatedAt.toLocaleTimeString('en-IN') : 'Updates every 30 seconds'}</span>
       </div>
       {error && <div role="alert" className="mt-5 flex items-start gap-3 rounded-2xl border border-rose-300/50 bg-rose-50 p-4 text-rose-950 dark:bg-rose-950/20 dark:text-rose-200">
@@ -251,12 +242,12 @@ export function OperationsHubPage() {
           <SectionHeader title="Today's cleaned sheets" description="Completed by CHUCK today, ready for manual follow-up">
             <button type="button" onClick={() => setTab('all')} className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground">View all <ArrowRight className="size-3.5"/></button>
           </SectionHeader>
-          <div className="divide-y divide-border">{rows.slice(0,10).map(s => <button key={s.workbook_id} type="button" disabled={s.mapping_status !== 'MATCHED'}
-            onClick={() => setSheetEditor(s)} className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-muted/40 disabled:cursor-default sm:px-5">
+          <div className="divide-y divide-border">{rows.slice(0,10).map(s => <div key={s.workbook_id}
+            className="flex w-full items-center gap-3 px-4 py-3.5 text-left sm:px-5">
             <div className="rounded-xl bg-muted/60 p-2"><FileSpreadsheet className="size-4 text-muted-foreground"/></div>
             <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{s.client_name || 'Unmapped client'} <span className="font-normal text-muted-foreground">· {s.campaign || s.workbook_name}</span></p>
               <p className="mt-1 text-[11px] text-muted-foreground">{s.total_leads.toLocaleString('en-IN')} leads · {s.sir_name || 'Unassigned'} / {s.atl_name || 'Unassigned'}</p></div>
-            <SharedStatus value={s.sdr_sharing_status}/><ChevronRight className="size-4 shrink-0 text-muted-foreground"/></button>)}
+            <SharedStatus value={s.sdr_sharing_status}/></div>)}
             {!rows.length && <p className="px-5 py-10 text-center text-sm text-muted-foreground">No completed sheets today under the current filters.</p>}
           </div>
         </section>
@@ -264,16 +255,16 @@ export function OperationsHubPage() {
           <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
             <SectionHeader title="Upcoming client deliveries" description="Next seven days and overdue"/>
             <div className="divide-y divide-border">
-              {upcoming.slice(0,7).map(a => <button type="button" key={a.account_id} onClick={() => setAccountEditor(a)} className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition hover:bg-muted/40">
-                <div className="min-w-0"><p className="truncate text-xs font-semibold">{a.client_name}</p><p className="mt-0.5 text-[10px] text-muted-foreground">{a.sir_name}</p></div><DueBadge value={a.next_delivery_due_date}/></button>)}
-              {!upcoming.length && <p className="p-6 text-xs text-muted-foreground">No due dates in the next seven days. Add them in Accounts & due dates.</p>}
+              {upcoming.slice(0,7).map(a => <div key={a.account_id} className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left">
+                <div className="min-w-0"><p className="truncate text-xs font-semibold">{a.client_name}</p><p className="mt-0.5 text-[10px] text-muted-foreground">{a.sir_name}</p></div><DueBadge value={a.next_delivery_due_date}/></div>)}
+              {!upcoming.length && <p className="p-6 text-xs text-muted-foreground">No due dates are recorded in the next seven days.</p>}
             </div>
           </div>
           <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
             <SectionHeader title="Needs attention" description="Unshared and verification follow-ups"/>
-            <div className="divide-y divide-border">{attention.map(s => <button type="button" disabled={s.mapping_status !== 'MATCHED'} key={s.workbook_id} onClick={() => setSheetEditor(s)} className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-muted/40 disabled:cursor-default">
+            <div className="divide-y divide-border">{attention.map(s => <div key={s.workbook_id} className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left">
               <div className="min-w-0"><p className="truncate text-xs font-semibold">{s.client_name || 'Unmapped client'}</p><p className="mt-1 truncate text-[10px] text-muted-foreground">{s.campaign ?? s.workbook_name}</p></div>
-              <SharedStatus value={s.sdr_sharing_status}/></button>)}
+              <SharedStatus value={s.sdr_sharing_status}/></div>)}
               {!attention.length && <p className="p-6 text-xs text-muted-foreground">No pending handoffs or replies recorded.</p>}
             </div>
           </div>
@@ -284,18 +275,16 @@ export function OperationsHubPage() {
           <span className="text-xs text-muted-foreground">{rows.length} results</span>
         </SectionHeader>
         {loading && <div className="flex items-center justify-center gap-2 p-12 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading workbooks…</div>}
-        {!loading && !error && <SheetTable rows={rows} onEdit={setSheetEditor}/>}
+        {!loading && !error && <SheetTable rows={rows}/>}
       </section>}
       {tab === 'accounts' && <section className="mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <SectionHeader title="Account ownership & delivery schedule" description="Each account has one SIR and one ATL; due dates are manually maintained.">
           <span className="text-xs text-muted-foreground">{filteredAccounts.length} accounts</span>
         </SectionHeader>
         {loading && <div className="flex items-center justify-center gap-2 p-12 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading accounts…</div>}
-        {!loading && !error && <AccountTable accounts={filteredAccounts} countByAccount={countByAccount} onEdit={setAccountEditor}/>}
+        {!loading && !error && <AccountTable accounts={filteredAccounts} countByAccount={countByAccount}/>}
       </section>}
       {!loading && !error && <div className="mt-5 flex items-center gap-2 text-[11px] text-muted-foreground"><CheckCircle2 className="size-3.5 text-emerald-600"/>Account assignments and lead counts come from CHUCK and the approved mapping. Sharing and client statuses are always manual.</div>}
     </main>
-    {sheetEditor && <SheetEditor key={sheetEditor.workbook_id} sheet={sheetEditor} onClose={() => setSheetEditor(null)} onSaved={() => reload(true)}/>}
-    {accountEditor && <AccountEditor key={accountEditor.account_id} account={accountEditor} onClose={() => setAccountEditor(null)} onSaved={() => reload(true)}/>}
   </div>
 }
