@@ -1,0 +1,99 @@
+name: One-time CHUCK sample pilot release to original LYNX (guarded)
+on:
+  push:
+    branches:
+      - release/chuck-pilot-production-once-20261112
+    paths:
+      - ".github/workflows/release-chuck-pilot-production-once.yml"
+permissions:
+  contents: read
+concurrency:
+  group: deploy-lynx-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    name: Preserve production bindings; deploy pinned LYNX and verify pilot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Checkout exact merged and reviewed LYNX commit
+        uses: actions/checkout@v4
+        with:
+          ref: bd43be76b3f266a8569d16caaaf34be042d9648b
+          fetch-depth: 1
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Verify pinned production Worker configuration and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "bd43be76b3f266a8569d16caaaf34be042d9648b"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'))
+          if(!process.env.CLOUDFLARE_API_TOKEN||!process.env.CLOUDFLARE_ACCOUNT_ID||
+            c.name!=='lynx'||c.account_id!==process.env.CLOUDFLARE_ACCOUNT_ID||
+            c.main!=='src/worker.ts'||c.keep_vars!==true||
+            c.vars?.CHUCK_INSIGHTS_ENABLED!=='false'||
+            c.vars?.LYNX_ADMIN_CONTROL_ENABLED!=='false'||
+            c.services?.find(x=>x.binding==='CHUCK_DATA_ENGINE')?.service!=='chuck-data-engine'||
+            c.d1_databases?.length!==1||
+            c.d1_databases[0].binding!=='injcoedb'||
+            c.d1_databases[0].database_name!=='injcoedb'||
+            c.d1_databases[0].database_id!=='c1de84d1-1068-44e5-a59a-39a22cba4a84')
+            throw Error('LYNX exact-worker, private flags, CHUCK service or legacy D1 preservation invalid')
+          console.log('Verified pinned LYNX source, CHUCK features disabled and legacy production bindings preserved')
+          NODE
+      - name: Run functional and negative-access regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --experimental-strip-types --test src/features/sdr-insights/*.test.mjs src/chuck-pilot-preview-worker.test.mjs src/integrations/chuck-insights/*.test.mjs src/integrations/admin-control/*.test.mjs
+      - name: Build production Worker without deploying
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run build
+          npx --yes wrangler@latest deploy --dry-run --outdir /tmp/lynx-dashboard-worker
+      - name: Cloudflare preflight — exact existing Worker, bindings, routes, rollback baseline
+        run: node scripts/release-lynx-dashboards-20261111.mjs preflight
+      - name: Deploy original LYNX Worker only
+        run: npx --yes wrangler@latest deploy --config wrangler.jsonc
+      - name: Verify original LYNX routes, existing bindings, assets, and disabled private APIs
+        run: node scripts/release-lynx-dashboards-20261111.mjs smoke
+      - name: Browser-verify four hardcoded fictional workspace codes on original LYNX
+        shell: bash
+        env:
+          CHUCK_PILOT_URL: https://lynx.injindiaops.workers.dev
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+          npx playwright install chromium
+          node src/integration/chuck-pilot.browser.mjs
+      - name: Restore original Worker version on any post-preflight failure
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f /tmp/lynx-dashboard-release-baseline.json ]; then
+            node scripts/release-lynx-dashboards-20261111.mjs rollback
+          else
+            echo "No preflight baseline was written; no deployment was allowed."
+          fi
+      - name: Summarize verified production pilot
+        if: success()
+        run: |
+          echo "## CHUCK fictional pilot on original LYNX" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Deployed exact merged commit bd43be76b3f266a8569d16caaaf34be042d9648b" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Original Worker name: lynx" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Legacy production D1 and other bindings preserved" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Private CHUCK Insights and Admin Control flags remain OFF" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Four fictional workspace code flows verified by Chromium" >> "$GITHUB_STEP_SUMMARY"
+          echo "- URL: https://lynx.injindiaops.workers.dev/Insights" >> "$GITHUB_STEP_SUMMARY"
