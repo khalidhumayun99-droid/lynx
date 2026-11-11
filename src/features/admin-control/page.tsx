@@ -59,10 +59,14 @@ export function AdminControlPage(){
     const res=await fetch('/api/admin-control/session',{cache:'no-store',credentials:'same-origin'})
     if(!alive)return
     if(res.status===401){setLocked(true);return}
-    if(!res.ok)throw new Error('Admin Control is not activated on this Worker.')
-    setLocked(false)
+    if(!res.ok||!res.headers.get('content-type')?.includes('application/json'))
+     throw new Error('Admin Control is not activated on this Worker.')
+    const session=await res.json() as {ok?:boolean;operatorId?:string}
+    if(session.ok!==true||typeof session.operatorId!=='string')
+     throw new Error('Admin Control is not activated on this Worker.')
     await refresh()
-   }catch(e){if(alive)setError(e instanceof Error?e.message:'Unable to connect')}
+    setLocked(false)
+   }catch(e){if(alive){setLocked(true);setError(e instanceof Error?e.message:'Unable to connect')}}
    finally{if(alive)setLoading(false)}
   })()
   return()=>{alive=false}
