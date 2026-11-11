@@ -8,7 +8,7 @@ function harness(){
 }
 test('SDR demo preview serves workspaces, Insights, profiles, clusters, meetings and a safe chat route',async()=>{
  const {calls,env}=harness()
- const paths=['/','/Insights','/Insights/sdrs','/Insights/sdr/demo-ava','/Insights/clusters','/Insights/meetings','/Insights/compare','/Insights/pace','/Insights/clients','/Insights/client/Example%20Precision%20Systems','/SDRChat','/ATLClusters']
+ const paths=['/','/SDR','/Insights','/Insights/sdrs','/Insights/sdr/demo-ava','/Insights/clusters','/Insights/meetings','/Insights/compare','/Insights/pace','/Insights/clients','/Insights/client/Example%20Precision%20Systems','/SDRChat','/ATLClusters']
  for(const path of paths){
   const response=await worker.fetch(new Request(origin+path),env)
   assert.equal(response.status,200,path)
@@ -37,4 +37,12 @@ test('SDR preview allows compiled assets only with GET / HEAD',async()=>{
  assert.equal((await worker.fetch(new Request(origin+'/assets/index-aabb.js',{method:'HEAD'}),env)).status,200)
  assert.equal((await worker.fetch(new Request(origin+'/sensitive/data.json'),env)).status,404)
  assert.equal(calls.length,2)
+})
+
+test('SDR workspace hub is read-only, fictional and cannot be used to access COE',async()=>{
+ const {calls,env}=harness()
+ const home=await worker.fetch(new Request(origin+'/SDR'),env)
+ assert.equal(home.status,200)
+ assert.equal(home.headers.get('X-Preview-Data'),'fictional-only')
+ assert.deepEqual(calls.map(x=>x.path),['/SDR'])
 })
