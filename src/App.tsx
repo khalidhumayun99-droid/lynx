@@ -70,7 +70,7 @@ export function App() {
   }
 
   // Browser Back from /SDRChat must not leave an SDR-only view at '/'.
-  if (role === 'sdr' && !isDirectSdrChat && !isMarketRoute && !isOperationsRoute) {
+  if (role === 'sdr' && !isDirectSdrChat && !isAdminControl && !isMarketRoute && !isOperationsRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
