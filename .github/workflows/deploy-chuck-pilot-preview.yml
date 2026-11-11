@@ -74,3 +74,8 @@ jobs:
           if(r.ok!==false)throw Error('Pilot API must reject requests')
           NODE
           echo "Isolated fictional CHUCK pilot deployed. No live QBO API access." >> "$GITHUB_STEP_SUMMARY"
+      - name: Real browser tests all four role-coded sample workspaces
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+          npx playwright install chromium
+          node src/integration/chuck-pilot.browser.mjs
