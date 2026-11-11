@@ -74,7 +74,7 @@ jobs:
           const exportShapes=[...live.matchAll(/export\\s*(default|\\{[^}]{1,200}\\})/g)].map(x=>x[0]).slice(-4)
           const digest=crypto.createHash('sha256').update(live).digest('hex')
           const bindings=Array.isArray(settings.bindings)?settings.bindings:[]
-          const declared=new Set(['ASSETS',...(config.services||[]).map(x=>x.binding)])
+          const declared=new Set(['ASSETS',...(config.services||[]).map(x=>x.binding),...(config.d1_databases||[]).map(x=>x.binding),...(config.ratelimits||[]).map(x=>x.name)])
           const protectedTypes=new Set(['r2_bucket','d1','kv_namespace','durable_object_namespace','queue','browser','ai','vectorize','hyperdrive','dispatch_namespace'])
           const undeclared=bindings.filter(x=>protectedTypes.has(x.type)&&!declared.has(x.name))
           const local=fs.readFileSync('src/worker.ts','utf8')
