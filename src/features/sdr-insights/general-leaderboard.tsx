@@ -59,7 +59,7 @@ function LeaderboardTable({rows,kind}:{rows:(AtlRank|SdrRank)[];kind:'atl'|'sdr'
     {atls&&<th className="px-5 py-3 text-right">QBO / SDR</th>}
    </tr></thead>
    <tbody className="divide-y divide-slate-100">
-    {ranked.map((row,i)=><tr key={row.name} className="hover:bg-indigo-50/40">
+    {ranked.map((row,i)=><tr key={row.rank+"-"+row.name} className="hover:bg-indigo-50/40">
      <td className="px-5 py-3.5 font-bold text-slate-600">{i+1}</td>
      <td className="px-3 py-3.5"><span className="block font-semibold text-[#1d2945]">{row.name}</span>
       {!atls&&'sourceAtl' in row&&row.sourceAtl&&<span className="mt-1 block text-[10px] text-slate-400">{row.sourceAtl}</span>}
