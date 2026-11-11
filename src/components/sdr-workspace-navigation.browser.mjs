@@ -37,7 +37,7 @@ try{
  assert(await page.getByRole('heading',{name:'Where would you like to go?'}).isVisible())
  await page.getByRole('link',{name:/SDR Chat.*Open the existing conversation workspace/i}).click()
  await page.waitForURL(origin+'/SDRChat')
- assert(await page.getByRole('heading',{name:/SDR Chat/i}).count()>=0)
+ assert((await page.locator('main').count())>0,'SDR Chat page failed to render')
  await page.goto(origin+'/SDR',{waitUntil:'domcontentloaded'})
  await page.getByRole('button',{name:'All workspaces'}).click()
  await page.waitForURL(origin+'/')
