@@ -34,6 +34,8 @@ jobs:
           set -euo pipefail
           node --experimental-strip-types --test src/features/sdr-insights/*.test.mjs src/integrations/chuck-insights/*.test.mjs src/integrations/admin-control/*.test.mjs src/components/sdr-workspace-navigation.test.mjs
           node --experimental-strip-types --test src/integrations/operations/*.test.mjs src/integrations/cqi/*.test.mjs src/integrations/market-intelligence/*.test.mjs
+      - name: Parse and validate production release safety helper (NO DEPLOY)
+        run: node --check scripts/release-lynx-dashboards-20261111.mjs
       - name: Compile LYNX web app and Cloudflare Worker
         run: |
           npm run build
@@ -42,7 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
-          npx playwright install --with-deps chromium
+          npx playwright install chromium
           npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/lynx-integration-preview.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT

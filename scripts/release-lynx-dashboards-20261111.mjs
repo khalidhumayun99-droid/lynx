@@ -22,7 +22,7 @@ async function cf(path,method='GET',payload){
   Authorization:'Bearer '+token,...(payload?{'Content-Type':'application/json'}:{})
  },...(payload?{body:JSON.stringify(payload)}:{}),signal:AbortSignal.timeout(25000)})
  let result
- if(path.includes('/content/v2'))return response.text()
+ if(path.includes('/content/v2')){if(!response.ok)throw Error('Cloudflare Worker live content unavailable');return response.text()}
  try{result=await response.json()}catch{throw Error('Invalid Cloudflare read response')}
  if(!response.ok||result.success!==true)throw Error('Cloudflare request failed HTTP '+response.status)
  return result.result
