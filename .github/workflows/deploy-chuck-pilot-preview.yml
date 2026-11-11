@@ -30,7 +30,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Verify fictional code-to-role mapping and isolation
-        run: node --experimental-strip-types --test src/features/sdr-insights/pilot-workspace.test.mjs
+        run: node --experimental-strip-types --test src/features/sdr-insights/pilot-workspace.test.mjs src/chuck-pilot-preview-worker.test.mjs
       - name: Build web application
         run: npm run build
       - name: Strict preview resource-boundary check
