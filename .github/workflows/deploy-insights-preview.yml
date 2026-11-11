@@ -53,7 +53,7 @@ jobs:
           console.log('Safe preview: no business/service/database bindings.')
           NODE
       - name: Run CHUCK QBO model and preview security tests
-        run: node --experimental-strip-types --test src/features/sdr-insights/model.test.mjs src/features/sdr-insights/compare-model.test.mjs src/insights-preview-worker.test.mjs
+        run: node --experimental-strip-types --test src/features/sdr-insights/model.test.mjs src/features/sdr-insights/compare-model.test.mjs src/insights-preview-worker.test.mjs src/integrations/chuck-insights/gateway.test.mjs
       - name: Typecheck and build LYNX preview assets
         run: npm run build
       - name: Confirm fictional data is bundled in preview
