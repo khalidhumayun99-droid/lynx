@@ -1,6 +1,7 @@
 /** Deterministic QBO comparison engine. All dates are canonical YYYY-MM-DD achievement keys. */
 export type DateRange={start:string;end:string}
 export type Dimension='organization'|'tl'|'atl'|'sdr'|'client'
+export type CrossClusterDaily={atl:string;date:string;eligibleQbos:number;meetings:number;ndas:number;rfqs:number}
 export type QboLike={
  id:string;achievement_date:string|null;qbo?:string|null;record_type?:string|null
  email?:string|null;account?:string|null;atl?:string|null;team_lead?:string|null
@@ -172,4 +173,24 @@ export function clientContributors(rows:readonly QboLike[],current:DateRange,pri
   changePercent:c.prior?Math.round((c.total-c.prior)/c.prior*1000)/10:null
  })).sort((a,b)=>b.total-a.total||a.client.localeCompare(b.client))
  return {items,unattributed,allQbos:a.length}
+}
+
+/** Anonymous cross-ATL QBO totals. No employee/client/record details can be derived here. */
+export function summarizeCrossClusterDaily(daily:readonly CrossClusterDaily[],atl:string,current:DateRange,prior:DateRange){
+ const summarize=(range:DateRange):Counts=>{
+  const workdays=workingDays(range)
+  const chosen=daily.filter(x=>x.atl.toLowerCase()===atl.toLowerCase()&&x.date>=range.start&&x.date<=range.end)
+  const total=chosen.reduce((sum,x)=>sum+x.eligibleQbos,0)
+  return {
+   total,meetings:chosen.reduce((sum,x)=>sum+x.meetings,0),
+   ndas:chosen.reduce((sum,x)=>sum+x.ndas,0),rfqs:chosen.reduce((sum,x)=>sum+x.rfqs,0),
+   meetingApproved:0,meetingRejected:0,meetingApprovalUnrecorded:0,approvalRate:null,
+   show:0,noShow:0,cancelled:0,rescheduled:0,unresolved:0,showRate:null,
+   eligibleWorkingDays:workdays,pacePerWorkingDay:workdays?Math.round(total/workdays*100)/100:null
+  }
+ }
+ const a=summarize(dateRange(current.start,current.end)),b=summarize(dateRange(prior.start,prior.end))
+ const absolute=a.total-b.total,percent=b.total?Math.round(absolute/b.total*1000)/10:null
+ const direction=b.total===0&&a.total>0?'new':absolute>0?'up':absolute<0?'down':'flat'
+ return {current:a,prior:b,change:{absolute,percent,direction},periods:{current,prior}}
 }
