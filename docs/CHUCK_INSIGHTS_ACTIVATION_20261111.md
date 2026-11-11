@@ -33,11 +33,11 @@ Both plaintext feature flags currently OFF:
 
 ## Owner-controlled credential setup
 
-The user must choose a NEW admin/TL shared password and a distinct strong password for every ATL. **Never use the example password shared in chat.** A shared admin/TL password intentionally gives the two roles identical access and prevents individual accountability.
+**Pilot decision (2026-11-11):** The owner chose short workspace codes for convenience rather than strong passwords. The generator now accepts distinct codes of **8–256 characters**. The Admin and TL share one code; separate ATL codes map to **Karan P**, **Karan H**, and **Bedavyas**. Do not include the code values themselves in repositories, CI, build assets or this handoff. A shared Admin/TL code provides identical access and no individual accountability. Short or previously shared codes are a **visibility gate, not effective confidentiality protection**; do not treat them as sufficient protection for sensitive employee or client data. Preserve backend authorization, the rate limiter, secure cookies and audited per-ATL data scoping.
 
 Do this in a secure local terminal, **not** GitHub Actions, chat, issues, React code, or public build logs:
 
-1. Set \`CHUCK_INSIGHTS_MANAGEMENT_PASSWORD\` and \`CHUCK_INSIGHTS_ATL_PASSWORDS_JSON\` with a JSON map of verified ATL names to **unique** 16+ character passwords.
+1. Set \`CHUCK_INSIGHTS_MANAGEMENT_PASSWORD\` and \`CHUCK_INSIGHTS_ATL_PASSWORDS_JSON\` with a JSON map of verified ATL names to **unique** 8+ character workspace codes.
 2. Run \`node scripts/generate-chuck-insights-config.mjs\` from the LYNX repository locally. It prints salted hash configuration and two random secrets. Treat its output as sensitive; don't commit it.
 3. Set Cloudflare Worker secrets using secure dashboard controls or interactive Wrangler secret input:
    - \`lynx\` → \`CHUCK_INSIGHTS_WORKSPACE_CONFIG_JSON\`
