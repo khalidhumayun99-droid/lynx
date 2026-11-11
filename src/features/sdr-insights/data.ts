@@ -44,7 +44,9 @@ export function useInsightsSnapshot(){
     if(x.ok!==true||x.schema!=='CHUCK_QBO_INSIGHTS/v1'||
        !Array.isArray(x.records)||!Array.isArray(x.people)||typeof x.asOf!=='string')throw Error('Invalid CHUCK data contract')
     const data={
-      people:x.people,records:x.records,asOf:x.asOf,source:'CHUCK_DATA_DB',demo:false
+      people:x.people,records:x.records,asOf:x.asOf,source:'CHUCK_DATA_DB',demo:false,
+      crossClusterDaily:Array.isArray(x.crossClusterDaily)?x.crossClusterDaily:[],
+      privacy:x.privacy
     } as InsightsSnapshot
     cache={snapshot:data,time:Date.now()}
     if(alive)setSnapshot(data)
