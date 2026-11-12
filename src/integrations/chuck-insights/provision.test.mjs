@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {pbkdf2Sync} from 'node:crypto'
-import {pilotConfiguration} from '../../scripts/provision-chuck-insights-live.mjs'
+import {pilotConfiguration} from '../../../scripts/provision-chuck-insights-live.mjs'
 const expected={management:'ADMIN@CHUCK',atls:[
  ['Karan P','KP@CHUCK'],['Karan H','KH@CHUCK'],['Bedavyas Goswami','BED@CHUCK']
 ]}
