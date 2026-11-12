@@ -99,7 +99,7 @@ async function checkedPage(path){
 }
 async function smoke(){
  const old=JSON.parse(readFileSync(stateFile,'utf8'))
- const routesToCheck=['/','/SDR','/Insights','/Insights/compare','/Insights/pace',
+ const routesToCheck=['/','/SDR','/Insights','/Insights/management','/Insights/compare','/Insights/pace',
   '/Insights/clients','/Insights/sdrs','/Insights/clusters','/Insights/meetings',
   '/AdminControl','/SDRChat','/COEOps','/MarketIntelligence','/market-analytics']
  for(const path of routesToCheck)await checkedPage(path)
