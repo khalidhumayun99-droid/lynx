@@ -5,6 +5,7 @@ on:
       - "src/integration/**"
       - "src/features/sdr-insights/**"
       - "src/features/sagi/**"
+      - "src/integrations/sagi/**"
       - "public/sagi-hourly.html"
       - "src/features/admin-control/**"
       - "src/integrations/chuck-insights/**"
@@ -35,7 +36,7 @@ jobs:
       - name: Verify all restored dashboards and private gateways
         run: |
           set -euo pipefail
-          node --experimental-strip-types --test src/features/sagi/*.test.mjs
+          node --experimental-strip-types --test src/features/sagi/*.test.mjs src/integrations/sagi/*.test.mjs
           node --experimental-strip-types --test src/features/sdr-insights/*.test.mjs src/integrations/chuck-insights/*.test.mjs src/integrations/chuck-leaderboard/*.test.mjs src/integrations/admin-control/*.test.mjs src/components/sdr-workspace-navigation.test.mjs
           node --experimental-strip-types --test src/integrations/operations/*.test.mjs src/integrations/cqi/*.test.mjs src/integrations/market-intelligence/*.test.mjs
       - name: Parse and validate production release safety helper (NO DEPLOY)

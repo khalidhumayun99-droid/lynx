@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {handleSagiGateway} from './gateway.ts';
+
+const base='https://lynx.example.invalid';
+const req=(p,method='GET')=>new Request(base+p,{method});
+const sampleProbe={ok:true,schema:'SAGI_PROBE/v1',workspace:'SAGI_Bremer',providerTotal:1234,
+ page:1,requestedPageSize:2,callsOnPage:2,outboundOnPage:1,inboundOnPage:1,
+ unmarkedOnPage:1,invalidOnPage:0,distinctWorkspaceIdsOnPage:1,timeZone:'unverified',
+ apiKey:'DO_NOT_LEAK',contact_number:'private phone'};
+const sampleData={ok:true,schema:'SAGI_CALLING_AGGREGATES/v1',source:'injcoedb.sagi_call_logs',
+ from:'2026-11-01',to:'2026-11-12',total:3,truncated:false,timeZone:'source-reported',
+ rows:[{d:'2026-11-10',h:10,w:'SAGI_Bremer',s:'SDR 1',p:'Unmarked',cl:'Bremer',n:3,
+  callId:'PRIVATE-ID',email:'private@example.com'}],
+ rawRecords:[{phone:'secret'}]};
+const envFor=(upstream)=>{
+ let calls=0;
+ const env={CHUCK_DATA_ENGINE:{fetch:async(request)=>{calls++;return Response.json(upstream,{status:200})}},
+  CHUCK_PUBLIC_QBO_RATE_LIMITER:{limit:async()=>({success:true})}};
+ return {env,calls:()=>calls};
+};
+test('SAGI public diagnostics returns approved counts only without raw keys or contact fields',async()=>{
+ const h=envFor(sampleProbe);
+ const response=await handleSagiGateway(req('/api/sagi/diagnostics'),h.env);
+ assert.equal(response.status,200);
+ const text=await response.text();
+ assert(!text.includes('DO_NOT_LEAK'));
+ assert(!text.includes('private'));
+ const value=JSON.parse(text);
+ assert.equal(value.providerTotal,1234);
+ assert.equal(value.workspace,'SAGI_Bremer');
+ assert.equal(h.calls(),1);
+});
+test('SAGI public aggregates include only validated outbound buckets',async()=>{
+ const h=envFor(sampleData);
+ const response=await handleSagiGateway(req('/api/sagi/aggregates?from=2026-11-01&to=2026-11-12'),h.env);
+ assert.equal(response.status,200);
+ const body=await response.json();
+ assert.equal(body.total,3);
+ assert.equal(body.rows.length,1);
+ assert.deepEqual(body.rows[0],{d:'2026-11-10',h:10,w:'SAGI_Bremer',s:'SDR 1',p:'Unmarked',cl:'Bremer',n:3});
+ assert(!JSON.stringify(body).includes('PRIVATE-ID'));
+ assert(!JSON.stringify(body).includes('private@example.com'));
+});
+test('SAGI public gateway rejects arbitrary query, excessive date ranges, POST, and unknown paths',async()=>{
+ const h=envFor(sampleData);
+ for(const [path,method] of [
+  ['/api/sagi/aggregates?from=2020-01-01&to=2026-11-12','GET'],
+  ['/api/sagi/aggregates?from=2026-11-40&to=2026-11-12','GET'],
+  ['/api/sagi/aggregates?from=2026-11-01&to=2026-11-12&debug=true','GET'],
+  ['/api/sagi/diagnostics?api_key=private','GET'],
+  ['/api/sagi/aggregates','POST'],
+  ['/api/sagi/private','GET']
+ ])assert.notEqual((await handleSagiGateway(req(path,method),h.env)).status,200);
+ assert.equal(h.calls(),0);
+});
+test('SAGI public gateway rate limits and fails closed without the service binding',async()=>{
+ const h=envFor(sampleProbe);
+ assert.equal((await handleSagiGateway(req('/api/sagi/diagnostics'),
+ {...h.env,CHUCK_PUBLIC_QBO_RATE_LIMITER:{limit:async()=>({success:false})}})).status,429);
+ assert.equal((await handleSagiGateway(req('/api/sagi/diagnostics'),
+ {...h.env,CHUCK_DATA_ENGINE:undefined})).status,503);
+ assert.equal(h.calls(),0);
+});
+test('SAGI gateway rejects malformed backend rows and never forwards extra fields',async()=>{
+ for(const payload of [
+  {...sampleData,rows:[{...sampleData.rows[0],s:'sdra@private.invalid'}]},
+  {...sampleData,rows:[{...sampleData.rows[0],n:-1}]},
+  {...sampleData,schema:'SAGI_PRIVATE_RECORDS/v1'},
+ ]) {
+  const h=envFor(payload);
+  const response=await handleSagiGateway(req('/api/sagi/aggregates?from=2026-11-01&to=2026-11-12'),h.env);
+  assert.equal(response.status,503);
+ }
+});

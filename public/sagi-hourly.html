@@ -30,8 +30,8 @@
  <div class="topright"><span class="top-tag">OUTBOUND ONLY</span><button class="btn on-dark" id="uploadBtn" type="button">Import SAGI CSV</button><button class="btn on-dark" id="exportBtn" type="button">Export Summary</button><input type="file" id="csvInput" accept=".csv,text/csv" hidden /></div>
 </header>
 <main class="wrap">
- <div class="intro"><div><p class="eyebrow">Calling activity overview</p><h1>Hourly calls & dispositions</h1><p class="sub">One consolidated view of calling volume, hourly disposition outcomes, and performance by client and SDR. All calculations use outbound calls only.</p></div><div class="status" id="dateRange">Bremer sample · Loading</div></div>
- <div class="notice"><span class="icon-info">i</span><div><strong>Source-data conventions:</strong> Live SAGI calls are not connected yet. All displayed records are fictional examples. Client and ATL mappings will come from CHUCK. CSV import is browser-local. Source timezone requires verification.</div></div>
+ <div class="intro"><div><p class="eyebrow">Calling activity overview</p><h1>Hourly calls & dispositions</h1><p class="sub">One consolidated view of calling volume, hourly disposition outcomes, and performance by client and SDR. All calculations use outbound calls only.</p></div><div class="status" id="dateRange">SAGI · Connecting</div></div>
+ <div class="notice"><span class="icon-info">i</span><div id="sourceNotice"><strong>Source-data conventions:</strong> SAGI calls are loaded from CHUCK's aggregate database. No fictional records are shown. CSV import is browser-local. Hour labels follow SAGI's source clock until its timezone is verified.</div></div>
  <section class="filters-box" aria-label="Dashboard filters"><div class="filters-heading"><span>Filters</span><span class="filter-meta" id="filterMeta">Loading data...</span></div>
  <div class="fields">
   <div class="field"><label for="fromDate">From</label><input id="fromDate" type="date" /></div>
@@ -57,36 +57,18 @@
  </div>
  <section class="card tablecard" aria-label="Hour by disposition matrix"><div class="card-top"><div><h2>Hour × disposition matrix</h2><div class="card-desc">Exact counts of outbound calls for each disposition by source-clock hour. Select any hour to drill in.</div></div><span class="mini">Counts · All disposition categories</span></div><div id="hourMatrix" class="table-scroll"></div></section>
  <section class="card tablecard" aria-label="Client and SDR segregation"><div class="card-top"><div><h2>Client & SDR breakdown</h2><div class="card-desc">Every client group expands into its contributing SDRs. All rows respond to the same date, hour and disposition filters.</div></div><div class="entry"><button class="active" id="groupClient" type="button">Client → SDR</button><button id="groupSdr" type="button">SDR → Client</button></div></div><div id="breakdown" class="table-scroll"></div></section>
- <footer class="footer"><span id="sourceFooter">Offline preview · fictional calls</span><span>No API keys or prospect contact details are embedded. CSV import is local to your browser. Live database sync not connected.</span></footer>
+ <footer class="footer"><span id="sourceFooter">Connecting to CHUCK · no sample data</span><span>No API keys or prospect contact details are embedded. CSV import stays local. SAGI source timezone is unverified.</span></footer>
 </main>
 <script>
 'use strict';
 // Populate these objects after confirming the mappings. Leaving them blank does not guess assignments.
-const CLIENT_BY_WORKSPACE = Object.assign(Object.create(null), {'SAGI_Demo':'Demo client'}); // e.g. {'SAGI_Bremer':'Confirmed client name'}
+const CLIENT_BY_WORKSPACE = Object.create(null); // e.g. {'SAGI_Bremer':'Confirmed client name'}
 const ATL_BY_SDR = Object.create(null); // e.g. {'Full SDR name':'Confirmed ATL name'}
 const ATL_BY_CLIENT = Object.create(null); // optional confirmed client-ATL assignments
-const INITIAL_DATA = (() => {
-  // Fictional preview data only; no employee names or original call counts are published.
-  const dates=['2026-11-02','2026-11-03','2026-11-04','2026-11-05','2026-11-06','2026-11-09','2026-11-10','2026-11-11'];
-  const users=['Sample SDR A','Sample SDR B','Sample SDR C','Sample SDR D'];
-  const hours=[9,10,11,12,13,14,15,16,17,18,19];
-  const rows=[];
-  const add=(d,h,s,p,n)=>{if(n>0)rows.push({d,h,w:'SAGI_Demo',s,p,n})};
-  dates.forEach((d,day)=>users.forEach((s,u)=>hours.forEach((h,index)=>{
-    if((day*5+u*3+index)%7===0)return;
-    add(d,h,s,'No Answer',5+(day*11+u*9+h*5)%24);
-    add(d,h,s,'Unmarked',(day+u+index*2)%7);
-    add(d,h,s,'Connected',(day*2+u+h)%5);
-    if((day+u+h)%4===0)add(d,h,s,'Not Interested',1+(day+u)%2);
-    if((day+3*u+h)%7===0)add(d,h,s,'Wrong Number',1);
-    if((day+u+h)%13===0)add(d,h,s,'Presentation',1);
-    if((day+u+h)%17===0)add(d,h,s,'Meeting',1);
-    if((day+u+3*h)%11===0)add(d,h,s,'Voicemail',1);
-  })));
-  return rows;
-})();
-let aggregates = INITIAL_DATA;
-let previewLabel = 'Fictional preview data';
+// No fictional records are ever presented as live SAGI calling activity.
+let aggregates = [];
+
+let previewLabel = 'Waiting for verified SAGI call data';
 let focusedHour = null;
 let groupMode = 'client';
 const $ = id=>document.getElementById(id);
@@ -112,7 +94,7 @@ function renderMatrix(rows,t){let names=dispositionOrder(t),max=Math.max(1,...ro
 function rollup(rows, keyOf){let map=new Map();for(const r of rows){let k=keyOf(r);if(!map.has(k))map.set(k,{calls:0,marked:0,hours:Array(24).fill(0),disps:new Map()});let o=map.get(k);o.calls+=r.n;o.marked+=r.p==='Unmarked'?0:r.n;o.hours[r.h]+=r.n;o.disps.set(r.p,(o.disps.get(r.p)||0)+r.n)}return map}
 function cellsFor(o,share){let peak=Math.max(...o.hours),i=peak?o.hours.indexOf(peak):-1;let top=[...o.disps].sort((a,b)=>b[1]-a[1])[0];return `<td class="strong">${fmt(o.calls)}</td><td>${pct(o.calls,share)}</td><td>${fmt(o.marked)}</td><td>${pct(o.marked,o.calls)}</td><td>${i<0?'—':humanHour(i)}</td><td><span class="small-pill" title="${safe(top?.[0]||'—')}">${safe(top?.[0]||'—')}</span></td>`}
 function renderBreakdown(rows,t){let first=groupMode==='client' ? r=>clientOf(r) : r=>r.s;let second=groupMode==='client' ? r=>r.s : r=>clientOf(r);let parents=rollup(rows,first);let sorted=[...parents].sort((a,b)=>b[1].calls-a[1].calls);let html=`<table class="break-table"><thead><tr><th>${groupMode==='client'?'Client / workspace → SDR':'SDR → Client / workspace'}</th><th>Calls</th><th>Share</th><th>Dispositioned</th><th>Coverage</th><th>Peak hour</th><th>Top disposition</th></tr></thead><tbody>`;for(const [name,stats] of sorted){html+=`<tr class="group"><td>${safe(name)}</td>${cellsFor(stats,t.total)}</tr>`;let child=rollup(rows.filter(r=>first(r)===name),second);for(const [sub,childStats] of [...child].sort((a,b)=>b[1].calls-a[1].calls)){html+=`<tr><td class="sdr-name">↳ ${safe(sub)}</td>${cellsFor(childStats,t.total)}</tr>`}}html+=`</tbody></table>`;$('breakdown').innerHTML=rows.length?html:'<div class="blank">No calls match these filters.</div>'}
-function render(){let rows=pickRows(),t=getTotals(rows);renderKPIs(t);renderChart(rows,t);renderMix(t);renderMatrix(rows,t);renderBreakdown(rows,t);$('sourceFooter').textContent=`${previewLabel} · ${fmt(aggregates.reduce((a,x)=>a+x.n,0))} outbound source records · Offline dashboard`}
+function render(){let rows=pickRows(),t=getTotals(rows);renderKPIs(t);renderChart(rows,t);renderMix(t);renderMatrix(rows,t);renderBreakdown(rows,t);$('sourceFooter').textContent=`${previewLabel} · ${fmt(aggregates.reduce((a,x)=>a+x.n,0))} outbound source records · CHUCK calling insights`}
 function refreshSelectorsAfterClient(){// keep current SDR when it still belongs to the selected client
 const c=$('clientSelect').value, current=$('sdrSelect').value;
 const sd=unique(aggregates.filter(r=>!c||clientOf(r)===c).map(r=>r.s)).sort();opt($('sdrSelect'),sd,'All SDRs');if(sd.includes(current))$('sdrSelect').value=current;
@@ -125,6 +107,35 @@ function groupCSV(csv){let grouped=new Map(),sourceCount=0;for(const r of csv){i
 function csvCell(x){let s=String(x??'');if(/^[\s]*[=+@-]/.test(s))s="'"+s;return /[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}
 function exportSummary(){let rows=pickRows(),headers=['call_date','source_hour','client_or_workspace','atl','sdr','disposition','outbound_calls'];let records=rows.map(r=>[r.d,humanHour(r.h),clientOf(r),atlOf(r),r.s,r.p,r.n]);let txt=[headers,...records].map(r=>r.map(csvCell).join(',')).join('\r\n');let url=URL.createObjectURL(new Blob([txt],{type:'text/csv;charset=utf-8'}));let a=document.createElement('a');a.href=url;a.download='SAGI_hourly_client_SDR_disposition.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500)}
 initSelectors();setEvents();render();
+
+// The iframe has an opaque sandbox origin. Receive only the parent page's
+// already-validated, aggregate-only SAGI payload. Never call SAGI from here.
+window.addEventListener('message',event=>{
+ if(event.source!==window.parent||event.data?.kind!=='SAGI_FEED')return;
+ const feed=event.data;
+ if(feed.status==='ok'&&Array.isArray(feed.rows)){
+  aggregates=feed.rows.filter(r=>r&&typeof r.d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.d)&&
+   Number.isInteger(r.h)&&r.h>=0&&r.h<=23&&typeof r.w==='string'&&
+   typeof r.s==='string'&&typeof r.p==='string'&&Number.isSafeInteger(r.n)&&r.n>0).slice(0,10000);
+  previewLabel=String(feed.label||'CHUCK D1 · SAGI source time');
+  $('sourceNotice').textContent=feed.truncated?
+   'Source: CHUCK D1. More than 10,000 hourly buckets; report is truncated. SAGI source timezone remains unverified.':
+   'Source: verified CHUCK call-log aggregates. Only outbound calls are counted. Hours use SAGI source time; timezone remains unverified.';
+ }else{
+  aggregates=[];
+  previewLabel=feed.status==='error'?'Live SAGI data unavailable · sample counts disabled':
+   'Connecting to CHUCK · no sample data';
+  $('sourceNotice').textContent=feed.status==='error'?
+   'Live SAGI calling aggregates could not be retrieved. No fictional metrics have been substituted.':
+   'Waiting for CHUCK to supply verified call aggregates.';
+ }
+ focusedHour=null;
+ initSelectors();
+ render();
+ requestAnimationFrame(sendHeightToParent);
+});
+window.parent.postMessage({kind:'SAGI_FRAME_READY'},'*');
+
 function sendHeightToParent(){
   if(window.parent===window)return;
   const height=Math.ceil(Math.max(document.documentElement.scrollHeight,document.body.scrollHeight));

@@ -1,6 +1,7 @@
 import { checkCqiConnection } from './integrations/cqi/diagnostics.ts'
 import { handleInsightsGateway, type InsightsEnv } from './integrations/chuck-insights/gateway.ts'
 import {handlePublicLeaderboard} from './integrations/chuck-leaderboard/public-gateway.ts'
+import {handleSagiGateway} from './integrations/sagi/gateway.ts'
 import { handleAdminGateway, type AdminGatewayEnv } from './integrations/admin-control/gateway.ts'
 import { handleOperationsRequest, isOperationsPath, type OperationsPilotEnv } from './integrations/operations/private-gateway.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
@@ -40,6 +41,9 @@ export default {
     if (DOMAIN_ENGINE_ROUTES.has(pathname)) {
       return env.DOMAIN_ENGINE.fetch(request)
     }
+
+    // SAGI reports are served by CHUCK via the private service binding; no raw API keys.
+    if (pathname.startsWith('/api/sagi/')) return handleSagiGateway(request,env)
 
     // Public aggregates have a separate bounded and rate-limited path; never D1 direct.
     if(pathname==='/api/chuck-leaderboard')return handlePublicLeaderboard(request,env)

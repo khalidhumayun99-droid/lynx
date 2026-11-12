@@ -29,6 +29,17 @@ try{
  await page.goto(origin+'/Insights',{waitUntil:'domcontentloaded'})
  await page.getByRole('heading',{name:'Our QBO scoreboard'}).waitFor({state:'visible'})
  assert.equal(await page.getByLabel('Workspace password').count(),0,'General leaderboard must be password-free')
+ // The browser test supplies D1-shaped aggregate data, never API credentials.
+ await page.route('**/api/sagi/aggregates?*',async route=>{
+  await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
+   ok:true,schema:'SAGI_CALLING_AGGREGATES/v1',source:'injcoedb.sagi_call_logs',
+   timeZone:'source-reported',from:'2026-11-01',to:'2026-11-12',total:14,truncated:false,
+   rows:[
+    {d:'2026-11-10',h:10,w:'SAGI_Bremer',s:'SDR fixture',p:'No Answer',cl:'Bremer',n:12},
+    {d:'2026-11-10',h:11,w:'SAGI_Bremer',s:'SDR fixture',p:'Unmarked',cl:'Bremer',n:2}
+   ]
+  })})
+ })
  // SAGI stays inside the original CHUCK SDR sidebar, has its own active
  // navigation item, and never inherits QBO login/period controls.
  await page.goto(origin+'/Insights/sdr/CallInsights/SAGI',{waitUntil:'domcontentloaded'})
@@ -45,8 +56,9 @@ try{
  const sagi=page.frameLocator('iframe[title="SAGI hourly outbound calls and dispositions dashboard"]')
  await sagi.getByRole('heading',{name:'Hourly calls & dispositions'}).waitFor({state:'visible'})
  await sagi.getByText('Outbound calls',{exact:true}).waitFor({state:'visible'})
+ await sagi.locator('#kTotal').filter({hasText:'14'}).waitFor({state:'visible'})
  const calls=await sagi.locator('#kTotal').textContent()
- assert(Number((calls||'').replaceAll(',',''))>0,'Fictional SAGI data should render')
+ assert.equal(calls?.trim(),'14','SAGI must render the live-data API response, never historical fiction')
  await sagi.locator('#dispSelect').selectOption({label:'No Answer'})
  assert.equal(await sagi.locator('#dispSelect').inputValue(),'No Answer')
  await page.setViewportSize({width:390,height:800})
