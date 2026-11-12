@@ -40,7 +40,10 @@ jobs:
       - name: Upgrade encrypted management password tags
         run: node scripts/rekey-chuck-management-hmac-v2.mjs
       - name: Check signed real management sessions and source ATL scoping
-        run: node src/integration/chuck-management-live.browser.mjs
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+          npx playwright install chromium
+          node src/integration/chuck-management-live.browser.mjs
       - name: Report live auth recovery
         if: success()
         run: echo "Management login HMAC v2 recovery and live scoped QBO acceptance passed." >> "$GITHUB_STEP_SUMMARY"
