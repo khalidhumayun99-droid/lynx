@@ -46,7 +46,9 @@ jobs:
             })
             console.log('Synthetic invalid credential probe '+(i+1)+' HTTP '+response.status+
               ' content-type '+(response.headers.get('content-type')||'unknown'))
-            await response.arrayBuffer()
+            const html=await response.text()
+            const code=(html.match(/(?:Error|error|Code|code)\\s*(?:&nbsp;|:|#|<[^>]+>|\\s)*\\s*(10(?:01|02|13|15|19)|11(?:01|02|04))/i)||[])[1]
+            console.log('Cloudflare generic error category: '+(code||'not parsed')+'; body size '+html.length)
             if(i===0)await new Promise(resolve=>setTimeout(resolve,3500))
           }
           NODE
