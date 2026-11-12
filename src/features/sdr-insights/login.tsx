@@ -2,6 +2,7 @@ import {useState,type FormEvent} from 'react'
 import {LockKeyhole,ShieldCheck} from 'lucide-react'
 import {Link,useLocation,useNavigate} from 'react-router-dom'
 import {resolvePilotCode,storePilotScope} from './pilot-workspace'
+import {loginFailureMessage,acceptedButSessionMissingMessage} from './login-feedback'
 
 /** Passwords are sent only to LYNX's same-origin server. No passwords in JS bundles. */
 export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
@@ -16,15 +17,24 @@ export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
   if(busy)return
   setBusy(true);setError('')
   try{
+   // Ignore whitespace accidentally copied around the known pilot codes;
+   // preserve exact content for future private credentials.
+   const submitted=resolvePilotCode(password.trim())?password.trim():password
    const res=await fetch('/api/chuck-insights/login',{
     method:'POST',credentials:'same-origin',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify({password})
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({password:submitted})
    })
-   if(res.ok){setPassword('');onSuccess();return}
+   if(res.ok){
+    // A password is usable only if the browser actually retains its signed cookie.
+    const session=await fetch('/api/chuck-insights/session',{credentials:'same-origin',cache:'no-store'})
+    if(session.ok){setPassword('');onSuccess();return}
+    setError(acceptedButSessionMissingMessage(session.status))
+    return
+   }
    // When Cloudflare bindings are not yet configured, pilot codes may open
    // ONLY the explicitly fictional sample. Never grant a real CHUCK session.
    if(res.status===404){
-    const scope=resolvePilotCode(password)
+    const scope=resolvePilotCode(password.trim())
     if(scope){
      storePilotScope(scope)
      setPassword('')
@@ -35,9 +45,7 @@ export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
      return
     }
    }
-   setError(res.status===429?'Too many attempts. Try again later.':
-    res.status===503?'The secure workspace is not yet enabled.':
-    'Incorrect password or access unavailable.')
+   setError(loginFailureMessage(res.status))
   }catch{setError('Unable to reach the secure workspace.')}
   finally{setBusy(false)}
  }
