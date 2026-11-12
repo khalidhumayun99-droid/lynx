@@ -56,7 +56,7 @@ try{
  const sagi=page.frameLocator('iframe[title="SAGI hourly outbound calls and dispositions dashboard"]')
  await sagi.getByRole('heading',{name:'Hourly calls & dispositions'}).waitFor({state:'visible'})
  await sagi.getByText('Outbound calls',{exact:true}).waitFor({state:'visible'})
- await sagi.locator('#kTotal').getByText('14',{exact:true}).waitFor({state:'visible'})
+ await sagi.locator('#kTotal').filter({hasText:'14'}).waitFor({state:'visible'})
  const calls=await sagi.locator('#kTotal').textContent()
  assert.equal(calls?.trim(),'14','SAGI must render the live-data API response, never historical fiction')
  await sagi.locator('#dispSelect').selectOption({label:'No Answer'})
