@@ -32,7 +32,8 @@ export function useInsightsSnapshot(){
     }
     const session=await fetch('/api/chuck-insights/session',{credentials:'same-origin',cache:'no-store'})
     if(session.status===401)throw Error('LOGIN_REQUIRED')
-    if(session.status===404||session.status===503)throw Error('PILOT_LOGIN')
+    if(session.status===404)throw Error('PILOT_LOGIN')
+    if(session.status===503)throw Error('The live CHUCK workspace is temporarily unavailable; no fictional data has been substituted.')
     if(!session.ok)throw Error('The secure CHUCK workspace is not enabled yet.')
     const now=new Date()
     const end=now.toISOString().slice(0,10)
