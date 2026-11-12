@@ -41,10 +41,10 @@ jobs:
                 'Origin':'https://lynx.injindiaops.workers.dev',
                 'Sec-Fetch-Site':'same-origin'
               },
-              body:JSON.stringify({password:'incorrect-synthetic-diagnostic-20261112'}),
+              body:i===0?'not-json':JSON.stringify({password:'incorrect-synthetic-diagnostic-20261112'}),
               signal:AbortSignal.timeout(25000)
             })
-            console.log('Synthetic invalid credential probe '+(i+1)+' HTTP '+response.status+
+            console.log('Synthetic '+(i===0?'malformed-input':'invalid-code')+' probe HTTP '+response.status+
               ' content-type '+(response.headers.get('content-type')||'unknown'))
             const html=await response.text()
             const code=(html.match(/(?:Error|error|Code|code)\\s*(?:&nbsp;|:|#|<[^>]+>|\\s)*\\s*(10(?:01|02|13|15|19)|11(?:01|02|04))/i)||[])[1]
