@@ -1,0 +1,40 @@
+name: SAGI - one-time dispatch existing guarded LYNX deploy
+on:
+  push:
+    branches: [ops/sagi-lynx-dispatch-20261112]
+    paths: [".github/workflows/sagi-release-once.yml"]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout main only, not the operator branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Install Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Verify proposed production source and Wrangler bundle
+        run: |
+          set -euo pipefail
+          npm run build
+          npx --yes wrangler@latest deploy --dry-run --outdir /tmp/sagi-lynx-proposal
+          node scripts/release-lynx-dashboards-20261111.mjs preflight
+      - name: Dispatch only existing manual LYNX release workflow
+        run: |
+          set -euo pipefail
+          gh workflow run deploy-lynx.yml --ref main -f source_ref=main -f confirm_production_sync=true
+          echo "Dispatched existing guarded LYNX release workflow from main."
