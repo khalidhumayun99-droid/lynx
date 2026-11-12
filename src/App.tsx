@@ -17,6 +17,7 @@ import {GeneralLeaderboardPage} from '@/features/sdr-insights/general-leaderboar
 import {SdrProfilePage} from '@/features/sdr-insights/profile'
 import {AtlClustersInsightsPage,MeetingsInsightsPage} from '@/features/sdr-insights/other-pages'
 import {CompareInsightsPage,PaceInsightsPage,ClientInsightsPage,ClientProfileInsightsPage} from '@/features/sdr-insights/comparison-pages'
+import {SagiCallingInsightsPage} from '@/features/sagi/page'
 
 function SdrChatPreview({onBack}:{onBack:()=>void}){
   return <main className="flex min-h-screen items-center justify-center bg-[#f6f8fc] px-6"><section className="max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-wider text-indigo-500">SDR WORKSPACE · SAFE PREVIEW</p><h1 className="mt-3 text-2xl font-bold text-[#20304c]">SDR Chat</h1><p className="mt-3 text-sm leading-6 text-slate-600">The existing SDR Chat is preserved in production. This isolated example-data preview does not call live chat, CHUCK or Circleback services.</p><div className="mt-6 flex flex-wrap gap-3"><Link to="/Insights" className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Open Insights</Link><button type="button" onClick={onBack} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold">Back to workspaces</button></div></section></main>
@@ -101,6 +102,7 @@ export function App() {
         <Route path="Insights" element={<GeneralLeaderboardPage/>}/>
         <Route path="Insights/management" element={<InsightsDashboardPage/>}/>
         <Route path="Insights/sdrs" element={<SdrDirectoryPage/>}/>
+        <Route path="Insights/sdr/CallInsights/SAGI" element={<SagiCallingInsightsPage/>}/>
         <Route path="Insights/sdr/:sdrId" element={<SdrProfilePage/>}/>
         <Route path="Insights/clusters" element={<AtlClustersInsightsPage/>}/>
         <Route path="Insights/meetings" element={<MeetingsInsightsPage/>}/>
