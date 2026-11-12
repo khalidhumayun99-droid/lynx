@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {derivePasswordHash,handleInsightsGateway} from './gateway.ts'
+import {pilotConfiguration} from '../../../scripts/provision-chuck-insights-live.mjs'
 const ORIGIN='https://lynx.example'
 function makeRequest(path,body=null,cookie=''){
  const headers={'Origin':ORIGIN,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'}
@@ -93,4 +94,42 @@ test('disabled / unconfigured / missing rate limit fails closed',async()=>{
  delete h.env.CHUCK_INSIGHTS_LOGIN_RATE_LIMITER
  assert.equal((await handleInsightsGateway(makeRequest('/api/chuck-insights/login',{password:h.password}),h.env)).status,503)
  assert.equal(h.calls.length,0)
+})
+
+test('approved pilot codes produce signed admin/ATL scopes using real canonical recorded ATL labels',async()=>{
+ const {config,sessionKey,internalToken}=pilotConfiguration()
+ const seen=[]
+ const env={
+  CHUCK_INSIGHTS_ENABLED:'true',
+  CHUCK_INSIGHTS_WORKSPACE_CONFIG_JSON:JSON.stringify(config),
+  CHUCK_INSIGHTS_SESSION_KEY:sessionKey,CHUCK_INSIGHTS_INTERNAL_TOKEN:internalToken,
+  CHUCK_INSIGHTS_LOGIN_RATE_LIMITER:{limit:async()=>({success:true})},
+  CHUCK_DATA_ENGINE:{fetch:async req=>{
+   const b=await req.json()
+   seen.push(b.scope)
+   return Response.json({ok:true,schema:'CHUCK_QBO_INSIGHTS/v1',records:[],people:[],crossClusters:[],asOf:b.asOf})
+  }}
+ }
+ const samples=[
+  ['ADMIN@CHUCK',{role:'admin'}],
+  ['KP@CHUCK',{role:'atl',atl:'Karan P'}],
+  ['KH@CHUCK',{role:'atl',atl:'Karan H'}],
+  ['BED@CHUCK',{role:'atl',atl:'Bedavyas Goswami'}]
+ ]
+ for(const [password,expected] of samples){
+  const login=await handleInsightsGateway(makeRequest('/api/chuck-insights/login',{password}),env)
+  assert.equal(login.status,200,'A configured server-side pilot code must establish a session')
+  const claims=await login.json()
+  assert.equal(claims.role,expected.role)
+  if(expected.role==='atl')assert.equal(claims.ownAtl,expected.atl)
+  const cookie=login.headers.get('Set-Cookie').split(';')[0]
+  const snap=await handleInsightsGateway(makeRequest('/api/chuck-insights/snapshot',{
+   start:'2026-11-01',end:'2026-11-12',asOf:'2026-11-12'
+  },cookie),env)
+  assert.equal(snap.status,200)
+  assert.deepEqual(seen.at(-1),expected)
+ }
+ const bad=await handleInsightsGateway(makeRequest('/api/chuck-insights/login',{password:'invalid'}),env)
+ assert.equal(bad.status,401)
+ assert.equal(seen.length,4,'Failed login must not fetch QBO records')
 })
