@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {useSearchParams} from 'react-router-dom'
 import type {InsightsSnapshot} from './demo'
+import {shouldReuseInsightsCache} from './readiness-policy'
 import {readPilotScope,scopedSampleSnapshot} from './pilot-workspace'
 
 /** The synthetic preview has NO business API bindings. Real records come from
@@ -25,7 +26,7 @@ export function useInsightsSnapshot(){
      if(alive)setSnapshot(scopedSampleSnapshot(demoSnapshot,readPilotScope()))
      return
     }
-    if(cache&&Date.now()-cache.time<30000){
+    if(cache&&shouldReuseInsightsCache({demo:sample,cacheAgeMs:Date.now()-cache.time})){
      if(alive)setSnapshot(cache.snapshot)
      return
     }
@@ -51,9 +52,11 @@ export function useInsightsSnapshot(){
     const data={
       people:x.people,records:x.records,asOf:x.asOf,source:'CHUCK_DATA_DB',demo:false,
       crossClusterDaily:Array.isArray(x.crossClusterDaily)?x.crossClusterDaily:[],
+      dataQuality:x.dataQuality&&typeof x.dataQuality==='object'?x.dataQuality:undefined,
       privacy:x.privacy
     } as InsightsSnapshot
-    cache={snapshot:data,time:Date.now()}
+    // Private CHUCK records are never cached across session/role changes.
+    cache=null
     if(alive)setSnapshot(data)
    }catch(e){
     if(alive){setSnapshot(null);setError(e instanceof Error?e.message:'Unable to open CHUCK Insights')}
