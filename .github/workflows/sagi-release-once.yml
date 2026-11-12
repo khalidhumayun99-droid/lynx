@@ -1,3 +1,4 @@
+# One-time redeploy after SAGI safe diagnostic classification merged (#64).
 name: SAGI - one-time dispatch existing guarded LYNX deploy
 on:
   push:
