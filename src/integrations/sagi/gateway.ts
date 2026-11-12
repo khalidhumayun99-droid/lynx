@@ -51,7 +51,23 @@ export async function handleSagiGateway(request:Request,env:SagiEnv):Promise<Res
   if(!limited?.success)return fail(429)
   const path=diagnostic?'/v1/sagi/diagnostics':'/v1/sagi/aggregates?from='+from+'&to='+to
   const response=await env.CHUCK_DATA_ENGINE.fetch(new Request('https://chuck-data-engine.internal'+path,{method:'GET'}))
-  if(response.status!==200)return fail(503)
+  if(response.status!==200){
+   if(diagnostic && response.status===503){
+    let detail:any=null
+    try{detail=await response.json()}catch{}
+    const allowed=new Set([
+     'SAGI_CREDENTIAL_UNAVAILABLE','SAGI_NETWORK_ERROR','SAGI_BAD_JSON',
+     'SAGI_BAD_RESPONSE','SAGI_RESPONSE_TOO_LARGE','SAGI_MIXED_WORKSPACE_IDS',
+     'SAGI_PROVIDER_UNAVAILABLE','SAGI_HTTP_401','SAGI_HTTP_403',
+     'SAGI_HTTP_404','SAGI_HTTP_429','SAGI_HTTP_500','SAGI_HTTP_502',
+     'SAGI_HTTP_503','SAGI_HTTP_504'
+    ])
+    const reason=allowed.has(detail?.reason)?detail.reason:'SAGI_PROVIDER_UNAVAILABLE'
+    return Response.json({ok:false,schema:'SAGI_PROBE_ERROR/v1',reason},{status:503,
+     headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
+   }
+   return fail(503)
+  }
   const raw=await response.json()
   const safe=diagnostic?projectProbe(raw):projectAggregate(raw,from,to)
   return Response.json(safe,{status:200,headers:{'Cache-Control':diagnostic?'public, max-age=120':'public, max-age=60',
