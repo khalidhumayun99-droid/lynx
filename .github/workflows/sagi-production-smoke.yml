@@ -1,0 +1,46 @@
+name: SAGI - live production read only smoke
+on:
+  push:
+    branches: [ops/sagi-lynx-dispatch-20261112]
+    paths: [".github/workflows/sagi-production-smoke.yml"]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Probe Bremer via public aggregate-only LYNX route
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const origin='https://lynx.injindiaops.workers.dev';
+          const request=async(path)=>{
+           const controller=new AbortController();
+           const timeout=setTimeout(()=>controller.abort(),25000);
+           try{
+            const r=await fetch(origin+path,{signal:controller.signal,headers:{Accept:'application/json'}});
+            const raw=await r.text();
+            let data;
+            try{data=JSON.parse(raw)}catch{throw Error('NON_JSON_RESPONSE_'+r.status)}
+            return {status:r.status,data};
+           }finally{clearTimeout(timeout)}
+          };
+          const probe=await request('/api/sagi/diagnostics');
+          const p=probe.data||{};
+          console.log('Bremer status:',probe.status,'schema:',p.schema||'none');
+          if(probe.status===200&&p.ok===true&&p.schema==='SAGI_PROBE/v1'){
+           console.log('VERIFIED SAGI provider connection:',p.workspace,'total available:',p.providerTotal,'page calls:',p.callsOnPage,'source timezone:',p.timeZone);
+          }else{
+           console.log('Provider diagnostic reason:',String(p.reason||p.error||'UNKNOWN').slice(0,100));
+           process.exitCode=1;
+          }
+          const aggregates=await request('/api/sagi/aggregates?from=2026-11-01&to=2026-11-12');
+          const d=aggregates.data||{};
+          console.log('D1 aggregates status:',aggregates.status,'schema:',d.schema||'none',
+            'rows:',Array.isArray(d.rows)?d.rows.length:0,'outbound calls:',Number.isInteger(d.total)?d.total:'unknown');
+          if(aggregates.status!==200||d.schema!=='SAGI_CALLING_AGGREGATES/v1')process.exitCode=1;
+          NODE
