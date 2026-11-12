@@ -1,0 +1,80 @@
+name: Diagnose CHUCK Management login 500 read-only (single invalid request)
+on:
+  push:
+    branches:
+      - diagnostic/chuck-management-login-500-20261112
+    paths:
+      - ".github/workflows/chuck-management-login-500-diagnostic.yml"
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Read-only live invocation tail and one invalid synthetic login
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          # Tail captures invocation outcomes only for POST requests.
+          # Output remains in a local file; no raw headers or request body printed.
+          (timeout 62s npx --yes wrangler@latest tail lynx --format json --method POST \
+            > /tmp/chuck-login-tail.jsonl 2> /tmp/chuck-tail-stderr.log) &
+          PID=$!
+          sleep 15
+          node --input-type=module <<'NODE'
+          const url='https://lynx.injindiaops.workers.dev/api/chuck-insights/login'
+          for(let i=0;i<2;i++){
+            const response=await fetch(url,{
+              method:'POST',
+              headers:{
+                'Content-Type':'application/json',
+                'Origin':'https://lynx.injindiaops.workers.dev',
+                'Sec-Fetch-Site':'same-origin'
+              },
+              body:JSON.stringify({password:'incorrect-synthetic-diagnostic-20261112'}),
+              signal:AbortSignal.timeout(25000)
+            })
+            console.log('Synthetic invalid credential probe '+(i+1)+' HTTP '+response.status+
+              ' content-type '+(response.headers.get('content-type')||'unknown'))
+            await response.arrayBuffer()
+            if(i===0)await new Promise(resolve=>setTimeout(resolve,3500))
+          }
+          NODE
+          sleep 9
+          kill "$PID" 2>/dev/null || true
+          wait "$PID" || true
+          node --input-type=module <<'NODE'
+          import {readFileSync} from 'node:fs'
+          const raw=readFileSync('/tmp/chuck-login-tail.jsonl','utf8').split(/\r?\n/)
+          let n=0
+          for(const line of raw){
+            if(!line.trim()||!line.trim().startsWith('{'))continue
+            let obj;try{obj=JSON.parse(line)}catch{continue}
+            const path=new URL(obj?.event?.request?.url||'https://invalid/').pathname
+            if(path!=='/api/chuck-insights/login')continue
+            n++
+            const reported={
+              outcome:String(obj.outcome||'unknown').slice(0,60),
+              exceptions:(obj.exceptions||[]).slice(0,3).map(x=>({
+                name:String(x.name||'unknown').slice(0,80),
+                message:String(x.message||'unknown').slice(0,280)
+              }))
+            }
+            console.log('REDACTED_LOGIN_INVOCATION '+JSON.stringify(reported))
+          }
+          console.log('Redacted matching invocations: '+n)
+          if(!n){
+            const stderr=readFileSync('/tmp/chuck-tail-stderr.log','utf8')
+            console.log('Tail connection result: '+(stderr.includes('Successfully created tail')?'connected':stderr.length>0?'tail access issue':'no tail output'))
+          }
+          NODE
