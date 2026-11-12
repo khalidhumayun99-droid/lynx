@@ -23,7 +23,7 @@ export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
    if(res.ok){setPassword('');onSuccess();return}
    // When Cloudflare bindings are not yet configured, pilot codes may open
    // ONLY the explicitly fictional sample. Never grant a real CHUCK session.
-   if(res.status===404||res.status===503){
+   if(res.status===404){
     const scope=resolvePilotCode(password)
     if(scope){
      storePilotScope(scope)
@@ -46,7 +46,7 @@ export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
     <LockKeyhole className="h-6 w-6"/></div>
    <h2 className="mt-5 text-2xl font-bold text-[#1c2742]">CHUCK Management Intelligence</h2>
-   <p className="mt-3 text-sm leading-6 text-slate-500">Enter your workspace code to open Management or your assigned ATL cluster. Until Cloudflare credentials are configured, pilot codes open <strong>fictional sample data only</strong>. Cross-cluster comparisons remain aggregate-only in the ATL preview.</p>
+   <p className="mt-3 text-sm leading-6 text-slate-500">Enter your workspace code to open Management or your assigned ATL cluster. When the live CHUCK integration is enabled, your code opens authorized D1 records. Until activation, pilot codes open <strong>fictional sample data only</strong>. Cross-cluster comparisons remain aggregate-only in the ATL preview.</p>
    <form onSubmit={submit} className="mt-7 space-y-4">
     <label className="block text-xs font-semibold text-slate-600" htmlFor="chuck-insights-password">Workspace password</label>
     <input id="chuck-insights-password" type="password" value={password}
@@ -59,7 +59,7 @@ export function InsightsLogin({onSuccess}:{onSuccess:()=>void}){
    <Link to={location.pathname+'?'+demoQuery.toString()} className="mt-4 inline-flex text-xs font-semibold text-indigo-700 hover:underline">Explore fictional sample dashboards</Link>
    <div className="mt-6 flex items-start gap-2 border-t border-slate-100 pt-5 text-xs leading-5 text-slate-500">
     <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500"/>
-    <span>Live CHUCK credentials are checked on the server. The temporary pilot codes are visible in the frontend and unlock <strong>only fictional sample dashboards</strong>; they never authorize production data. The SDR Chat workspace remains password-free.</span>
+    <span>Live CHUCK credentials are checked on the server. The temporary frontend pilot remains sample-only. Live access requires a separately verified server session and role-based scope; the sample code itself is not a security boundary. The SDR Chat workspace remains password-free.</span>
    </div>
   </section>
  </main>
