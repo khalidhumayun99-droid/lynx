@@ -1,7 +1,11 @@
 /** Server-only password workspace gateway. Never ship secrets or hashes to React. */
 type Credential={salt:string;hash:string}
 type AtlCredential=Credential&{atl:string}
-type AuthConfig={version:'v1';management:Credential;atls:AtlCredential[]}
+type AuthTag={tag:string}
+type TaggedAtl=AuthTag&{atl:string}
+type AuthConfig=
+ |{version:'v1';management:Credential;atls:AtlCredential[]}
+ |{version:'v2';management:AuthTag;atls:TaggedAtl[]}
 export type InsightsEnv={
  CHUCK_INSIGHTS_ENABLED?:string;CHUCK_INSIGHTS_WORKSPACE_CONFIG_JSON?:string
  CHUCK_INSIGHTS_SESSION_KEY?:string;CHUCK_INSIGHTS_INTERNAL_TOKEN?:string
@@ -24,8 +28,13 @@ function authConfig(env:InsightsEnv):AuthConfig|null{
   const data:unknown=JSON.parse(env.CHUCK_INSIGHTS_WORKSPACE_CONFIG_JSON||'')
   if(!data||typeof data!=='object'||Array.isArray(data))return null
   const c=data as AuthConfig
-  const valid=(x:Credential)=>x&&/^[a-f0-9]{32,64}$/i.test(x.salt)&&/^[a-f0-9]{64}$/i.test(x.hash)
-  if(c.version!=='v1'||!valid(c.management)||!Array.isArray(c.atls)||c.atls.length>50||c.atls.some(a=>!valid(a)||typeof a.atl!=='string'||a.atl.trim().length<2||a.atl.length>90))return null
+  const legacy=(x:Credential)=>x&&/^[a-f0-9]{32,64}$/i.test(x.salt)&&/^[a-f0-9]{64}$/i.test(x.hash)
+  const tagged=(x:AuthTag)=>x&&typeof x.tag==='string'&&/^[a-f0-9]{64}$/i.test(x.tag)
+  if(c.version!=='v1'&&c.version!=='v2')return null
+  if(!Array.isArray(c.atls)||c.atls.length>50||
+    !(c.version==='v1'?legacy(c.management):tagged(c.management))||
+    c.atls.some(a=>!(c.version==='v1'?legacy(a as AtlCredential):tagged(a as TaggedAtl))||
+      typeof a.atl!=='string'||a.atl.trim().length<2||a.atl.length>90))return null
   if(new Set(c.atls.map(a=>a.atl.trim().toLowerCase())).size!==c.atls.length)return null
   return c
  }catch{return null}
@@ -118,12 +127,20 @@ export async function handleInsightsGateway(request:Request,env:InsightsEnv):Pro
    password=obj.password
   }catch{return response({ok:false,error:'Invalid request'},400)}
   const config=authConfig(env)!
-  const entries:[Scope,Credential][]=[[{role:'admin'},config.management],
-   ...config.atls.map(a=>[{role:'atl',atl:a.atl} as Scope,a] as [Scope,Credential])]
+  // Legacy PBKDF2 required FOUR 140k-iteration computations per login.
+  // On the Workers 10ms CPU plan that caused uncaught worker 500 responses.
+  // Never run password stretching in the HTTP request hot path.
+  if(config.version!=='v2')
+    return response({ok:false,error:'Server credential configuration requires migration'},503)
+  // Version 2 stores only keyed HMAC tags, made offline by the provisioner.
+  // The HMAC key is the server-only session secret and is never exposed.
+  const key=await hmacKey(env.CHUCK_INSIGHTS_SESSION_KEY!)
+  const computed=hex(new Uint8Array(await crypto.subtle.sign('HMAC',key,encoder.encode(password))))
+  const entries:[Scope,AuthTag][]=[[{role:'admin'},config.management],
+   ...config.atls.map(a=>[{role:'atl',atl:a.atl} as Scope,a] as [Scope,AuthTag])]
   let chosen:Scope|null=null
   for(const [scope,credential] of entries){
-   const computed=await derivePasswordHash(password,credential.salt)
-   if(same(computed,credential.hash)&&!chosen)chosen=scope
+   if(same(computed,credential.tag)&&!chosen)chosen=scope
   }
   if(!chosen)return response({ok:false,error:'Invalid credentials'},401)
   return response({ok:true,role:chosen.role,ownAtl:chosen.role==='atl'?chosen.atl:null},200,
