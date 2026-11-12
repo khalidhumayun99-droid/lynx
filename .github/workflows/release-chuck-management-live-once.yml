@@ -1,0 +1,106 @@
+name: One-time original LYNX live CHUCK Management activation (guarded)
+on:
+  push:
+    branches: [release/chuck-management-live-20261112]
+    paths: [".github/workflows/release-chuck-management-live-once.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: deploy-lynx-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    name: Release pinned LYNX and prove private gate, public board and rollback
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Checkout exactly reviewed and merged LYNX commit
+        uses: actions/checkout@v4
+        with:
+          ref: f2c2561d9359eb3b63334d4b8e11d9595684e39a
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Assert pinned Worker, private readiness flag, old bindings and unrelated flags
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "f2c2561d9359eb3b63334d4b8e11d9595684e39a"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'))
+          if(!process.env.CLOUDFLARE_API_TOKEN||!process.env.CLOUDFLARE_ACCOUNT_ID||
+             c.name!=='lynx'||c.account_id!==process.env.CLOUDFLARE_ACCOUNT_ID||
+             c.main!=='src/worker.ts'||c.keep_vars!==true||
+             c.vars?.CHUCK_INSIGHTS_ENABLED!=='true'||
+             c.vars?.LYNX_ADMIN_CONTROL_ENABLED!=='false'||
+             c.services?.find(x=>x.binding==='CHUCK_DATA_ENGINE')?.service!=='chuck-data-engine'||
+             !c.ratelimits?.some(x=>x.name==='CHUCK_INSIGHTS_LOGIN_RATE_LIMITER')||
+             c.d1_databases?.length!==1||
+             c.d1_databases[0].binding!=='injcoedb'||
+             c.d1_databases[0].database_name!=='injcoedb'||
+             c.d1_databases[0].database_id!=='c1de84d1-1068-44e5-a59a-39a22cba4a84')
+            throw Error('Unsafe Management release: exact account, Worker, D1, rate limiter or private flag')
+          console.log('Pinned Management release retains existing service and D1 bindings, Admin Control stays OFF')
+          NODE
+      - name: Auth, role-scoped, public leaderboard and app regression tests
+        run: |
+          set -euo pipefail
+          node --experimental-strip-types --test src/integrations/chuck-insights/*.test.mjs src/features/sdr-insights/*.test.mjs src/integrations/chuck-leaderboard/*.test.mjs src/integrations/admin-control/*.test.mjs
+      - name: Build exact production assets and Worker bundle without deploying
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run build
+          npx --yes wrangler@latest deploy --dry-run --outdir /tmp/lynx-dashboard-worker
+      - name: Cloudflare preflight of four secret binding names, CHUCK live reader, all protected LYNX bindings and prior-version baseline
+        run: node scripts/release-lynx-dashboards-20261111.mjs preflight
+      - name: Deploy original LYNX Worker
+        run: npx --yes wrangler@latest deploy --config wrangler.jsonc
+      - name: Post-deploy smoke of existing routes, private unauthenticated denial, assets and bindings
+        run: node scripts/release-lynx-dashboards-20261111.mjs smoke
+      - name: Confirm real public leaderboard remains open, Management remains login-gated and sample remains explicit
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          const base='https://lynx.injindiaops.workers.dev'
+          const published=await fetch(base+'/api/chuck-leaderboard',{signal:AbortSignal.timeout(30000)})
+          assert.equal(published.status,200)
+          const publicData=await published.json()
+          assert.equal(publicData.schema,'CHUCK_QBO_PUBLIC_LEADERBOARD/v1')
+          assert.equal(publicData.mtd.total,publicData.mtd.meetings+publicData.mtd.ndas+publicData.mtd.rfqs)
+          const privateSession=await fetch(base+'/api/chuck-insights/session',{signal:AbortSignal.timeout(30000)})
+          assert.equal(privateSession.status,401,'Anonymous private Management Insights must deny access')
+          const unrelatedAdmin=await fetch(base+'/api/admin-control/session',{signal:AbortSignal.timeout(30000)})
+          assert.equal(unrelatedAdmin.status,404,'Admin Control remains separately disabled')
+          const management=await fetch(base+'/Insights/management',{signal:AbortSignal.timeout(30000)})
+          assert.equal(management.status,200)
+          console.log('PASS: public real QBO scoreboard, no-login private data denial, Management route and unrelated Admin Control gate')
+          NODE
+      - name: Roll back to exact previous LYNX Worker version if release fails
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f /tmp/lynx-dashboard-release-baseline.json ]; then
+            node scripts/release-lynx-dashboards-20261111.mjs rollback
+          else
+            echo 'No protected release baseline exists; deployment was not permitted.'
+          fi
+      - name: Publish non-sensitive deployment proof
+        if: success()
+        run: |
+          echo '## CHUCK real Management Insights activated on original LYNX' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Exact main SHA f2c2561d9359eb3b63334d4b8e11d9595684e39a' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Encrypted server-side workspace credentials and CHUCK token checked by binding name only' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Anonymous signed-session access denied (401); public leaderboard retained' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Canonical ATL scopes validated in unit tests for Karan P, Karan H and Bedavyas Goswami' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Call summaries remain disabled in CHUCK' >> "$GITHUB_STEP_SUMMARY"
+          echo '- https://lynx.injindiaops.workers.dev/Insights/management' >> "$GITHUB_STEP_SUMMARY"
