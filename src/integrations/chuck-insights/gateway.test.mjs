@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {derivePasswordHash,handleInsightsGateway} from './gateway.ts'
-import {pilotConfiguration} from '../../../scripts/provision-chuck-insights-live.mjs'
+import {fastPilotConfiguration} from '../../../scripts/rekey-chuck-management-hmac-v2.mjs'
+import {createHmac} from 'node:crypto'
 const ORIGIN='https://lynx.example'
 function makeRequest(path,body=null,cookie=''){
  const headers={'Origin':ORIGIN,'Sec-Fetch-Site':'same-origin','Content-Type':'application/json'}
@@ -10,14 +11,15 @@ function makeRequest(path,body=null,cookie=''){
   ...(body===null?{}:{body:JSON.stringify(body)})})
 }
 async function harness(){
- const saltA='aabbccdd00112233445566778899aabb',saltB='33445566778899aabbccdd001122aabb'
  const password='management-secret-is-not-hardcoded',other='atl-secret-is-different'
- const management={salt:saltA,hash:await derivePasswordHash(password,saltA)}
- const atl={atl:'ATL North',salt:saltB,hash:await derivePasswordHash(other,saltB)}
+ const sessionKey='K'.repeat(48)
+ const tag=value=>createHmac('sha256',sessionKey).update(value).digest('hex')
+ const management={tag:tag(password)}
+ const atl={atl:'ATL North',tag:tag(other)}
  const calls=[]
  const env={
   CHUCK_INSIGHTS_ENABLED:'true',
-  CHUCK_INSIGHTS_WORKSPACE_CONFIG_JSON:JSON.stringify({version:'v1',management,atls:[atl]}),
+  CHUCK_INSIGHTS_WORKSPACE_CONFIG_JSON:JSON.stringify({version:'v2',management,atls:[atl]}),
   CHUCK_INSIGHTS_SESSION_KEY:'K'.repeat(48),
   CHUCK_INSIGHTS_INTERNAL_TOKEN:'C'.repeat(48),
   CHUCK_DATA_ENGINE:{fetch:async request=>{
@@ -97,7 +99,8 @@ test('disabled / unconfigured / missing rate limit fails closed',async()=>{
 })
 
 test('approved pilot codes produce signed admin/ATL scopes using real canonical recorded ATL labels',async()=>{
- const {config,sessionKey,internalToken}=pilotConfiguration()
+ const {config,sessionKey}=fastPilotConfiguration()
+ const internalToken='I'.repeat(96)
  const seen=[]
  const env={
   CHUCK_INSIGHTS_ENABLED:'true',
@@ -132,4 +135,25 @@ test('approved pilot codes produce signed admin/ATL scopes using real canonical 
  const bad=await handleInsightsGateway(makeRequest('/api/chuck-insights/login',{password:'invalid'}),env)
  assert.equal(bad.status,401)
  assert.equal(seen.length,4,'Failed login must not fetch QBO records')
+})
+
+test('old multi-PBKDF configuration fails closed without launching CPU-heavy verification',async()=>{
+ const h=await harness()
+ h.env.CHUCK_INSIGHTS_WORKSPACE_CONFIG_JSON=JSON.stringify({
+  version:'v1',management:{salt:'aabbccdd00112233445566778899aabb',hash:'a'.repeat(64)},
+  atls:[{atl:'Karan P',salt:'aabbccdd00112233445566778899aabb',hash:'b'.repeat(64)}]
+ })
+ const response=await handleInsightsGateway(
+  makeRequest('/api/chuck-insights/login',{password:'any-synthetic-code'}),h.env)
+ assert.equal(response.status,503)
+ assert.equal(h.calls.length,0)
+})
+test('v2 is authenticated with one HMAC operation per request, not four PBKDF2 calculations',async()=>{
+ const h=await harness()
+ const fake=async password=>handleInsightsGateway(
+  makeRequest('/api/chuck-insights/login',{password}),h.env)
+ assert.equal((await fake('invalid-mock-code')).status,401)
+ assert.equal((await fake(h.password)).status,200)
+ assert.equal((await fake(h.other)).status,200)
+ assert.equal(h.calls.length,0)
 })
