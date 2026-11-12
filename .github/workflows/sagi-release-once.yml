@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           npm run build
-          npx --yes wrangler@latest deploy --dry-run --outdir /tmp/sagi-lynx-proposal
+          npx --yes wrangler@latest deploy --dry-run --outdir /tmp/lynx-dashboard-worker
           node scripts/release-lynx-dashboards-20261111.mjs preflight
       - name: Dispatch only existing manual LYNX release workflow
         run: |
