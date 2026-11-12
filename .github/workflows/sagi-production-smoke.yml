@@ -1,3 +1,4 @@
+# Rerun after safe backend diagnostic reason release (#64).
 name: SAGI - live production read only smoke
 on:
   push:
