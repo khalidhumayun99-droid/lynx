@@ -1,0 +1,46 @@
+name: CHUCK Management auth v2 recovery
+on:
+  push:
+    branches:
+      - release/chuck-management-hmac-auth-recovery-20261112
+    paths:
+      - ".github/workflows/chuck-management-auth-v2-recovery.yml"
+permissions:
+  contents: read
+concurrency:
+  group: deploy-lynx-production
+  cancel-in-progress: false
+jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CHUCK_MANAGEMENT_HMAC_MIGRATION_CONFIRM: REKEY_PILOT_AUTH_V2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 626f4ffac88c8af510a1492c069383c5cb8a0c6e
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Validate auth scope and fast HMAC tests
+        run: node --experimental-strip-types --test src/integrations/chuck-insights/*.test.mjs
+      - run: npm run build
+      - run: npx --yes wrangler@latest deploy --dry-run --outdir /tmp/chuck-auth-v2
+      - name: Preserve existing Cloudflare bindings and baseline
+        run: node scripts/release-lynx-dashboards-20261111.mjs preflight
+      - name: Deploy v2-compatible Worker
+        run: npx --yes wrangler@latest deploy --config wrangler.jsonc
+      - name: Verify public and private route boundaries
+        run: node scripts/release-lynx-dashboards-20261111.mjs smoke
+      - name: Upgrade encrypted management password tags
+        run: node scripts/rekey-chuck-management-hmac-v2.mjs
+      - name: Check signed real management sessions and source ATL scoping
+        run: node src/integration/chuck-management-live.browser.mjs
+      - name: Report live auth recovery
+        if: success()
+        run: echo "Management login HMAC v2 recovery and live scoped QBO acceptance passed." >> "$GITHUB_STEP_SUMMARY"
