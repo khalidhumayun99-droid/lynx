@@ -30,7 +30,7 @@ jobs:
       - name: Validate auth scope and fast HMAC tests
         run: node --experimental-strip-types --test src/integrations/chuck-insights/*.test.mjs
       - run: npm run build
-      - run: npx --yes wrangler@latest deploy --dry-run --outdir /tmp/chuck-auth-v2
+      - run: npx --yes wrangler@latest deploy --dry-run --outdir /tmp/lynx-dashboard-worker
       - name: Preserve existing Cloudflare bindings and baseline
         run: node scripts/release-lynx-dashboards-20261111.mjs preflight
       - name: Deploy v2-compatible Worker
