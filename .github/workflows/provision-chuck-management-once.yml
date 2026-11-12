@@ -1,0 +1,43 @@
+name: One-time CHUCK Management secret provisioning (private, flags remain OFF)
+on:
+  push:
+    branches:
+      - release/chuck-management-secrets-provision-20261112
+    paths:
+      - ".github/workflows/provision-chuck-management-once.yml"
+permissions:
+  contents: read
+concurrency:
+  group: chuck-management-secret-provision-once
+  cancel-in-progress: false
+jobs:
+  provision:
+    name: Verify canonical ATL mapping and configure four encrypted Worker bindings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CHUCK_INSIGHTS_PROVISION_CONFIRM: PROVISION_PRIVATE_MANAGEMENT
+    steps:
+      - name: Check out exact reviewed LYNX integration
+        uses: actions/checkout@v4
+        with:
+          ref: 8050214b25822cea097713d25d579e7d73a25f43
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Validate salted server credential config without displaying values
+        run: node --test src/integrations/chuck-insights/provision.test.mjs
+      - name: Provision 3 LYNX plus 1 CHUCK secret bindings; leave private flags OFF
+        run: node scripts/provision-chuck-insights-live.mjs
+      - name: Confirm only secret presence (no private QBO records)
+        if: success()
+        run: |
+          echo '### CHUCK Management private bridge provisioning' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Exact reviewed LYNX source pinned' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Four encrypted Worker secret bindings verified by name only' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Server roles: Admin, Karan P, Karan H, Bedavyas Goswami' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Both private Insights flags remain disabled; this workflow has not deployed live data access' >> "$GITHUB_STEP_SUMMARY"
