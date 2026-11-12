@@ -62,7 +62,7 @@
 <script>
 'use strict';
 // Populate these objects after confirming the mappings. Leaving them blank does not guess assignments.
-const CLIENT_BY_WORKSPACE = Object.assign(Object.create(null), {'SAGI_Demo':'Demo client'}); // e.g. {'SAGI_Bremer':'Confirmed client name'}
+const CLIENT_BY_WORKSPACE = Object.create(null); // e.g. {'SAGI_Bremer':'Confirmed client name'}
 const ATL_BY_SDR = Object.create(null); // e.g. {'Full SDR name':'Confirmed ATL name'}
 const ATL_BY_CLIENT = Object.create(null); // optional confirmed client-ATL assignments
 // No fictional records are ever presented as live SAGI calling activity.
@@ -114,7 +114,7 @@ window.addEventListener('message',event=>{
  if(event.source!==window.parent||event.data?.kind!=='SAGI_FEED')return;
  const feed=event.data;
  if(feed.status==='ok'&&Array.isArray(feed.rows)){
-  aggregates=feed.rows.filter(r=>r&&typeof r.d==='string'&&/^\\d{4}-\\d{2}-\\d{2}$/.test(r.d)&&
+  aggregates=feed.rows.filter(r=>r&&typeof r.d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.d)&&
    Number.isInteger(r.h)&&r.h>=0&&r.h<=23&&typeof r.w==='string'&&
    typeof r.s==='string'&&typeof r.p==='string'&&Number.isSafeInteger(r.n)&&r.n>0).slice(0,10000);
   previewLabel=String(feed.label||'CHUCK D1 · SAGI source time');
