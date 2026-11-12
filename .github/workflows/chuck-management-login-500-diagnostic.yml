@@ -1,4 +1,4 @@
-name: Diagnose CHUCK Management login 500 read-only (single invalid request)
+name: Verify CHUCK Management login 500 recovery with invalid-only probes
 on:
   push:
     branches:
