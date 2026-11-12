@@ -73,3 +73,27 @@ test('SAGI gateway rejects malformed backend rows and never forwards extra field
   assert.equal(response.status,503);
  }
 });
+
+test('diagnostic preserves only allowlisted backend error categories for safe live troubleshooting',async()=>{
+ let calls=0;
+ const env={
+  CHUCK_DATA_ENGINE:{fetch:async()=>{calls++;return Response.json({
+   ok:false,reason:'SAGI_HTTP_401',phone:'private-number',
+   apiKey:'top-secret'
+  },{status:503})}},
+  CHUCK_PUBLIC_QBO_RATE_LIMITER:{limit:async()=>({success:true})}
+ };
+ const result=await handleSagiGateway(req('/api/sagi/diagnostics'),env);
+ assert.equal(result.status,503);
+ assert.deepEqual(await result.json(),{ok:false,schema:'SAGI_PROBE_ERROR/v1',reason:'SAGI_HTTP_401'});
+ assert.equal(calls,1);
+});
+test('unknown backend errors never surface internal details on the public SAGI route',async()=>{
+ const env={CHUCK_DATA_ENGINE:{fetch:async()=>Response.json({
+  ok:false,reason:'INTERNAL private password',
+  contact:'raw personal contact'
+ },{status:503})},CHUCK_PUBLIC_QBO_RATE_LIMITER:{limit:async()=>({success:true})}};
+ const res=await handleSagiGateway(req('/api/sagi/diagnostics'),env);
+ assert.equal(res.status,503);
+ assert.deepEqual(await res.json(),{ok:false,schema:'SAGI_PROBE_ERROR/v1',reason:'SAGI_PROVIDER_UNAVAILABLE'});
+});
