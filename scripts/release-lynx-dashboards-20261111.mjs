@@ -13,8 +13,10 @@ const stateFile='/tmp/lynx-dashboard-release-baseline.json'
 const validId=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/i.test(v)
 if(config.name!==target||!account||account!==config.account_id||!token)
  throw Error('LYNX exact Worker/account credentials unavailable')
-if(config.vars.CHUCK_INSIGHTS_ENABLED!=='false'||config.vars.LYNX_ADMIN_CONTROL_ENABLED!=='false')
- throw Error('Private employee data and Admin Control must start disabled')
+const privateQboEnabled=config.vars.CHUCK_INSIGHTS_ENABLED==='true'
+if(!['true','false'].includes(config.vars.CHUCK_INSIGHTS_ENABLED)||
+   config.vars.LYNX_ADMIN_CONTROL_ENABLED!=='false')
+ throw Error('Private QBO flag must be explicit; unrelated Admin Control stays disabled')
 if(config.keep_vars!==true)throw Error('Deployment must preserve current secret bindings')
 
 async function cf(path,method='GET',payload){
@@ -47,6 +49,19 @@ async function preflight(){
   cf('/workers/scripts/'+target+'/deployments'),
   cf('/workers/scripts/'+target+'/content/v2'),
  ])
+ if(privateQboEnabled){
+  // Guarded live Management Insights requires provisioned server-only secrets
+  // and a Data Engine already prepared with the matching private reader.
+  const ownNames=new Set((settings.bindings||[]).map(x=>x.name))
+  for(const key of ['CHUCK_INSIGHTS_WORKSPACE_CONFIG_JSON','CHUCK_INSIGHTS_SESSION_KEY','CHUCK_INSIGHTS_INTERNAL_TOKEN','CHUCK_INSIGHTS_LOGIN_RATE_LIMITER','CHUCK_DATA_ENGINE']){
+   if(!ownNames.has(key))throw Error('Missing live Management Insights binding: '+key)
+  }
+  const engine=await cf('/workers/scripts/chuck-data-engine/settings')
+  const bindings=new Map((engine.bindings||[]).map(x=>[x.name,x]))
+  if(!bindings.has('CHUCK_QBO_INSIGHTS_TOKEN')||!bindings.has('CHUCK_DATA_DB')||
+     String(bindings.get('CHUCK_QBO_INSIGHTS_ENABLED')?.text)!=='true')
+   throw Error('CHUCK live reader token, D1 or feature flag not ready')
+ }
  const declared=new Set(['ASSETS',...(config.services||[]).map(x=>x.binding),
   ...(config.ratelimits||[]).map(x=>x.name),...(config.d1_databases||[]).map(x=>x.binding)])
  const protectedTypes=new Set(['assets','service','r2_bucket','d1','kv_namespace','durable_object_namespace','queue','browser','ai','vectorize','hyperdrive'])
@@ -98,10 +113,11 @@ async function smoke(){
   if(!routes(live).includes(p))throw Error('New private route missing from live Worker')
  const active=versionOf(deployments)
  if(active===old.beforeVersion)throw Error('New Worker version not active after deploy')
- for(const p of ['/api/admin-control/session','/api/chuck-insights/session']){
-  const res=await fetch('https://lynx.injindiaops.workers.dev'+p,{signal:AbortSignal.timeout(15000)})
-  if(res.status!==404)throw Error('Disabled private route does not deny anonymous requests: '+p)
- }
+ const admin=await fetch('https://lynx.injindiaops.workers.dev/api/admin-control/session',{signal:AbortSignal.timeout(15000)})
+ if(admin.status!==404)throw Error('Unrelated Admin Control unexpectedly exposed')
+ const session=await fetch('https://lynx.injindiaops.workers.dev/api/chuck-insights/session',{signal:AbortSignal.timeout(15000)})
+ const expected=privateQboEnabled?401:404
+ if(session.status!==expected)throw Error('Unexpected unauthenticated CHUCK Insights session status: '+session.status)
  const response=await fetch('https://lynx.injindiaops.workers.dev/',{signal:AbortSignal.timeout(15000)})
  const html=await response.text()
  const refs=[...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(x=>x[1])
@@ -112,7 +128,7 @@ async function smoke(){
  }
  console.log(JSON.stringify({deployment:'verified',worker:target,checkedPages:routesToCheck.length,
   preservedBindings:old.bindingNames.length,checkedAssets:refs.length,
-  privateFeatures:'OFF',previousVersion:old.beforeVersion,activeVersion:active}))
+  privateFeatures:privateQboEnabled?'QBO_SCOPE_GATED':'OFF',previousVersion:old.beforeVersion,activeVersion:active}))
 }
 async function rollback(){
  const old=JSON.parse(readFileSync(stateFile,'utf8'))
