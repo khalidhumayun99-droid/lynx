@@ -10,6 +10,7 @@ import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read
 import {listQboForAdmin,getQboForAdmin,previewQboForAdmin,previewArchiveQboForAdmin,verifiedQboSchema} from './qbo-record-read.ts'
 import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo,qboAdminWriteReady} from './qbo-record-write.ts'
 import {previewAdminChange} from './admin-control-plan.ts'
+import {issueQboIntent,readQboIntent} from './qbo-intent.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
@@ -185,7 +186,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    '/api/lynx-auth/admin/qbo/preview','/api/lynx-auth/admin/qbo/archive-preview',
    '/api/lynx-auth/admin/qbo/capabilities',
    '/api/lynx-auth/admin/qbo/edit','/api/lynx-auth/admin/qbo/archive',
-   '/api/lynx-auth/admin/qbo/restore','/api/lynx-auth/admin/qbo/archived'])
+   '/api/lynx-auth/admin/qbo/restore','/api/lynx-auth/admin/qbo/restore-preview',
+   '/api/lynx-auth/admin/qbo/archived'])
  if(!valid.has(path))return reply({ok:false},404)
  if(path==='/api/lynx-auth/status'){
   return reply({ok:true,enabled:env.LYNX_SLACK_OTP_ENABLED==='true'&&configReady(env),
@@ -263,6 +265,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/admin/qbo/edit',
   '/api/lynx-auth/admin/qbo/archive',
   '/api/lynx-auth/admin/qbo/restore',
+  '/api/lynx-auth/admin/qbo/restore-preview',
   '/api/lynx-auth/admin/qbo/archived'
  ])
  if(qboWriteRoutes.has(path)){
@@ -297,11 +300,57 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     if(raw.length>16000)return reply({ok:false,error:'Request too large'},413)
     let input:unknown
     try{input=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
-    const actor={publicId:found.row.public_id,slackMemberId:found.row.slack_member_id,
-     otpCreatedMs:found.row.created_ms}
-    result=path.endsWith('/edit')?await applyQboEdit(db,input,actor,now):
-     path.endsWith('/archive')?await archiveQbo(db,input,actor,now):
-     await restoreQbo(db,input,actor,now)
+    if(!input||typeof input!=='object'||Array.isArray(input))
+     return reply({ok:false,error:'Invalid QBO request'},400)
+    const v=input as Record<string,unknown>
+    const action=path.endsWith('/edit')?'edit':path.endsWith('/archive')?'archive':'restore'
+    const ctx={publicId:found.row.public_id,sessionHash:found.hash}
+    if(path.endsWith('/restore-preview')){
+     const required=['id','archivedAt','reason']
+     if(Object.keys(v).length!==required.length||required.some(k=>!(k in v))||
+        typeof v.id!=='string'||!/^[A-Za-z0-9][A-Za-z0-9:_-]{0,79}$/.test(v.id)||
+        typeof v.archivedAt!=='string'||v.archivedAt.length>75||
+        typeof v.reason!=='string'||v.reason.trim()!==v.reason||
+        v.reason.length<12||v.reason.length>500)
+      return reply({ok:false,error:'Invalid restore preview'},400)
+     if(!await qboAdminWriteReady(db))
+      return reply({ok:false,error:'QBO source protection unavailable'},503)
+     const saved=await db.prepare('SELECT archived_at FROM qbo_admin_archives '+
+      'WHERE record_id=? AND restored_at IS NULL LIMIT 1').bind(v.id)
+      .first<{archived_at:string}>()
+     if(!saved||saved.archived_at!==v.archivedAt)
+      return reply({ok:false,error:'Archived record changed; refresh first'},409)
+     const payload={id:v.id,archivedAt:v.archivedAt,reason:v.reason}
+     const ticket=await issueQboIntent(env.LYNX_OTP_HASH_SECRET!,ctx,'restore',
+      v.id,v.archivedAt,payload,now)
+     result={status:200,body:{ok:true,readOnly:true,action:'restore',id:v.id,
+      archivedAt:v.archivedAt,reason:v.reason,ticket,expiresInSeconds:180,
+      requiresConfirmation:true,applied:false}}
+    }else{
+     // A signed preview binds the action, version, values, reason and OTP session.
+     const keys=action==='edit'?['id','expectedUpdatedAt','patch','reason']:
+      action==='archive'?['id','expectedUpdatedAt','reason']:['id','archivedAt','reason']
+     const allowed=new Set([...keys,'ticket','confirmation','advancedConfirmation'])
+     if(Object.keys(v).some(k=>!allowed.has(k))||keys.some(k=>!(k in v))||
+        typeof v.ticket!=='string')
+      return reply({ok:false,error:'A verified change preview is required'},403)
+     if(action!=='edit'&&'advancedConfirmation' in v)
+      return reply({ok:false,error:'Unsupported confirmation'},400)
+     const payload=Object.fromEntries(keys.map(k=>[k,v[k]]))
+     const ticket=await readQboIntent(env.LYNX_OTP_HASH_SECRET!,ctx,v.ticket,
+      action,payload,now)
+     const version=action==='restore'?v.archivedAt:v.expectedUpdatedAt
+     if(!ticket||ticket.id!==v.id||ticket.version!==version)
+      return reply({ok:false,error:'Preview expired or modified; preview again'},403)
+     const actor={publicId:found.row.public_id,slackMemberId:found.row.slack_member_id,
+      otpCreatedMs:found.row.created_ms}
+     const verified={...payload,requestId:ticket.requestId,confirmation:v.confirmation,
+      ...(action==='edit'&&'advancedConfirmation' in v?
+       {advancedConfirmation:v.advancedConfirmation}:{})}
+     result=action==='edit'?await applyQboEdit(db,verified,actor,now):
+      action==='archive'?await archiveQbo(db,verified,actor,now):
+      await restoreQbo(db,verified,actor,now)
+    }
    }
    if(result.status!==200)return reply(result.body,result.status)
    const cookie=await refresh(found,env,now)
@@ -354,6 +403,17 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     try{input=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
     result=path.endsWith('archive-preview')?
      await previewArchiveQboForAdmin(db,input):await previewQboForAdmin(db,input)
+    if(result.status===200){
+     const v=input as Record<string,unknown>
+     const action=path.endsWith('archive-preview')?'archive':'edit'
+     const payload=action==='archive'?
+      {id:v.id,expectedUpdatedAt:v.expectedUpdatedAt,reason:v.reason}:
+      {id:v.id,expectedUpdatedAt:v.expectedUpdatedAt,patch:v.patch,reason:v.reason}
+     const ticket=await issueQboIntent(env.LYNX_OTP_HASH_SECRET!,{
+      publicId:found.row.public_id,sessionHash:found.hash
+     },action,String(v.id),String(v.expectedUpdatedAt),payload,now)
+     result={...result,body:{...result.body,ticket,expiresInSeconds:180}}
+    }
    }
    if(result.status!==200)return reply(result.body,result.status)
    const cookie=await refresh(found,env,now)
