@@ -5,7 +5,7 @@ import {AdminQboRecords} from './qbo-records'
 import {ArrowLeft,BookOpenCheck,Building2,History,LockKeyhole,RefreshCw,Search,ShieldCheck,UsersRound,UserRoundCheck,Link2,Clock3} from 'lucide-react'
 
 type Account={
- account:string;coe_member_id:string|null;apm_member_id:string|null
+ account:string;coe_member_id:string|null;sdr_member_id:string|null;apm_member_id:string|null
  pm_member_id?:string|null;atl_member_id:string|null;atl_name:string|null
  sagi_workspace_label:string|null;active:number;updated_at:string|null
 }
@@ -106,7 +106,7 @@ export function AdminControlPage(){
  }
  const query=search.trim().toLowerCase()
  const accounts=useMemo(()=>snapshot?.accounts.filter(x=>
-  normalized(x.account+' '+value(x.atl_name)+' '+value(x.sagi_workspace_label)).includes(query))||[],[snapshot,query])
+  normalized(x.account+' '+value(x.atl_name)+' '+value(x.sagi_workspace_label)+' '+value(x.coe_member_id)+' '+value(x.sdr_member_id)+' '+value(x.apm_member_id)+' '+value(x.pm_member_id)).includes(query))||[],[snapshot,query])
  const sdrs=useMemo(()=>snapshot?.sdrs.filter(x=>
   normalized(value(x.sdr_name)+' '+value(x.sdr_email)+' '+value(x.atl_name)+' '+value(x.tl_name)).includes(query))||[],[snapshot,query])
  const people=useMemo(()=>snapshot?.people.filter(x=>
@@ -187,13 +187,16 @@ export function AdminControlPage(){
        </div>
        <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs">
         <thead className="border-b border-slate-100 text-slate-500"><tr>
-         {['Account','ATL owner','SAGI workspace','COE','Status','Last updated'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}
+         {['Account','ATL owner','SAGI workspace','COE','SDR','APM','PM','Status','Last updated'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}
         </tr></thead><tbody>
          {accounts.map(row=><tr key={row.account} className="border-b border-slate-100 last:border-none">
           <td className="px-3 py-3 font-semibold">{row.account}</td>
           <td className="px-3 py-3">{row.atl_name||<span className="font-medium text-amber-700">Unassigned</span>}</td>
           <td className="px-3 py-3">{value(row.sagi_workspace_label)}</td>
           <td className="px-3 py-3 font-mono">{value(row.coe_member_id)}</td>
+          <td className="px-3 py-3 font-mono">{value(row.sdr_member_id)}</td>
+          <td className="px-3 py-3 font-mono">{value(row.apm_member_id)}</td>
+          <td className="px-3 py-3 font-mono">{value(row.pm_member_id)}</td>
           <td className="px-3 py-3">{isActive(row.active)?'Active':'Inactive'}</td>
           <td className="px-3 py-3 text-slate-500">{date(row.updated_at)}</td>
          </tr>)}
@@ -216,7 +219,12 @@ export function AdminControlPage(){
         </tbody></table>{sdrs.length===0&&<p className="py-8 text-center text-sm text-slate-500">No matching SDRs.</p>}</div>
       </>}
       {tab==='people'&&<>
-       <p className="mb-4 text-xs text-slate-500">{people.length} people shown from the CHUCK organization directory. OTP identities are maintained separately.</p>
+       <p className="mb-3 text-xs text-slate-500">{people.length} people shown across all CHUCK organization roles. OTP identities are maintained separately.</p>
+       <div className="mb-4 flex flex-wrap gap-2 text-xs">
+        {[...new Set(people.map(x=>x.role))].sort().map(role=><span key={role} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700">
+         {role}: {people.filter(x=>x.role===role&&isActive(x.active)).length} active
+        </span>)}
+       </div>
        <div className="overflow-x-auto"><table className="w-full min-w-[660px] text-left text-xs">
         <thead className="border-b border-slate-100 text-slate-500"><tr>
          {['Employee','Role','Slack member ID','Manager member ID','Status'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}
