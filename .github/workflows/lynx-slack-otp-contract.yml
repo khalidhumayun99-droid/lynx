@@ -27,5 +27,9 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/setup-node@v4
         with: {node-version: "22"}
+      - name: Install pinned LYNX dependencies
+        run: npm ci
+      - name: Typecheck and build the real LYNX application
+        run: npm run build
       - name: Verify OTP and 12-hour session logic without Slack or Cloudflare network calls
         run: node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs
