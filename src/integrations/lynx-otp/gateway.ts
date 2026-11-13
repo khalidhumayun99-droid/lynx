@@ -6,6 +6,7 @@
  * grant access to the existing CHUCK Insights/Admin/SAGI private endpoints.
  * Those APIs must separately enforce role AND row-level authorization.
  */
+import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
  LYNX_OTP_HASH_SECRET?:string
@@ -154,7 +155,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  const valid=new Set(['/api/lynx-auth/status','/api/lynx-auth/directory',
   '/api/lynx-auth/start','/api/lynx-auth/verify','/api/lynx-auth/session',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
-  '/api/lynx-auth/admin/roster'])
+  '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
+   '/api/lynx-auth/admin/control/audit'])
  if(!valid.has(path))return reply({ok:false},404)
  if(path==='/api/lynx-auth/status'){
   return reply({ok:true,enabled:env.LYNX_SLACK_OTP_ENABLED==='true'&&configReady(env),
@@ -209,6 +211,24 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    return reply({ok:true,permission:'lynx.admin',readOnly:true,
     activeEmployees:people.filter(x=>x.active).length,roles,people},200,{'Set-Cookie':cookie})
   }catch{return reply({ok:false,error:'Administration unavailable'},503)}
+ }
+ if(path==='/api/lynx-auth/admin/control/snapshot'||
+    path==='/api/lynx-auth/admin/control/audit'){
+  if(request.method!=='GET')return reply({ok:false,error:'Method not allowed'},405)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   if(!await grantedAdmin(db,found.row.public_id))
+    return reply({ok:false,error:'Administrator access required'},403)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   const result=path.endsWith('/snapshot')
+    ?await getAdminControlSnapshot(db,'slack:'+found.row.slack_member_id)
+    :await getAdminControlAudit(db)
+   return reply(result,200,{'Set-Cookie':cookie})
+  }catch{
+   return reply({ok:false,error:'Admin data temporarily unavailable'},503)
+  }
  }
  if(request.method!=='POST')return reply({ok:false},405)
  if(!secureOrigin(request))return reply({ok:false,error:'Forbidden'},403)
