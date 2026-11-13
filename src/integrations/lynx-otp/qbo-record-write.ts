@@ -43,7 +43,7 @@ async function first(db:D1Database,sql:string,...args:unknown[]){
 async function record(db:D1Database,id:string){
  return first(db,'SELECT '+COLS+' FROM qbo_records WHERE id=? LIMIT 1',id)
 }
-async function ready(db:D1Database){
+export async function qboAdminWriteReady(db:D1Database){
  const result=await db.prepare("SELECT name FROM sqlite_master WHERE "+
   "(type='table' AND name IN ('qbo_admin_field_overrides','qbo_admin_archives','qbo_admin_action_audit')) "+
   "OR (type='trigger' AND name IN "+
@@ -64,7 +64,7 @@ async function check(db:D1Database,input:Row,actor:Actor,now:number,action:strin
    existing.actor_member_id===actor.slackMemberId?
    ok({applied:true,idempotent:true,action,id:input.id}):
    err(409,'Request already used for another change.')
- if(!await ready(db))return err(503,'QBO archive/override migration is unavailable.')
+ if(!await qboAdminWriteReady(db))return err(503,'QBO archive/override migration is unavailable.')
  return null
 }
 function atLeastNewer(previous:unknown,now:number){
