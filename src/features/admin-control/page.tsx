@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {AdminChangePreview} from './change-preview'
+import {AdminQboRecords} from './qbo-records'
 import {ArrowLeft,BookOpenCheck,Building2,History,LockKeyhole,RefreshCw,Search,ShieldCheck,UsersRound,UserRoundCheck,Link2,Clock3} from 'lucide-react'
 
 type Account={
@@ -40,10 +41,10 @@ type Audit={
  auditCount:number|null;mappingHistoryCount:number|null
  historyTruncated:boolean;events:Event[]
 }
-type Tab='accounts'|'sdrs'|'people'|'audit'
+type Tab='accounts'|'sdrs'|'people'|'audit'|'qbo'
 const panel='rounded-2xl border border-slate-200 bg-white shadow-sm'
 const button='inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-indigo-200 hover:text-indigo-700 disabled:opacity-50'
-const tabs:[Tab,string][]=[['accounts','Clients & Accounts'],['sdrs','SDR Assignments'],['people','Organization'],['audit','Change History']]
+const tabs:[Tab,string][]=[['accounts','Clients & Accounts'],['sdrs','SDR Assignments'],['people','Organization'],['audit','Change History'],['qbo','QBO Records']]
 const date=(raw:string|null|undefined)=>{
  if(!raw)return '—'
  const parsed=new Date(raw)
@@ -171,13 +172,14 @@ export function AdminControlPage(){
        {tabs.map(([key,label])=><button key={key} type="button" role="tab" aria-selected={tab===key}
         onClick={()=>{setTab(key);setSearch('')}} className={'rounded-lg px-3.5 py-2 text-xs font-semibold transition '+(tab===key?'bg-indigo-600 text-white':'bg-slate-100 text-slate-600 hover:bg-slate-200')}>{label}</button>)}
       </div>
-      <div className="relative">
+      {tab!=='qbo'&&<div className="relative">
        <Search className="absolute left-3 top-2.5 size-4 text-slate-400"/>
        <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search records"
         aria-label="Search Admin Control records" className="max-w-xs rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-xs outline-none focus:border-indigo-500"/>
-      </div>
+      </div>}
      </div>
      <div className="p-4 sm:p-5" role="tabpanel">
+      {tab==='qbo'&&<AdminQboRecords/>}
       {tab==='accounts'&&<>
        <div className="mb-4 flex flex-wrap justify-between gap-3 text-xs text-slate-500">
         <p>{accounts.length} shown · {snapshot.stats.totalAccounts} total accounts</p>
