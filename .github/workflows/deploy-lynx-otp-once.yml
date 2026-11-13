@@ -1,0 +1,106 @@
+name: LYNX OTP guarded production activation (ONE SHOT)
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  issues: read
+concurrency:
+  group: deploy-lynx-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: >-
+      github.repository == 'khalidhumayun99-droid/lynx' &&
+      github.event.issue.number == 67 &&
+      !github.event.issue.pull_request &&
+      github.actor == 'KaranBarua01' &&
+      github.event.comment.user.login == 'KaranBarua01' &&
+      github.event.comment.body == '/deploy lynx OTP DEPLOY'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, ref: main}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22', cache: npm}
+      - name: Validate owner-only single-target deployment and published OTP config
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = main
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'))
+          if(c.name!=='lynx'||c.keep_vars!==true||
+             c.vars?.LYNX_SLACK_OTP_ENABLED!=='true'||
+             c.vars?.LYNX_ADMIN_CONTROL_ENABLED!=='false'||
+             !c.services?.some(x=>x.binding==='CHUCK_OTP_DELIVERY'&&x.service==='chuck-automation')||
+             !c.ratelimits?.some(x=>x.name==='LYNX_OTP_RATE_LIMITER')||
+             !c.d1_databases?.some(x=>x.binding==='injcoedb'))
+            throw Error('LYNX OTP production configuration or privacy gates mismatched')
+          console.log('OTP_RELEASE_CONFIG=CHECKED_EXACT_LYNX_ONLY')
+          NODE
+      - name: Verify both live Worker secret bindings and CHUCK OTP dispatch flag (read only)
+        run: |
+          node --input-type=module <<'NODE'
+          const base='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          async function settings(name){
+            const r=await fetch(base+'/workers/scripts/'+name+'/settings',
+             {headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN},signal:AbortSignal.timeout(16000)})
+            const j=await r.json()
+            if(!r.ok||j.success!==true||!Array.isArray(j.result?.bindings))
+              throw Error('Cloudflare binding verification unavailable')
+            return j.result.bindings
+          }
+          const [lynx,chuck]=await Promise.all([settings('lynx'),settings('chuck-automation')])
+          const has=(bs,n)=>bs.some(x=>x.name===n)
+          for(const n of ['LYNX_OTP_HASH_SECRET','LYNX_OTP_DISPATCH_TOKEN','injcoedb'])
+            if(!has(lynx,n))throw Error('Required LYNX binding missing: '+n)
+          if(!has(chuck,'LYNX_OTP_DISPATCH_TOKEN')||!has(chuck,'SLACK_BOT_TOKEN')||
+             chuck.find(x=>x.name==='LYNX_OTP_DISPATCH_ENABLED')?.text!=='true')
+            throw Error('CHUCK Slack OTP transport unavailable')
+          console.log('OTP_RELEASE_SECRETS=ALL_PRESENT_DISPATCH_ENABLED')
+          NODE
+      - name: Install and typecheck production LYNX
+        run: |
+          npm ci
+          npm run build
+          node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs
+      - name: Dry-run LYNX Worker and compare every protected live API route/binding
+        run: |
+          npx --yes wrangler@latest deploy --dry-run --outdir /tmp/lynx-dashboard-worker
+          node scripts/release-lynx-dashboards-20261111.mjs preflight
+      - name: Deploy exact LYNX Worker from main (only after passed preflight)
+        id: production_deploy
+        run: npx --yes wrangler@latest deploy
+      - name: Verify original LYNX routes, preserved bindings and assets
+        run: node scripts/release-lynx-dashboards-20261111.mjs smoke
+      - name: Verify real OTP login endpoints without sending any Slack DM
+        run: |
+          node --input-type=module <<'NODE'
+          const base='https://lynx.injindiaops.workers.dev'
+          const req=path=>fetch(base+path,{cache:'no-store',signal:AbortSignal.timeout(16000)})
+          let r=await req('/api/lynx-auth/status')
+          const status=await r.json().catch(()=>null)
+          if(r.status!==200||status?.ok!==true||status?.enabled!==true||status?.idleHours!==12)
+            throw Error('OTP feature not enabled live')
+          r=await req('/api/lynx-auth/directory')
+          const directory=await r.json().catch(()=>null)
+          if(r.status!==200||directory?.ok!==true||!Array.isArray(directory.people)||directory.people.length!==30||
+             directory.people.some(p=>typeof p.id!=='string'||typeof p.name!=='string'))
+            throw Error('Expected exact 30 verified LYNX employee identities')
+          r=await req('/api/lynx-auth/session')
+          if(r.status!==401)throw Error('Anonymous LYNX OTP session not rejected')
+          console.log('LYNX_OTP_LIVE_VERIFIED='+JSON.stringify({enabled:true,
+            verifiedEmployeeCount:directory.people.length,idleHours:status.idleHours,
+            anonymousSessionRejected:true,slackMessagesSent:0}))
+          NODE
+      - name: Restore previous production version if deployment smoke fails
+        if: ${{ failure() && steps.production_deploy.outcome == 'success' }}
+        run: node scripts/release-lynx-dashboards-20261111.mjs rollback
