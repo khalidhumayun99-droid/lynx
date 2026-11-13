@@ -130,7 +130,7 @@ export function AdminQboRecords(){
    <p className="mt-1">Search the official CHUCK D1 QBO table. You can inspect all 51 columns and validate corrections before submitting. Saving edits and deleting records are intentionally disabled until source-sync and audit protections are live.</p>
   </div>
   <form onSubmit={submitSearch} className="flex flex-wrap gap-2">
-   <input className={input+' min-w-0 flex-1'} value={search} maxLength={80} placeholder="Response ID, account, company or prospect"
+   <input className={input+' min-w-0 flex-1'} value={search} maxLength={40} placeholder="Response ID, account, company or prospect"
     aria-label="Search QBO records" onChange={e=>setSearch(e.target.value)}/>
    <button className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white">Search</button>
   </form>
