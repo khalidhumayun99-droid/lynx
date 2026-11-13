@@ -214,7 +214,7 @@ export function AdminQboRecords(){
    {capabilities?.requiresFreshOtp&&<span className="ml-2 font-semibold text-amber-800">Log out and sign in with a new CHUCK OTP before editing.</span>}
   </div>
   {success&&<p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{success}</p>}
-  {error&&<p role="alert" className="rounded-lg border border-rose-100 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>
+  {error&&<p role="alert" className="rounded-lg border border-rose-100 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
   <div className="rounded-xl border border-slate-200">
    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-3 text-xs text-slate-500">
     <span>{loadingList?'Loading records…':(list?.records.length??0)+' records in this page'}</span>
