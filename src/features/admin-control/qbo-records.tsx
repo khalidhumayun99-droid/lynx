@@ -5,6 +5,9 @@ type RecordRow={id:string;[name:string]:unknown}
 type Listing={ok:true;readOnly:true;records:Array<{id:string;account:string|null;qbo:string;recordType:string;status:string|null;achievementDate:string|null;source:string;updatedAt:string}>;hasMore:boolean;offset:number;limit:number}
 type Detail={ok:true;readOnly:true;record:RecordRow;source:string;fields:Field[]}
 type Preview={before:Record<string,unknown>;after:Record<string,unknown>;warnings:string[];advancedFields:string[];applied:false}
+type Capabilities={ok:true;canEdit:boolean;canArchive:boolean;canRestore:boolean;enabled:boolean;requiresFreshOtp:boolean;reason:string}
+type Archived={record_id:string;archived_at:string;reason:string}
+type ArchivedList={ok:true;records:Archived[];hasMore:boolean;offset:number}
 const input='rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-indigo-500'
 async function call<T extends {ok:boolean}>(url:string,body?:Record<string,unknown>):Promise<T>{
  const response=await fetch(url,{credentials:'same-origin',cache:'no-store',
@@ -12,7 +15,7 @@ async function call<T extends {ok:boolean}>(url:string,body?:Record<string,unkno
  const payload=await response.json().catch(()=>({ok:false})) as T&{error?:string}
  if(!response.ok||payload.ok!==true)throw Error(
   response.status===401?'Your CHUCK OTP session expired; sign in again.':
-  response.status===403?'This administrator has not been granted qbo.records.read permission.':
+  response.status===403?(payload.error||'QBO permission is required.'):
   payload.error||'QBO record data unavailable')
  return payload
 }
@@ -40,6 +43,12 @@ export function AdminQboRecords(){
  const [error,setError]=useState('')
  const [busy,setBusy]=useState(false)
  const [loadingList,setLoadingList]=useState(false)
+ const [capabilities,setCapabilities]=useState<Capabilities|null>(null)
+ const [advancedAcknowledged,setAdvancedAcknowledged]=useState(false)
+ const [confirmation,setConfirmation]=useState('')
+ const [success,setSuccess]=useState('')
+ const [archivedList,setArchivedList]=useState<ArchivedList|null>(null)
+ const [archivedOffset,setArchivedOffset]=useState(0)
  const load=useCallback(async(query:string,at:number)=>{
   setLoadingList(true);setError('')
   try{
@@ -51,6 +60,13 @@ export function AdminQboRecords(){
   finally{setLoadingList(false)}
  },[])
  useEffect(()=>{void load('',0)},[load])
+ useEffect(()=>{
+  let active=true
+  void call<Capabilities>('/api/lynx-auth/admin/qbo/capabilities')
+   .then(v=>{if(active)setCapabilities(v)})
+   .catch(()=>{if(active)setCapabilities(null)})
+  return()=>{active=false}
+ },[])
  function submitSearch(event:FormEvent){
   event.preventDefault()
   setOffset(0);setActualSearch(search.trim());setDetail(null)
@@ -58,7 +74,7 @@ export function AdminQboRecords(){
   void load(search.trim(),0)
  }
  async function select(id:string){
-  setBusy(true);setError('');setDetail(null);setPreview(null);setArchive(null);setDraft({})
+  setBusy(true);setError('');setSuccess('');setDetail(null);setPreview(null);setArchive(null);setDraft({});setConfirmation('');setAdvancedAcknowledged(false)
   try{
    const d=await call<Detail>('/api/lynx-auth/admin/qbo/record?'+new URLSearchParams({id}))
    setDetail(d)
@@ -70,7 +86,7 @@ export function AdminQboRecords(){
   return Object.fromEntries(Object.entries(draft).filter(([key,v])=>detail.record[key]!==v))
  },[detail,draft])
  const keys=Object.keys(changed)
- function inputChange(name:string,value:string|number|null){setDraft(current=>({...current,[name]:value}));setPreview(null);setArchive(null)}
+ function inputChange(name:string,value:string|number|null){setDraft(current=>({...current,[name]:value}));setPreview(null);setArchive(null);setConfirmation('')}
  async function validateEdits(){
   if(!detail||keys.length===0)return
   setBusy(true);setError('');setPreview(null);setArchive(null)
@@ -91,6 +107,63 @@ export function AdminQboRecords(){
    })
    setArchive(v)
   }catch(e){setError(e instanceof Error?e.message:'Archive validation failed')}
+  finally{setBusy(false)}
+ }
+ async function applyEdits(){
+  if(!detail||!preview||!capabilities?.canEdit||confirmation!=='APPLY'||reason.trim().length<12)return
+  if(preview.advancedFields.length&&!advancedAcknowledged)return
+  setBusy(true);setError('');setSuccess('')
+  try{
+   const result=await call<{ok:true;applied:boolean}>('/api/lynx-auth/admin/qbo/edit',{
+    id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,
+    patch:changed,reason:reason.trim(),requestId:crypto.randomUUID().replaceAll('-',''),
+    confirmation:'APPLY',...(preview.advancedFields.length?{advancedConfirmation:'ACCEPT_REPORTING_IMPACT'}:{})
+   })
+   if(!result.applied)throw Error('Edit was not applied')
+   setSuccess('Changes saved and audited. Source-sync protection keeps the correction.')
+   setConfirmation('');setReason('');setPreview(null);setDraft({})
+   await select(detail.record.id)
+   void load(actualSearch,offset)
+  }catch(e){setError(e instanceof Error?e.message:'Unable to apply edit')}
+  finally{setBusy(false)}
+ }
+ async function applyArchive(){
+  if(!detail||!archive||!capabilities?.canArchive||confirmation!=='ARCHIVE'||reason.trim().length<12)return
+  setBusy(true);setError('');setSuccess('')
+  try{
+   const result=await call<{ok:true;applied:boolean}>('/api/lynx-auth/admin/qbo/archive',{
+    id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,
+    reason:reason.trim(),requestId:crypto.randomUUID().replaceAll('-',''),confirmation:'ARCHIVE'
+   })
+   if(!result.applied)throw Error('Archive was not applied')
+   setSuccess('Record archived. Original snapshot and audit retained; reimport suppressed.')
+   setDetail(null);setArchive(null);setConfirmation('');setReason('')
+   void load(actualSearch,offset)
+  }catch(e){setError(e instanceof Error?e.message:'Unable to archive record')}
+  finally{setBusy(false)}
+ }
+ async function loadArchived(at=0){
+  setBusy(true);setError('')
+  try{
+   const result=await call<ArchivedList>('/api/lynx-auth/admin/qbo/archived?'+new URLSearchParams({offset:String(at)}))
+   setArchivedList(result);setArchivedOffset(at)
+  }catch(e){setError(e instanceof Error?e.message:'Archived records unavailable')}
+  finally{setBusy(false)}
+ }
+ async function restore(item:Archived){
+  if(!capabilities?.canRestore||confirmation!=='RESTORE'||reason.trim().length<12)return
+  setBusy(true);setError('');setSuccess('')
+  try{
+   const result=await call<{ok:true;applied:boolean}>('/api/lynx-auth/admin/qbo/restore',{
+    id:item.record_id,archivedAt:item.archived_at,reason:reason.trim(),
+    requestId:crypto.randomUUID().replaceAll('-',''),confirmation:'RESTORE'
+   })
+   if(!result.applied)throw Error('Restore was not applied')
+   setSuccess('Record restored from the saved full-field snapshot and audited.')
+   setConfirmation('');setReason('')
+   await loadArchived(archivedOffset)
+   void load(actualSearch,offset)
+  }catch(e){setError(e instanceof Error?e.message:'Restore could not complete')}
   finally{setBusy(false)}
  }
  const partition=(kind:Field['mode'])=>detail?.fields.filter(f=>f.mode===kind)||[]
