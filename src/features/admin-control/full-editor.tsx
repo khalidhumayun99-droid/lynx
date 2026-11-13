@@ -1,0 +1,253 @@
+import {useEffect,useMemo,useState} from 'react'
+import {LockKeyhole,ShieldCheck,RefreshCw} from 'lucide-react'
+
+type Kind='person.update'|'account.update'|'account.create'
+type Cell=string|number|null
+type Person={member_id:string;name:string;email:string|null;role:string;team:string|null;
+ manager_member_id:string|null;active:number;updated_at:string|null}
+type Account={account:string;coe_member_id:string|null;sdr_member_id:string|null;
+ apm_member_id:string|null;pm_member_id:string|null;sagi_workspace_label:string|null;
+ active:number;updated_at:string|null}
+type Caps={ok:true;hasFullAccess:boolean;previewAvailable:boolean;canApply:boolean;
+ requiresFreshOtp:boolean;writeFlagEnabled:boolean;reason:string}
+type Field={key:string;label:string;type:'text'|'email'|'role'|'member'|'active';ownerRole?:string}
+type Preview={ok:true;before:Record<string,unknown>|null;after:Record<string,unknown>;
+ differences:Record<string,{before:unknown;after:unknown}>;ticket:string;
+ expiresInSeconds:number;canApply:boolean;destructive:boolean;reason:string}
+const roles=['SDR','ATL','TL','COE','COE_ATL','COE_TL','APM','PM']
+const managerFor:Record<string,string>={
+ SDR:'ATL',ATL:'TL',COE:'COE_ATL',COE_ATL:'COE_TL',APM:'PM'
+}
+const persons:Field[]=[
+ {key:'name',label:'Employee name',type:'text'},
+ {key:'email',label:'Email address',type:'email'},
+ {key:'role',label:'Operational role / transfer',type:'role'},
+ {key:'manager_member_id',label:'Reporting manager',type:'member'},
+ {key:'active',label:'Employee status',type:'active'}
+]
+const accounts:Field[]=[
+ {key:'coe_member_id',label:'COE owner',type:'member',ownerRole:'COE'},
+ {key:'sdr_member_id',label:'SDR owner',type:'member',ownerRole:'SDR'},
+ {key:'apm_member_id',label:'APM owner',type:'member',ownerRole:'APM'},
+ {key:'pm_member_id',label:'PM owner',type:'member',ownerRole:'PM'},
+ {key:'sagi_workspace_label',label:'SAGI workspace label',type:'text'},
+ {key:'active',label:'Account status',type:'active'}
+]
+const input='w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900'
+const fmt=(v:unknown)=>v===null||v===undefined||v===''?'None':String(v)
+async function api<T>(path:string,body?:Record<string,unknown>):Promise<T>{
+ const response=await fetch('/api/lynx-auth/admin/full/'+path,{
+  credentials:'same-origin',cache:'no-store',
+  ...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
+ })
+ const value=await response.json().catch(()=>({ok:false})) as {ok:boolean;error?:string}
+ if(!response.ok||value.ok!==true)throw Error(value.error||(
+  response.status===403?'Full administrator permission is required.':'Administrator service unavailable'))
+ return value as T
+}
+const fromRow=(row:Record<string,unknown>|null,fields:Field[])=>Object.fromEntries(
+ fields.map(f=>[f.key,row?.[f.key]===undefined||row?.[f.key]===null?
+  (f.key==='active'?1:null):row[f.key] as Cell])
+) as Record<string,Cell>
+
+export function AdminFullEditor({people,accountRows,onCommitted}:{
+ people:Person[];accountRows:Account[];onCommitted:()=>Promise<void>
+}){
+ const [kind,setKind]=useState<Kind>('person.update')
+ const [id,setId]=useState('')
+ const [draft,setDraft]=useState<Record<string,Cell>>({})
+ const [reason,setReason]=useState('')
+ const [confirmation,setConfirmation]=useState('')
+ const [preview,setPreview]=useState<Preview|null>(null)
+ const [caps,setCaps]=useState<Caps|null>(null)
+ const [capError,setCapError]=useState('')
+ const [busy,setBusy]=useState(false)
+ const [error,setError]=useState('')
+ const [success,setSuccess]=useState('')
+ const fieldSet=kind==='person.update'?persons:accounts
+ const base=useMemo(()=>{
+  if(kind==='person.update')return people.find(x=>x.member_id===id)||null
+  if(kind==='account.update')return accountRows.find(x=>x.account===id)||null
+  return null
+ },[kind,id,people,accountRows])
+ useEffect(()=>{
+  let active=true
+  void api<Caps>('capabilities').then(x=>{
+   if(active){setCaps(x);setCapError('')}
+  }).catch(e=>{if(active)setCapError(e instanceof Error?e.message:'Full administrator access unavailable')})
+  return()=>{active=false}
+ },[])
+ function reset(kindNext:Kind,key:string,source:Record<string,unknown>|null){
+  setKind(kindNext);setId(key);setDraft(fromRow(source,kindNext==='person.update'?persons:accounts))
+  setReason('');setPreview(null);setConfirmation('');setError('');setSuccess('')
+ }
+ const setField=(field:string,value:Cell)=>{
+  setDraft(x=>({...x,[field]:value}));setPreview(null);setConfirmation('');setSuccess('')
+ }
+ const nextRole=kind==='person.update'?
+  String(draft.role||base?.role||''):''
+ const requestedManagerRole=managerFor[nextRole]||''
+ const changes=useMemo(()=>{
+  const result:Record<string,Cell>={}
+  for(const field of fieldSet){
+   let newValue=draft[field.key]
+   if(newValue===undefined)continue
+   if(field.type==='member'||field.type==='email'||(field.key==='sagi_workspace_label')){
+    if(newValue==='')newValue=null
+   }
+   const oldValue=base?(base as unknown as Record<string,unknown>)[field.key]:undefined
+   if(kind==='account.create'){
+    if(field.key==='active'||newValue!==null&&newValue!=='')result[field.key]=newValue
+   }else if(newValue!==oldValue)result[field.key]=newValue
+  }
+  return result
+ },[draft,base,kind,fieldSet])
+ async function check(){
+  if(!id.trim()||reason.trim().length<12||Object.keys(changes).length===0)return
+  setBusy(true);setError('');setPreview(null);setConfirmation('');setSuccess('')
+  try{
+   const data=await api<Preview>('preview',{
+    kind,key:id.trim(),patch:changes,
+    expectedUpdatedAt:kind==='account.create'?null:base?.updated_at??null,
+    reason:reason.trim()
+   })
+   setPreview(data)
+  }catch(e){setError(e instanceof Error?e.message:'Unable to validate edit')}
+  finally{setBusy(false)}
+ }
+ async function apply(){
+  if(!preview||confirmation!=='APPLY'||!caps?.canApply||busy)return
+  setBusy(true);setError('');setSuccess('')
+  try{
+   const result=await api<{ok:true;applied:boolean}>('apply',{
+    ticket:preview.ticket,confirmation:'APPLY'
+   })
+   if(!result.applied)throw Error('The change was not committed')
+   setSuccess('Saved with employee attribution, version guard and immutable audit.')
+   setPreview(null);setConfirmation('');setReason('')
+   await onCommitted()
+  }catch(e){setError(e instanceof Error?e.message:'Unable to save change')}
+  finally{setBusy(false)}
+ }
+ function field(field:Field){
+  const value=draft[field.key]??''
+  const selectMembers=people.filter(p=>Number(p.active)===1&&(
+   field.key==='manager_member_id'?p.role===requestedManagerRole:p.role===field.ownerRole
+  ))
+  return <label key={field.key} className="block rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs font-semibold text-slate-700">
+   <span>{field.label}</span>
+   {field.type==='role'?<select className={input+' mt-2'} value={String(value)}
+    onChange={e=>setField(field.key,e.target.value)}>
+    <option value="">Choose role</option>{roles.map(x=><option key={x} value={x}>{x.replaceAll('_',' ')}</option>)}
+   </select>:field.type==='active'?<select className={input+' mt-2'}
+    value={String(value)} onChange={e=>setField(field.key,Number(e.target.value))}>
+    <option value="1">Active</option><option value="0">Inactive</option>
+   </select>:field.type==='member'?<select className={input+' mt-2'}
+    value={String(value)} onChange={e=>setField(field.key,e.target.value||null)}>
+    <option value="">{field.key==='manager_member_id'&&!requestedManagerRole?
+     'No manager for this role':'Not assigned'}</option>
+    {selectMembers.map(x=><option key={x.member_id} value={x.member_id}>
+     {x.name} · {x.role} · {x.member_id}
+    </option>)}
+    {value&& !selectMembers.some(x=>x.member_id===value)&&<option value={String(value)}>
+     Current: {String(value)} (validate before saving)
+    </option>}
+   </select>:<input type={field.type==='email'?'email':'text'}
+    className={input+' mt-2'} value={String(value)}
+    maxLength={field.key==='sagi_workspace_label'?140:field.type==='email'?200:120}
+    onChange={e=>setField(field.key,e.target.value)}/>}
+   <p className="mt-1 text-[10px] font-normal text-slate-500">
+    Current: {fmt(base?(base as unknown as Record<string,unknown>)[field.key]:null)}
+   </p>
+  </label>
+ }
+ return <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+  aria-label="Full-access granular Admin Control">
+  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+   <div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-indigo-600"/>
+    <h2 className="text-sm font-bold text-slate-900">Full Admin · Granular editor</h2>
+   </div>
+   <span className="rounded-lg border border-slate-200 px-3 py-1 text-[11px] font-semibold text-slate-600">
+    {caps?.canApply?'Audited changes available':'Read / preview by default'}
+   </span>
+  </div>
+  <p className="mb-3 text-xs leading-5 text-slate-600">
+   Edit individual employee profile fields, promotions, cross-team transfers, managers,
+   account owners, workspace labels and active statuses. CHUCK checks role dependencies.
+   Slack IDs, record identities, audit history and system timestamps cannot be overwritten.
+  </p>
+  {capError&&<p role="alert" className="mb-3 text-xs text-amber-800">{capError}</p>}
+  {caps&&<p className="mb-4 text-xs text-slate-600">{caps.reason}
+   {caps.requiresFreshOtp&&' A recent CHUCK OTP login is required to apply changes.'}
+  </p>}
+  <div className="grid gap-3 sm:grid-cols-2">
+   <label className="text-xs font-semibold">Edit operation
+    <select className={input+' mt-2'} value={kind}
+     onChange={e=>reset(e.target.value as Kind,'',null)}>
+     <option value="person.update">Edit employee · any supported role</option>
+     <option value="account.update">Edit account · individual fields</option>
+     <option value="account.create">Create new account</option>
+    </select>
+   </label>
+   <label className="text-xs font-semibold">Target
+    {kind==='account.create'?<input className={input+' mt-2'}
+     placeholder="New account name" value={id} maxLength={120}
+     onChange={e=>{setId(e.target.value);setPreview(null);setConfirmation('')}}/>:
+     <select className={input+' mt-2'} value={id} onChange={e=>{
+      const key=e.target.value
+      const source=kind==='person.update'?people.find(x=>x.member_id===key):
+       accountRows.find(x=>x.account===key)
+      reset(kind,key,source?Object.fromEntries(Object.entries(source)):null)
+     }}>
+      <option value="">Select {kind==='person.update'?'employee':'account'}</option>
+      {(kind==='person.update'?people.map(p=>({key:p.member_id,label:p.name+' · '+p.role})):
+       accountRows.map(c=>({key:c.account,label:c.account})))
+       .map(x=><option key={x.key} value={x.key}>{x.label}</option>)}
+     </select>}
+   </label>
+  </div>
+  {(kind==='account.create'||base)&&<div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+   {fieldSet.map(field)}
+  </div>}
+  <label className="mt-4 block text-xs font-semibold text-slate-800">
+   Mandatory change reason (12–500 characters)
+   <textarea className={input+' mt-2'} rows={2} minLength={12} maxLength={500}
+    value={reason} onChange={e=>{
+     setReason(e.target.value);setPreview(null);setConfirmation('')
+    }}/>
+  </label>
+  <div className="mt-3 flex flex-wrap items-center gap-3">
+   <button type="button" onClick={()=>void check()}
+    disabled={busy||!caps?.previewAvailable||!id.trim()||reason.trim().length<12||
+     Object.keys(changes).length===0}
+    className="rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-40">
+    Preview {Object.keys(changes).length} field change(s)
+   </button>
+   <span className="text-[11px] text-slate-500">All changes require a signed preview.</span>
+  </div>
+  {error&&<p role="alert" className="mt-3 text-xs text-rose-700">{error}</p>}
+  {success&&<p role="status" className="mt-3 text-xs text-emerald-800">{success}</p>}
+  {preview&&<div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 p-4">
+   <h3 className="text-xs font-bold">Verified before → after preview</h3>
+   {Object.entries(preview.differences).map(([name,change])=>
+    <p key={name} className="mt-2 break-words text-xs">
+     <strong>{name.replaceAll('_',' ')}:</strong> {fmt(change.before)} → {fmt(change.after)}
+    </p>)}
+   {preview.destructive&&<p className="mt-2 text-xs font-semibold text-amber-900">
+    Deactivation will affect current access/ownership; historical QBO records are preserved.
+   </p>}
+   <label className="mt-3 block text-xs font-semibold">
+    Type APPLY to confirm the reviewed changes
+    <input className={input+' mt-2'} value={confirmation}
+     onChange={e=>setConfirmation(e.target.value.toUpperCase())}
+     maxLength={5} placeholder="APPLY"/>
+   </label>
+   <button type="button" className="mt-3 flex items-center gap-2 rounded-lg border border-indigo-300 bg-white px-4 py-2.5 text-xs font-bold text-indigo-800 disabled:opacity-40"
+    disabled={busy||!caps?.canApply||!preview.canApply||confirmation!=='APPLY'}
+    onClick={()=>void apply()}>
+    {busy?<RefreshCw className="h-4 w-4 animate-spin"/>:<LockKeyhole className="h-4 w-4"/>}
+    {caps?.canApply?'Apply verified change & audit':'Apply locked until approved deployment'}
+   </button>
+  </div>}
+ </section>
+}
