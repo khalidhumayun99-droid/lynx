@@ -314,7 +314,7 @@ test('full-admin preview and commit require live grant, signed OTP session and i
  const m=mock(),calls=[]
  m.env.LYNX_ADMIN_FULL_WRITES_ENABLED='true'
  m.env.LYNX_ADMIN_BRIDGE_TOKEN='private-bridge-secret-'.repeat(3)
- m.env.CHUCK_DATA_ENGINE={fetch:async request=>{
+ m.env.CHUCK_OTP_DELIVERY={fetch:async request=>{
   const path=new URL(request.url).pathname
   const body=await request.json()
   calls.push({path,body})
