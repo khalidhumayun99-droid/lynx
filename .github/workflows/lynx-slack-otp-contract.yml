@@ -1,0 +1,31 @@
+name: LYNX Slack OTP security contract
+on:
+  push:
+    branches: [feat/lynx-slack-otp-login-20261113]
+    paths:
+      - "src/integrations/lynx-otp/**"
+      - "src/features/lynx-otp/**"
+      - ".github/workflows/lynx-slack-otp-contract.yml"
+      - "src/worker.ts"
+      - "src/App.tsx"
+      - "wrangler.jsonc"
+  pull_request:
+    paths:
+      - "src/integrations/lynx-otp/**"
+      - "src/features/lynx-otp/**"
+      - ".github/workflows/lynx-slack-otp-contract.yml"
+      - "src/worker.ts"
+      - "src/App.tsx"
+      - "wrangler.jsonc"
+permissions: {contents: read}
+jobs:
+  security-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Verify OTP and 12-hour session logic without Slack or Cloudflare network calls
+        run: node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs
