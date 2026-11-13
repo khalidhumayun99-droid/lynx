@@ -64,7 +64,7 @@ test('normal edit includes only allowlisted columns and a guarded audit INSERT i
  assert.match(statements[1].sql,/UPDATE qbo_records SET prospect_name=\?,updated_at=\? WHERE id=\? AND updated_at IS \?/)
  assert.equal(statements[1].args.at(-1),version)
  assert.match(statements[2].sql,/qbo_admin_action_audit/)
- assert.match(statements[2].sql,/guard\) VALUES \(\?,\?,\?,\?,\?,\?,\?,\?,\?,changes\(\)\)/)
+ assert.match(statements[2].sql,/guard\)\s+VALUES\s*\(\?,\?,\?,\?,\?,\?,\?,\?,\?,changes\(\)\)/)
  assert(!statements.some(s=>/DELETE FROM qbo_records/.test(s.sql)))
 })
 test('advanced QBO edit requires an explicit reporting-impact confirmation',async()=>{
@@ -88,7 +88,7 @@ test('archive snapshots full existing record and deletes only matching version w
  assert.equal(JSON.parse(q[0].args[1]).id,'A12')
  assert.match(q[1].sql,/DELETE FROM qbo_records WHERE id=\? AND updated_at IS \?/)
  assert.equal(q[1].args[1],version)
- assert.match(q[2].sql,/guard\) VALUES .+changes\(\)/)
+ assert.match(q[2].sql,/guard\)\s+VALUES .+changes\(\)/)
 })
 test('stale edit is refused before constructing a batch',async()=>{
  const f=fixture()
