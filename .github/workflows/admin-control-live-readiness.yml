@@ -1,0 +1,22 @@
+name: Admin Control deployed readiness (READ ONLY)
+on:
+  push:
+    branches: [ops/admin-control-live-readiness-20261113]
+    paths:
+      - "scripts/admin-control-live-readiness.mjs"
+      - ".github/workflows/admin-control-live-readiness.yml"
+permissions: {contents: read}
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Inspect only live Admin Control status and secret binding names
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/admin-control-live-readiness.mjs
