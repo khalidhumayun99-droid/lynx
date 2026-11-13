@@ -1,0 +1,204 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS} from './gateway.ts'
+
+const origin='https://lynx.test',who='e0000000000000A',slack='U012345678A'
+const clock=Date.parse('2026-11-13T15:00:00.000Z')
+const secret='hash-secret-'.repeat(4),dispatch='private-dispatch-'.repeat(4)
+function mock(){
+ const identities=new Map([[who,{public_id:who,slack_member_id:slack,
+  display_name:'Example SDR',role:'sdr',active:1}]])
+ const challenges=new Map(),sessions=new Map(),sql=[]
+ const db={prepare(statement){
+  sql.push(statement)
+  const bound=(...values)=>({
+   async first(){
+    if(statement.startsWith('SELECT public_id,slack_member_id')){
+     const row=identities.get(values[0]);return row?.active?{...row}:null
+    }
+    if(statement.startsWith('SELECT COUNT(*) AS n')){
+     const cs=[...challenges.values()].filter(c=>c.public_id===values[0]&&c.issued_ms>values[1])
+     return {n:cs.length,latest:cs.length?Math.max(...cs.map(c=>c.issued_ms)):null}
+    }
+    if(statement.startsWith('SELECT c.challenge_id')){
+     const c=challenges.get(values[0])
+     return !c||c.consumed_ms!==null?null:{...c,...identities.get(c.public_id)}
+    }
+    if(statement.startsWith('SELECT s.*,i.slack_member_id')){
+     const s=sessions.get(values[0])
+     const i=s&&identities.get(s.public_id)
+     return !s||s.revoked_ms!==null||!i?.active?null:{...s,...i}
+    }
+    throw Error('unexpected first SQL: '+statement)
+   },
+   async run(){
+    if(statement.startsWith('UPDATE lynx_otp_challenges SET consumed_ms=? WHERE public_id=')){
+     let changed=0
+     for(const c of challenges.values())if(c.public_id===values[1]&&c.consumed_ms===null){
+      c.consumed_ms=values[0];changed++
+     }
+     return {meta:{changes:changed}}
+    }
+    if(statement.startsWith('INSERT INTO lynx_otp_challenges')){
+     const [challenge_id,public_id,code_mac,issued_ms,expires_ms,attempts_left]=values
+     const prior=[...challenges.values()].find(c=>c.public_id===public_id&&c.consumed_ms===null)
+     if(prior)throw Error('duplicate active challenge')
+     challenges.set(challenge_id,{challenge_id,public_id,code_mac,issued_ms,expires_ms,attempts_left,consumed_ms:null})
+     return {meta:{changes:1}}
+    }
+    if(statement.startsWith('UPDATE lynx_otp_challenges SET consumed_ms=? WHERE challenge_id=')){
+     const c=challenges.get(values[1]);if(!c||c.consumed_ms!==null||(values.length>2&&c.expires_ms<=values[2]))return {meta:{changes:0}}
+     c.consumed_ms=values[0];return {meta:{changes:1}}
+    }
+    if(statement.startsWith('UPDATE lynx_otp_challenges SET attempts_left=')){
+     const c=challenges.get(values[0])
+     if(!c||c.consumed_ms!==null||c.expires_ms<=values[1]||c.attempts_left<=0)return {meta:{changes:0}}
+     c.attempts_left--;return {meta:{changes:1}}
+    }
+    if(statement.startsWith('INSERT INTO lynx_otp_sessions')){
+     const [token_hash,public_id,created_ms,last_active_ms,idle_expires_ms,absolute_expires_ms]=values
+     sessions.set(token_hash,{token_hash,public_id,created_ms,last_active_ms,
+      idle_expires_ms,absolute_expires_ms,revoked_ms:null})
+     return {meta:{changes:1}}
+    }
+    if(statement.startsWith('UPDATE lynx_otp_sessions SET last_active_ms=')){
+     const s=sessions.get(values[2]);if(!s||s.revoked_ms!==null||
+      s.idle_expires_ms<=values[3]||s.absolute_expires_ms<=values[4])return {meta:{changes:0}}
+     s.last_active_ms=values[0];s.idle_expires_ms=values[1]
+     return {meta:{changes:1}}
+    }
+    if(statement.startsWith('UPDATE lynx_otp_sessions SET revoked_ms=')){
+     const s=sessions.get(values[1]);if(s)s.revoked_ms=values[0]
+     return {meta:{changes:s?1:0}}
+    }
+    throw Error('unexpected run SQL: '+statement)
+   }
+  })
+  return {bind:bound,async all(){
+   if(!statement.startsWith('SELECT public_id,display_name'))throw Error('unexpected all')
+   return {results:[...identities.values()].filter(x=>x.active).map(x=>({
+    public_id:x.public_id,display_name:x.display_name
+   }))}
+  }}
+ }}
+ const env={
+  LYNX_SLACK_OTP_ENABLED:'true',LYNX_OTP_HASH_SECRET:secret,
+  LYNX_OTP_DISPATCH_TOKEN:dispatch,
+  LYNX_OTP_RATE_LIMITER:{limit:async()=>({success:true})},
+  CHUCK_OTP_DELIVERY:{fetch:async()=>new Response(null,{status:200})},
+  injcoedb:db
+ }
+ return {env,db,identities,challenges,sessions,sql}
+}
+function request(path,body,cookie,method='POST',other={}){
+ const headers={
+  'Origin':origin,'Content-Type':'application/json',
+  ...(cookie?{'Cookie':cookie}:{}),...other
+ }
+ return new Request(origin+path,{method,headers,
+  ...(method==='GET'?{}:{body:JSON.stringify(body||{})})})
+}
+const get=(path,cookie)=>request(path,null,cookie,'GET')
+async function start(m,now=clock){
+ const delivered=[]
+ const res=await handleLynxOtp(request('/api/lynx-auth/start',{employeeId:who}),m.env,{
+  now,send:async(user,code)=>{delivered.push({user,code});return true}
+ })
+ return {res,delivered,data:await res.json()}
+}
+async function verify(m,cid,code,now=clock){
+ return handleLynxOtp(request('/api/lynx-auth/verify',{challengeId:cid,code}),m.env,{now})
+}
+test('disabled by default; unauthenticated endpoints fail closed',async()=>{
+ const m=mock();m.env.LYNX_SLACK_OTP_ENABLED='false'
+ const a=await handleLynxOtp(get('/api/lynx-auth/status'),m.env)
+ assert.deepEqual(await a.json(),{ok:true,enabled:false,idleHours:12})
+ const b=await handleLynxOtp(request('/api/lynx-auth/start',{employeeId:who}),m.env)
+ assert.equal(b.status,404)
+ assert.equal(m.challenges.size,0)
+})
+test('directory only lists display labels, never raw Slack IDs or roles',async()=>{
+ const m=mock()
+ const res=await handleLynxOtp(get('/api/lynx-auth/directory'),m.env)
+ assert.equal(res.status,200)
+ const payload=await res.json()
+ assert.deepEqual(payload.people,[{id:who,name:'Example SDR'}])
+ assert(!JSON.stringify(payload).includes(slack))
+ assert(!JSON.stringify(payload).includes('sdr'))
+})
+test('8-digit code delivered only to mapped Slack member, stored as MAC not plaintext',async()=>{
+ const m=mock()
+ const {res,data,delivered}=await start(m)
+ assert.equal(res.status,200)
+ assert.match(data.challengeId,/^[A-Za-z0-9_-]{32}$/)
+ assert.equal(delivered.length,1)
+ assert.equal(delivered[0].user,slack)
+ assert.match(delivered[0].code,/^[0-9]{8}$/)
+ assert(!JSON.stringify([...m.challenges.values()]).includes(delivered[0].code))
+ assert.equal([...m.challenges.values()][0].expires_ms-clock,OTP_TTL_MS)
+})
+test('wrong code burns one attempt; correct single-use code creates scoped session; replay fails',async()=>{
+ const m=mock()
+ const {data,delivered}=await start(m)
+ const bad=await verify(m,data.challengeId,'11111111'===delivered[0].code?'22222222':'11111111')
+ assert.equal(bad.status,401)
+ assert.equal([...m.challenges.values()][0].attempts_left,4)
+ const good=await verify(m,data.challengeId,delivered[0].code)
+ assert.equal(good.status,200)
+ const cookie=good.headers.get('Set-Cookie')
+ assert.match(cookie,/__Host-lynx-otp=/)
+ assert.match(cookie,/Max-Age=43200/)
+ assert.match(cookie,/HttpOnly; Secure; SameSite=Lax/)
+ assert.equal((await good.json()).user.role,'sdr')
+ assert.equal(m.sessions.size,1)
+ assert.equal([...m.sessions.values()][0].absolute_expires_ms-clock,OTP_ABSOLUTE_MS)
+ const replay=await verify(m,data.challengeId,delivered[0].code)
+ assert.equal(replay.status,401)
+ const session=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+5000})
+ assert.equal(session.status,200)
+ assert.equal((await session.json()).user.name,'Example SDR')
+})
+test('OTP expires at five minutes and cannot create a session',async()=>{
+ const m=mock();const {data,delivered}=await start(m)
+ const res=await verify(m,data.challengeId,delivered[0].code,clock+OTP_TTL_MS)
+ assert.equal(res.status,401)
+ assert.equal(m.sessions.size,0)
+})
+test('12-hour inactivity timeout, sliding extension and logout are enforced in D1',async()=>{
+ const m=mock();const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=login.headers.get('Set-Cookie')
+ let res=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+OTP_IDLE_MS-1000})
+ assert.equal(res.status,200)
+ const renewed=res.headers.get('Set-Cookie')
+ res=await handleLynxOtp(get('/api/lynx-auth/session',renewed),m.env,{now:clock+OTP_IDLE_MS+1000})
+ assert.equal(res.status,200)
+ res=await handleLynxOtp(get('/api/lynx-auth/session',renewed),m.env,{now:clock+3*OTP_IDLE_MS+1000})
+ assert.equal(res.status,401)
+ const logout=await handleLynxOtp(request('/api/lynx-auth/logout',{},renewed),m.env,{now:clock+OTP_IDLE_MS+2000})
+ assert.equal(logout.status,200)
+ assert.match(logout.headers.get('Set-Cookie'),/Max-Age=0/)
+ res=await handleLynxOtp(get('/api/lynx-auth/session',renewed),m.env,{now:clock+OTP_IDLE_MS+3000})
+ assert.equal(res.status,401)
+})
+test('resend cooldown prevents a second unsolicited Slack DM',async()=>{
+ const m=mock()
+ const a=await start(m),b=await start(m,clock+5000)
+ assert.equal(a.delivered.length,1)
+ assert.equal(b.delivered.length,0)
+ assert.equal(m.challenges.size,1)
+})
+test('active employee revocation blocks their previously issued session',async()=>{
+ const m=mock();const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ m.identities.get(who).active=0
+ const s=await handleLynxOtp(get('/api/lynx-auth/session',login.headers.get('Set-Cookie')),m.env)
+ assert.equal(s.status,401)
+})
+test('cross-origin POST and IP throttling fail closed before D1',async()=>{
+ const m=mock(),r=request('/api/lynx-auth/start',{employeeId:who},null,'POST',{'Origin':'https://attacker.example'})
+ assert.equal((await handleLynxOtp(r,m.env)).status,403)
+ m.env.LYNX_OTP_RATE_LIMITER={limit:async()=>({success:false})}
+ assert.equal((await handleLynxOtp(request('/api/lynx-auth/start',{employeeId:who}),m.env)).status,429)
+ assert.equal(m.challenges.size,0)
+})
