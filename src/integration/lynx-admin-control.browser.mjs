@@ -68,7 +68,7 @@ try{
  assert.equal(await page.getByRole('button',{name:/Change owner/i}).count(),0,
   'Mapping reassignment controls must remain disabled')
  await page.getByRole('tab',{name:'SDR Assignments'}).click()
- await page.getByText('Employee One').waitFor()
+ await page.getByRole('cell',{name:/Employee One/}).waitFor()
  await page.getByRole('tab',{name:'Organization'}).click()
  await page.getByText('employee@example.test').waitFor()
  await page.getByRole('tab',{name:'Change History'}).click()
