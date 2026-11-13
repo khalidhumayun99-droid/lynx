@@ -22,7 +22,7 @@ function mock(){
    if(q.includes("FROM org_people WHERE member_id=? AND role='SDR'"))return args[0]===rows.person.member_id?rows.person:null
    if(q.includes('FROM lynx_admin_write_grants'))return null
    throw Error('unexpected SQL '+q)
-  }}}}}
+  }}}}
  }}
  return {db,sql,rows}
 }
