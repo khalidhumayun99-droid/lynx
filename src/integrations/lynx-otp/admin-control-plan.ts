@@ -37,7 +37,8 @@ const code=(v:unknown):v is string=>typeof v==='string'&&/^[UW][A-Z0-9]{8,16}$/.
 const name=(v:unknown):v is string=>typeof v==='string'&&v.length>=2&&v.length<=120&&v.trim()===v&&!/[\u0000-\u001f<>]/.test(v)
 const reasonOk=(v:unknown):v is string=>typeof v==='string'&&v.length>=12&&v.length<=500&&v.trim()===v&&!/[\u0000-\u001f]/.test(v)
 const version=(v:unknown):v is string|null=>v===null||typeof v==='string'&&v.length<=64&&/^[0-9TZ:.,+-]+$/.test(v)
-const utf8url=(str:string)=>btoa(String.fromCharCode(...ENCODER.encode(str))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
+const bytesUrl=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
+const utf8url=(str:string)=>bytesUrl(ENCODER.encode(str))
 const fromUrl=(str:string)=>{
  if(!/^[A-Za-z0-9_-]+$/.test(str)||str.length>6000)throw Error('Bad ticket')
  const binary=atob(str.replace(/-/g,'+').replace(/_/g,'/'))
@@ -49,7 +50,7 @@ async function hmac(secret:string,msg:string){
 }
 async function sign(secret:string,payload:string){
  const x=await hmac(secret,payload)
- return utf8url(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC',x.key,x.bytes))))
+ return bytesUrl(new Uint8Array(await crypto.subtle.sign('HMAC',x.key,x.bytes)))
 }
 async function verify(secret:string,payload:string,signature:string){
  try{
@@ -170,78 +171,14 @@ async function readTicket(ticket:unknown,ctx:ChangeContext,secret:string,now:num
   return request
  }catch{return null}
 }
-function updatedAt(after:Row,now:number){
- const current=typeof after.updated_at==='string'?Date.parse(after.updated_at):0
- return new Date(Math.max(now,Number.isFinite(current)?current+1:now)).toISOString()
-}
-function audit(db:D1Database,id:string,ctx:ChangeContext,r:RequestShape,v:View,at:string,guard:string,params:unknown[]){
- const sql='INSERT INTO admin_control_audit_log'+
-  '(event_id,operator_id,entity_type,entity_key,action,before_json,after_json,reason,created_at) '+
-  'SELECT ?,?,?,?,?,?,?,?,? WHERE '+guard
- return db.prepare(sql).bind(id,'slack:'+ctx.slackMemberId,
-  r.action.startsWith('account.')?'account':'sdr',r.key,r.action,
-  v.before===null?null:JSON.stringify(v.before),JSON.stringify(v.after),
-  r.reason,at,...params)
-}
-export async function applyAdminChange(db:D1Database,input:unknown,ctx:ChangeContext,secret:string,now:number):Promise<ChangeResult>{
- if(!object(input)||!exact(input,['ticket','confirmation'],['ticket','confirmation'])||
-    input.confirmation!=='APPLY')return invalid('Explicit confirmation is required.')
- const request=await readTicket(input.ticket,ctx,secret,now)
- if(!request)return invalid('Preview expired or does not belong to this session. Preview again.',409)
- const result=await proposal(db,request)
- if(!result.view)return result
- const view=result.view,at=updatedAt(view.before||{},now),id=crypto.randomUUID()
- const stmts:D1PreparedStatement[]=[]
- if(request.action==='account.create'){
-  stmts.push(db.prepare(
-   'INSERT INTO account_team_mapping(account,active,atl_member_id,atl_name,updated_at,updated_by_member_id) '+
-   'VALUES(?,1,?,?,?,?)'
-  ).bind(request.key,request.patch.atlMemberId,view.after.atl_name,at,ctx.slackMemberId))
-  view.after.updated_at=at
-  stmts.push(audit(db,id,ctx,request,view,at,
-   'EXISTS(SELECT 1 FROM account_team_mapping WHERE account=? AND updated_at=?)',
-   [request.key,at]))
- }else if(request.action==='account.assign'){
-  view.after.updated_at=at
-  const active=Number(view.after.active)
-  stmts.push(db.prepare(
-   'UPDATE account_team_mapping SET atl_member_id=?,atl_name=?,active=?,updated_at=?,updated_by_member_id=? '+
-   'WHERE account=? AND updated_at IS ?'
-  ).bind(request.patch.atlMemberId,view.after.atl_name,active,at,
-   ctx.slackMemberId,request.key,request.expectedUpdatedAt))
-  stmts.push(audit(db,id,ctx,request,view,at,
-   'EXISTS(SELECT 1 FROM account_team_mapping WHERE account=? AND updated_at=? AND atl_member_id IS ?)',
-   [request.key,at,request.patch.atlMemberId]))
- }else{
-  const original= view.before!
-  const manager=original.manager_member_id??null
-  view.after.updated_at=at
-  stmts.push(db.prepare(
-   'UPDATE sdr_reporting_mapping SET atl_member_id=?,atl_name=?,atl_email=?,updated_at=? '+
-   'WHERE sdr_member_id=? AND updated_at IS ? AND active=1 AND EXISTS('+
-   "SELECT 1 FROM org_people WHERE member_id=? AND role='SDR' AND active=1 AND manager_member_id IS ?)"
-  ).bind(request.patch.atlMemberId,view.after.atl_name,
-   (await targetAtl(db,request.patch.atlMemberId!))?.email||null,
-   at,request.key,request.expectedUpdatedAt,request.key,manager))
-  stmts.push(db.prepare(
-   "UPDATE org_people SET manager_member_id=?,updated_at=?,updated_by_member_id=? "+
-   "WHERE member_id=? AND role='SDR' AND active=1 AND manager_member_id IS ? AND "+
-   'EXISTS(SELECT 1 FROM sdr_reporting_mapping WHERE sdr_member_id=? AND updated_at=? AND atl_member_id=?)'
-  ).bind(request.patch.atlMemberId,at,ctx.slackMemberId,
-   request.key,manager,request.key,at,request.patch.atlMemberId))
-  stmts.push(audit(db,id,ctx,request,view,at,
-   'EXISTS(SELECT 1 FROM sdr_reporting_mapping WHERE sdr_member_id=? AND updated_at=? AND atl_member_id=?)',
-   [request.key,at,request.patch.atlMemberId]))
- }
- try{
-  const results=await db.batch(stmts)
-  if(!Array.isArray(results)||results.length!==stmts.length||
-    results.some(x=>x.meta?.changes!==1))return stale()
-  return ok({eventId:id,action:request.action,key:request.key,applied:true,
-   recordedIn:'admin_control_audit_log',at})
- }catch(e){
-  const message=String(e)
-  if(/constraint|UNIQUE|FOREIGN KEY|conflict/i.test(message))return stale()
-  return invalid('Change not applied; verify database/audit availability and try again.',503)
- }
+/**
+ * Explicitly NOT activated. The next PR must use a transaction whose
+ * version checks, record changes and audit insert either ALL succeed or ALL
+ * rollback. Cloudflare D1 batch result checks after COMMIT do not meet that
+ * requirement. Never return a false success/false stale result after a write.
+ */
+export async function applyAdminChange(
+ _db:D1Database,_input:unknown,_ctx:ChangeContext,_secret:string,_now:number
+):Promise<ChangeResult>{
+ return invalid('Changes are disabled until atomic transaction and audit verification are complete.',503)
 }
