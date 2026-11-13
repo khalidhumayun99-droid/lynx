@@ -129,7 +129,7 @@ export function AdminControlPage(){
      </div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
-     <span className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">Verified Slack OTP admin</span>
+     <span className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">{snapshot?'Verified Slack OTP admin':'Administrator verification required'}</span>
      <span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">Read-only</span>
     </div>
    </div>
