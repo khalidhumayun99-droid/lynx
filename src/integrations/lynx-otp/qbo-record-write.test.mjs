@@ -88,7 +88,7 @@ test('archive snapshots full existing record and deletes only matching version w
  assert.equal(JSON.parse(q[0].args[1]).id,'A12')
  assert.match(q[1].sql,/DELETE FROM qbo_records WHERE id=\? AND updated_at IS \?/)
  assert.equal(q[1].args[1],version)
- assert.match(q[2].sql,/guard\)\s+VALUES .+changes\(\)/)
+ assert.match(q[2].sql,/guard\)\s+VALUES\s*\(.+changes\(\)/)
 })
 test('stale edit is refused before constructing a batch',async()=>{
  const f=fixture()
