@@ -156,7 +156,7 @@ export async function checkAdminWriteGrant(db:D1Database,publicId:string){
   return row?.granted===1
  }catch{return false}
 }
-async function readTicket(ticket:unknown,ctx:ChangeContext,secret:string,now:number):Promise<RequestShape|null>{
+export async function readTicket(ticket:unknown,ctx:ChangeContext,secret:string,now:number):Promise<RequestShape|null>{
  if(typeof ticket!=='string'||ticket.length>6500)return null
  const parts=ticket.split('.')
  if(parts.length!==2||!(await verify(secret,parts[0],parts[1])))return null
