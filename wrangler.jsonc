@@ -10,7 +10,7 @@
     "MI_WORKSPACE_WRITE_ENABLED": "false",
     "OPS_TEMP_OPEN_MODE": "true",
     "CHUCK_INSIGHTS_ENABLED": "true",
-    "LYNX_ADMIN_CONTROL_ENABLED": "false"
+    "LYNX_ADMIN_CONTROL_ENABLED": "true"
   },
   "assets": {
     "directory": "./dist",
