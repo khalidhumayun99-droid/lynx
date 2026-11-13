@@ -1,10 +1,11 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {AdminChangePreview} from './change-preview'
+import {AdminQboRecords} from './qbo-records'
 import {ArrowLeft,BookOpenCheck,Building2,History,LockKeyhole,RefreshCw,Search,ShieldCheck,UsersRound,UserRoundCheck,Link2,Clock3} from 'lucide-react'
 
 type Account={
- account:string;coe_member_id:string|null;apm_member_id:string|null
+ account:string;coe_member_id:string|null;sdr_member_id:string|null;apm_member_id:string|null
  pm_member_id?:string|null;atl_member_id:string|null;atl_name:string|null
  sagi_workspace_label:string|null;active:number;updated_at:string|null
 }
@@ -40,10 +41,10 @@ type Audit={
  auditCount:number|null;mappingHistoryCount:number|null
  historyTruncated:boolean;events:Event[]
 }
-type Tab='accounts'|'sdrs'|'people'|'audit'
+type Tab='accounts'|'sdrs'|'people'|'audit'|'qbo'
 const panel='rounded-2xl border border-slate-200 bg-white shadow-sm'
 const button='inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-indigo-200 hover:text-indigo-700 disabled:opacity-50'
-const tabs:[Tab,string][]=[['accounts','Clients & Accounts'],['sdrs','SDR Assignments'],['people','Organization'],['audit','Change History']]
+const tabs:[Tab,string][]=[['accounts','Clients & Accounts'],['sdrs','SDR Assignments'],['people','Organization'],['audit','Change History'],['qbo','QBO Records']]
 const date=(raw:string|null|undefined)=>{
  if(!raw)return '—'
  const parsed=new Date(raw)
@@ -105,7 +106,7 @@ export function AdminControlPage(){
  }
  const query=search.trim().toLowerCase()
  const accounts=useMemo(()=>snapshot?.accounts.filter(x=>
-  normalized(x.account+' '+value(x.atl_name)+' '+value(x.sagi_workspace_label)).includes(query))||[],[snapshot,query])
+  normalized(x.account+' '+value(x.atl_name)+' '+value(x.sagi_workspace_label)+' '+value(x.coe_member_id)+' '+value(x.sdr_member_id)+' '+value(x.apm_member_id)+' '+value(x.pm_member_id)).includes(query))||[],[snapshot,query])
  const sdrs=useMemo(()=>snapshot?.sdrs.filter(x=>
   normalized(value(x.sdr_name)+' '+value(x.sdr_email)+' '+value(x.atl_name)+' '+value(x.tl_name)).includes(query))||[],[snapshot,query])
  const people=useMemo(()=>snapshot?.people.filter(x=>
@@ -164,20 +165,21 @@ export function AdminControlPage(){
      <LockKeyhole className="mt-0.5 size-4 shrink-0 text-indigo-600"/>
      <p><strong className="text-slate-800">Mapping edits are locked.</strong> Account creation, ATL reassignment and employee changes require a separately validated write-authorized workflow and audit trail. This page cannot change records.</p>
     </div>
-    <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls}/>
+    <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls||[]}/>
     <section className={panel+' overflow-hidden'}>
      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Admin Control sections">
        {tabs.map(([key,label])=><button key={key} type="button" role="tab" aria-selected={tab===key}
         onClick={()=>{setTab(key);setSearch('')}} className={'rounded-lg px-3.5 py-2 text-xs font-semibold transition '+(tab===key?'bg-indigo-600 text-white':'bg-slate-100 text-slate-600 hover:bg-slate-200')}>{label}</button>)}
       </div>
-      <div className="relative">
+      {tab!=='qbo'&&<div className="relative">
        <Search className="absolute left-3 top-2.5 size-4 text-slate-400"/>
        <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search records"
         aria-label="Search Admin Control records" className="max-w-xs rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-xs outline-none focus:border-indigo-500"/>
-      </div>
+      </div>}
      </div>
      <div className="p-4 sm:p-5" role="tabpanel">
+      {tab==='qbo'&&<AdminQboRecords/>}
       {tab==='accounts'&&<>
        <div className="mb-4 flex flex-wrap justify-between gap-3 text-xs text-slate-500">
         <p>{accounts.length} shown · {snapshot.stats.totalAccounts} total accounts</p>
@@ -185,13 +187,16 @@ export function AdminControlPage(){
        </div>
        <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs">
         <thead className="border-b border-slate-100 text-slate-500"><tr>
-         {['Account','ATL owner','SAGI workspace','COE','Status','Last updated'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}
+         {['Account','ATL owner','SAGI workspace','COE','SDR','APM','PM','Status','Last updated'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}
         </tr></thead><tbody>
          {accounts.map(row=><tr key={row.account} className="border-b border-slate-100 last:border-none">
           <td className="px-3 py-3 font-semibold">{row.account}</td>
           <td className="px-3 py-3">{row.atl_name||<span className="font-medium text-amber-700">Unassigned</span>}</td>
           <td className="px-3 py-3">{value(row.sagi_workspace_label)}</td>
           <td className="px-3 py-3 font-mono">{value(row.coe_member_id)}</td>
+          <td className="px-3 py-3 font-mono">{value(row.sdr_member_id)}</td>
+          <td className="px-3 py-3 font-mono">{value(row.apm_member_id)}</td>
+          <td className="px-3 py-3 font-mono">{value(row.pm_member_id)}</td>
           <td className="px-3 py-3">{isActive(row.active)?'Active':'Inactive'}</td>
           <td className="px-3 py-3 text-slate-500">{date(row.updated_at)}</td>
          </tr>)}
@@ -214,7 +219,12 @@ export function AdminControlPage(){
         </tbody></table>{sdrs.length===0&&<p className="py-8 text-center text-sm text-slate-500">No matching SDRs.</p>}</div>
       </>}
       {tab==='people'&&<>
-       <p className="mb-4 text-xs text-slate-500">{people.length} people shown from the CHUCK organization directory. OTP identities are maintained separately.</p>
+       <p className="mb-3 text-xs text-slate-500">{people.length} people shown across all CHUCK organization roles. OTP identities are maintained separately.</p>
+       <div className="mb-4 flex flex-wrap gap-2 text-xs">
+        {[...new Set(people.map(x=>x.role))].sort().map(role=><span key={role} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700">
+         {role}: {people.filter(x=>x.role===role&&isActive(x.active)).length} active
+        </span>)}
+       </div>
        <div className="overflow-x-auto"><table className="w-full min-w-[660px] text-left text-xs">
         <thead className="border-b border-slate-100 text-slate-500"><tr>
          {['Employee','Role','Slack member ID','Manager member ID','Status'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}

@@ -7,6 +7,7 @@
  * Those APIs must separately enforce role AND row-level authorization.
  */
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
+import {listQboForAdmin,getQboForAdmin,previewQboForAdmin,previewArchiveQboForAdmin,verifiedQboSchema} from './qbo-record-read.ts'
 import {previewAdminChange} from './admin-control-plan.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
@@ -127,6 +128,16 @@ async function refresh(found:{row:SessionRow;token:string;hash:string},env:OtpEn
  if(update.meta.changes!==1)return null
  return authCookie(found.token,(until-now)/1000)
 }
+async function grantedQboRead(db:D1Database,publicId:string):Promise<boolean>{
+ // Separate, revocable grant; no implicit access based on SDR or read-only admin.
+ try{
+  const row=await db.prepare(
+   "SELECT 1 AS permitted FROM lynx_qbo_record_grants "+
+   "WHERE public_id=? AND permission='qbo.records.read' AND revoked_at_utc IS NULL LIMIT 1"
+  ).bind(publicId).first<{permitted:number}>()
+  return row?.permitted===1
+ }catch{return false}
+}
 async function grantedAdmin(db:D1Database,publicId:string):Promise<boolean>{
  // Fail closed if a migration is not yet applied or D1 is unavailable.
  try{
@@ -158,7 +169,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
    '/api/lynx-auth/admin/control/audit',
-    '/api/lynx-auth/admin/control/preview'])
+    '/api/lynx-auth/admin/control/preview',
+   '/api/lynx-auth/admin/qbo/search','/api/lynx-auth/admin/qbo/record',
+   '/api/lynx-auth/admin/qbo/preview','/api/lynx-auth/admin/qbo/archive-preview'])
  if(!valid.has(path))return reply({ok:false},404)
  if(path==='/api/lynx-auth/status'){
   return reply({ok:true,enabled:env.LYNX_SLACK_OTP_ENABLED==='true'&&configReady(env),
@@ -231,6 +244,43 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   }catch{
    return reply({ok:false,error:'Admin data temporarily unavailable'},503)
   }
+ }
+ const qboPaths=new Set(['/api/lynx-auth/admin/qbo/search',
+  '/api/lynx-auth/admin/qbo/record','/api/lynx-auth/admin/qbo/preview',
+  '/api/lynx-auth/admin/qbo/archive-preview'])
+ if(qboPaths.has(path)){
+  const isPreview=path.endsWith('/preview')
+  if(request.method!==(isPreview?'POST':'GET'))return reply({ok:false},405)
+  if(isPreview&&!secureOrigin(request))return reply({ok:false,error:'Forbidden'},403)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   if(!await grantedAdmin(db,found.row.public_id)||
+      !await grantedQboRead(db,found.row.public_id))
+    return reply({ok:false,error:'QBO records permission required'},403)
+   const schema=await verifiedQboSchema(db)
+   if(!schema.ok)return reply({ok:false,error:'QBO schema changed; administrator access paused'},503)
+   const query=new URL(request.url).searchParams
+   let result:{status:number;body:Record<string,unknown>}
+   if(path.endsWith('/search'))result=await listQboForAdmin(db,{
+    query:query.get('query')||'',offset:query.get('offset')||'0',limit:'25'})
+   else if(path.endsWith('/record'))result=await getQboForAdmin(db,query.get('id'))
+   else{
+    const contentType=(request.headers.get('Content-Type')||'').toLowerCase()
+    if(!contentType.startsWith('application/json'))
+     return reply({ok:false,error:'Expected JSON'},415)
+    const raw=await request.text()
+    if(raw.length>16384)return reply({ok:false,error:'Preview too large'},413)
+    let input:unknown
+    try{input=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
+    result=path.endsWith('archive-preview')?
+     await previewArchiveQboForAdmin(db,input):await previewQboForAdmin(db,input)
+   }
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'QBO Records temporarily unavailable'},503)}
  }
  if(path==='/api/lynx-auth/admin/control/preview'){
   if(request.method!=='POST')return reply({ok:false},405)

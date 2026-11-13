@@ -16,6 +16,7 @@ try{
   ],
   people:[{member_id:'U0A00000002',name:'Employee One',email:'employee@example.test',
    role:'SDR',team:'SDR',manager_member_id:'U0B0T2WAKDF',active:1,updated_at:null}],
+  atls:[{memberId:'U0B0T2WAKDF',name:'Sample ATL'}],
   sdrs:[{sdr_member_id:'U0A00000002',sdr_name:'Employee One',sdr_email:'employee@example.test',
    atl_member_id:'U0B0T2WAKDF',atl_name:'Sample ATL',tl_member_id:null,
    tl_name:'Sample TL',active:1,updated_at:null}],
@@ -36,9 +37,30 @@ try{
  await page.route('**/api/lynx-auth/admin/control/audit',async r=>{
   await r.fulfill({status:200,contentType:'application/json',body:JSON.stringify(audit)})
  })
+ await page.route('**/api/lynx-auth/admin/qbo/search?*',async r=>{
+  await r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
+   ok:true,readOnly:true,records:[{id:'A123',account:'Client Alpha',qbo:'Meeting',
+     recordType:'Meeting',status:'Approved',achievementDate:'2026-11-13',
+     source:'CHUCK_SLACK',updatedAt:'2026-11-13T12:00:00Z'}],
+   offset:0,limit:25,hasMore:false
+  })})
+ })
+ await page.route('**/api/lynx-auth/admin/qbo/record?*',async r=>{
+  await r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
+   ok:true,readOnly:true,source:'CHUCK_SLACK',
+   record:{id:'A123',record_type:'Meeting',qbo:'Meeting',
+    account:'Client Alpha',prospect_name:'Sample Prospect',
+    refresh_run_id:'CHUCK_SLACK',updated_at:'2026-11-13T12:00:00Z'},
+   fields:[
+    {name:'id',type:'text',mode:'system',nullable:false,description:'ID'},
+    {name:'prospect_name',type:'text',mode:'standard',nullable:true,description:'Prospect'},
+    {name:'refresh_run_id',type:'text',mode:'system',nullable:true,description:'Source'}
+   ]
+  })})
+ })
  await page.goto(origin+'/AdminControl',{waitUntil:'domcontentloaded'})
  await page.getByRole('heading',{name:'Admin Control',exact:true}).waitFor()
- await page.getByText('Client Alpha').waitFor()
+ await page.getByRole('cell',{name:'Client Alpha'}).waitFor()
  assert.equal(await page.getByLabel('Private operator password').count(),0,
   'Old separate password field must be gone')
  assert.equal(await page.getByRole('button',{name:/Add Account/i}).count(),0,
@@ -54,5 +76,12 @@ try{
  await page.getByText('Original ATL').waitFor()
  assert.equal(await page.getByText('Admin Control audit').count(),0,
   'Legacy mapping events must not falsely appear in the new admin audit ledger')
+ await page.getByRole('tab',{name:'QBO Records'}).click()
+ await page.getByText('Canonical QBO Records · read and preview').waitFor()
+ await page.getByRole('button',{name:'A123'}).click()
+ await page.getByText('Standard record fields').waitFor()
+ assert.equal(await page.getByRole('button',{name:/Apply changes \(locked\)/}).isDisabled(),true)
+ assert.equal(await page.getByRole('button',{name:/Delete \/ archive \(locked\)/}).isDisabled(),true)
  console.log('PASS Admin Control: no password, real data sections, legacy audit and no write controls')
+ console.log('PASS QBO: admin record drilldown and locked edit/delete controls')
 }finally{await browser.close()}
