@@ -1,0 +1,34 @@
+name: LYNX QBO audited write engine — disabled contract
+on:
+  push:
+    branches: [feat/admin-control-qbo-audited-write-20261113]
+    paths:
+      - "src/integrations/lynx-otp/**"
+      - "wrangler.jsonc"
+      - ".github/workflows/lynx-qbo-audited-write.yml"
+  pull_request:
+    paths:
+      - "src/integrations/lynx-otp/**"
+      - "wrangler.jsonc"
+      - ".github/workflows/lynx-qbo-audited-write.yml"
+permissions: {contents: read}
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22', cache: npm}
+      - run: npm ci
+      - name: Compile LYNX and Cloudflare Worker
+        run: |
+          npm run build
+          npx --yes wrangler@latest deploy --dry-run
+      - name: Verify fail-closed write flag and QBO permission boundaries
+        run: |
+          node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs
+          node --experimental-strip-types --test src/integrations/lynx-otp/qbo-record-write.test.mjs
+          node --experimental-strip-types --test src/integrations/lynx-otp/qbo-record-read.test.mjs
+          node --experimental-strip-types --test src/integrations/admin-control/qbo-field-contract.test.mjs
