@@ -279,7 +279,7 @@ export function AdminQboRecords(){
      <input type="checkbox" checked={advancedAcknowledged} onChange={e=>setAdvancedAcknowledged(e.target.checked)}/>
      I reviewed the changes to QBO attribution, reporting or computed status.
     </label>}
-   </div>
+   </div>}
    <section className="mt-6 border-t border-slate-200 pt-5">
     <h4 className="flex items-center gap-2 text-sm font-bold"><Archive className="h-4 w-4"/>Archive or restore</h4>
     <p className="mt-2 text-xs text-slate-600">Archive is the intended administrator deletion path. The underlying data and audit evidence must remain recoverable and must not be reimported by QFR or CHUCK.</p>
