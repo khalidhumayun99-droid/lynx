@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS} from './gateway.ts'
+import {handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS,SUPER_ADMIN_OWNER_SLACK_ID} from './gateway.ts'
 
 const origin='https://lynx.test',who='e0000000000000A',slack='U012345678A'
 const clock=Date.parse('2026-11-13T15:00:00.000Z')
@@ -25,7 +25,8 @@ function mock(){
      return !c||c.consumed_ms!==null?null:{...c,...identities.get(c.public_id)}
     }
     if(statement.startsWith('SELECT 1 AS allowed FROM lynx_admin_full_grants g')){
-     return fullGrants.has(values[0])?{allowed:1}:null
+     return fullGrants.has(values[0])&&values[1]===SUPER_ADMIN_OWNER_SLACK_ID&&
+      identities.get(values[0])?.slack_member_id===SUPER_ADMIN_OWNER_SLACK_ID?{allowed:1}:null
     }
     if(statement.startsWith('SELECT 1 AS permitted FROM lynx_otp_access_grants')){
      return grants.has(values[0])?{permitted:1}:null
@@ -312,6 +313,7 @@ test('QBO edit/archive/restore APIs are invisible unless the production write fl
 
 test('full-admin preview and commit require live grant, signed OTP session and independent write flags',async()=>{
  const m=mock(),calls=[]
+ m.identities.get(who).slack_member_id=SUPER_ADMIN_OWNER_SLACK_ID
  m.env.LYNX_ADMIN_FULL_WRITES_ENABLED='true'
  m.env.LYNX_ADMIN_BRIDGE_TOKEN='private-bridge-secret-'.repeat(3)
  m.env.CHUCK_OTP_DELIVERY={fetch:async request=>{
@@ -344,7 +346,7 @@ test('full-admin preview and commit require live grant, signed OTP session and i
  assert.equal(preview.status,200)
  const signed=await preview.json()
  assert.match(signed.ticket,/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/)
- assert.equal(calls.at(-1).body.actorMemberId,slack)
+ assert.equal(calls.at(-1).body.actorMemberId,SUPER_ADMIN_OWNER_SLACK_ID)
  assert(!JSON.stringify(calls.at(-1)).includes('requestId'))
  const tampered=await handleLynxOtp(request('/api/lynx-auth/admin/full/apply',{
   ticket:signed.ticket+'x',confirmation:'APPLY'
@@ -362,4 +364,22 @@ test('full-admin preview and commit require live grant, signed OTP session and i
   ticket:signed.ticket,confirmation:'APPLY'
  },cookie),m.env,{now:clock+7000})
  assert.equal(revoked.status,403)
+})
+
+test('owner-only Super Admin rejects an otherwise fully granted non-owner identity',async()=>{
+ const m=mock()
+ m.grants.add(who)
+ m.fullGrants.add(who)
+ const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=login.headers.get('Set-Cookie')
+ const status=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+1000})
+ assert.equal(status.status,200)
+ const user=(await status.json()).user
+ assert.equal(user.admin,true)
+ assert.equal(user.superAdmin,false)
+ assert.equal(user.appRole,'ADMIN')
+ const elevated=await handleLynxOtp(
+  get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+2000})
+ assert.equal(elevated.status,403)
 })
