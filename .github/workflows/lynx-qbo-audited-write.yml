@@ -1,7 +1,7 @@
 name: LYNX QBO audited write engine — disabled contract
 on:
   push:
-    branches: [feat/admin-control-qbo-audited-write-20261113]
+    branches: [feat/admin-control-qbo-audited-write-20261113, feat/admin-control-completion-safe-20261114]
     paths:
       - "src/integrations/lynx-otp/**"
       - "src/features/admin-control/**"
@@ -34,5 +34,6 @@ jobs:
         run: |
           node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs
           node --experimental-strip-types --test src/integrations/lynx-otp/qbo-record-write.test.mjs
+          node --experimental-strip-types --test src/integrations/lynx-otp/qbo-intent.test.mjs
           node --experimental-strip-types --test src/integrations/lynx-otp/qbo-record-read.test.mjs
           node --experimental-strip-types --test src/integrations/admin-control/qbo-field-contract.test.mjs
