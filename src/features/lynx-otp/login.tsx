@@ -34,7 +34,7 @@ export function SlackOtpGate({children}:{children:ReactNode}){
   const user=u as Record<string,unknown>
   if(typeof user.id!=='string'||typeof user.name!=='string'||
     !['sdr','atl','tl'].includes(String(user.role)))return null
-  return user as Self
+  return {id:user.id,name:user.name,role:user.role} as Self
  },[])
  useEffect(()=>{
   let active=true
@@ -53,6 +53,20 @@ export function SlackOtpGate({children}:{children:ReactNode}){
   })()
   return ()=>{active=false}
  },[check])
+ useEffect(()=>{
+  if(mode!=='ready'||self||people.length)return
+  let active=true
+  void fetch('/api/lynx-auth/directory',{cache:'no-store'})
+   .then(async r=>{
+    const data=await json(r)
+    if(active&&r.ok&&Array.isArray(data.people)){
+     const names=data.people.filter((p):p is Person=>!!p&&
+      typeof p==='object'&&typeof p.id==='string'&&typeof p.name==='string')
+     setPeople(names);setSelected(names[0]?.id||'')
+    }
+   }).catch(()=>{})
+  return ()=>{active=false}
+ },[mode,self,people.length])
  useEffect(()=>{
   if(!self)return
   // A session is extended only by meaningful user interactions, never by
