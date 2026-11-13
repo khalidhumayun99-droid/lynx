@@ -138,8 +138,10 @@ async function refresh(found:{row:SessionRow;token:string;hash:string},env:OtpEn
 async function grantedFullAdmin(db:D1Database,publicId:string):Promise<boolean>{
  try{
   const grant=await db.prepare(
-   'SELECT 1 AS allowed FROM lynx_admin_full_grants '+
-   'WHERE public_id=? AND revoked_at_utc IS NULL LIMIT 1'
+   'SELECT 1 AS allowed FROM lynx_admin_full_grants g '+
+   'JOIN lynx_otp_identities i ON i.public_id=g.public_id AND i.active=1 '+
+   'JOIN org_people p ON p.member_id=i.slack_member_id AND p.active=1 '+
+   'WHERE g.public_id=? AND g.revoked_at_utc IS NULL LIMIT 1'
   ).bind(publicId).first<{allowed:number}>()
   return grant?.allowed===1
  }catch{return false}
@@ -362,6 +364,12 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const applied=await adminBridge(env,'apply',found.row.public_id,found.row.slack_member_id,
     verified.input,verified.requestId)
    if(applied.status!==200)return reply(applied.body,applied.status)
+   // Self-deactivation revokes this OTP session transactionally in CHUCK.
+   // Report the successful mutation while clearing the now-invalid cookie.
+   if(verified.input.kind==='person.update'&&
+      verified.input.key===found.row.slack_member_id&&
+      verified.input.patch.active===0)
+    return reply(applied.body,200,{'Set-Cookie':clearCookie()})
    const cookie=await refresh(found,env,now)
    if(!cookie)return reply({ok:false,error:'Session expired'},401)
    return reply(applied.body,200,{'Set-Cookie':cookie})
