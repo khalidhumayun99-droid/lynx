@@ -3,6 +3,7 @@ import { handleInsightsGateway, type InsightsEnv } from './integrations/chuck-in
 import {handlePublicLeaderboard} from './integrations/chuck-leaderboard/public-gateway.ts'
 import {handleSagiGateway} from './integrations/sagi/gateway.ts'
 import { handleAdminGateway, type AdminGatewayEnv } from './integrations/admin-control/gateway.ts'
+import {handleLynxOtp, type OtpEnv} from './integrations/lynx-otp/gateway.ts'
 import { handleOperationsRequest, isOperationsPath, type OperationsPilotEnv } from './integrations/operations/private-gateway.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
 import { handlePublicCqiRequest } from './integrations/cqi/public-read.ts'
@@ -17,7 +18,7 @@ import {handleWorkspaceRefresh} from './integrations/market-intelligence/workspa
 import {handleWorkspaceBatch} from './integrations/market-intelligence/workspace-batch-gateway.ts'
 import {handleWorkspaceConnectedRefresh,type ConnectedRefreshEnv} from './integrations/market-intelligence/workspace-connected-gateway.ts'
 
-interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv, OperationsPilotEnv, InsightsEnv, AdminGatewayEnv {
+interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv, OperationsPilotEnv, InsightsEnv, AdminGatewayEnv, OtpEnv {
   CHUCK_PUBLIC_QBO_RATE_LIMITER?:{limit(input:{key:string}):Promise<{success:boolean}>}
   ASSETS: Fetcher
   DOMAIN_ENGINE: Fetcher
@@ -41,6 +42,9 @@ export default {
     if (DOMAIN_ENGINE_ROUTES.has(pathname)) {
       return env.DOMAIN_ENGINE.fetch(request)
     }
+
+    // Independent passwordless identity layer; existing private APIs stay role-gated.
+    if(pathname.startsWith('/api/lynx-auth/'))return handleLynxOtp(request,env)
 
     // SAGI reports are served by CHUCK via the private service binding; no raw API keys.
     if (pathname.startsWith('/api/sagi/')) return handleSagiGateway(request,env)

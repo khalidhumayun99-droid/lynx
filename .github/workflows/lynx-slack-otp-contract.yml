@@ -1,0 +1,50 @@
+name: LYNX Slack OTP security contract
+on:
+  push:
+    branches: [feat/lynx-slack-otp-login-20261113]
+    paths:
+      - "src/integrations/lynx-otp/**"
+      - "src/features/lynx-otp/**"
+      - ".github/workflows/lynx-slack-otp-contract.yml"
+      - "src/worker.ts"
+      - "src/App.tsx"
+      - "wrangler.jsonc"
+  pull_request:
+    paths:
+      - "src/integrations/lynx-otp/**"
+      - "src/features/lynx-otp/**"
+      - ".github/workflows/lynx-slack-otp-contract.yml"
+      - "src/worker.ts"
+      - "src/App.tsx"
+      - "wrangler.jsonc"
+permissions: {contents: read}
+jobs:
+  security-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Install pinned LYNX dependencies
+        run: npm ci
+      - name: Typecheck and build the real LYNX application
+        run: npm run build
+      - name: Verify OTP and 12-hour session logic without Slack or Cloudflare network calls
+        run: node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs
+      - name: Verify existing SIR, SDR, SAGI and Management routes in local browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+          npx playwright install chromium
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/lynx-otp-preview.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node src/integration/lynx-dashboards.browser.mjs
+

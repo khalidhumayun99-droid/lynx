@@ -1,0 +1,153 @@
+name: LYNX OTP production route preservation audit (read-only)
+on:
+  push:
+    branches: [feat/lynx-slack-otp-login-20261113]
+    paths:
+      - ".github/workflows/lynx-otp-route-parity-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    name: Audit live LYNX Worker (NO DEPLOY)
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the proposed LYNX Worker without deploying
+        run: |
+          npm ci
+          npm run build
+          npx --yes wrangler@latest deploy --dry-run --outdir /tmp/lynx-audit-worker
+      - name: Read Cloudflare live source, bindings and subdomain without writing
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          import crypto from 'node:crypto'
+          const config=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'))
+          const token=process.env.CLOUDFLARE_API_TOKEN
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID
+          if(!token||!account) {
+            console.error('BLOCKED: GitHub Cloudflare deploy credentials are not configured for this repository.')
+            process.exit(1)
+          }
+          if(account!==config.account_id) {
+            console.error('BLOCKED: GitHub Actions account ID and repo Wrangler target do not match.')
+            process.exit(1)
+          }
+          const base='https://api.cloudflare.com/client/v4/accounts/'+account
+          async function api(path,expectJson=true){
+            const res=await fetch(base+path,{headers:{Authorization:'Bearer '+token},redirect:'error'})
+            if(!res.ok) throw Error('Cloudflare read-only audit endpoint HTTP '+res.status+' for '+path.replace(account,'[ACCOUNT]'))
+            if(!expectJson) return res.text()
+            const payload=await res.json()
+            if(payload.success!==true) throw Error('Cloudflare API did not confirm success for '+path)
+            return payload.result
+          }
+          let live,settings,subdomain
+          try {
+            [live,settings,subdomain]=await Promise.all([
+              api('/workers/scripts/lynx/content/v2',false),
+              api('/workers/scripts/lynx/settings'),
+              api('/workers/subdomain')
+            ])
+          } catch(error) {
+            console.error('BLOCKED: Could not obtain authoritative Cloudflare Worker production metadata.')
+            console.error(String(error))
+            process.exit(1)
+          }
+          // Show only structural import/export syntax; no source content.
+          const startShape=live.slice(0,180).replace(/[^A-Za-z0-9{}()[\\]._,;'"=-]/g,'_')
+          const endShape=live.slice(-300).replace(/[^A-Za-z0-9{}()[\\]._,;'"=-]/g,'_')
+          const exportShapes=[...live.matchAll(/export\\s*(default|\\{[^}]{1,200}\\})/g)].map(x=>x[0]).slice(-4)
+          const digest=crypto.createHash('sha256').update(live).digest('hex')
+          const bindings=Array.isArray(settings.bindings)?settings.bindings:[]
+          const declared=new Set(['ASSETS',...(config.services||[]).map(x=>x.binding),...(config.d1_databases||[]).map(x=>x.binding),...(config.ratelimits||[]).map(x=>x.name)])
+          const protectedTypes=new Set(['r2_bucket','d1','kv_namespace','durable_object_namespace','queue','browser','ai','vectorize','hyperdrive','dispatch_namespace'])
+          const undeclared=bindings.filter(x=>protectedTypes.has(x.type)&&!declared.has(x.name))
+          const local=fs.readFileSync('src/worker.ts','utf8')
+          const flags=[
+            ['verification-queue',new RegExp('verification-queue','i')],
+            ['r2-specific-code',new RegExp('r2|bucket|verification.?storage','i')],
+            ['domain-intel',new RegExp('domain-intel','i')],
+            ['CQI routes',new RegExp('api/cqi','i')]
+          ].map(([label,regex])=>({label,live:regex.test(live),github_source:regex.test(local)}))
+          const liveRouteStrings=[...new Set(live.match(new RegExp('/api/[A-Za-z0-9_/-]+','g'))||[])].sort()
+          const bundleFiles=fs.readdirSync('/tmp/lynx-audit-worker').filter(x=>x.endsWith('.js'))
+          if(bundleFiles.length!==1) throw Error('Expected exactly one built Worker JS file for comparison')
+          const built=fs.readFileSync('/tmp/lynx-audit-worker/'+bundleFiles[0],'utf8')
+          const builtRouteStrings=[...new Set(built.match(new RegExp('/api/[A-Za-z0-9_/-]+','g'))||[])].sort()
+          const liveOnlyRoutes=liveRouteStrings.filter(x=>!builtRouteStrings.includes(x))
+          const builtOnlyRoutes=builtRouteStrings.filter(x=>!liveRouteStrings.includes(x))
+          const r2Checks={
+            live_r2_word:/\br2\b/i.test(live),
+            live_bucket_word:/\bbucket\b/i.test(live),
+            live_storage_word:/verification.?storage/i.test(live),
+            built_r2_word:/\br2\b/i.test(built),
+            built_bucket_word:/\bbucket\b/i.test(built),
+            built_storage_word:/verification.?storage/i.test(built)
+          }
+          const liveHome=await fetch('https://lynx.injindiaops.workers.dev/',{redirect:'manual'})
+          const liveHomeText=await liveHome.text()
+          const localHome=fs.readFileSync('dist/index.html','utf8')
+          const assetRefs=s=>[...s.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(x=>x[1]).sort()
+
+          const routeChecks=[]
+          for (const path of ['/SDRChat','/MarketIntelligence','/market-analytics']) {
+            const response=await fetch('https://lynx.injindiaops.workers.dev'+path,{redirect:'manual'})
+            const body=await response.text()
+            routeChecks.push({path,status:response.status,html:response.headers.get('content-type')?.includes('text/html')??false,bytes:Buffer.byteLength(body,'utf8')})
+          }
+          const actualSubdomain=typeof subdomain?.subdomain==='string'?subdomain.subdomain:'UNKNOWN'
+          const report=[
+            '## LYNX OTP proposed release versus live route preservation audit',
+            '- Cloudflare Worker: lynx',
+            '- Deployed JS content SHA-256: '+digest,
+            '- Deployed JS bytes: '+Buffer.byteLength(live,'utf8'),
+            '- Live JS start (non-alphanumeric redacted): '+startShape,
+            '- Live JS end (non-alphanumeric redacted): '+endShape,
+            '- Live JS export shapes: '+JSON.stringify(exportShapes),
+            '- Cloudflare account workers.dev subdomain: '+actualSubdomain,
+            '- Expected URL subdomain: injindiaops',
+            '- Live binding types: '+JSON.stringify(bindings.reduce((a,x)=>{a[x.type]=(a[x.type]||0)+1;return a},{})),
+            '- Live vs current GitHub source marker scan: '+JSON.stringify(flags),
+            '- Live Worker API route string inventory: '+JSON.stringify(liveRouteStrings),
+            '- Current GitHub built Worker JS bytes: '+Buffer.byteLength(built,'utf8'),
+            '- Live-only API route strings vs proposed built Worker: '+JSON.stringify(liveOnlyRoutes),
+            '- Proposed-only API route strings vs live Worker: '+JSON.stringify(builtOnlyRoutes),
+            '- R2 marker breakdown (no source output): '+JSON.stringify(r2Checks),
+            '- Live public HTML asset refs: '+JSON.stringify(assetRefs(liveHomeText)),
+            '- Proposed GitHub HTML asset refs: '+JSON.stringify(assetRefs(localHome)),
+
+            '- Current live URL response probes: '+JSON.stringify(routeChecks),
+            '- Non-secret resource bindings missing from Wrangler config: '+undeclared.length,
+            '- This metadata audit cannot prove entire source parity; owner source reconciliation is still required.'
+          ]
+          for(const line of report) console.log(line)
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY||'/dev/null', report.join(String.fromCharCode(10))+String.fromCharCode(10))
+          if(actualSubdomain!=='injindiaops') {
+            console.error('BLOCKED: Requested production URL is not in this Cloudflare account subdomain.')
+            process.exitCode=1
+          }
+          if(undeclared.length){
+            console.error('BLOCKED: Live Worker has resource bindings absent from release configuration.')
+            process.exitCode=1
+          }
+          // Route parity is compared against the actual bundled Worker, not
+          // string fragments in the small source entrypoint.
+          if(liveOnlyRoutes.length) {
+            console.error('BLOCKED: Proposed Worker would remove existing live API routes.')
+            process.exitCode=1
+          }
+          NODE
+      - name: No production mutation occurred
+        if: always()
+        run: echo 'This workflow uses Cloudflare GET only. No Worker source or bindings were changed.'

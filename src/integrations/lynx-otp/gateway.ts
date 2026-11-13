@@ -1,0 +1,288 @@
+/**
+ * LYNX Slack DM OTP (feature gated). Server-owned employee identity,
+ * single-use code, sliding 12-hour idle session and revocable D1 token.
+ *
+ * This module only establishes WHO the person is. It deliberately does not
+ * grant access to the existing CHUCK Insights/Admin/SAGI private endpoints.
+ * Those APIs must separately enforce role AND row-level authorization.
+ */
+export type OtpEnv={
+ LYNX_SLACK_OTP_ENABLED?:string
+ LYNX_OTP_HASH_SECRET?:string
+ LYNX_OTP_DISPATCH_TOKEN?:string
+ CHUCK_OTP_DELIVERY?:Fetcher
+ LYNX_OTP_RATE_LIMITER?:{limit(input:{key:string}):Promise<{success:boolean}>}
+ injcoedb?:D1Database
+}
+type Identity={public_id:string;slack_member_id:string;display_name:string;role:'sdr'|'atl'|'tl';active:number}
+type SessionRow=Identity&{
+ token_hash:string;created_ms:number;idle_expires_ms:number
+ absolute_expires_ms:number;last_active_ms:number;revoked_ms:number|null
+}
+const encoder=new TextEncoder()
+const COOKIE='__Host-lynx-otp'
+export const OTP_TTL_MS=5*60*1000
+export const OTP_IDLE_MS=12*60*60*1000
+export const OTP_ABSOLUTE_MS=7*24*60*60*1000
+const MAX_SEND_PER_HOUR=5
+const RESEND_COOLDOWN_MS=60*1000
+const CODE_ATTEMPTS=5
+const noCache={
+ 'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
+ 'Referrer-Policy':'no-referrer','Vary':'Cookie'
+}
+const reply=(payload:unknown,status=200,headers:Record<string,string>={})=>
+ Response.json(payload,{status,headers:{...noCache,...headers}})
+const hex=(a:Uint8Array)=>Array.from(a,b=>b.toString(16).padStart(2,'0')).join('')
+const base64url=(a:Uint8Array)=>btoa(String.fromCharCode(...a))
+ .replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')
+const rand=(count:number)=>base64url(crypto.getRandomValues(new Uint8Array(count)))
+function randomEightDigits():string{
+ // Unbiased secure rejection sampling, including zero-prefixed numbers.
+ const limit=Math.floor(4294967296/100000000)*100000000
+ let value=0
+ do{value=crypto.getRandomValues(new Uint32Array(1))[0]}while(value>=limit)
+ return String(value%100000000).padStart(8,'0')
+}
+async function key(secret:string){
+ return crypto.subtle.importKey('raw',encoder.encode(secret),
+  {name:'HMAC',hash:'SHA-256'},false,['sign'])
+}
+async function codeMac(secret:string,id:string,employee:string,otp:string){
+ const k=await key(secret)
+ return hex(new Uint8Array(await crypto.subtle.sign('HMAC',k,
+  encoder.encode(id+':'+employee+':'+otp))))
+}
+async function sessionHash(token:string){
+ return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(token))))
+}
+function constantEqual(a:string,b:string){
+ if(!/^[0-9a-f]{64}$/.test(a)||!/^[0-9a-f]{64}$/.test(b))return false
+ let diff=0
+ for(let i=0;i<64;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i)
+ return diff===0
+}
+function secureOrigin(request:Request){
+ const url=new URL(request.url)
+ const origin=request.headers.get('Origin')
+ const fetchSite=request.headers.get('Sec-Fetch-Site')
+ return url.protocol==='https:'&&origin===url.origin&&
+  fetchSite!=='cross-site'&&fetchSite!=='same-site'
+}
+async function body(request:Request,keys:string[]){
+ if(!(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+  throw Error('Bad media type')
+ const length=Number(request.headers.get('Content-Length')||0)
+ if(length>512)throw Error('Too large')
+ const raw=await request.text()
+ if(raw.length>512)throw Error('Too large')
+ const value:unknown=JSON.parse(raw)
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid JSON')
+ const object=value as Record<string,unknown>
+ if(Object.keys(object).length!==keys.length||keys.some(k=>!(k in object))||
+   Object.keys(object).some(k=>!keys.includes(k)))throw Error('Invalid shape')
+ return object
+}
+function configReady(env:OtpEnv){
+ return Boolean(env.injcoedb?.prepare&&env.CHUCK_OTP_DELIVERY?.fetch&&
+  env.LYNX_OTP_RATE_LIMITER?.limit&&
+  typeof env.LYNX_OTP_HASH_SECRET==='string'&&env.LYNX_OTP_HASH_SECRET.length>=32&&
+  typeof env.LYNX_OTP_DISPATCH_TOKEN==='string'&&env.LYNX_OTP_DISPATCH_TOKEN.length>=32)
+}
+function authCookie(token:string,maxAgeSec:number){
+ return COOKIE+'='+token+'; Path=/; Max-Age='+Math.max(0,Math.floor(maxAgeSec))+
+  '; HttpOnly; Secure; SameSite=Lax'
+}
+const clearCookie=()=>COOKIE+'=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax'
+function rawToken(request:Request):string|null{
+ const values=(request.headers.get('Cookie')||'').split(';')
+  .map(s=>s.trim()).filter(s=>s.startsWith(COOKIE+'='))
+ if(values.length!==1)return null
+ const token=values[0].slice(COOKIE.length+1)
+ return /^[A-Za-z0-9_-]{43}$/.test(token)?token:null
+}
+async function session(request:Request,env:OtpEnv,now:number):
+ Promise<{row:SessionRow;token:string;hash:string}|null>{
+ const token=rawToken(request)
+ if(!token||!env.injcoedb)return null
+ const hash=await sessionHash(token)
+ const row=await env.injcoedb.prepare(
+  'SELECT s.*,i.slack_member_id,i.display_name,i.role,i.active '+
+  'FROM lynx_otp_sessions s JOIN lynx_otp_identities i ON i.public_id=s.public_id '+
+  'WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 LIMIT 1'
+ ).bind(hash).first<SessionRow>()
+ if(!row||!Number.isSafeInteger(row.idle_expires_ms)||
+   !Number.isSafeInteger(row.absolute_expires_ms)||row.idle_expires_ms<=now||
+   row.absolute_expires_ms<=now)return null
+ return {row,token,hash}
+}
+async function refresh(found:{row:SessionRow;token:string;hash:string},env:OtpEnv,now:number){
+ const until=Math.min(now+OTP_IDLE_MS,found.row.absolute_expires_ms)
+ const update=await env.injcoedb!.prepare(
+  'UPDATE lynx_otp_sessions SET last_active_ms=?,idle_expires_ms=? '+
+  'WHERE token_hash=? AND revoked_ms IS NULL AND idle_expires_ms>? AND absolute_expires_ms>?'
+ ).bind(now,until,found.hash,now,now).run()
+ if(update.meta.changes!==1)return null
+ return authCookie(found.token,(until-now)/1000)
+}
+function exposed(row:Identity){
+ return {id:row.public_id,name:row.display_name,role:row.role}
+}
+export async function handleLynxOtp(request:Request,env:OtpEnv,{
+ now=Date.now(),
+ send=async (memberId:string,otp:string)=>{
+  const upstream=new Request('https://chuck-automation.internal/internal/lynx-otp/deliver',{
+   method:'POST',headers:{
+    'Content-Type':'application/json',
+    'x-lynx-otp-dispatch':env.LYNX_OTP_DISPATCH_TOKEN!
+   },body:JSON.stringify({slackMemberId:memberId,otp})})
+  const r=await env.CHUCK_OTP_DELIVERY!.fetch(upstream)
+  return r.status===200
+ }
+}={}):Promise<Response>{
+ const path=new URL(request.url).pathname
+ const valid=new Set(['/api/lynx-auth/status','/api/lynx-auth/directory',
+  '/api/lynx-auth/start','/api/lynx-auth/verify','/api/lynx-auth/session',
+  '/api/lynx-auth/activity','/api/lynx-auth/logout'])
+ if(!valid.has(path))return reply({ok:false},404)
+ if(path==='/api/lynx-auth/status'){
+  return reply({ok:true,enabled:env.LYNX_SLACK_OTP_ENABLED==='true'&&configReady(env),
+   idleHours:12})
+ }
+ if(env.LYNX_SLACK_OTP_ENABLED!=='true')return reply({ok:false},404)
+ if(!configReady(env))return reply({ok:false,error:'Login unavailable'},503)
+ const db=env.injcoedb!
+ if(path==='/api/lynx-auth/directory'){
+  if(request.method!=='GET')return reply({ok:false},405)
+  try{
+   const data=await db.prepare(
+    'SELECT public_id,display_name FROM lynx_otp_identities '+
+    'WHERE active=1 ORDER BY display_name,public_id LIMIT 500'
+   ).all<{public_id:string;display_name:string}>()
+   return reply({ok:true,people:(data.results||[]).map(x=>({
+    id:x.public_id,name:x.display_name
+   }))})
+  }catch{return reply({ok:false,error:'Login unavailable'},503)}
+ }
+ if(path==='/api/lynx-auth/session'){
+  if(request.method!=='GET')return reply({ok:false},405)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false},401)
+   const cookie=await refresh(found,env,now)
+   return cookie?reply({ok:true,user:exposed(found.row)},200,{'Set-Cookie':cookie}):
+    reply({ok:false},401)
+  }catch{return reply({ok:false,error:'Login unavailable'},503)}
+ }
+ if(request.method!=='POST')return reply({ok:false},405)
+ if(!secureOrigin(request))return reply({ok:false,error:'Forbidden'},403)
+ if(path==='/api/lynx-auth/logout'){
+  try{
+   const token=rawToken(request)
+   if(token)await db.prepare('UPDATE lynx_otp_sessions SET revoked_ms=? WHERE token_hash=?')
+    .bind(now,await sessionHash(token)).run()
+   return reply({ok:true},200,{'Set-Cookie':clearCookie()})
+  }catch{
+   // A failed database revoke is NOT a verified logout. Clear this browser
+   // regardless, but surface the failed server-side revocation.
+   return reply({ok:false,error:'Logout unavailable'},503,
+    {'Set-Cookie':clearCookie()})
+  }
+ }
+ if(path==='/api/lynx-auth/activity'){
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false},401)
+   const cookie=await refresh(found,env,now)
+   return cookie?reply({ok:true},200,{'Set-Cookie':cookie}):
+    reply({ok:false},401)
+  }catch{return reply({ok:false,error:'Login unavailable'},503)}
+ }
+ // Throttle BOTH starts and guesses at the edge, before any D1 read.
+ try{
+  const ip=(request.headers.get('CF-Connecting-IP')||'unidentified').slice(0,90)
+  const keyValue='lynx-otp:'+(path.endsWith('start')?'start:':'verify:')+ip
+  const check=await env.LYNX_OTP_RATE_LIMITER!.limit({key:keyValue})
+  if(!check.success)return reply({ok:false,error:'Too many attempts'},429)
+ }catch{return reply({ok:false,error:'Login unavailable'},503)}
+ if(path==='/api/lynx-auth/start'){
+  let input:Record<string,unknown>
+  try{input=await body(request,['employeeId'])}
+  catch{return reply({ok:false,error:'Invalid request'},400)}
+  if(typeof input.employeeId!=='string'||input.employeeId.length<12||
+     input.employeeId.length>100)return reply({ok:false,error:'Invalid request'},400)
+  // Uniform response avoids signaling which named employees are eligible.
+  const publicChallenge=rand(24)
+  const started=()=>reply({ok:true,challengeId:publicChallenge,expiresInSeconds:300})
+  try{
+   const person=await db.prepare(
+    'SELECT public_id,slack_member_id,display_name,role,active '+
+    'FROM lynx_otp_identities WHERE public_id=? AND active=1 LIMIT 1'
+   ).bind(input.employeeId).first<Identity>()
+   if(!person||!/^[UW][A-Z0-9]{8,16}$/.test(person.slack_member_id))return started()
+   const rate=await db.prepare(
+    'SELECT COUNT(*) AS n,MAX(issued_ms) AS latest FROM lynx_otp_challenges '+
+    'WHERE public_id=? AND issued_ms>?'
+   ).bind(person.public_id,now-60*60*1000).first<{n:number;latest:number|null}>()
+   if(Number(rate?.n||0)>=MAX_SEND_PER_HOUR||
+      (rate?.latest&&now-Number(rate.latest)<RESEND_COOLDOWN_MS))return started()
+   const otp=randomEightDigits()
+   const mac=await codeMac(env.LYNX_OTP_HASH_SECRET!,publicChallenge,person.public_id,otp)
+   await db.prepare('UPDATE lynx_otp_challenges SET consumed_ms=? '+
+    'WHERE public_id=? AND consumed_ms IS NULL').bind(now,person.public_id).run()
+   await db.prepare(
+    'INSERT INTO lynx_otp_challenges (challenge_id,public_id,code_mac,issued_ms,'+
+    'expires_ms,attempts_left,consumed_ms) VALUES (?,?,?,?,?,?,NULL)'
+   ).bind(publicChallenge,person.public_id,mac,now,now+OTP_TTL_MS,CODE_ATTEMPTS).run()
+   const delivered=await send(person.slack_member_id,otp).catch(()=>false)
+   if(!delivered)await db.prepare(
+    'UPDATE lynx_otp_challenges SET consumed_ms=? WHERE challenge_id=? AND consumed_ms IS NULL'
+   ).bind(now,publicChallenge).run()
+   return started()
+  }catch{return started()}
+ }
+ if(path==='/api/lynx-auth/verify'){
+  let input:Record<string,unknown>
+  try{input=await body(request,['challengeId','code'])}
+  catch{return reply({ok:false,error:'Invalid request'},400)}
+  if(typeof input.challengeId!=='string'||!/^[A-Za-z0-9_-]{32}$/.test(input.challengeId)||
+   typeof input.code!=='string'||!/^[0-9]{8}$/.test(input.code))
+   return reply({ok:false,error:'Invalid code'},401)
+  try{
+   const challenge=await db.prepare(
+    'SELECT c.challenge_id,c.public_id,c.code_mac,c.expires_ms,c.attempts_left,'+
+    'i.active,i.slack_member_id,i.display_name,i.role '+
+    'FROM lynx_otp_challenges c JOIN lynx_otp_identities i ON i.public_id=c.public_id '+
+    'WHERE c.challenge_id=? AND c.consumed_ms IS NULL LIMIT 1'
+   ).bind(input.challengeId).first<{
+    challenge_id:string;public_id:string;code_mac:string;expires_ms:number
+    attempts_left:number;active:number;slack_member_id:string
+    display_name:string;role:'sdr'|'atl'|'tl'
+   }>()
+   if(!challenge||challenge.active!==1||challenge.expires_ms<=now||
+     challenge.attempts_left<=0)return reply({ok:false,error:'Invalid code'},401)
+   const attempt=await db.prepare(
+    'UPDATE lynx_otp_challenges SET attempts_left=attempts_left-1 '+
+    'WHERE challenge_id=? AND consumed_ms IS NULL AND expires_ms>? AND attempts_left>0'
+   ).bind(input.challengeId,now).run()
+   if(attempt.meta.changes!==1)return reply({ok:false,error:'Invalid code'},401)
+   const match=constantEqual(challenge.code_mac,
+    await codeMac(env.LYNX_OTP_HASH_SECRET!,challenge.challenge_id,challenge.public_id,input.code))
+   if(!match)return reply({ok:false,error:'Invalid code'},401)
+   const consumed=await db.prepare(
+    'UPDATE lynx_otp_challenges SET consumed_ms=? '+
+    'WHERE challenge_id=? AND consumed_ms IS NULL AND expires_ms>?'
+   ).bind(now,input.challengeId,now).run()
+   if(consumed.meta.changes!==1)return reply({ok:false,error:'Invalid code'},401)
+   const token=rand(32),hash=await sessionHash(token)
+   const until=now+OTP_IDLE_MS,absolute=now+OTP_ABSOLUTE_MS
+   await db.prepare(
+    'INSERT INTO lynx_otp_sessions (token_hash,public_id,created_ms,last_active_ms,'+
+    'idle_expires_ms,absolute_expires_ms,revoked_ms) VALUES (?,?,?,?,?,?,NULL)'
+   ).bind(hash,challenge.public_id,now,now,until,absolute).run()
+   return reply({ok:true,user:exposed(challenge)},200,
+    {'Set-Cookie':authCookie(token,OTP_IDLE_MS/1000)})
+  }catch{return reply({ok:false,error:'Login unavailable'},503)}
+ }
+ return reply({ok:false},404)
+}
