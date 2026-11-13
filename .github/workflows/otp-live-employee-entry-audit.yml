@@ -1,0 +1,31 @@
+name: Check live LYNX OTP employee entry (read-only)
+on:
+  push:
+    branches: [ops/check-otp-directory-20261113]
+    paths:
+      - ".github/workflows/otp-live-employee-entry-audit.yml"
+permissions: {contents: read}
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - name: Check live OTP directory for account owner's display name (no writes)
+        run: |
+          node --input-type=module <<'NODE'
+          const base='https://lynx.injindiaops.workers.dev'
+          const [ds,st]=await Promise.all([
+            fetch(base+'/api/lynx-auth/directory',{cache:'no-store',signal:AbortSignal.timeout(15000)}),
+            fetch(base+'/api/lynx-auth/status',{cache:'no-store',signal:AbortSignal.timeout(15000)})
+          ])
+          const d=await ds.json(),s=await st.json()
+          if(ds.status!==200||!d.ok||!Array.isArray(d.people))throw Error('Live directory is unavailable')
+          const hits=d.people.filter(p=>/karan|barua|ctm/i.test(p.name||''))
+          console.log('LIVE_DIRECTORY_HTTP='+ds.status)
+          console.log('LIVE_OTP_ENABLED='+Boolean(s.enabled))
+          console.log('ACTIVE_EMPLOYEE_ENTRIES='+d.people.length)
+          console.log('NAME_MATCHES='+JSON.stringify(hits.map(p=>p.name)))
+          console.log('NAME_MATCH_COUNT='+hits.length)
+          NODE
