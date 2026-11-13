@@ -1,0 +1,202 @@
+import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react'
+import {Archive,ChevronLeft,ChevronRight,Database,FileSearch,LockKeyhole,RefreshCw,ShieldAlert} from 'lucide-react'
+type Field={name:string;type:'text'|'integer'|'real';mode:'standard'|'advanced'|'system';nullable:boolean;description:string}
+type RecordRow={id:string;[name:string]:unknown}
+type Listing={ok:true;readOnly:true;records:Array<{id:string;account:string|null;qbo:string;recordType:string;status:string|null;achievementDate:string|null;source:string;updatedAt:string}>;hasMore:boolean;offset:number;limit:number}
+type Detail={ok:true;readOnly:true;record:RecordRow;source:string;fields:Field[]}
+type Preview={before:Record<string,unknown>;after:Record<string,unknown>;warnings:string[];advancedFields:string[];applied:false}
+const input='rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-indigo-500'
+async function call<T extends {ok:boolean}>(url:string,body?:Record<string,unknown>):Promise<T>{
+ const response=await fetch(url,{credentials:'same-origin',cache:'no-store',
+  ...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})})
+ const payload=await response.json().catch(()=>({ok:false})) as T&{error?:string}
+ if(!response.ok||payload.ok!==true)throw Error(
+  response.status===401?'Your CHUCK OTP session expired; sign in again.':
+  response.status===403?'This administrator has not been granted qbo.records.read permission.':
+  payload.error||'QBO record data unavailable')
+ return payload
+}
+function format(value:unknown){
+ if(value===null)return 'NULL'
+ if(value===undefined)return '—'
+ return String(value)
+}
+function toValue(field:Field,input:string):string|number|null{
+ if(input==='')return field.nullable?null:field.type==='text'?'':0
+ if(field.type==='text')return input
+ const number=Number(input)
+ return Number.isFinite(number)?number:null
+}
+export function AdminQboRecords(){
+ const [search,setSearch]=useState('')
+ const [actualSearch,setActualSearch]=useState('')
+ const [offset,setOffset]=useState(0)
+ const [list,setList]=useState<Listing|null>(null)
+ const [detail,setDetail]=useState<Detail|null>(null)
+ const [draft,setDraft]=useState<Record<string,string|number|null>>({})
+ const [preview,setPreview]=useState<Preview|null>(null)
+ const [archive,setArchive]=useState<Record<string,unknown>|null>(null)
+ const [reason,setReason]=useState('')
+ const [error,setError]=useState('')
+ const [busy,setBusy]=useState(false)
+ const [loadingList,setLoadingList]=useState(false)
+ const load=useCallback(async(query:string,at:number)=>{
+  setLoadingList(true);setError('')
+  try{
+   const result=await call<Listing>('/api/lynx-auth/admin/qbo/search?'+new URLSearchParams({
+    query,offset:String(at)
+   }))
+   setList(result)
+  }catch(e){setError(e instanceof Error?e.message:'Record search failed')}
+  finally{setLoadingList(false)}
+ },[])
+ useEffect(()=>{void load('',0)},[load])
+ function submitSearch(event:FormEvent){
+  event.preventDefault()
+  setOffset(0);setActualSearch(search.trim());setDetail(null)
+  setPreview(null);setArchive(null)
+  void load(search.trim(),0)
+ }
+ async function select(id:string){
+  setBusy(true);setError('');setDetail(null);setPreview(null);setArchive(null);setDraft({})
+  try{
+   const d=await call<Detail>('/api/lynx-auth/admin/qbo/record?'+new URLSearchParams({id}))
+   setDetail(d)
+  }catch(e){setError(e instanceof Error?e.message:'Record unavailable')}
+  finally{setBusy(false)}
+ }
+ const changed=useMemo(()=>{
+  if(!detail)return {}
+  return Object.fromEntries(Object.entries(draft).filter(([key,v])=>detail.record[key]!==v))
+ },[detail,draft])
+ const keys=Object.keys(changed)
+ function inputChange(name:string,value:string|number|null){setDraft(current=>({...current,[name]:value}));setPreview(null);setArchive(null)}
+ async function validateEdits(){
+  if(!detail||keys.length===0)return
+  setBusy(true);setError('');setPreview(null);setArchive(null)
+  try{
+   const v=await call<Preview&{ok:true}>('/api/lynx-auth/admin/qbo/preview',{
+    id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,patch:changed
+   })
+   setPreview(v)
+  }catch(e){setError(e instanceof Error?e.message:'Edit validation failed')}
+  finally{setBusy(false)}
+ }
+ async function previewArchive(){
+  if(!detail||reason.trim().length<12)return
+  setBusy(true);setError('');setPreview(null);setArchive(null)
+  try{
+   const v=await call<{ok:true;[key:string]:unknown}>('/api/lynx-auth/admin/qbo/archive-preview',{
+    id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,reason:reason.trim()
+   })
+   setArchive(v)
+  }catch(e){setError(e instanceof Error?e.message:'Archive validation failed')}
+  finally{setBusy(false)}
+ }
+ const partition=(kind:Field['mode'])=>detail?.fields.filter(f=>f.mode===kind)||[]
+ const source=detail?.source??'unknown'
+ const disabled=!detail||busy
+ const renderGroup=(title:string,kind:Field['mode'])=>{
+  const fields=partition(kind)
+  if(!fields.length)return null
+  return <section className="mt-5">
+   <h4 className="mb-3 text-sm font-bold text-slate-800">{title} <span className="ml-1 text-xs font-normal text-slate-500">({fields.length} fields)</span></h4>
+   <div className="grid gap-3 sm:grid-cols-2">
+    {fields.map(f=>{
+     const original=detail!.record[f.name]
+     const controlled=f.name in draft?draft[f.name]:original
+     const value=controlled===null||controlled===undefined?'':String(controlled)
+     const modified=f.name in changed
+     return <label key={f.name} className={'rounded-xl border p-3 '+(modified?'border-indigo-300 bg-indigo-50':'border-slate-200 bg-white')}>
+      <span className="mb-1.5 block break-words text-xs font-semibold text-slate-700">{f.name.replaceAll('_',' ')}</span>
+      {f.name==='call_summary'?<textarea rows={3} className={input+' w-full'} value={value} disabled={kind==='system'||busy}
+       onChange={e=>inputChange(f.name,e.target.value)}/>:
+       <input className={input+' w-full'} value={value} disabled={kind==='system'||busy}
+        type={f.type==='text'?'text':'number'} step={f.type==='integer'?'1':'any'} maxLength={f.type==='text'?100000:undefined}
+        onChange={e=>inputChange(f.name,toValue(f,e.target.value))}/>}
+      {kind!=='system'&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+       <span>{modified?'Changed from '+format(original):f.nullable?'Nullable':'Required'}</span>
+       <span className="flex gap-2">{f.nullable&&<button type="button" className="text-indigo-700 underline" onClick={()=>inputChange(f.name,null)}>Set NULL</button>}
+        {f.name in draft&&<button type="button" className="text-indigo-700 underline" onClick={()=>{setDraft(x=>{const y={...x};delete y[f.name];return y});setPreview(null)}}>Revert</button>}</span>
+      </div>}
+     </label>
+    })}
+   </div>
+  </section>
+ }
+ return <section aria-label="QBO Records administrator" className="space-y-5">
+  <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4 text-xs leading-5 text-indigo-900">
+   <p className="flex items-center gap-2 font-bold"><Database className="h-4 w-4"/>Canonical QBO Records · read and preview</p>
+   <p className="mt-1">Search the official CHUCK D1 QBO table. You can inspect all 51 columns and validate corrections before submitting. Saving edits and deleting records are intentionally disabled until source-sync and audit protections are live.</p>
+  </div>
+  <form onSubmit={submitSearch} className="flex flex-wrap gap-2">
+   <input className={input+' min-w-0 flex-1'} value={search} maxLength={80} placeholder="Response ID, account, company or prospect"
+    aria-label="Search QBO records" onChange={e=>setSearch(e.target.value)}/>
+   <button className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white">Search</button>
+  </form>
+  {error&&<p role="alert" className="rounded-lg border border-rose-100 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+  <div className="rounded-xl border border-slate-200">
+   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-3 text-xs text-slate-500">
+    <span>{loadingList?'Loading records…':(list?.records.length??0)+' records in this page'}</span>
+    <div className="flex gap-2">
+     <button className="rounded-lg border border-slate-200 p-2 disabled:opacity-30" type="button" disabled={offset===0||loadingList}
+      aria-label="Previous QBO page" onClick={()=>{const n=Math.max(0,offset-25);setOffset(n);void load(actualSearch,n)}}><ChevronLeft className="h-4 w-4"/></button>
+     <button className="rounded-lg border border-slate-200 p-2 disabled:opacity-30" type="button" disabled={!list?.hasMore||loadingList}
+      aria-label="Next QBO page" onClick={()=>{const n=offset+25;setOffset(n);void load(actualSearch,n)}}><ChevronRight className="h-4 w-4"/></button>
+    </div>
+   </div>
+   <div className="max-h-96 overflow-auto">
+    <table className="w-full min-w-[620px] text-left text-xs">
+     <thead className="sticky top-0 bg-slate-50 text-slate-500"><tr>{['Response ID','Client','QBO','Status','Achievement','Source'].map(v=><th key={v} className="px-3 py-2">{v}</th>)}</tr></thead>
+     <tbody>{(list?.records||[]).map(r=><tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50">
+      <td className="px-3 py-2"><button type="button" className="font-bold text-indigo-700 underline" onClick={()=>void select(r.id)}>{r.id}</button></td>
+      <td className="px-3 py-2">{format(r.account)}</td><td className="px-3 py-2">{r.qbo}</td>
+      <td className="px-3 py-2">{format(r.status)}</td><td className="px-3 py-2">{format(r.achievementDate)}</td>
+      <td className="px-3 py-2">{r.source}</td>
+     </tr>)}</tbody>
+    </table>
+   </div>
+  </div>
+  {detail&&<div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+   <div className="flex flex-wrap items-center justify-between gap-3">
+    <div><h3 className="flex items-center gap-2 font-bold"><FileSearch className="h-4 w-4"/>{detail.record.id}</h3>
+     <p className="mt-1 text-xs text-slate-500">Source: {source} · Version: {format(detail.record.updated_at)}</p>
+    </div>
+    <button type="button" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" onClick={()=>void select(detail.record.id)}>
+     <RefreshCw className="h-4 w-4"/>Reload current record
+    </button>
+   </div>
+   {renderGroup('Standard record fields','standard')}
+   {renderGroup('Advanced: affects ownership, status or reporting','advanced')}
+   {renderGroup('System-managed (read only)','system')}
+   <div className="mt-5 flex flex-wrap gap-3">
+    <button type="button" disabled={disabled||!keys.length} onClick={()=>void validateEdits()}
+     className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40">Preview {keys.length} field changes</button>
+    <button type="button" disabled className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-400">
+     <LockKeyhole className="h-4 w-4"/>Apply changes (locked)</button>
+   </div>
+   {preview&&<div className="mt-4 rounded-xl border border-indigo-200 bg-white p-4 text-xs">
+    <h4 className="font-bold text-indigo-800">Validated field changes · not saved</h4>
+    {Object.keys(preview.after).map(k=><p key={k} className="mt-2 break-words">{k}: {format(preview.before[k])} → {format(preview.after[k])}</p>)}
+    {preview.warnings.map(x=><p key={x} className="mt-2 flex gap-2 text-amber-800"><ShieldAlert className="h-4 w-4 shrink-0"/>{x}</p>)}
+   </div>}
+   <section className="mt-6 border-t border-slate-200 pt-5">
+    <h4 className="flex items-center gap-2 text-sm font-bold"><Archive className="h-4 w-4"/>Archive or restore</h4>
+    <p className="mt-2 text-xs text-slate-600">Archive is the intended administrator deletion path. The underlying data and audit evidence must remain recoverable and must not be reimported by QFR or CHUCK.</p>
+    <label className="mt-3 block text-xs font-semibold">Reason (12+ characters)
+     <textarea className={input+' mt-2 w-full'} rows={2} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} />
+    </label>
+    <div className="mt-2 flex gap-3">
+     <button type="button" disabled={disabled||reason.trim().length<12} onClick={()=>void previewArchive()}
+      className="rounded-lg border border-indigo-200 bg-white px-4 py-2 text-xs font-semibold text-indigo-700 disabled:opacity-40">Preview archive impact</button>
+     <button disabled className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-400">Delete / archive (locked)</button>
+    </div>
+    {archive&&<div className="mt-3 rounded-lg bg-white p-4 text-xs text-slate-700">
+     <strong>Archive preview: no changes made</strong>
+     <p className="mt-2">Linked intake submissions: {format(archive.linkedIntakeSubmissions)}</p>
+     <p className="mt-2">{format(archive.effect)}</p>
+    </div>}
+   </section>
+  </div>}
+ </section>
+}
