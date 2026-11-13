@@ -33,3 +33,18 @@ jobs:
         run: npm run build
       - name: Verify OTP and 12-hour session logic without Slack or Cloudflare network calls
         run: node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs
+      - name: Verify existing SIR, SDR, SAGI and Management routes in local browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+          npx playwright install chromium
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/lynx-otp-preview.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then break; fi
+            sleep 1
+          done
+          node src/integration/lynx-dashboards.browser.mjs
+
