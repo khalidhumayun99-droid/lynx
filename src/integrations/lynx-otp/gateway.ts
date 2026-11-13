@@ -17,7 +17,6 @@ export type OtpEnv={
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
  LYNX_ADMIN_FULL_WRITES_ENABLED?:string
  LYNX_ADMIN_BRIDGE_TOKEN?:string
- CHUCK_DATA_ENGINE?:Fetcher
  LYNX_OTP_HASH_SECRET?:string
  LYNX_OTP_DISPATCH_TOKEN?:string
  CHUCK_OTP_DELIVERY?:Fetcher
@@ -149,12 +148,12 @@ async function grantedFullAdmin(db:D1Database,publicId:string):Promise<boolean>{
 async function adminBridge(env:OtpEnv,endpoint:'status'|'preview'|'apply',
  publicId:string,slackMemberId:string,input?:FullInput,requestId?:string):
  Promise<{status:number;body:Record<string,unknown>}>{
- if(!env.CHUCK_DATA_ENGINE?.fetch||
+ if(!env.CHUCK_OTP_DELIVERY?.fetch||
   typeof env.LYNX_ADMIN_BRIDGE_TOKEN!=='string'||env.LYNX_ADMIN_BRIDGE_TOKEN.length<32)
   return {status:503,body:{ok:false,error:'CHUCK admin bridge not configured'}}
  try{
-  const upstream=await env.CHUCK_DATA_ENGINE.fetch(
-   new Request('https://chuck-data-engine.internal/v1/private/lynx-admin/'+endpoint,{
+  const upstream=await env.CHUCK_OTP_DELIVERY.fetch(
+   new Request('https://chuck-automation.internal/internal/lynx-admin/'+endpoint,{
     method:'POST',headers:{'Content-Type':'application/json',
      'x-lynx-admin-internal':env.LYNX_ADMIN_BRIDGE_TOKEN},
     body:JSON.stringify({publicId,actorMemberId:slackMemberId,
