@@ -20,6 +20,12 @@
 - 12 hours without foreground activity means expired. A 7-day absolute maximum requires a new OTP even if still active.
 - Server-side Origin checks and HttpOnly Secure SameSite cookies protect against common browser CSRF and token disclosure.
 
+## Production readiness as of 2026-11-13
+
+Completed: three Cloudflare secret bindings, existing CHUCK Slack DM Worker deployment, isolated OTP D1 migration, and verified 30-person roster (25 SDR, four ATL, one TL). CHUCK's guarded OTP dispatch activation was separately merged in PR #139. LYNX source parity audit and the OTP contract/build passed, and local browser integration passed. The production feature flag is now staged as true in this branch, **but this document is not proof of a successful LYNX deployment**.
+
+Scope: OTP currently gates the SDR workspace and Insights routes. SIR, Operations and Admin Control retain their existing separate access controls. A verified OTP session establishes identity only; existing CHUCK QBO and SAGI data APIs have not yet been upgraded to enforce the OTP identity's row-level role permissions. Personal SDR metrics remain a follow-on implementation and must not be represented as live merely because login succeeds.
+
 ## Setup blockers before enabling
 1. **Review roster accuracy.** Verify active `org_people`, `sdr_reporting_mapping` and relevant ATL/TL identities; seed each allowed employee with unique `public_id` (opaque UUID), exact Slack `U...` member ID, role (`sdr`, `atl`, `tl`), display name, verified_by and verified_at_utc. Do not guess from a display-name match. Ensure departing employees are deactivated.
 2. **Apply D1 migration** to remote `injcoedb` from `migrations/lynx-otp-001.sql`. The migration makes no one eligible; seed only reviewed users with `active=1`.
@@ -43,4 +49,4 @@ SELECT COUNT(*) AS active_sessions FROM lynx_otp_sessions WHERE revoked_ms IS NU
 - The employee selector publicly lists active employees' display names. Review whether this directory exposure is approved, or gate the initial page behind Cloudflare Access prior to enabling.
 - Slack DM is account-possession proof, not a second factor; compromise of someone's Slack account defeats this login channel.
 - The frontend session gate does not replace backend authorization. A person can bypass React and call APIs directly; each private API must validate their session and row scope.
-- All code ships disabled. **These two PRs are not a claim of live production login or verified user mapping.**
+- Production availability must be confirmed by a live HTTP status probe and first real CHUCK DM OTP login. The enabled feature flag in a branch does not establish deployment.
