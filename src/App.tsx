@@ -142,6 +142,11 @@ function LegacyApp() {
  * The browser's chosen employee is NEVER a source of authorization.
  */
 export function App(){
+ const {pathname}=useLocation()
+ const route=pathname.toLowerCase()
+ // Keep existing SIR / Operations workspaces reachable until their own employee
+ // directory and authorization policy is implemented. OTP gates SDR workspace.
+ const needsOtp=route==='/sdr'||route==='/insights'||route.startsWith('/insights/')
  const [otpMode,setOtpMode]=useState<'loading'|'disabled'|'enabled'|'error'>('loading')
  useEffect(()=>{
   let current=true
@@ -160,6 +165,7 @@ export function App(){
   })()
   return ()=>{current=false}
  },[])
+ if(!needsOtp)return <LegacyApp/>
  if(otpMode==='loading')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-slate-600">Checking LYNX access…</main>
  if(otpMode==='error')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-rose-700">LYNX identity service is temporarily unavailable.</main>
  return otpMode==='enabled'?<SlackOtpGate><LegacyApp/></SlackOtpGate>:<LegacyApp/>
