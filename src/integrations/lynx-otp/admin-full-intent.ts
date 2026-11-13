@@ -22,7 +22,9 @@ const base64=(raw:Uint8Array)=>{
 }
 const read64=(text:string)=>{
  if(!/^[A-Za-z0-9_-]+$/.test(text)||text.length>9000)throw Error('Bad ticket')
- return Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/')),x=>x.charCodeAt(0))
+ const bytes=Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/')),x=>x.charCodeAt(0))
+ if(base64(bytes)!==text)throw Error('Noncanonical ticket encoding')
+ return bytes
 }
 async function secretKey(secret:string){
  if(secret.length<32)throw Error('Signing key unavailable')
