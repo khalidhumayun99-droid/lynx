@@ -2,6 +2,33 @@
 Date: 2026-11-14
 Status: **STAGED SOURCE CODE ONLY. NOT LIVE. NO PRIVILEGES GRANTED.**
 
+## Sole owner — Super Admin is NOT an operational role
+
+The exclusive application-level `SUPER_ADMIN` privilege is bound to the existing,
+verified CHUCK owner Slack member identity `U0AVDCE4CNB`. It does NOT replace the
+employee's `COE_ATL` organizational role or alter hierarchy/reporting history.
+
+Three independent layers enforce owner exclusivity:
+1. CHUCK's `CHUCK_SUPERADMIN_USER_IDS` contains the owner's ID, and the code
+   refuses to promote any other Slack identity even if the allowlist is widened.
+2. LYNX requires the same exact Slack identity, a live verified OTP identity,
+   active `org_people` membership, ordinary `lynx.admin` and
+   independently revocable `lynx_admin_full_grants`.
+3. D1 owner-identity triggers plus a unique partial index prevent an active
+   Super Admin grant for another identity or two simultaneous active holders.
+
+Apply `migrations/lynx-superadmin-owner-bootstrap-005.sql` **only after**
+`lynx-admin-full-004.sql` and after verifying the existing OTP identity
+belongs to the owner. It creates one grant only when all identity checks pass.
+It never re-grants an explicitly revoked owner record. Verify exactly one
+active owner grant after executing. If there is no verified LYNX OTP identity,
+stop: **do not create a synthetic employee ID or attribute another employee's
+OTP session to the owner.**
+
+No Add Super Admin, Delegate Super Admin or Manage Super Admins button exists.
+Infrastructure owners still retain independent Cloudflare/GitHub administrator
+capabilities; app permission cannot supersede those external platforms.
+
 ## Operator goal
 
 An explicitly authorized full administrator can correct *individual business fields* while preserving historical evidence, data ownership and an attributable audit trail.
