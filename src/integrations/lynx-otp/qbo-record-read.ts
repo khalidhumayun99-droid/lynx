@@ -24,7 +24,6 @@ function source(row:QboRecord){
 }
 async function allRows(db:D1Database,sql:string,values:unknown[]){
  const out=await db.prepare(sql).bind(...values).all<Record<string,unknown>>()
- if(out.success===false)throw Error('D1 QBO query failed')
  return out.results||[]
 }
 async function record(db:D1Database,id:string){
@@ -112,6 +111,5 @@ export async function previewArchiveQboForAdmin(db:D1Database,input:unknown){
 }
 export async function verifiedQboSchema(db:D1Database){
  const info=await db.prepare("PRAGMA table_info('qbo_records')").all<{name:string}>()
- if(info.success===false)throw Error('QBO schema unavailable')
  return validateQboSchemaColumns((info.results||[]).map(x=>x.name))
 }
