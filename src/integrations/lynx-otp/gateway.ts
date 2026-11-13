@@ -29,6 +29,9 @@ type SessionRow=Identity&{
  absolute_expires_ms:number;last_active_ms:number;revoked_ms:number|null
 }
 const encoder=new TextEncoder()
+// Fixed owner overlay: only the verified CHUCK owner can acquire Super Admin.
+// It is never an organizational SDR/ATL/TL/COE/PM role.
+export const SUPER_ADMIN_OWNER_SLACK_ID='U0AVDCE4CNB'
 const COOKIE='__Host-lynx-otp'
 export const OTP_TTL_MS=5*60*1000
 export const OTP_IDLE_MS=12*60*60*1000
@@ -140,8 +143,9 @@ async function grantedFullAdmin(db:D1Database,publicId:string):Promise<boolean>{
    'SELECT 1 AS allowed FROM lynx_admin_full_grants g '+
    'JOIN lynx_otp_identities i ON i.public_id=g.public_id AND i.active=1 '+
    'JOIN org_people p ON p.member_id=i.slack_member_id AND p.active=1 '+
-   'WHERE g.public_id=? AND g.revoked_at_utc IS NULL LIMIT 1'
-  ).bind(publicId).first<{allowed:number}>()
+   'WHERE g.public_id=? AND i.slack_member_id=? AND i.verified_at_utc IS NOT NULL '+
+   'AND g.revoked_at_utc IS NULL LIMIT 1'
+  ).bind(publicId,SUPER_ADMIN_OWNER_SLACK_ID).first<{allowed:number}>()
   return grant?.allowed===1
  }catch{return false}
 }
@@ -193,8 +197,9 @@ async function grantedAdmin(db:D1Database,publicId:string):Promise<boolean>{
   return grant?.permitted===1
  }catch{return false}
 }
-function exposed(row:Identity,admin=false){
- return {id:row.public_id,name:row.display_name,role:row.role,admin}
+function exposed(row:Identity,admin=false,superAdmin=false){
+ return {id:row.public_id,name:row.display_name,role:row.role,admin,superAdmin,
+  appRole:superAdmin?'SUPER_ADMIN':admin?'ADMIN':'EMPLOYEE'}
 }
 export async function handleLynxOtp(request:Request,env:OtpEnv,{
  now=Date.now(),
@@ -250,7 +255,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false},401)
    const cookie=await refresh(found,env,now)
-   return cookie?reply({ok:true,user:exposed(found.row,await grantedAdmin(db,found.row.public_id))},200,{'Set-Cookie':cookie}):
+   return cookie?reply({ok:true,user:exposed(found.row,
+    await grantedAdmin(db,found.row.public_id),
+    await grantedFullAdmin(db,found.row.public_id))},200,{'Set-Cookie':cookie}):
     reply({ok:false},401)
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
  }
@@ -667,7 +674,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     'INSERT INTO lynx_otp_sessions (token_hash,public_id,created_ms,last_active_ms,'+
     'idle_expires_ms,absolute_expires_ms,revoked_ms) VALUES (?,?,?,?,?,?,NULL)'
    ).bind(hash,challenge.public_id,now,now,until,absolute).run()
-   return reply({ok:true,user:exposed(challenge,await grantedAdmin(db,challenge.public_id))},200,
+   return reply({ok:true,user:exposed(challenge,
+    await grantedAdmin(db,challenge.public_id),
+    await grantedFullAdmin(db,challenge.public_id))},200,
     {'Set-Cookie':authCookie(token,OTP_IDLE_MS/1000)})
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
  }
