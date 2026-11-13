@@ -8,7 +8,7 @@ const secret='hash-secret-'.repeat(4),dispatch='private-dispatch-'.repeat(4)
 function mock(){
  const identities=new Map([[who,{public_id:who,slack_member_id:slack,
   display_name:'Example SDR',role:'sdr',active:1}]])
- const challenges=new Map(),sessions=new Map(),sql=[]
+ const challenges=new Map(),sessions=new Map(),sql=[],grants=new Set()
  const db={prepare(statement){
   sql.push(statement)
   const bound=(...values)=>({
@@ -23,6 +23,9 @@ function mock(){
     if(statement.startsWith('SELECT c.challenge_id')){
      const c=challenges.get(values[0])
      return !c||c.consumed_ms!==null?null:{...c,...identities.get(c.public_id)}
+    }
+    if(statement.startsWith('SELECT 1 AS permitted FROM lynx_otp_access_grants')){
+     return grants.has(values[0])?{permitted:1}:null
     }
     if(statement.startsWith('SELECT s.*,i.slack_member_id')){
      const s=sessions.get(values[0])
@@ -75,6 +78,12 @@ function mock(){
    }
   })
   return {bind:bound,async all(){
+   if(statement.startsWith('SELECT display_name,role,active,verified_at_utc')){
+    return {results:[...identities.values()].map(x=>({
+     display_name:x.display_name,role:x.role,active:x.active,
+     verified_at_utc:'2026-11-13T00:00:00Z'
+    }))}
+   }
    if(!statement.startsWith('SELECT public_id,display_name'))throw Error('unexpected all')
    return {results:[...identities.values()].filter(x=>x.active).map(x=>({
     public_id:x.public_id,display_name:x.display_name
@@ -88,7 +97,7 @@ function mock(){
   CHUCK_OTP_DELIVERY:{fetch:async()=>new Response(null,{status:200})},
   injcoedb:db
  }
- return {env,db,identities,challenges,sessions,sql}
+ return {env,db,identities,challenges,sessions,grants,sql}
 }
 function request(path,body,cookie,method='POST',other={}){
  const headers={
@@ -201,4 +210,34 @@ test('cross-origin POST and IP throttling fail closed before D1',async()=>{
  m.env.LYNX_OTP_RATE_LIMITER={limit:async()=>({success:false})}
  assert.equal((await handleLynxOtp(request('/api/lynx-auth/start',{employeeId:who}),m.env)).status,429)
  assert.equal(m.challenges.size,0)
+})
+
+test('server-authorized administrator grant is separate from reporting role, revocable, and mandatory for roster',async()=>{
+ const m=mock()
+ const noCookie=await handleLynxOtp(get('/api/lynx-auth/admin/roster'),m.env,{now:clock})
+ assert.equal(noCookie.status,401)
+ const {data,delivered}=await start(m)
+ const logged=await verify(m,data.challengeId,delivered[0].code)
+ assert.equal(logged.status,200)
+ assert.equal((await logged.json()).user.admin,false)
+ const cookie=logged.headers.get('Set-Cookie')
+ const denied=await handleLynxOtp(get('/api/lynx-auth/admin/roster',cookie),m.env,{now:clock+1000})
+ assert.equal(denied.status,403)
+ m.grants.add(who)
+ const session=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+2000})
+ assert.equal(session.status,200)
+ const user=(await session.json()).user
+ assert.equal(user.role,'sdr')
+ assert.equal(user.admin,true)
+ const roster=await handleLynxOtp(get('/api/lynx-auth/admin/roster',cookie),m.env,{now:clock+3000})
+ assert.equal(roster.status,200)
+ const payload=await roster.json()
+ assert.equal(payload.permission,'lynx.admin')
+ assert.equal(payload.readOnly,true)
+ assert.deepEqual(payload.roles,{sdr:1,atl:0,tl:0})
+ assert.equal(payload.people.length,1)
+ assert(!JSON.stringify(payload).includes(slack))
+ m.grants.delete(who)
+ const revoked=await handleLynxOtp(get('/api/lynx-auth/admin/roster',cookie),m.env,{now:clock+4000})
+ assert.equal(revoked.status,403)
 })

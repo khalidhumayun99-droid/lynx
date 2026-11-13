@@ -125,8 +125,18 @@ async function refresh(found:{row:SessionRow;token:string;hash:string},env:OtpEn
  if(update.meta.changes!==1)return null
  return authCookie(found.token,(until-now)/1000)
 }
-function exposed(row:Identity){
- return {id:row.public_id,name:row.display_name,role:row.role}
+async function grantedAdmin(db:D1Database,publicId:string):Promise<boolean>{
+ // Fail closed if a migration is not yet applied or D1 is unavailable.
+ try{
+  const grant=await db.prepare(
+   "SELECT 1 AS permitted FROM lynx_otp_access_grants "+
+   "WHERE public_id=? AND permission='lynx.admin' AND revoked_at_utc IS NULL LIMIT 1"
+  ).bind(publicId).first<{permitted:number}>()
+  return grant?.permitted===1
+ }catch{return false}
+}
+function exposed(row:Identity,admin=false){
+ return {id:row.public_id,name:row.display_name,role:row.role,admin}
 }
 export async function handleLynxOtp(request:Request,env:OtpEnv,{
  now=Date.now(),
@@ -143,7 +153,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  const path=new URL(request.url).pathname
  const valid=new Set(['/api/lynx-auth/status','/api/lynx-auth/directory',
   '/api/lynx-auth/start','/api/lynx-auth/verify','/api/lynx-auth/session',
-  '/api/lynx-auth/activity','/api/lynx-auth/logout'])
+  '/api/lynx-auth/activity','/api/lynx-auth/logout',
+  '/api/lynx-auth/admin/roster'])
  if(!valid.has(path))return reply({ok:false},404)
  if(path==='/api/lynx-auth/status'){
   return reply({ok:true,enabled:env.LYNX_SLACK_OTP_ENABLED==='true'&&configReady(env),
@@ -170,9 +181,34 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false},401)
    const cookie=await refresh(found,env,now)
-   return cookie?reply({ok:true,user:exposed(found.row)},200,{'Set-Cookie':cookie}):
+   return cookie?reply({ok:true,user:exposed(found.row,await grantedAdmin(db,found.row.public_id))},200,{'Set-Cookie':cookie}):
     reply({ok:false},401)
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
+ }
+ if(path==='/api/lynx-auth/admin/roster'){
+  if(request.method!=='GET')return reply({ok:false},405)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   if(!await grantedAdmin(db,found.row.public_id))
+    return reply({ok:false,error:'Administrator access required'},403)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false},401)
+   // Zero-mutating administrator visibility: roles and employee statuses.
+   // Mapping changes require their own separately audited, step-up gate.
+   const entries=await db.prepare(
+    'SELECT display_name,role,active,verified_at_utc FROM lynx_otp_identities '+
+    'ORDER BY display_name,public_id LIMIT 500'
+   ).all<{display_name:string;role:string;active:number;verified_at_utc:string}>()
+   const people=(entries.results||[]).map(x=>({
+    name:x.display_name,role:x.role,active:x.active===1,verifiedAt:x.verified_at_utc
+   }))
+   const roles={sdr:0,atl:0,tl:0}
+   for(const x of people)if(x.active&&x.role in roles)
+    roles[x.role as keyof typeof roles]++
+   return reply({ok:true,permission:'lynx.admin',readOnly:true,
+    activeEmployees:people.filter(x=>x.active).length,roles,people},200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'Administration unavailable'},503)}
  }
  if(request.method!=='POST')return reply({ok:false},405)
  if(!secureOrigin(request))return reply({ok:false,error:'Forbidden'},403)
@@ -280,7 +316,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     'INSERT INTO lynx_otp_sessions (token_hash,public_id,created_ms,last_active_ms,'+
     'idle_expires_ms,absolute_expires_ms,revoked_ms) VALUES (?,?,?,?,?,?,NULL)'
    ).bind(hash,challenge.public_id,now,now,until,absolute).run()
-   return reply({ok:true,user:exposed(challenge)},200,
+   return reply({ok:true,user:exposed(challenge,await grantedAdmin(db,challenge.public_id))},200,
     {'Set-Cookie':authCookie(token,OTP_IDLE_MS/1000)})
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
  }
