@@ -32,7 +32,7 @@ jobs:
       - name: Typecheck and build the real LYNX application
         run: npm run build
       - name: Verify OTP and 12-hour session logic without Slack or Cloudflare network calls
-        run: node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs
+        run: node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs src/integrations/lynx-otp/admin-control-read.test.mjs
       - name: Verify existing SIR, SDR, SAGI and Management routes in local browser
         shell: bash
         run: |
