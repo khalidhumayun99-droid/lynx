@@ -31,9 +31,12 @@ export function LynxAdminRosterPage(){
  },[])
  return <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-800 md:px-10">
   <div className="mx-auto max-w-6xl">
-   <Link to="/SDR" className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline">
+   <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+   <Link to="/SDR" className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline">
     <ArrowLeft className="h-4 w-4"/>Back to SDR workspace
    </Link>
+   <Link to="/AdminControl" className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100">Open Admin Control</Link>
+  </div>
    <header className="mb-7 flex items-start gap-4">
     <div className="rounded-2xl bg-indigo-50 p-3 text-indigo-700"><ShieldCheck className="h-7 w-7"/></div>
     <div>
