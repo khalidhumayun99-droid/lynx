@@ -8,7 +8,7 @@ const secret='hash-secret-'.repeat(4),dispatch='private-dispatch-'.repeat(4)
 function mock(){
  const identities=new Map([[who,{public_id:who,slack_member_id:slack,
   display_name:'Example SDR',role:'sdr',active:1}]])
- const challenges=new Map(),sessions=new Map(),sql=[],grants=new Set()
+ const challenges=new Map(),sessions=new Map(),sql=[],grants=new Set(),fullGrants=new Set()
  const db={prepare(statement){
   sql.push(statement)
   const bound=(...values)=>({
@@ -23,6 +23,9 @@ function mock(){
     if(statement.startsWith('SELECT c.challenge_id')){
      const c=challenges.get(values[0])
      return !c||c.consumed_ms!==null?null:{...c,...identities.get(c.public_id)}
+    }
+    if(statement.startsWith('SELECT 1 AS allowed FROM lynx_admin_full_grants g')){
+     return fullGrants.has(values[0])?{allowed:1}:null
     }
     if(statement.startsWith('SELECT 1 AS permitted FROM lynx_otp_access_grants')){
      return grants.has(values[0])?{permitted:1}:null
@@ -97,7 +100,7 @@ function mock(){
   CHUCK_OTP_DELIVERY:{fetch:async()=>new Response(null,{status:200})},
   injcoedb:db
  }
- return {env,db,identities,challenges,sessions,grants,sql}
+ return {env,db,identities,challenges,sessions,grants,fullGrants,sql}
 }
 function request(path,body,cookie,method='POST',other={}){
  const headers={
@@ -305,4 +308,58 @@ test('QBO edit/archive/restore APIs are invisible unless the production write fl
   assert.equal((await handleLynxOtp(request(path,{id:'A123'},cookie),
    m.env,{now:clock+2000})).status,403)
  }
+})
+
+test('full-admin preview and commit require live grant, signed OTP session and independent write flags',async()=>{
+ const m=mock(),calls=[]
+ m.env.LYNX_ADMIN_FULL_WRITES_ENABLED='true'
+ m.env.LYNX_ADMIN_BRIDGE_TOKEN='private-bridge-secret-'.repeat(3)
+ m.env.CHUCK_DATA_ENGINE={fetch:async request=>{
+  const path=new URL(request.url).pathname
+  const body=await request.json()
+  calls.push({path,body})
+  if(path.endsWith('/status'))return Response.json({ok:true,ready:true,writesEnabled:true})
+  if(path.endsWith('/preview'))return Response.json({ok:true,before:{role:'TL'},after:{role:'ATL'},
+   differences:{role:{before:'TL',after:'ATL'}},destructive:false,applied:false})
+  if(path.endsWith('/apply'))return Response.json({ok:true,applied:true,kind:'person.update',
+   key:body.input.key,fields:Object.keys(body.input.patch)})
+  return Response.json({ok:false},{status:404})
+ }}
+ const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=login.headers.get('Set-Cookie')
+ const base={kind:'person.update',key:'U012345678C',patch:{
+  role:'ATL',manager_member_id:'U012345678B'},
+  expectedUpdatedAt:'2026-11-13T14:00:00Z',reason:'Verified manager promotion and role update'}
+ let response=await handleLynxOtp(get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+1000})
+ assert.equal(response.status,403)
+ m.grants.add(who)
+ response=await handleLynxOtp(get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+2000})
+ assert.equal(response.status,403)
+ m.fullGrants.add(who)
+ response=await handleLynxOtp(get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+3000})
+ assert.equal(response.status,200)
+ assert.equal((await response.json()).canApply,true)
+ const preview=await handleLynxOtp(request('/api/lynx-auth/admin/full/preview',base,cookie),m.env,{now:clock+4000})
+ assert.equal(preview.status,200)
+ const signed=await preview.json()
+ assert.match(signed.ticket,/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/)
+ assert.equal(calls.at(-1).body.actorMemberId,slack)
+ assert(!JSON.stringify(calls.at(-1)).includes('requestId'))
+ const tampered=await handleLynxOtp(request('/api/lynx-auth/admin/full/apply',{
+  ticket:signed.ticket+'x',confirmation:'APPLY'
+ },cookie),m.env,{now:clock+5000})
+ assert.equal(tampered.status,403)
+ assert.equal(calls.filter(x=>x.path.endsWith('/apply')).length,0)
+ const valid=await handleLynxOtp(request('/api/lynx-auth/admin/full/apply',{
+  ticket:signed.ticket,confirmation:'APPLY'
+ },cookie),m.env,{now:clock+6000})
+ assert.equal(valid.status,200)
+ assert.equal((await valid.json()).applied,true)
+ assert.match(calls.at(-1).body.requestId,/^[0-9a-f]{32}$/)
+ m.fullGrants.delete(who)
+ const revoked=await handleLynxOtp(request('/api/lynx-auth/admin/full/apply',{
+  ticket:signed.ticket,confirmation:'APPLY'
+ },cookie),m.env,{now:clock+7000})
+ assert.equal(revoked.status,403)
 })
