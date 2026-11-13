@@ -148,7 +148,7 @@ export function App(){
  const route=pathname.toLowerCase()
  // Keep existing SIR / Operations workspaces reachable until their own employee
  // directory and authorization policy is implemented. OTP gates SDR workspace.
- const needsOtp=route==='/sdr'||route==='/insights'||route.startsWith('/insights/')
+ const needsOtp=route==='/sdr'||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'
  const [otpMode,setOtpMode]=useState<'loading'|'disabled'|'enabled'|'error'>('loading')
  useEffect(()=>{
   let current=true
