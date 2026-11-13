@@ -72,7 +72,7 @@ export async function previewQboForAdmin(db:D1Database,input:unknown){
   return fail('Expected id, expectedUpdatedAt and patch')
  if(typeof v.id!=='string'||!RESPONSE_ID.test(v.id)||
   !(v.expectedUpdatedAt===null||typeof v.expectedUpdatedAt==='string')||
-  v.expectedUpdatedAt?.toString().length!>75)return fail('Invalid id or record version')
+  (typeof v.expectedUpdatedAt==='string'&&v.expectedUpdatedAt.length>75))return fail('Invalid id or record version')
  const row=await record(db,v.id)
  if(!row)return fail('QBO record not found',404)
  if(row.updated_at!==v.expectedUpdatedAt)
