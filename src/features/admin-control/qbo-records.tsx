@@ -298,6 +298,24 @@ export function AdminQboRecords(){
      <p className="mt-2">{format(archive.effect)}</p>
     </div>}
    </section>
+   {capabilities?.canRestore&&<section className="mt-5 rounded-lg border border-slate-200 bg-white p-4">
+    <div className="flex items-center justify-between gap-3">
+     <h4 className="text-sm font-bold text-slate-800">Archived QBO records</h4>
+     <button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold"
+      disabled={busy} onClick={()=>void loadArchived(0)}>Load archived records</button>
+    </div>
+    <p className="mt-1 text-xs text-slate-600">Restore uses the original 51-column snapshot and writes an audit event. Enter a reason above and type RESTORE to confirm.</p>
+    {archivedList?.records.map(item=><div key={item.record_id} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
+     <div><strong>{item.record_id}</strong>
+      <p className="mt-1 text-slate-500">Archived {item.archived_at} · {item.reason}</p>
+     </div>
+     <button type="button" onClick={()=>void restore(item)}
+      disabled={busy||confirmation!=='RESTORE'||reason.trim().length<12}
+      className="rounded-lg border border-indigo-200 px-3 py-2 font-semibold text-indigo-700 disabled:opacity-40">Restore & audit</button>
+    </div>)}
+    {archivedList?.hasMore&&<button type="button" className="mt-3 text-xs text-indigo-700 underline"
+     onClick={()=>void loadArchived(archivedOffset+25)} disabled={busy}>More archived records</button>}
+   </section>}
   </div>}
  </section>
 }
