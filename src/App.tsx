@@ -152,6 +152,12 @@ export function App(){
   let current=true
   void (async()=>{
    try{
+    // Vite's localhost preview has no Cloudflare Worker /api routes. Keep
+    // the pre-existing browser integration test and SIR demo navigable there.
+    // Production hosts still require the actual feature-status API.
+    if(window.location.hostname==='127.0.0.1'||window.location.hostname==='localhost'){
+     if(current)setOtpMode('disabled');return
+    }
     const r=await fetch('/api/lynx-auth/status',{cache:'no-store'})
     if(!current)return
     if(r.status===404){setOtpMode('disabled');return}
