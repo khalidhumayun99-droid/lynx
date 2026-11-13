@@ -4,7 +4,7 @@ type Field={name:string;type:'text'|'integer'|'real';mode:'standard'|'advanced'|
 type RecordRow={id:string;[name:string]:unknown}
 type Listing={ok:true;readOnly:true;records:Array<{id:string;account:string|null;qbo:string;recordType:string;status:string|null;achievementDate:string|null;source:string;updatedAt:string}>;hasMore:boolean;offset:number;limit:number}
 type Detail={ok:true;readOnly:true;record:RecordRow;source:string;fields:Field[]}
-type Preview={before:Record<string,unknown>;after:Record<string,unknown>;warnings:string[];advancedFields:string[];applied:false}
+type Preview={before:Record<string,unknown>;after:Record<string,unknown>;warnings:string[];advancedFields:string[];applied:false;ticket:string}
 type Capabilities={ok:true;canEdit:boolean;canArchive:boolean;canRestore:boolean;enabled:boolean;requiresFreshOtp:boolean;reason:string}
 type Archived={record_id:string;archived_at:string;reason:string}
 type ArchivedList={ok:true;records:Archived[];hasMore:boolean;offset:number}
@@ -38,7 +38,7 @@ export function AdminQboRecords(){
  const [detail,setDetail]=useState<Detail|null>(null)
  const [draft,setDraft]=useState<Record<string,string|number|null>>({})
  const [preview,setPreview]=useState<Preview|null>(null)
- const [archive,setArchive]=useState<Record<string,unknown>|null>(null)
+ const [archive,setArchive]=useState<{ticket:string;[key:string]:unknown}|null>(null)
  const [reason,setReason]=useState('')
  const [error,setError]=useState('')
  const [busy,setBusy]=useState(false)
@@ -49,6 +49,7 @@ export function AdminQboRecords(){
  const [success,setSuccess]=useState('')
  const [archivedList,setArchivedList]=useState<ArchivedList|null>(null)
  const [archivedOffset,setArchivedOffset]=useState(0)
+ const [restoreIntent,setRestoreIntent]=useState<{id:string;archivedAt:string;ticket:string}|null>(null)
  const load=useCallback(async(query:string,at:number)=>{
   setLoadingList(true);setError('')
   try{
@@ -74,7 +75,7 @@ export function AdminQboRecords(){
   void load(search.trim(),0)
  }
  async function select(id:string){
-  setBusy(true);setError('');setSuccess('');setDetail(null);setPreview(null);setArchive(null);setDraft({});setConfirmation('');setAdvancedAcknowledged(false)
+  setBusy(true);setError('');setSuccess('');setDetail(null);setPreview(null);setArchive(null);setRestoreIntent(null);setDraft({});setConfirmation('');setAdvancedAcknowledged(false)
   try{
    const d=await call<Detail>('/api/lynx-auth/admin/qbo/record?'+new URLSearchParams({id}))
    setDetail(d)
@@ -88,11 +89,12 @@ export function AdminQboRecords(){
  const keys=Object.keys(changed)
  function inputChange(name:string,value:string|number|null){setDraft(current=>({...current,[name]:value}));setPreview(null);setArchive(null);setConfirmation('')}
  async function validateEdits(){
-  if(!detail||keys.length===0)return
+  if(!detail||keys.length===0||reason.trim().length<12)return
   setBusy(true);setError('');setPreview(null);setArchive(null)
   try{
    const v=await call<Preview&{ok:true}>('/api/lynx-auth/admin/qbo/preview',{
-    id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,patch:changed
+    id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,
+    patch:changed,reason:reason.trim()
    })
    setPreview(v)
   }catch(e){setError(e instanceof Error?e.message:'Edit validation failed')}
@@ -102,7 +104,7 @@ export function AdminQboRecords(){
   if(!detail||reason.trim().length<12)return
   setBusy(true);setError('');setPreview(null);setArchive(null)
   try{
-   const v=await call<{ok:true;[key:string]:unknown}>('/api/lynx-auth/admin/qbo/archive-preview',{
+   const v=await call<{ok:true;ticket:string;[key:string]:unknown}>('/api/lynx-auth/admin/qbo/archive-preview',{
     id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,reason:reason.trim()
    })
    setArchive(v)
@@ -116,7 +118,7 @@ export function AdminQboRecords(){
   try{
    const result=await call<{ok:true;applied:boolean}>('/api/lynx-auth/admin/qbo/edit',{
     id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,
-    patch:changed,reason:reason.trim(),requestId:crypto.randomUUID().replaceAll('-',''),
+    patch:changed,reason:reason.trim(),ticket:preview.ticket,
     confirmation:'APPLY',...(preview.advancedFields.length?{advancedConfirmation:'ACCEPT_REPORTING_IMPACT'}:{})
    })
    if(!result.applied)throw Error('Edit was not applied')
@@ -133,7 +135,7 @@ export function AdminQboRecords(){
   try{
    const result=await call<{ok:true;applied:boolean}>('/api/lynx-auth/admin/qbo/archive',{
     id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,
-    reason:reason.trim(),requestId:crypto.randomUUID().replaceAll('-',''),confirmation:'ARCHIVE'
+    reason:reason.trim(),ticket:archive.ticket,confirmation:'ARCHIVE'
    })
    if(!result.applied)throw Error('Archive was not applied')
    setSuccess('Record archived. Original snapshot and audit retained; reimport suppressed.')
@@ -150,17 +152,30 @@ export function AdminQboRecords(){
   }catch(e){setError(e instanceof Error?e.message:'Archived records unavailable')}
   finally{setBusy(false)}
  }
+ async function previewRestore(item:Archived){
+  if(!capabilities?.canRestore||reason.trim().length<12)return
+  setBusy(true);setError('');setRestoreIntent(null);setSuccess('')
+  try{
+   const v=await call<{ok:true;ticket:string}>('/api/lynx-auth/admin/qbo/restore-preview',{
+    id:item.record_id,archivedAt:item.archived_at,reason:reason.trim()
+   })
+   setRestoreIntent({id:item.record_id,archivedAt:item.archived_at,ticket:v.ticket})
+  }catch(e){setError(e instanceof Error?e.message:'Restore preview unavailable')}
+  finally{setBusy(false)}
+ }
  async function restore(item:Archived){
-  if(!capabilities?.canRestore||confirmation!=='RESTORE'||reason.trim().length<12)return
+  if(!capabilities?.canRestore||confirmation!=='RESTORE'||reason.trim().length<12||
+   !restoreIntent||restoreIntent.id!==item.record_id||
+   restoreIntent.archivedAt!==item.archived_at)return
   setBusy(true);setError('');setSuccess('')
   try{
    const result=await call<{ok:true;applied:boolean}>('/api/lynx-auth/admin/qbo/restore',{
     id:item.record_id,archivedAt:item.archived_at,reason:reason.trim(),
-    requestId:crypto.randomUUID().replaceAll('-',''),confirmation:'RESTORE'
+    ticket:restoreIntent.ticket,confirmation:'RESTORE'
    })
    if(!result.applied)throw Error('Restore was not applied')
    setSuccess('Record restored from the saved full-field snapshot and audited.')
-   setConfirmation('');setReason('')
+   setConfirmation('');setReason('');setRestoreIntent(null)
    await loadArchived(archivedOffset)
    void load(actualSearch,offset)
   }catch(e){setError(e instanceof Error?e.message:'Restore could not complete')}
@@ -252,7 +267,7 @@ export function AdminQboRecords(){
    <div className="mt-5 space-y-3 rounded-lg border border-slate-200 bg-white p-4">
     <label className="block text-xs font-semibold text-slate-700">Required audit reason (12+ characters)
      <textarea className={input+' mt-2 w-full'} rows={2} maxLength={500}
-      value={reason} onChange={e=>{setReason(e.target.value);setConfirmation('')}}/>
+      value={reason} onChange={e=>{setReason(e.target.value);setConfirmation('');setPreview(null);setArchive(null);setRestoreIntent(null)}}/>
     </label>
     <label className="block text-xs font-semibold text-slate-700">Confirmation text (APPLY, ARCHIVE or RESTORE)
      <input className={input+' mt-2 w-full'} value={confirmation} maxLength={12}
@@ -261,7 +276,7 @@ export function AdminQboRecords(){
     </label>
    </div>
    <div className="mt-5 flex flex-wrap gap-3">
-    <button type="button" disabled={disabled||!keys.length} onClick={()=>void validateEdits()}
+    <button type="button" disabled={disabled||!keys.length||reason.trim().length<12} onClick={()=>void validateEdits()}
      className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40">Preview {keys.length} field changes</button>
     <button type="button" onClick={()=>void applyEdits()}
      disabled={disabled||!capabilities?.canEdit||!preview||confirmation!=='APPLY'||reason.trim().length<12||
@@ -309,9 +324,15 @@ export function AdminQboRecords(){
      <div><strong>{item.record_id}</strong>
       <p className="mt-1 text-slate-500">Archived {item.archived_at} · {item.reason}</p>
      </div>
-     <button type="button" onClick={()=>void restore(item)}
-      disabled={busy||confirmation!=='RESTORE'||reason.trim().length<12}
-      className="rounded-lg border border-indigo-200 px-3 py-2 font-semibold text-indigo-700 disabled:opacity-40">Restore & audit</button>
+     <div className="flex flex-wrap gap-2">
+      <button type="button" onClick={()=>void previewRestore(item)}
+       disabled={busy||reason.trim().length<12}
+       className="rounded-lg border border-indigo-200 px-3 py-2 font-semibold text-indigo-700 disabled:opacity-40">Preview restore</button>
+      <button type="button" onClick={()=>void restore(item)}
+       disabled={busy||confirmation!=='RESTORE'||reason.trim().length<12||
+        restoreIntent?.id!==item.record_id||restoreIntent?.archivedAt!==item.archived_at}
+       className="rounded-lg border border-indigo-200 px-3 py-2 font-semibold text-indigo-700 disabled:opacity-40">Restore & audit</button>
+     </div>
     </div>)}
     {archivedList?.hasMore&&<button type="button" className="mt-3 text-xs text-indigo-700 underline"
      onClick={()=>void loadArchived(archivedOffset+25)} disabled={busy}>More archived records</button>}
