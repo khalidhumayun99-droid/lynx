@@ -4,6 +4,7 @@ import { AppLayout } from '@/components/app-layout'
 import { IdentityGate, SdrWorkspaceHub, type SirDestination, type UserRole } from '@/components/identity-gate'
 import { SdrChat } from '@/components/sdr-chat'
 import {SlackOtpGate} from '@/features/lynx-otp/login'
+import {LynxAdminRosterPage} from '@/features/lynx-otp/admin-roster'
 import { NewRunPage } from '@/pages/new-run'
 import { NotFoundPage } from '@/pages/not-found'
 import { SectionPage } from '@/pages/section-page'
@@ -102,6 +103,7 @@ function LegacyApp() {
         <Route path="SDRChat" element={import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'?<SdrChatPreview onBack={switchWorkspace}/>:<SdrChat onBack={switchWorkspace}/>} />
         <Route path="Insights" element={<GeneralLeaderboardPage/>}/>
         <Route path="Insights/management" element={<InsightsDashboardPage/>}/>
+        <Route path="Insights/admin" element={<LynxAdminRosterPage/>}/>
         <Route path="Insights/sdrs" element={<SdrDirectoryPage/>}/>
         <Route path="Insights/sdr/CallInsights/SAGI" element={<SagiCallingInsightsPage/>}/>
         <Route path="Insights/sdr/:sdrId" element={<SdrProfilePage/>}/>
