@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
+import {AdminChangePreview} from './change-preview'
 import {ArrowLeft,BookOpenCheck,Building2,History,LockKeyhole,RefreshCw,Search,ShieldCheck,UsersRound,UserRoundCheck,Link2,Clock3} from 'lucide-react'
 
 type Account={
@@ -26,6 +27,7 @@ type Stats={
 type Snapshot={
  ok:true;operatorId:string;role:'admin';readOnly:true;source:'injcoedb'
  accounts:Account[];people:Person[];sdrs:Sdr[]
+ atls:{memberId:string;name:string}[]
  stats:Stats
 }
 type Event={
@@ -162,6 +164,7 @@ export function AdminControlPage(){
      <LockKeyhole className="mt-0.5 size-4 shrink-0 text-indigo-600"/>
      <p><strong className="text-slate-800">Mapping edits are locked.</strong> Account creation, ATL reassignment and employee changes require a separately validated write-authorized workflow and audit trail. This page cannot change records.</p>
     </div>
+    <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls}/>
     <section className={panel+' overflow-hidden'}>
      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Admin Control sections">

@@ -1,0 +1,31 @@
+name: Admin Control governed previews — build and security tests
+on:
+  push:
+    branches: [feat/admin-control-governed-changes-20261113]
+    paths:
+      - "src/integrations/lynx-otp/**"
+      - "src/features/admin-control/**"
+      - ".github/workflows/admin-control-governed-preview.yml"
+  pull_request:
+    paths:
+      - "src/integrations/lynx-otp/**"
+      - "src/features/admin-control/**"
+      - ".github/workflows/admin-control-governed-preview.yml"
+permissions: {contents: read}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22', cache: npm}
+      - run: npm ci
+      - name: Build real LYNX production bundle
+        run: npm run build
+      - name: Verify existing OTP and new preview rules
+        run: |
+          node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs
+          node --experimental-strip-types --test src/integrations/lynx-otp/admin-control-read.test.mjs
+          node --experimental-strip-types --test src/integrations/lynx-otp/admin-control-plan.test.mjs

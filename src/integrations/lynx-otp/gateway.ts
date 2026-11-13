@@ -7,6 +7,7 @@
  * Those APIs must separately enforce role AND row-level authorization.
  */
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
+import {previewAdminChange} from './admin-control-plan.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
  LYNX_OTP_HASH_SECRET?:string
@@ -156,7 +157,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/start','/api/lynx-auth/verify','/api/lynx-auth/session',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
-   '/api/lynx-auth/admin/control/audit'])
+   '/api/lynx-auth/admin/control/audit',
+    '/api/lynx-auth/admin/control/preview'])
  if(!valid.has(path))return reply({ok:false},404)
  if(path==='/api/lynx-auth/status'){
   return reply({ok:true,enabled:env.LYNX_SLACK_OTP_ENABLED==='true'&&configReady(env),
@@ -229,6 +231,33 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   }catch{
    return reply({ok:false,error:'Admin data temporarily unavailable'},503)
   }
+ }
+ if(path==='/api/lynx-auth/admin/control/preview'){
+  if(request.method!=='POST')return reply({ok:false},405)
+  if(!secureOrigin(request))return reply({ok:false,error:'Forbidden'},403)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   if(!await grantedAdmin(db,found.row.public_id))
+    return reply({ok:false,error:'Administrator access required'},403)
+   // This endpoint is SELECT-only. Reuse OTP edge limiter to cap abuse.
+   const ip=(request.headers.get('CF-Connecting-IP')||'unidentified').slice(0,90)
+   const allowed=await env.LYNX_OTP_RATE_LIMITER!.limit({key:'lynx-admin-preview:'+ip})
+   if(!allowed.success)return reply({ok:false,error:'Too many previews'},429)
+   if(!(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+    return reply({ok:false,error:'Expected JSON'},400)
+   const raw=await request.text()
+   if(raw.length>1500)return reply({ok:false,error:'Request too large'},400)
+   const input:unknown=JSON.parse(raw)
+   const result=await previewAdminChange(db,input,{
+    publicId:found.row.public_id,slackMemberId:found.row.slack_member_id,
+    sessionHash:found.hash
+   },env.LYNX_OTP_HASH_SECRET!,now)
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'Preview unavailable'},503)}
  }
  if(request.method!=='POST')return reply({ok:false},405)
  if(!secureOrigin(request))return reply({ok:false,error:'Forbidden'},403)
