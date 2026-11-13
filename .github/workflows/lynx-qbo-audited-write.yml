@@ -4,11 +4,15 @@ on:
     branches: [feat/admin-control-qbo-audited-write-20261113]
     paths:
       - "src/integrations/lynx-otp/**"
+      - "src/features/admin-control/**"
+      - "src/integrations/admin-control/**"
       - "wrangler.jsonc"
       - ".github/workflows/lynx-qbo-audited-write.yml"
   pull_request:
     paths:
       - "src/integrations/lynx-otp/**"
+      - "src/features/admin-control/**"
+      - "src/integrations/admin-control/**"
       - "wrangler.jsonc"
       - ".github/workflows/lynx-qbo-audited-write.yml"
 permissions: {contents: read}
