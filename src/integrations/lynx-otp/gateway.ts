@@ -181,8 +181,13 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const token=rawToken(request)
    if(token)await db.prepare('UPDATE lynx_otp_sessions SET revoked_ms=? WHERE token_hash=?')
     .bind(now,await sessionHash(token)).run()
-  }catch{/* Always clear the browser token. */}
-  return reply({ok:true},200,{'Set-Cookie':clearCookie()})
+   return reply({ok:true},200,{'Set-Cookie':clearCookie()})
+  }catch{
+   // A failed database revoke is NOT a verified logout. Clear this browser
+   // regardless, but surface the failed server-side revocation.
+   return reply({ok:false,error:'Logout unavailable'},503,
+    {'Set-Cookie':clearCookie()})
+  }
  }
  if(path==='/api/lynx-auth/activity'){
   try{
