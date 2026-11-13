@@ -47,4 +47,5 @@ jobs:
             sleep 1
           done
           node src/integration/lynx-dashboards.browser.mjs
+          node src/integration/lynx-admin-control.browser.mjs
 
