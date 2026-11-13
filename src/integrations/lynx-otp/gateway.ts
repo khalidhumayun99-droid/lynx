@@ -143,6 +143,8 @@ async function grantedFullAdmin(db:D1Database,publicId:string):Promise<boolean>{
    'SELECT 1 AS allowed FROM lynx_admin_full_grants g '+
    'JOIN lynx_otp_identities i ON i.public_id=g.public_id AND i.active=1 '+
    'JOIN org_people p ON p.member_id=i.slack_member_id AND p.active=1 '+
+   "JOIN lynx_otp_access_grants a ON a.public_id=g.public_id "+
+   "AND a.permission='lynx.admin' AND a.revoked_at_utc IS NULL "+
    'WHERE g.public_id=? AND i.slack_member_id=? AND i.verified_at_utc IS NOT NULL '+
    'AND g.revoked_at_utc IS NULL LIMIT 1'
   ).bind(publicId,SUPER_ADMIN_OWNER_SLACK_ID).first<{allowed:number}>()
