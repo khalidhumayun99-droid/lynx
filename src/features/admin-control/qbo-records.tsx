@@ -200,14 +200,21 @@ export function AdminQboRecords(){
  return <section aria-label="QBO Records administrator" className="space-y-5">
   <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4 text-xs leading-5 text-indigo-900">
    <p className="flex items-center gap-2 font-bold"><Database className="h-4 w-4"/>Canonical QBO Records · read and preview</p>
-   <p className="mt-1">Search the official CHUCK D1 QBO table. You can inspect all 51 columns and validate corrections before submitting. Saving edits and deleting records are intentionally disabled until source-sync and audit protections are live.</p>
+   <p className="mt-1">Search all 51 QBO fields, preview corrections, and review archive impact. Saving requires a separate current grant, source-sync protection and a recent CHUCK OTP login.</p>
   </div>
   <form onSubmit={submitSearch} className="flex flex-wrap gap-2">
    <input className={input+' min-w-0 flex-1'} value={search} maxLength={40} placeholder="Response ID, account, company or prospect"
     aria-label="Search QBO records" onChange={e=>setSearch(e.target.value)}/>
    <button className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white">Search</button>
   </form>
-  {error&&<p role="alert" className="rounded-lg border border-rose-100 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+  <div className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700" role="status">
+   {capabilities?.canEdit||capabilities?.canArchive?
+    'Audited write access available for currently granted actions; each change requires explicit confirmation.':
+    capabilities?.reason||'QBO record editing and deletion are unavailable.'}
+   {capabilities?.requiresFreshOtp&&<span className="ml-2 font-semibold text-amber-800">Log out and sign in with a new CHUCK OTP before editing.</span>}
+  </div>
+  {success&&<p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{success}</p>}
+  {error&&<p role="alert" className="rounded-lg border border-rose-100 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>
   <div className="rounded-xl border border-slate-200">
    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-3 text-xs text-slate-500">
     <span>{loadingList?'Loading records…':(list?.records.length??0)+' records in this page'}</span>
@@ -242,27 +249,48 @@ export function AdminQboRecords(){
    {renderGroup('Standard record fields','standard')}
    {renderGroup('Advanced: affects ownership, status or reporting','advanced')}
    {renderGroup('System-managed (read only)','system')}
+   <div className="mt-5 space-y-3 rounded-lg border border-slate-200 bg-white p-4">
+    <label className="block text-xs font-semibold text-slate-700">Required audit reason (12+ characters)
+     <textarea className={input+' mt-2 w-full'} rows={2} maxLength={500}
+      value={reason} onChange={e=>{setReason(e.target.value);setConfirmation('')}}/>
+    </label>
+    <label className="block text-xs font-semibold text-slate-700">Confirmation text (APPLY, ARCHIVE or RESTORE)
+     <input className={input+' mt-2 w-full'} value={confirmation} maxLength={12}
+      onChange={e=>setConfirmation(e.target.value.toUpperCase())}
+      placeholder="Type the action to confirm"/>
+    </label>
+   </div>
    <div className="mt-5 flex flex-wrap gap-3">
     <button type="button" disabled={disabled||!keys.length} onClick={()=>void validateEdits()}
      className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40">Preview {keys.length} field changes</button>
-    <button type="button" disabled className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-400">
-     <LockKeyhole className="h-4 w-4"/>Apply changes (locked)</button>
+    <button type="button" onClick={()=>void applyEdits()}
+     disabled={disabled||!capabilities?.canEdit||!preview||confirmation!=='APPLY'||reason.trim().length<12||
+      (preview.advancedFields.length>0&&!advancedAcknowledged)}
+     className="flex items-center gap-2 rounded-lg border border-indigo-200 px-4 py-2 text-xs font-semibold text-indigo-700 disabled:text-slate-400 disabled:opacity-50">
+     {capabilities?.canEdit?'Apply & audit correction':'Apply changes (locked)'}
+     {!capabilities?.canEdit&&<LockKeyhole className="h-4 w-4"/>}
+    </button>
    </div>
    {preview&&<div className="mt-4 rounded-xl border border-indigo-200 bg-white p-4 text-xs">
     <h4 className="font-bold text-indigo-800">Validated field changes · not saved</h4>
     {Object.keys(preview.after).map(k=><p key={k} className="mt-2 break-words">{k}: {format(preview.before[k])} → {format(preview.after[k])}</p>)}
     {preview.warnings.map(x=><p key={x} className="mt-2 flex gap-2 text-amber-800"><ShieldAlert className="h-4 w-4 shrink-0"/>{x}</p>)}
-   </div>}
+    {preview.advancedFields.length>0&&<label className="mt-3 flex items-start gap-2 border-t border-indigo-100 pt-3 text-xs font-semibold text-amber-900">
+     <input type="checkbox" checked={advancedAcknowledged} onChange={e=>setAdvancedAcknowledged(e.target.checked)}/>
+     I reviewed the changes to QBO attribution, reporting or computed status.
+    </label>}
+   </div>
    <section className="mt-6 border-t border-slate-200 pt-5">
     <h4 className="flex items-center gap-2 text-sm font-bold"><Archive className="h-4 w-4"/>Archive or restore</h4>
     <p className="mt-2 text-xs text-slate-600">Archive is the intended administrator deletion path. The underlying data and audit evidence must remain recoverable and must not be reimported by QFR or CHUCK.</p>
-    <label className="mt-3 block text-xs font-semibold">Reason (12+ characters)
-     <textarea className={input+' mt-2 w-full'} rows={2} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} />
-    </label>
     <div className="mt-2 flex gap-3">
      <button type="button" disabled={disabled||reason.trim().length<12} onClick={()=>void previewArchive()}
       className="rounded-lg border border-indigo-200 bg-white px-4 py-2 text-xs font-semibold text-indigo-700 disabled:opacity-40">Preview archive impact</button>
-     <button disabled className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-400">Delete / archive (locked)</button>
+     <button type="button" onClick={()=>void applyArchive()}
+      disabled={disabled||!capabilities?.canArchive||!archive||confirmation!=='ARCHIVE'||reason.trim().length<12}
+      className="rounded-lg border border-rose-200 bg-white px-4 py-2 text-xs font-semibold text-rose-700 disabled:text-slate-400 disabled:opacity-50">
+      {capabilities?.canArchive?'Archive & audit record':'Delete / archive (locked)'}
+     </button>
     </div>
     {archive&&<div className="mt-3 rounded-lg bg-white p-4 text-xs text-slate-700">
      <strong>Archive preview: no changes made</strong>
