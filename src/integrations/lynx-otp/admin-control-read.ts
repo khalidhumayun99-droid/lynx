@@ -19,6 +19,10 @@ const sdrSql=
  'SELECT sdr_member_id,sdr_name,sdr_email,atl_member_id,atl_name,atl_email,'+
  'tl_member_id,tl_name,active,updated_at '+
  'FROM sdr_reporting_mapping ORDER BY sdr_name LIMIT 601'
+const mappingAuditSql=
+ 'SELECT change_id,entity_type,entity_key,action,field_name,old_value,new_value,'+
+ 'changed_by_member_id,changed_at FROM mapping_audit_log '+
+ 'ORDER BY changed_at DESC,change_id DESC LIMIT 121'
 const auditSql=
  'SELECT event_id,operator_id,entity_type,entity_key,action,before_json,'+
  'after_json,reason,created_at FROM admin_control_audit_log '+
@@ -29,7 +33,7 @@ async function rows(db:D1Database,sql:string):Promise<Row[]>{
  return output.results||[]
 }
 async function count(db:D1Database,table:
- 'account_team_mapping'|'org_people'|'sdr_reporting_mapping'|'admin_control_audit_log'){
+ 'account_team_mapping'|'org_people'|'sdr_reporting_mapping'|'admin_control_audit_log'|'mapping_audit_log'){
  const row=await db.prepare('SELECT COUNT(*) AS n FROM '+table).first<{n:number}>()
  return Number(row?.n||0)
 }
@@ -43,24 +47,28 @@ function jsonValue(raw:unknown):Record<string,unknown>|null{
    ?value as Record<string,unknown>:null
  }catch{return null}
 }
-async function auditPresent(db:D1Database){
+async function hasTable(db:D1Database,table:'admin_control_audit_log'|'mapping_audit_log'){
  return Boolean(await db.prepare(
-  "SELECT name FROM sqlite_master WHERE type='table' AND name='admin_control_audit_log'"
- ).first())
+  "SELECT name FROM sqlite_master WHERE type='table' AND name=?"
+ ).bind(table).first())
 }
 export async function getAdminControlSnapshot(db:D1Database,operatorId:string){
- const [accountRows,peopleRows,sdrRows,allAccounts,allPeople,allSdrs,hasAudit]=
+ const [accountRows,peopleRows,sdrRows,allAccounts,allPeople,allSdrs,hasAudit,hasMappingAudit]=
   await Promise.all([
    rows(db,accountSql),rows(db,peopleSql),rows(db,sdrSql),
    count(db,'account_team_mapping'),count(db,'org_people'),
-   count(db,'sdr_reporting_mapping'),auditPresent(db)
+   count(db,'sdr_reporting_mapping'),hasTable(db,'admin_control_audit_log'),
+   hasTable(db,'mapping_audit_log')
   ])
  const accounts=short(accountRows,600)
  const people=short(peopleRows,500)
  const sdrs=short(sdrRows,600)
  const atls=people.filter(x=>x.role==='ATL'&&bool(x.active))
   .map(x=>({memberId:x.member_id,name:x.name}))
- const auditTotal=hasAudit?await count(db,'admin_control_audit_log'):null
+ const [auditTotal,mappingAuditTotal]=await Promise.all([
+  hasAudit?count(db,'admin_control_audit_log'):Promise.resolve(null),
+  hasMappingAudit?count(db,'mapping_audit_log'):Promise.resolve(null)
+ ])
  return {
   ok:true as const,operatorId,role:'admin' as const,ownAtl:null,
   source:'injcoedb',readOnly:true as const,
@@ -70,7 +78,8 @@ export async function getAdminControlSnapshot(db:D1Database,operatorId:string){
    activeAccounts:accounts.filter(x=>bool(x.active)).length,
    unmappedAccounts:accounts.filter(x=>!x.atl_member_id).length,
    unmappedSdrs:sdrs.filter(x=>!x.atl_member_id).length,
-   auditEvents:auditTotal,auditAvailable:hasAudit,
+   auditEvents:auditTotal,mappingHistoryEvents:mappingAuditTotal,
+   auditAvailable:hasAudit,mappingHistoryAvailable:hasMappingAudit,
    accountListTruncated:allAccounts>accounts.length,
    peopleListTruncated:allPeople>people.length,
    sdrListTruncated:allSdrs>sdrs.length
@@ -78,18 +87,39 @@ export async function getAdminControlSnapshot(db:D1Database,operatorId:string){
  }
 }
 export async function getAdminControlAudit(db:D1Database){
- if(!await auditPresent(db))return {
-  ok:true as const,readOnly:true as const,auditAvailable:false,events:[],
-  auditCount:null,historyTruncated:false
- }
- const [all,total]=await Promise.all([
-  rows(db,auditSql),count(db,'admin_control_audit_log')
+ const [hasAdmin,hasMapping]=await Promise.all([
+  hasTable(db,'admin_control_audit_log'),hasTable(db,'mapping_audit_log')
  ])
- const events=short(all,120).map(x=>({
-  eventId:x.event_id,operatorId:x.operator_id,entity:x.entity_type,
-  key:x.entity_key,action:x.action,before:jsonValue(x.before_json),
-  after:jsonValue(x.after_json),reason:x.reason,at:x.created_at
- }))
- return {ok:true as const,readOnly:true as const,auditAvailable:true,events,
-  auditCount:total,historyTruncated:total>events.length}
+ if(!hasAdmin&&!hasMapping)return {
+  ok:true as const,readOnly:true as const,auditAvailable:false,
+  mappingHistoryAvailable:false,events:[],auditCount:null,
+  mappingHistoryCount:null,historyTruncated:false
+ }
+ const [adminRows,mappingRows,adminCount,mappingCount]=await Promise.all([
+  hasAdmin?rows(db,auditSql):Promise.resolve([]),
+  hasMapping?rows(db,mappingAuditSql):Promise.resolve([]),
+  hasAdmin?count(db,'admin_control_audit_log'):Promise.resolve(null),
+  hasMapping?count(db,'mapping_audit_log'):Promise.resolve(null)
+ ])
+ const events=[
+  ...short(adminRows,120).map(x=>({
+   eventId:String(x.event_id||''),operatorId:String(x.operator_id||''),
+   entity:String(x.entity_type||''),key:String(x.entity_key||''),
+   action:String(x.action||''),before:jsonValue(x.before_json),
+   after:jsonValue(x.after_json),reason:String(x.reason||''),
+   at:String(x.created_at||''),source:'admin_control_audit_log' as const
+  })),
+  ...short(mappingRows,120).map(x=>({
+   eventId:String(x.change_id||''),operatorId:String(x.changed_by_member_id||''),
+   entity:String(x.entity_type||''),key:String(x.entity_key||''),
+   action:String(x.action||''),
+   before:{[String(x.field_name||'field')]:x.old_value??null},
+   after:{[String(x.field_name||'field')]:x.new_value??null},
+   reason:null,at:String(x.changed_at||''),source:'mapping_audit_log' as const
+  }))
+ ].sort((a,b)=>b.at.localeCompare(a.at)).slice(0,120)
+ return {ok:true as const,readOnly:true as const,auditAvailable:hasAdmin,
+  mappingHistoryAvailable:hasMapping,events,auditCount:adminCount,
+  mappingHistoryCount:mappingCount,
+  historyTruncated:(adminCount||0)+(mappingCount||0)>events.length}
 }
