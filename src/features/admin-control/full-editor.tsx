@@ -85,7 +85,7 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
   setDraft(x=>({...x,[field]:value}));setPreview(null);setConfirmation('');setSuccess('')
  }
  const nextRole=kind==='person.update'?
-  String(draft.role||base?.role||''):''
+  String(draft.role||(base&&'role' in base?base.role:'')||''):''
  const requestedManagerRole=managerFor[nextRole]||''
  const changes=useMemo(()=>{
   const result:Record<string,Cell>={}
