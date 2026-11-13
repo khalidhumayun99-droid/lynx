@@ -258,3 +258,29 @@ test('Admin Control APIs reject anonymous visitors, ordinary SDRs, and POST acce
  const wrongMethod=await handleLynxOtp(request('/api/lynx-auth/admin/control/snapshot',{},cookie),m.env,{now:clock+2000})
  assert.equal(wrongMethod.status,405)
 })
+
+test('QBO read endpoints fail closed without OTP and the separate read grant',async()=>{
+ const m=mock()
+ const route='/api/lynx-auth/admin/qbo/search?query=Bremer'
+ assert.equal((await handleLynxOtp(get(route),m.env,{now:clock})).status,401)
+ const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=login.headers.get('Set-Cookie')
+ assert.equal((await handleLynxOtp(get(route,cookie),m.env,{now:clock+1000})).status,403)
+ m.grants.add(who)
+ assert.equal((await handleLynxOtp(get(route,cookie),m.env,{now:clock+2000})).status,403)
+ const detail=await handleLynxOtp(get('/api/lynx-auth/admin/qbo/record?id=A123',cookie),m.env,{now:clock+3000})
+ assert.equal(detail.status,403)
+ const preview=await handleLynxOtp(request('/api/lynx-auth/admin/qbo/preview',{
+  id:'A123',expectedUpdatedAt:'2026-11-13T10:00:00Z',patch:{prospect_name:'Changed'}
+ },cookie),m.env,{now:clock+4000})
+ assert.equal(preview.status,403)
+})
+test('QBO preview requests deny cross-origin even with a logged-in admin cookie',async()=>{
+ const m=mock()
+ const post=request('/api/lynx-auth/admin/qbo/preview',{
+  id:'A123',expectedUpdatedAt:'2026-11-13T10:00:00Z',patch:{prospect_name:'Changed'}
+ },null,'POST',{Origin:'https://attacker.test'})
+ assert.equal((await handleLynxOtp(post,m.env,{now:clock})).status,403)
+ assert.equal(m.sessions.size,0)
+})
