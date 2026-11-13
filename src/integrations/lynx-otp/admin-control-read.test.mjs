@@ -1,0 +1,107 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
+
+function fakeDb({auditTable=true,mappingTable=true}={}){
+ const observed=[]
+ const accounts=[{
+  account:'Client Alpha',coe_member_id:'U012345678A',apm_member_id:null,
+  pm_member_id:null,atl_member_id:'U0B0T2WAKDF',atl_name:'Sample ATL',
+  sagi_workspace_label:'SAGI_ALPHA',active:1,updated_at:'2026-11-10T00:00:00Z'
+ },{
+  account:'Client Beta',coe_member_id:null,apm_member_id:null,pm_member_id:null,
+  atl_member_id:null,atl_name:null,sagi_workspace_label:null,
+  active:0,updated_at:'2026-11-10T00:00:00Z'
+ }]
+ const people=[{member_id:'U0B0T2WAKDF',name:'Sample ATL',email:'atl@example.test',
+  team:'SDR',role:'ATL',active:1,manager_member_id:null,updated_at:null}]
+ const sdrs=[{sdr_member_id:'U012345678A',sdr_name:'SDR One',sdr_email:'sdr@example.test',
+  atl_member_id:'U0B0T2WAKDF',atl_name:'Sample ATL',tl_member_id:'U0A00000001',
+  tl_name:'Sample TL',active:1,updated_at:null}]
+ const legacy=[{
+  change_id:'change1',entity_type:'account',entity_key:'Client Alpha',
+  action:'assign',field_name:'atl_name',old_value:'ATL Old',new_value:'Sample ATL',
+  changed_by_member_id:'U0A00000001',changed_at:'2026-11-11T11:00:00Z'
+ }]
+ const adm=[{
+  event_id:'admin1',operator_id:'ADMIN@CHUCK',entity_type:'sdr',
+  entity_key:'U012345678A',action:'sdr.assign',
+  before_json:'{"atl_name":"Old ATL"}',after_json:'{"atl_name":"Sample ATL"}',
+  reason:'Validated transfer',created_at:'2026-11-12T11:00:00Z'
+ }]
+ const db={
+  prepare(sql){
+   observed.push(sql)
+   let values=[]
+   return {
+    bind(...xs){values=xs;return this},
+    async all(){
+     let results
+     if(sql.includes('FROM account_team_mapping'))results=accounts
+     else if(sql.includes('FROM org_people'))results=people
+     else if(sql.includes('FROM sdr_reporting_mapping'))results=sdrs
+     else if(sql.includes('FROM admin_control_audit_log'))results=adm
+     else if(sql.includes('FROM mapping_audit_log'))results=legacy
+     else throw Error('Unexpected admin query: '+sql)
+     return {success:true,results}
+    },
+    async first(){
+     if(sql.startsWith('SELECT name FROM sqlite_master')){
+      const present=values[0]==='admin_control_audit_log'?auditTable:
+       values[0]==='mapping_audit_log'?mappingTable:false
+      return present?{name:values[0]}:null
+     }
+     if(sql.startsWith('SELECT COUNT(*) AS n')){
+      if(sql.includes('FROM account_team_mapping'))return {n:accounts.length}
+      if(sql.includes('FROM org_people'))return {n:people.length}
+      if(sql.includes('FROM sdr_reporting_mapping'))return {n:sdrs.length}
+      if(sql.includes('FROM admin_control_audit_log'))return {n:adm.length}
+      if(sql.includes('FROM mapping_audit_log'))return {n:legacy.length}
+     }
+     throw Error('Unexpected first SQL: '+sql)
+    }
+   }
+  }
+ }
+ return {db,observed}
+}
+test('Admin Control snapshot reads the current mapping tables without writing',async()=>{
+ const {db,observed}=fakeDb()
+ const s=await getAdminControlSnapshot(db,'slack:U0A00000001')
+ assert.equal(s.ok,true)
+ assert.equal(s.readOnly,true)
+ assert.equal(s.source,'injcoedb')
+ assert.equal(s.operatorId,'slack:U0A00000001')
+ assert.equal(s.stats.totalAccounts,2)
+ assert.equal(s.stats.activeAccounts,1)
+ assert.equal(s.stats.unmappedAccounts,1)
+ assert.equal(s.stats.totalSdrMappings,1)
+ assert.equal(s.stats.auditEvents,1)
+ assert.equal(s.stats.mappingHistoryEvents,1)
+ assert.deepEqual(s.atls,[{memberId:'U0B0T2WAKDF',name:'Sample ATL'}])
+ assert(observed.every(sql=>/^\s*SELECT /.test(sql)),'Only SELECT statements allowed')
+})
+test('Two audit histories stay distinct, sorted, and include no invented reason',async()=>{
+ const {db,observed}=fakeDb()
+ const a=await getAdminControlAudit(db)
+ assert.equal(a.ok,true)
+ assert.equal(a.readOnly,true)
+ assert.equal(a.auditCount,1)
+ assert.equal(a.mappingHistoryCount,1)
+ assert.equal(a.events.length,2)
+ assert.equal(a.events[0].source,'admin_control_audit_log')
+ assert.equal(a.events[1].source,'mapping_audit_log')
+ assert.equal(a.events[1].reason,null)
+ assert.deepEqual(a.events[1].before,{atl_name:'ATL Old'})
+ assert.deepEqual(a.events[1].after,{atl_name:'Sample ATL'})
+ assert(observed.every(sql=>/^\s*SELECT /.test(sql)),'Only SELECT statements allowed')
+})
+test('Missing audit tables are reported unavailable, not falsely shown as zero events',async()=>{
+ const {db}=fakeDb({auditTable:false,mappingTable:false})
+ const a=await getAdminControlAudit(db)
+ assert.equal(a.auditAvailable,false)
+ assert.equal(a.mappingHistoryAvailable,false)
+ assert.equal(a.auditCount,null)
+ assert.equal(a.mappingHistoryCount,null)
+ assert.deepEqual(a.events,[])
+})
