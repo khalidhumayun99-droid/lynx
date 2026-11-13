@@ -149,7 +149,10 @@ export function SlackOtpGate({children}:{children:ReactNode}){
   <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-2 text-xs text-slate-700">
    <span>Signed in as <strong>{self.name}</strong> · {self.role.toUpperCase()}{self.admin?' · LYNX ADMINISTRATOR':''}</span>
    <div className="flex items-center gap-2">
-    {self.admin&&<button type="button" onClick={()=>navigate('/Insights/admin')} className="rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-100">Admin overview</button>}
+    {self.admin&&<>
+     <button type="button" onClick={()=>navigate('/AdminControl')} className="rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-100">Admin Control</button>
+     <button type="button" onClick={()=>navigate('/Insights/admin')} className="rounded-md border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100">Employee directory</button>
+    </>}
     <button type="button" onClick={()=>void logout()} className="rounded-md border border-slate-200 px-3 py-1.5 font-semibold hover:bg-slate-100">Log out</button>
    </div>
   </div>
