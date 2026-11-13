@@ -32,14 +32,15 @@ async function record(db:D1Database,id:string){
  return row??null
 }
 export async function listQboForAdmin(db:D1Database,input:{query?:unknown;offset?:unknown;limit?:unknown}){
- const query=readText(input.query??'',80)
+ const query=readText(input.query??'',40)
  if(query===null)return fail('Search must be at most 80 characters')
  const offset=safeNumber(input.offset??0,0,5000)
  const limit=safeNumber(input.limit??MAX_LIMIT,MAX_LIMIT,MAX_LIMIT)||MAX_LIMIT
  if(query&&query.length<2)return fail('Enter at least two characters to search')
  // ID/account/company/prospect search, bounded to one indexed-ish page.
  // SQL identifiers are constant, and wildcard characters are escaped.
- const term='%'+(query||'').replace(/[\\%_]/g,'\\$&')+'%'
+ const term='%'+(query||'').replace(/[\\%_]/g,'\\ const term='%'+(query||'').replace(/[\\%_]/g,'\\$&')+'%'')+'%'
+ if(new TextEncoder().encode(term).length>50)return fail('Search exceeds D1 pattern limit')
  const where=query?(
   "WHERE id LIKE ? ESCAPE '\\' OR account LIKE ? ESCAPE '\\' "+
   "OR company_name LIKE ? ESCAPE '\\' OR prospect_name LIKE ? ESCAPE '\\' "
