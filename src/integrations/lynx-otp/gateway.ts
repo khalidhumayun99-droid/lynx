@@ -8,7 +8,7 @@
  */
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 import {listQboForAdmin,getQboForAdmin,previewQboForAdmin,previewArchiveQboForAdmin,verifiedQboSchema} from './qbo-record-read.ts'
-import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo} from './qbo-record-write.ts'
+import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo,qboAdminWriteReady} from './qbo-record-write.ts'
 import {previewAdminChange} from './admin-control-plan.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
@@ -183,6 +183,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     '/api/lynx-auth/admin/control/preview',
    '/api/lynx-auth/admin/qbo/search','/api/lynx-auth/admin/qbo/record',
    '/api/lynx-auth/admin/qbo/preview','/api/lynx-auth/admin/qbo/archive-preview',
+   '/api/lynx-auth/admin/qbo/capabilities',
    '/api/lynx-auth/admin/qbo/edit','/api/lynx-auth/admin/qbo/archive',
    '/api/lynx-auth/admin/qbo/restore','/api/lynx-auth/admin/qbo/archived'])
  if(!valid.has(path))return reply({ok:false},404)
@@ -310,7 +311,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  }
  const qboPaths=new Set(['/api/lynx-auth/admin/qbo/search',
   '/api/lynx-auth/admin/qbo/record','/api/lynx-auth/admin/qbo/preview',
-  '/api/lynx-auth/admin/qbo/archive-preview'])
+  '/api/lynx-auth/admin/qbo/archive-preview','/api/lynx-auth/admin/qbo/capabilities'])
  if(qboPaths.has(path)){
   const isPreview=path.endsWith('/preview')
   if(request.method!==(isPreview?'POST':'GET'))return reply({ok:false},405)
@@ -325,7 +326,22 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(!schema.ok)return reply({ok:false,error:'QBO schema changed; administrator access paused'},503)
    const query=new URL(request.url).searchParams
    let result:{status:number;body:Record<string,unknown>}
-   if(path.endsWith('/search'))result=await listQboForAdmin(db,{
+   if(path.endsWith('/capabilities')){
+    const enabled=env.LYNX_QBO_ADMIN_WRITES_ENABLED==='true'
+    const schemaReady=enabled?await qboAdminWriteReady(db):false
+    const fresh=Number.isSafeInteger(found.row.created_ms)&&
+     now>=found.row.created_ms&&now-found.row.created_ms<=10*60*1000
+    const edit=enabled&&schemaReady&&fresh&&await grantedQboWrite(db,found.row.public_id,'qbo.records.edit')
+    const del=enabled&&schemaReady&&fresh&&await grantedQboWrite(db,found.row.public_id,'qbo.records.delete')
+    result={status:200,body:{ok:true,readOnly:!edit&&!del,
+     canEdit:edit,canArchive:del,canRestore:del,
+     requiresFreshOtp:!fresh,sourceGuardsReady:schemaReady,
+     enabled,reason:!enabled?'QBO writes are not enabled in production':
+      !schemaReady?'QBO source protection is not installed':
+      !fresh?'Sign in again with a fresh CHUCK OTP to make changes':
+      'Permissions are checked server-side'}}
+   }
+   else if(path.endsWith('/search'))result=await listQboForAdmin(db,{
     query:query.get('query')||'',offset:query.get('offset')||'0',limit:'25'})
    else if(path.endsWith('/record'))result=await getQboForAdmin(db,query.get('id'))
    else{
