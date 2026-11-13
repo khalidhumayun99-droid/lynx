@@ -1,0 +1,114 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {QBO_ADMIN_COLUMNS} from '../admin-control/qbo-field-contract.ts'
+import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo} from './qbo-record-write.ts'
+const NOW=Date.parse('2026-11-13T17:00:00.000Z')
+const actor={publicId:'emp_test',slackMemberId:'U012345678A',otpCreatedMs:NOW-30000}
+const version='2026-11-13T16:00:00.000Z'
+function fixture(){
+ const canonical=Object.fromEntries(QBO_ADMIN_COLUMNS.map(col=>[col,null]))
+ Object.assign(canonical,{id:'A12',record_type:'Meeting',qbo:'Meeting',account:'Client B',
+  prospect_name:'Previous Prospect',refresh_run_id:'CHUCK_SLACK',updated_at:version,
+  is_approved:1,is_show:0,is_no_show:0,is_cancelled:0,is_rescheduled:0,is_confirmed:0})
+ const queries=[],batches=[]
+ const db={prepare(sql){
+  const q={sql,args:[],bind(...args){q.args=args;return q},
+   async first(){
+    queries.push({sql,args:q.args})
+    if(sql.includes('FROM qbo_admin_action_audit WHERE request_id='))return null
+    if(sql.includes('FROM qbo_admin_archives WHERE record_id='))return null
+    if(sql.includes('FROM qbo_records WHERE id='))return q.args[0]==='A12'?canonical:null
+    throw Error('Unsupported first SQL: '+sql)
+   },
+   async all(){
+    queries.push({sql,args:q.args})
+    if(sql.includes('sqlite_master'))return {results:[
+     'qbo_admin_field_overrides','qbo_admin_archives','qbo_admin_action_audit',
+     'trg_qbo_admin_prevent_archived_reimport',
+     'trg_qbo_admin_override_on_insert','trg_qbo_admin_override_on_update'
+    ].map(name=>({name}))}
+    if(sql.includes('FROM qbo_admin_archives WHERE restored_at IS NULL'))return {results:[]}
+    throw Error('Unsupported all SQL: '+sql)
+   }}
+  return q
+ },async batch(statements){batches.push(statements);return statements.map(()=>({meta:{changes:1}}))}
+ }
+ return {db,queries,batches,canonical}
+}
+const edit={
+ id:'A12',expectedUpdatedAt:version,requestId:'edit_req_12345678901234567890',
+ reason:'Correct prospect identity after review',confirmation:'APPLY',
+ patch:{prospect_name:'New Prospect'}
+}
+const archive={
+ id:'A12',expectedUpdatedAt:version,requestId:'archive_req_123456789012345',
+ reason:'Duplicate record confirmed by team',confirmation:'ARCHIVE'
+}
+test('bad request and expired OTP fail without reading or writing D1',async()=>{
+ const f=fixture()
+ assert.equal((await applyQboEdit(f.db,{...edit,confirmation:'MAYBE'},actor,NOW)).status,400)
+ assert.equal((await applyQboEdit(f.db,edit,{...actor,otpCreatedMs:NOW-700000},NOW)).status,403)
+ assert.equal((await archiveQbo(f.db,archive,{...actor,otpCreatedMs:NOW-700000},NOW)).status,403)
+ assert.equal(f.queries.length,0)
+ assert.equal(f.batches.length,0)
+})
+test('normal edit includes only allowlisted columns and a guarded audit INSERT in one atomic batch',async()=>{
+ const f=fixture()
+ const response=await applyQboEdit(f.db,edit,actor,NOW)
+ assert.equal(response.status,200)
+ assert.equal(response.body.applied,true)
+ assert.equal(f.batches.length,1)
+ const statements=f.batches[0]
+ assert.equal(statements.length,3)
+ assert.match(statements[0].sql,/INSERT INTO qbo_admin_field_overrides/)
+ assert.match(statements[1].sql,/UPDATE qbo_records SET prospect_name=\?,updated_at=\? WHERE id=\? AND updated_at IS \?/)
+ assert.equal(statements[1].args.at(-1),version)
+ assert.match(statements[2].sql,/qbo_admin_action_audit/)
+ assert.match(statements[2].sql,/guard\) VALUES \(\?,\?,\?,\?,\?,\?,\?,\?,\?,changes\(\)\)/)
+ assert(!statements.some(s=>/DELETE FROM qbo_records/.test(s.sql)))
+})
+test('advanced QBO edit requires an explicit reporting-impact confirmation',async()=>{
+ const f=fixture()
+ const input={...edit,patch:{is_approved:0}}
+ assert.equal((await applyQboEdit(f.db,input,actor,NOW)).status,400)
+ assert.equal(f.batches.length,0)
+ assert.equal((await applyQboEdit(f.db,{
+  ...input,advancedConfirmation:'ACCEPT_REPORTING_IMPACT'
+ },actor,NOW)).status,200)
+ assert.equal(f.batches.length,1)
+})
+test('archive snapshots full existing record and deletes only matching version with guarded audit',async()=>{
+ const f=fixture()
+ const res=await archiveQbo(f.db,archive,actor,NOW)
+ assert.equal(res.status,200)
+ assert.equal(res.body.reversible,true)
+ const q=f.batches[0]
+ assert.equal(q.length,3)
+ assert.match(q[0].sql,/qbo_admin_archives/)
+ assert.equal(JSON.parse(q[0].args[1]).id,'A12')
+ assert.match(q[1].sql,/DELETE FROM qbo_records WHERE id=\? AND updated_at IS \?/)
+ assert.equal(q[1].args[1],version)
+ assert.match(q[2].sql,/guard\) VALUES .+changes\(\)/)
+})
+test('stale edit is refused before constructing a batch',async()=>{
+ const f=fixture()
+ const res=await applyQboEdit(f.db,{...edit,expectedUpdatedAt:'stale'},actor,NOW)
+ assert.equal(res.status,409)
+ assert.equal(f.batches.length,0)
+})
+test('restore requires an exact archive timestamp and never accepts browser SQL columns',async()=>{
+ const f=fixture()
+ const res=await restoreQbo(f.db,{
+  id:'A12',archivedAt:version,requestId:'restore_req_12345678901234567',
+  reason:'Restore reviewed duplicate meeting',confirmation:'RESTORE',sql:'DROP TABLE'
+ },actor,NOW)
+ assert.equal(res.status,400)
+ assert.equal(f.batches.length,0)
+})
+test('archived list reads only bounded fields and does not mutate records',async()=>{
+ const f=fixture()
+ const res=await listArchivedQbo(f.db,0)
+ assert.equal(res.status,200)
+ assert.equal(res.body.readOnly,true)
+ assert.equal(f.batches.length,0)
+})
