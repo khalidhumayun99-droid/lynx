@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {previewAdminChange,applyAdminChange} from './admin-control-plan.ts'
+import {previewAdminChange,applyAdminChange,readTicket} from './admin-control-plan.ts'
 const SECRET='a'.repeat(48)
 const NOW=Date.parse('2026-11-13T16:00:00Z')
 const CTX={publicId:'emp_123',slackMemberId:'U012345678A',sessionHash:'h'.repeat(64)}
@@ -79,4 +79,17 @@ test('all commit attempts stay disabled even with a signed ticket',async()=>{
  assert.equal(r.status,503)
  assert.equal(r.body.ok,false)
  assert(sql.every(s=>s.startsWith('SELECT ')))
+})
+
+test('preview intent is signed and bound to the session, employee and three-minute deadline',async()=>{
+ const {db}=mock()
+ const req={action:'account.assign',key:'Client B',patch:{atlMemberId:'U012345678B'},
+  reason:'Approved client team review',expectedUpdatedAt:'2026-11-12T08:00:00Z'}
+ const res=await previewAdminChange(db,req,CTX,SECRET,NOW)
+ const ticket=res.body.ticket
+ assert.deepEqual(await readTicket(ticket,CTX,SECRET,NOW+1000),req)
+ assert.equal(await readTicket(ticket,{...CTX,publicId:'different'},SECRET,NOW+1000),null)
+ assert.equal(await readTicket(ticket,{...CTX,sessionHash:'changed'},SECRET,NOW+1000),null)
+ assert.equal(await readTicket(ticket,CTX,SECRET,NOW+181000),null)
+ assert.equal(await readTicket(ticket.slice(0,-2)+'aa',CTX,SECRET,NOW+1000),null)
 })
