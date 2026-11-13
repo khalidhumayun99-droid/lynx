@@ -21,6 +21,7 @@ export function SlackOtpGate({children}:{children:ReactNode}){
  const [mode,setMode]=useState<Mode>('loading')
  const [people,setPeople]=useState<Person[]>([])
  const [selected,setSelected]=useState('')
+ const [search,setSearch]=useState('')
  const [challenge,setChallenge]=useState<string|null>(null)
  const [code,setCode]=useState('')
  const [busy,setBusy]=useState(false)
@@ -48,7 +49,7 @@ export function SlackOtpGate({children}:{children:ReactNode}){
     if(!r.ok||!Array.isArray(data.people))throw Error('Directory unavailable')
     const names=data.people.filter((p):p is Person=>
      !!p&&typeof p==='object'&&typeof p.id==='string'&&typeof p.name==='string')
-    if(active){setPeople(names);setSelected(names[0]?.id||'');setMode('ready')}
+    if(active){setPeople(names);setSelected('');setMode('ready')}
    }catch{if(active){setMode('error');setError('Secure login is temporarily unavailable.')}}
   })()
   return ()=>{active=false}
@@ -160,9 +161,13 @@ export function SlackOtpGate({children}:{children:ReactNode}){
    <p className="mt-2 text-sm leading-6 text-slate-600">Select your name. CHUCK will send a one-time code to your private Slack DM.</p>
    {!challenge?<form onSubmit={e=>void start(e)} className="mt-6 space-y-4">
     <label htmlFor="lynx-otp-person" className="block text-xs font-semibold text-slate-700">Who are you?</label>
+    <input type="search" className={control} value={search} autoComplete="off"
+     onChange={e=>{setSearch(e.target.value);setSelected('')}}
+     placeholder="Search your name" aria-label="Search employee directory"/>
     <select id="lynx-otp-person" className={control} value={selected} onChange={e=>setSelected(e.target.value)} required>
-     {people.length===0?<option value="">No verified employees available</option>:
-      people.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+     <option value="">Select your verified name</option>
+     {people.filter(p=>p.name.toLowerCase().includes(search.trim().toLowerCase()))
+      .slice(0,100).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
     </select>
     <button type="submit" disabled={busy||!selected} className={button}>
      {busy?'Requesting…':'Send code to my CHUCK DM'}
