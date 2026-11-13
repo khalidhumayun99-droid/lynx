@@ -3,6 +3,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-r
 import { AppLayout } from '@/components/app-layout'
 import { IdentityGate, SdrWorkspaceHub, type SirDestination, type UserRole } from '@/components/identity-gate'
 import { SdrChat } from '@/components/sdr-chat'
+import {SlackOtpGate} from '@/features/lynx-otp/login'
 import { NewRunPage } from '@/pages/new-run'
 import { NotFoundPage } from '@/pages/not-found'
 import { SectionPage } from '@/pages/section-page'
@@ -23,7 +24,7 @@ function SdrChatPreview({onBack}:{onBack:()=>void}){
   return <main className="flex min-h-screen items-center justify-center bg-[#f6f8fc] px-6"><section className="max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-wider text-indigo-500">SDR WORKSPACE · SAFE PREVIEW</p><h1 className="mt-3 text-2xl font-bold text-[#20304c]">SDR Chat</h1><p className="mt-3 text-sm leading-6 text-slate-600">The existing SDR Chat is preserved in production. This isolated example-data preview does not call live chat, CHUCK or Circleback services.</p><div className="mt-6 flex flex-wrap gap-3"><Link to="/Insights" className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Open Insights</Link><button type="button" onClick={onBack} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold">Back to workspaces</button></div></section></main>
 }
 
-export function App() {
+function LegacyApp() {
   const [role, setRole] = useState<UserRole | null>(null)
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -132,4 +133,34 @@ export function App() {
       </Routes>
     </WorkspaceSwitchProvider>
   )
+}
+
+
+/**
+ * OTP is an opt-in identity wrapper over the existing routes. Existing
+ * password-protected or private data APIs retain their own server gates.
+ * The browser's chosen employee is NEVER a source of authorization.
+ */
+export function App(){
+ const [otpMode,setOtpMode]=useState<'loading'|'disabled'|'enabled'|'error'>('loading')
+ useEffect(()=>{
+  let current=true
+  void (async()=>{
+   try{
+    const r=await fetch('/api/lynx-auth/status',{cache:'no-store'})
+    if(!current)return
+    if(r.status===404){setOtpMode('disabled');return}
+    if(!r.ok){setOtpMode('error');return}
+    const result:unknown=await r.json()
+    if(!result||typeof result!=='object'||Array.isArray(result)){
+     setOtpMode('error');return
+    }
+    setOtpMode((result as {enabled?:boolean}).enabled===true?'enabled':'disabled')
+   }catch{if(current)setOtpMode('error')}
+  })()
+  return ()=>{current=false}
+ },[])
+ if(otpMode==='loading')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-slate-600">Checking LYNX access…</main>
+ if(otpMode==='error')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-rose-700">LYNX identity service is temporarily unavailable.</main>
+ return otpMode==='enabled'?<SlackOtpGate><LegacyApp/></SlackOtpGate>:<LegacyApp/>
 }
