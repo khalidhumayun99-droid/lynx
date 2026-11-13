@@ -8,9 +8,11 @@
  */
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 import {listQboForAdmin,getQboForAdmin,previewQboForAdmin,previewArchiveQboForAdmin,verifiedQboSchema} from './qbo-record-read.ts'
+import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo} from './qbo-record-write.ts'
 import {previewAdminChange} from './admin-control-plan.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
+ LYNX_QBO_ADMIN_WRITES_ENABLED?:string
  LYNX_OTP_HASH_SECRET?:string
  LYNX_OTP_DISPATCH_TOKEN?:string
  CHUCK_OTP_DELIVERY?:Fetcher
@@ -128,6 +130,15 @@ async function refresh(found:{row:SessionRow;token:string;hash:string},env:OtpEn
  if(update.meta.changes!==1)return null
  return authCookie(found.token,(until-now)/1000)
 }
+async function grantedQboWrite(db:D1Database,publicId:string,permission:'qbo.records.edit'|'qbo.records.delete'):Promise<boolean>{
+ try{
+  const row=await db.prepare(
+   'SELECT 1 AS permitted FROM lynx_qbo_record_grants '+
+   'WHERE public_id=? AND permission=? AND revoked_at_utc IS NULL LIMIT 1'
+  ).bind(publicId,permission).first<{permitted:number}>()
+  return row?.permitted===1
+ }catch{return false}
+}
 async function grantedQboRead(db:D1Database,publicId:string):Promise<boolean>{
  // Separate, revocable grant; no implicit access based on SDR or read-only admin.
  try{
@@ -171,7 +182,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    '/api/lynx-auth/admin/control/audit',
     '/api/lynx-auth/admin/control/preview',
    '/api/lynx-auth/admin/qbo/search','/api/lynx-auth/admin/qbo/record',
-   '/api/lynx-auth/admin/qbo/preview','/api/lynx-auth/admin/qbo/archive-preview'])
+   '/api/lynx-auth/admin/qbo/preview','/api/lynx-auth/admin/qbo/archive-preview',
+   '/api/lynx-auth/admin/qbo/edit','/api/lynx-auth/admin/qbo/archive',
+   '/api/lynx-auth/admin/qbo/restore','/api/lynx-auth/admin/qbo/archived'])
  if(!valid.has(path))return reply({ok:false},404)
  if(path==='/api/lynx-auth/status'){
   return reply({ok:true,enabled:env.LYNX_SLACK_OTP_ENABLED==='true'&&configReady(env),
@@ -244,6 +257,56 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   }catch{
    return reply({ok:false,error:'Admin data temporarily unavailable'},503)
   }
+ }
+ const qboWriteRoutes=new Set([
+  '/api/lynx-auth/admin/qbo/edit',
+  '/api/lynx-auth/admin/qbo/archive',
+  '/api/lynx-auth/admin/qbo/restore',
+  '/api/lynx-auth/admin/qbo/archived'
+ ])
+ if(qboWriteRoutes.has(path)){
+  // The code may deploy without authorizing ANY QBO mutation.
+  if(env.LYNX_QBO_ADMIN_WRITES_ENABLED!=='true')return reply({ok:false},404)
+  const archivedList=path.endsWith('/archived')
+  if(request.method!==(archivedList?'GET':'POST'))return reply({ok:false},405)
+  if(!archivedList&&!secureOrigin(request))return reply({ok:false,error:'Forbidden'},403)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   if(!await grantedAdmin(db,found.row.public_id))
+    return reply({ok:false,error:'Administrator permission required'},403)
+   const permission=path.endsWith('/edit')?'qbo.records.edit':'qbo.records.delete'
+   if(!await grantedQboWrite(db,found.row.public_id,permission))
+    return reply({ok:false,error:'QBO write permission required'},403)
+   const schema=await verifiedQboSchema(db)
+   if(!schema.ok)return reply({ok:false,error:'QBO schema drift; write disabled'},503)
+   const ip=(request.headers.get('CF-Connecting-IP')||'unidentified').slice(0,90)
+   const limit=await env.LYNX_OTP_RATE_LIMITER!.limit({key:'lynx-qbo-admin:'+ip})
+   if(!limit.success)return reply({ok:false,error:'Too many QBO requests'},429)
+   let result:{status:number;body:Record<string,unknown>}
+   if(archivedList){
+    const o=new URL(request.url).searchParams.get('offset')||'0'
+    const offset=/^\d{1,4}$/.test(o)?Number(o):0
+    result=await listArchivedQbo(db,offset)
+   }else{
+    const contentType=(request.headers.get('Content-Type')||'').toLowerCase()
+    if(!contentType.startsWith('application/json'))
+     return reply({ok:false,error:'Expected JSON'},415)
+    const raw=await request.text()
+    if(raw.length>16000)return reply({ok:false,error:'Request too large'},413)
+    let input:unknown
+    try{input=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
+    const actor={publicId:found.row.public_id,slackMemberId:found.row.slack_member_id,
+     otpCreatedMs:found.row.created_ms}
+    result=path.endsWith('/edit')?await applyQboEdit(db,input,actor,now):
+     path.endsWith('/archive')?await archiveQbo(db,input,actor,now):
+     await restoreQbo(db,input,actor,now)
+   }
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'QBO operation unavailable'},503)}
  }
  const qboPaths=new Set(['/api/lynx-auth/admin/qbo/search',
   '/api/lynx-auth/admin/qbo/record','/api/lynx-auth/admin/qbo/preview',
