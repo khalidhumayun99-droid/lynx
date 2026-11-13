@@ -9,12 +9,12 @@
  */
 type Row=Record<string,unknown>
 const accountSql=
- 'SELECT account,coe_member_id,apm_member_id,pm_member_id,atl_member_id,'+
+ 'SELECT account,coe_member_id,sdr_member_id,apm_member_id,pm_member_id,atl_member_id,'+
  'atl_name,sagi_workspace_label,active,updated_at '+
  'FROM account_team_mapping ORDER BY account LIMIT 601'
 const peopleSql=
  'SELECT member_id,name,email,team,role,manager_member_id,active,updated_at '+
- 'FROM org_people WHERE role IN (\'SDR\',\'ATL\',\'TL\') ORDER BY role,name LIMIT 501'
+ 'FROM org_people ORDER BY team,role,name LIMIT 501'
 const sdrSql=
  'SELECT sdr_member_id,sdr_name,sdr_email,atl_member_id,atl_name,atl_email,'+
  'tl_member_id,tl_name,active,updated_at '+
