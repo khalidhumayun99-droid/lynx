@@ -161,11 +161,14 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
    </p>
   </label>
  }
+ // Other administrators do not receive the Super Admin editing interface.
+ // The CHUCK and LYNX APIs independently enforce the same owner-only restriction.
+ if(capError)return null
  return <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
   aria-label="Full-access granular Admin Control">
   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
    <div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-indigo-600"/>
-    <h2 className="text-sm font-bold text-slate-900">Full Admin · Granular editor</h2>
+    <h2 className="text-sm font-bold text-slate-900">Super Admin · Owner-only granular editor</h2>
    </div>
    <span className="rounded-lg border border-slate-200 px-3 py-1 text-[11px] font-semibold text-slate-600">
     {caps?.canApply?'Audited changes available':'Read / preview by default'}
