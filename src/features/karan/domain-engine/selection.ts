@@ -24,7 +24,7 @@ export function selectRankedDomainContacts(
 export function getSeamlessProspectingDomains(results: DomainIntelResult[]): string[] {
   return [...new Set(
     results
-      .filter((result) => !result.dnp && result.contactCount === 0)
+      .filter((result) => !result.dnp && !result.suppressedContacts && result.contactCount === 0)
       .map((result) => result.website),
   )]
 }

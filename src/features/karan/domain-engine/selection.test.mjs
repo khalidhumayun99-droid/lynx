@@ -40,3 +40,8 @@ test('Seamless CSV has exact DOMAIN header, proper newlines and escaping',()=>{
   assert.equal(seamlessProspectingCsv(['eaton.com','abb.com']), 'DOMAIN\n"eaton.com"\n"abb.com"')
   assert.equal(seamlessProspectingCsv([]),'DOMAIN')
 })
+
+test('company with only QBO-flagged contacts is not sent for Seamless prospecting',()=>{
+  const result={...domain('qbo-company.com',[],false,false),suppressedContacts:3}
+  assert.deepEqual(getSeamlessProspectingDomains([result]),[])
+})
