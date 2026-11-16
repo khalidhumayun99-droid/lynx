@@ -18,7 +18,6 @@ import {
   X,
 } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
-import { SlackOtpGate } from '@/features/lynx-otp/login'
 import {
   exportCoeMasterContacts,
   getCoeMasterFields,
@@ -124,7 +123,6 @@ export function DomainEngineLivePage() {
   const [savedLists, setSavedLists] = useState<SavedDomainList[]>([])
   const [currentList, setCurrentList] = useState<SavedDomainList | null>(null)
   const [listsLoading, setListsLoading] = useState(false)
-  const [listsAuthorized, setListsAuthorized] = useState(false)
   const [listsSaving, setListsSaving] = useState(false)
   const [listsError, setListsError] = useState<string | null>(null)
   const [listsNotice, setListsNotice] = useState<string | null>(null)
@@ -181,9 +179,8 @@ export function DomainEngineLivePage() {
   }
 
   useEffect(() => {
-    if (listsAuthorized) void refreshSavedLists()
-    else setSavedLists([])
-  }, [listsAuthorized])
+    void refreshSavedLists()
+  }, [])
 
   const openSavedList = async (id: string) => {
     if (!id) return
@@ -586,12 +583,9 @@ export function DomainEngineLivePage() {
               <h2 className="text-[13px] font-semibold">Named Prospecting Lists</h2>
               <p className="mt-1 text-[11px] text-muted-foreground">Save selected COE leads to D1, reopen them later, or create a new list.</p>
             </div>
-          </div>
-          <SlackOtpGate inline onAuthChange={setListsAuthorized}>
-          <div className="mt-3 flex justify-end">
             <button type="button" onClick={startNewList} className="rounded-md border px-3 py-2 text-[11px] hover:bg-accent">New List</button>
           </div>
-          <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
             <input value={listName} onChange={(event)=>setListName(event.target.value)}
               maxLength={150} aria-label="Prospecting list name" placeholder="List name, e.g. Eaton November Prospecting"
               className="h-9 min-w-0 rounded-md border bg-background px-3 text-[12px]" />
@@ -608,7 +602,6 @@ export function DomainEngineLivePage() {
           </div>
           {listsError && <p role="alert" className="mt-2 text-[11px] text-destructive">{listsError}</p>}
           {listsNotice && <p className="mt-2 text-[11px] text-muted-foreground">{listsNotice}</p>}
-          </SlackOtpGate>
         </section>
         <section>
           <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-foreground md:text-[22px]">
