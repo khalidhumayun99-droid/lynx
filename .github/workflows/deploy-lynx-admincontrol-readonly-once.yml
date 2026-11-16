@@ -5,9 +5,6 @@ on:
 permissions:
   contents: read
   issues: read
-concurrency:
-  group: deploy-lynx-production
-  cancel-in-progress: false
 jobs:
   deploy:
     if: >-
@@ -17,6 +14,9 @@ jobs:
       github.actor == 'KaranBarua01' &&
       github.event.comment.user.login == 'KaranBarua01' &&
       github.event.comment.body == '/deploy lynx ADMINCONTROL READONLY DEPLOY'
+    concurrency:
+      group: deploy-lynx-production
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
