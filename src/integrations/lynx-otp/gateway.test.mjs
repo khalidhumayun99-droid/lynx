@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS,SUPER_ADMIN_OWNER_SLACK_ID} from './gateway.ts'
+import {handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS,SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID} from './gateway.ts'
 
 const origin='https://lynx.test',who='e0000000000000A',slack='U012345678A'
 const clock=Date.parse('2026-11-13T15:00:00.000Z')
@@ -25,8 +25,10 @@ function mock(){
      return !c||c.consumed_ms!==null?null:{...c,...identities.get(c.public_id)}
     }
     if(statement.startsWith('SELECT 1 AS allowed FROM lynx_admin_full_grants g')){
-     return fullGrants.has(values[0])&&values[1]===SUPER_ADMIN_OWNER_SLACK_ID&&
-      identities.get(values[0])?.slack_member_id===SUPER_ADMIN_OWNER_SLACK_ID?{allowed:1}:null
+     return fullGrants.has(values[0])&&
+      [SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID].includes(
+       identities.get(values[0])?.slack_member_id)&&
+      values.slice(1,3).includes(identities.get(values[0])?.slack_member_id)?{allowed:1}:null
     }
     if(statement.startsWith('SELECT 1 AS permitted FROM lynx_otp_access_grants')){
      return grants.has(values[0])?{permitted:1}:null
@@ -382,4 +384,24 @@ test('owner-only Super Admin rejects an otherwise fully granted non-owner identi
  const elevated=await handleLynxOtp(
   get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+2000})
  assert.equal(elevated.status,403)
+})
+
+test('verified Humayun identity can hold separate Super Admin authorization',async()=>{
+ const m=mock()
+ m.identities.get(who).slack_member_id=SUPER_ADMIN_SECOND_SLACK_ID
+ m.grants.add(who)
+ m.fullGrants.add(who)
+ const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=login.headers.get('Set-Cookie')
+ const status=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+1000})
+ assert.equal(status.status,200)
+ const identity=(await status.json()).user
+ assert.equal(identity.admin,true)
+ assert.equal(identity.superAdmin,true)
+ assert.equal(identity.appRole,'SUPER_ADMIN')
+ m.fullGrants.delete(who)
+ const downgraded=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+2000})
+ assert.equal(downgraded.status,200)
+ assert.equal((await downgraded.json()).user.superAdmin,false)
 })

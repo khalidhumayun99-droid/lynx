@@ -65,5 +65,37 @@ db.execute("""UPDATE lynx_otp_access_grants SET revoked_at_utc='2026-11-14'
  WHERE public_id='owner-id'""")
 rejected("""UPDATE lynx_admin_full_grants
  SET revoked_at_utc=NULL WHERE public_id='owner-id'""")
+# Transition the historical one-owner schema to exactly two verified identities.
+db.execute("""UPDATE lynx_otp_access_grants SET revoked_at_utc=NULL WHERE public_id='owner-id'""")
+db.execute("""UPDATE lynx_admin_full_grants SET revoked_at_utc=NULL WHERE public_id='owner-id'""")
+db.execute("""INSERT INTO lynx_otp_identities VALUES
+ ('second-id','U0BGWJ4LFBM',1,'2026-11-15T12:00:00Z','hr')""")
+db.execute("""INSERT INTO org_people VALUES ('U0BGWJ4LFBM',1)""")
+db.execute("""INSERT INTO lynx_otp_access_grants VALUES ('second-id','lynx.admin',NULL)""")
+rejected("""INSERT INTO lynx_admin_full_grants VALUES
+ ('second-id','before','not yet allowed','2026-11-15',NULL)""")
+second_sql=(ROOT / "migrations/lynx-superadmin-second-grant-006.sql").read_text()
+db.executescript(second_sql)
+allowed=db.execute("""SELECT i.slack_member_id FROM lynx_admin_full_grants g
+ JOIN lynx_otp_identities i ON i.public_id=g.public_id
+ WHERE g.revoked_at_utc IS NULL ORDER BY i.slack_member_id""").fetchall()
+assert allowed == [('U0AVDCE4CNB',),('U0BGWJ4LFBM',)], allowed
+rejected("""INSERT INTO lynx_admin_full_grants VALUES
+ ('other-id','outside','unauthorized','2026-11-15',NULL)""")
+rejected("""UPDATE lynx_admin_full_grants
+ SET public_id='other-id' WHERE public_id='second-id'""")
+db.executescript(second_sql)
+assert db.execute("""SELECT COUNT(*) FROM lynx_admin_full_grants
+ WHERE revoked_at_utc IS NULL""").fetchone()[0] == 2
+db.execute("""UPDATE lynx_admin_full_grants SET revoked_at_utc='2026-11-16'
+ WHERE public_id='second-id'""")
+db.executescript(second_sql)
+assert db.execute("""SELECT COUNT(*) FROM lynx_admin_full_grants
+ WHERE revoked_at_utc IS NULL""").fetchone()[0] == 1
+# The second operator loses full access when their underlying admin grant expires.
+db.execute("""UPDATE lynx_otp_access_grants SET revoked_at_utc='2026-11-16'
+ WHERE public_id='second-id'""")
+rejected("""UPDATE lynx_admin_full_grants SET revoked_at_utc=NULL
+ WHERE public_id='second-id'""")
 db.close()
-print("PASS singleton Super Admin: sole verified owner, one active, no regrant, revocable")
+print("PASS two approved Super Admin identities; verification, no third holder, revocation")

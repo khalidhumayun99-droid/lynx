@@ -2,32 +2,46 @@
 Date: 2026-11-14
 Status: **STAGED SOURCE CODE ONLY. NOT LIVE. NO PRIVILEGES GRANTED.**
 
-## Sole owner — Super Admin is NOT an operational role
+## Two approved Super Admins — separate from operational roles
 
-The exclusive application-level `SUPER_ADMIN` privilege is bound to the existing,
-verified CHUCK owner Slack member identity `U0AVDCE4CNB`. It does NOT replace the
-employee's `COE_ATL` organizational role or alter hierarchy/reporting history.
+Application-level `SUPER_ADMIN` is authorized for **two and only two**
+individually verified Slack identities:
 
-Three independent layers enforce owner exclusivity:
-1. CHUCK's `CHUCK_SUPERADMIN_USER_IDS` contains the owner's ID, and the code
-   refuses to promote any other Slack identity even if the allowlist is widened.
-2. LYNX requires the same exact Slack identity, a live verified OTP identity,
-   active `org_people` membership, ordinary `lynx.admin` and
-   independently revocable `lynx_admin_full_grants`.
-3. D1 owner-identity triggers plus a unique partial index prevent an active
-   Super Admin grant for another identity or two simultaneous active holders.
+- `U0AVDCE4CNB` — Karan, existing CHUCK owner administrator.
+- `U0BGWJ4LFBM` — Humayun, newly authorized second administrator.
 
-Apply `migrations/lynx-superadmin-owner-bootstrap-005.sql` **only after**
-`lynx-admin-full-004.sql` and after verifying the existing OTP identity
-belongs to the owner. It creates one grant only when all identity checks pass.
-It never re-grants an explicitly revoked owner record. Verify exactly one
-active owner grant after executing. If there is no verified LYNX OTP identity,
-stop: **do not create a synthetic employee ID or attribute another employee's
-OTP session to the owner.**
+These privileges never overwrite employee role, management hierarchy or QBO
+historical attribution. CHUCK checks both IDs against a compiled allowlist and
+explicit `CHUCK_SUPERADMIN_USER_IDS` environment configuration. A third ID
+cannot be elevated by widening the environment list. CHUCK still re-verifies
+an active `org_people` identity, independent `lynx.admin` and full grant.
 
-No Add Super Admin, Delegate Super Admin or Manage Super Admins button exists.
-Infrastructure owners still retain independent Cloudflare/GitHub administrator
-capabilities; app permission cannot supersede those external platforms.
+LYNX verifies the exact Slack identity and independent `lynx.admin` grant,
+active identity and active organizational record. The new migration
+`migrations/lynx-superadmin-second-grant-006.sql` drops the historical
+singleton/owner-only triggers and installs a restrictive two-person rule.
+It conditionally grants Humayun access **only if** the exact existing OTP
+identity is active, verified, belongs to active `org_people`, and has
+`lynx.admin`; otherwise no grant is inserted. Revoked grants are never
+silently reinstated.
+
+Migrations execute sequentially: `lynx-admin-full-004.sql`, owner bootstrap
+`lynx-superadmin-owner-bootstrap-005.sql`, then two-operator expansion
+`lynx-superadmin-second-grant-006.sql`. A system already running 004 and
+005 needs only 006. Verify exactly two active, eligible identities after 006;
+if one is missing, fail deployment acceptance and complete authorized OTP
+onboarding separately rather than inventing an identity.
+
+**Cloudflare execution:** Development Controller's currently inspected Worker
+is still read-only, and no authenticated Cloudflare deployment or D1 migration
+endpoint is available to this ChatGPT session. Do NOT use GitHub Actions to
+activate this release; execute Cloudflare Workers Builds using the organization's
+existing secured integration, after security/release approval. Do not enable
+`LYNX_ADMIN_FULL_WRITES_ENABLED`, `LYNX_QBO_ADMIN_WRITES_ENABLED`, or
+CHUCK writer flags until migration, backup, source parity and human pilot pass.
+
+No Super Admin creation/delegation UI exists. External Cloudflare/GitHub/Slack
+workspace privileges are not conferred by this app permission.
 
 ## Operator goal
 
