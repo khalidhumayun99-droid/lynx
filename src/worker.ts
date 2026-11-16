@@ -31,6 +31,7 @@ const DOMAIN_ENGINE_ROUTES = new Set([
   '/api/domain-intel/batch',
   '/api/domain-intel/fields',
   '/api/domain-intel/export',
+  '/api/domain-intel/lists',
   '/api/verification-queue',
   '/api/health',
 ])
@@ -39,7 +40,8 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url)
 
-    if (DOMAIN_ENGINE_ROUTES.has(pathname)) {
+    if (DOMAIN_ENGINE_ROUTES.has(pathname) ||
+        /^\/api\/domain-intel\/lists\/[a-f0-9-]{36}$/.test(pathname)) {
       return env.DOMAIN_ENGINE.fetch(request)
     }
 
