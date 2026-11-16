@@ -141,6 +141,30 @@ async function refresh(found:{row:SessionRow;token:string;hash:string},env:OtpEn
  if(update.meta.changes!==1)return null
  return authCookie(found.token,(until-now)/1000)
 }
+/** Existing employee OTP session gate for named Domain Engine lists.
+ * Returns null only for authenticated active LYNX users. Does not change login UX.
+ */
+export async function authorizeLynxDomainList(request:Request,env:OtpEnv):Promise<Response|null>{
+ if(env.LYNX_SLACK_OTP_ENABLED!=='true'||!configReady(env))
+  return reply({ok:false,error:'Employee login unavailable'},503)
+ const method=request.method
+ if(method!=='GET'&&method!=='POST'&&method!=='PUT')
+  return reply({ok:false,error:'Method not allowed'},405)
+ if(method!=='GET'){
+  const url=new URL(request.url)
+  const origin=request.headers.get('Origin')
+  const fetchSite=request.headers.get('Sec-Fetch-Site')
+  if(url.protocol!=='https:'||origin!==url.origin||
+     fetchSite==='cross-site'||fetchSite==='same-site')
+   return reply({ok:false,error:'Invalid request origin'},403)
+ }
+ try {
+  const found=await session(request,env,Date.now())
+  if(!found)return reply({ok:false,error:'Sign in to LYNX before managing saved lists.'},401)
+  return null
+ }catch{return reply({ok:false,error:'Unable to verify employee session'},503)}
+}
+
 async function grantedFullAdmin(db:D1Database,publicId:string):Promise<boolean>{
  try{
   const grant=await db.prepare(
