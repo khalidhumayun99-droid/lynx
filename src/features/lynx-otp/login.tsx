@@ -196,7 +196,7 @@ export function SlackOtpGate({children,inline=false,onAuthChange}:{
    </h1>
    <p className={inline?'mt-1 text-[11px] text-muted-foreground':'mt-2 text-sm leading-6 text-slate-600'}>Select your name. CHUCK will send a one-time code to your private Slack DM.</p>
    {!challenge?<form onSubmit={e=>void start(e)} className={inline?'mt-3 space-y-3':'mt-6 space-y-4'}>
-    <label htmlFor="lynx-otp-person" className="block text-xs font-semibold text-slate-700">Who are you?</label>
+    <label htmlFor="lynx-otp-person" className={inline?'block text-[11px] font-semibold text-foreground':'block text-xs font-semibold text-slate-700'}>Who are you?</label>
     <input type="search" className={inline?inlineControl:control} value={search} autoComplete="off"
      onChange={e=>{setSearch(e.target.value);setSelected('')}}
      placeholder="Search your name" aria-label="Search employee directory"/>
@@ -209,18 +209,18 @@ export function SlackOtpGate({children,inline=false,onAuthChange}:{
      {busy?'Requesting…':'Send code to my CHUCK DM'}
     </button>
    </form>:<form onSubmit={e=>void verify(e)} className={inline?'mt-3 space-y-3':'mt-6 space-y-4'}>
-    <p className="text-sm text-slate-600">If your employee account is enabled, check your CHUCK DM. The code expires in five minutes.</p>
-    <label htmlFor="lynx-otp-code" className="block text-xs font-semibold text-slate-700">8-digit code</label>
+    <p className={inline?'text-[11px] text-muted-foreground':'text-sm text-slate-600'}>If your employee account is enabled, check your CHUCK DM. The code expires in five minutes.</p>
+    <label htmlFor="lynx-otp-code" className={inline?'block text-[11px] font-semibold text-foreground':'block text-xs font-semibold text-slate-700'}>8-digit code</label>
     <input id="lynx-otp-code" inputMode="numeric" autoComplete="one-time-code"
      maxLength={8} pattern="[0-9]{8}" className={inline?inlineControl:control} value={code}
      onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,'').slice(0,8))} required/>
     <button type="submit" disabled={busy||code.length!==8} className={inline?inlineButton:button}>
      {busy?'Checking…':'Verify and sign in'}
     </button>
-    <button type="button" className="text-xs font-semibold text-indigo-700 hover:underline"
+    <button type="button" className={inline?'text-[11px] font-semibold text-primary hover:underline':'text-xs font-semibold text-indigo-700 hover:underline'}
      onClick={()=>{setChallenge(null);setCode('');setError('')}}>Choose a different employee or request a new code</button>
    </form>}
-   {error&&<p className="mt-4 rounded-lg bg-rose-50 p-3 text-xs text-rose-700" role="alert">{error}</p>}
+   {error&&<p className={inline?'mt-3 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-[11px] text-destructive':'mt-4 rounded-lg bg-rose-50 p-3 text-xs text-rose-700'} role="alert">{error}</p>}
    <p className={inline?'mt-3 flex items-start gap-2 border-t pt-3 text-[10px] text-muted-foreground':'mt-6 flex items-start gap-2 border-t border-slate-100 pt-5 text-xs leading-5 text-slate-500'}>
     <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true"/>
     Your session expires after 12 hours without activity. Your permissions come from CHUCK's verified directory, not the name you select.
