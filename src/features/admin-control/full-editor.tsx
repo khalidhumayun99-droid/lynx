@@ -1,16 +1,17 @@
 import {useEffect,useMemo,useState} from 'react'
 import {LockKeyhole,ShieldCheck,RefreshCw} from 'lucide-react'
 
-type Kind='person.update'|'account.update'|'account.create'
+type Kind='person.update'|'person.access'|'account.update'|'account.create'
 type Cell=string|number|null
 type Person={member_id:string;name:string;email:string|null;role:string;team:string|null;
- manager_member_id:string|null;active:number;updated_at:string|null}
+ manager_member_id:string|null;active:number;updated_at:string|null;
+ accessRole?:string;accessVersion?:string|null;roles?:string[];otpReady?:boolean}
 type Account={account:string;coe_member_id:string|null;sdr_member_id:string|null;
  apm_member_id:string|null;pm_member_id:string|null;sagi_workspace_label:string|null;
  active:number;updated_at:string|null}
-type Caps={ok:true;hasFullAccess:boolean;previewAvailable:boolean;canApply:boolean;
+type Caps={ok:true;hasFullAccess:boolean;previewAvailable:boolean;roleEditingReady:boolean;canApply:boolean;
  requiresFreshOtp:boolean;writeFlagEnabled:boolean;reason:string}
-type Field={key:string;label:string;type:'text'|'email'|'role'|'member'|'active';ownerRole?:string}
+type Field={key:string;label:string;type:'text'|'email'|'role'|'app-role'|'member'|'active';ownerRole?:string}
 type Preview={ok:true;before:Record<string,unknown>|null;after:Record<string,unknown>;
  differences:Record<string,{before:unknown;after:unknown}>;ticket:string;
  expiresInSeconds:number;canApply:boolean;destructive:boolean;reason:string}
@@ -25,6 +26,10 @@ const persons:Field[]=[
  {key:'manager_member_id',label:'Reporting manager',type:'member'},
  {key:'active',label:'Employee status',type:'active'}
 ]
+const accessFields:Field[]=[
+ {key:'access_role',label:'Administrative role (second slot)',type:'app-role'}
+]
+const approvedSuperAdmins=new Set(['U0AVDCE4CNB','U0BGWJ4LFBM'])
 const accounts:Field[]=[
  {key:'coe_member_id',label:'COE owner',type:'member',ownerRole:'COE'},
  {key:'sdr_member_id',label:'SDR owner',type:'member',ownerRole:'SDR'},
@@ -46,8 +51,9 @@ async function api<T>(path:string,body?:Record<string,unknown>):Promise<T>{
  return value as T
 }
 const fromRow=(row:Record<string,unknown>|null,fields:Field[])=>Object.fromEntries(
- fields.map(f=>[f.key,row?.[f.key]===undefined||row?.[f.key]===null?
-  (f.key==='active'?1:null):row[f.key] as Cell])
+ fields.map(f=>[f.key,(f.key==='access_role'?row?.accessRole:row?.[f.key])===undefined||
+ (f.key==='access_role'?row?.accessRole:row?.[f.key])===null?
+  (f.key==='active'?1:null):(f.key==='access_role'?row?.accessRole:row?.[f.key]) as Cell])
 ) as Record<string,Cell>
 
 export function AdminFullEditor({people,accountRows,onCommitted}:{
@@ -64,9 +70,9 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState('')
  const [success,setSuccess]=useState('')
- const fieldSet=kind==='person.update'?persons:accounts
+ const fieldSet=kind==='person.access'?accessFields:kind==='person.update'?persons:accounts
  const base=useMemo(()=>{
-  if(kind==='person.update')return people.find(x=>x.member_id===id)||null
+  if(kind==='person.update'||kind==='person.access')return people.find(x=>x.member_id===id)||null
   if(kind==='account.update')return accountRows.find(x=>x.account===id)||null
   return null
  },[kind,id,people,accountRows])
@@ -78,7 +84,8 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
   return()=>{active=false}
  },[])
  function reset(kindNext:Kind,key:string,source:Record<string,unknown>|null){
-  setKind(kindNext);setId(key);setDraft(fromRow(source,kindNext==='person.update'?persons:accounts))
+  setKind(kindNext);setId(key);setDraft(fromRow(source,
+   kindNext==='person.access'?accessFields:kindNext==='person.update'?persons:accounts))
   setReason('');setPreview(null);setConfirmation('');setError('');setSuccess('')
  }
  const setField=(field:string,value:Cell)=>{
@@ -89,6 +96,15 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
  const requestedManagerRole=managerFor[nextRole]||''
  const changes=useMemo(()=>{
   const result:Record<string,Cell>={}
+  if(kind==='person.access'){
+   if(!base||!('accessRole' in base)||!base.accessRole||
+      base.accessRole==='UNAVAILABLE')return result
+   const next=draft.access_role
+   if(next==='NONE'||next==='ADMIN'||next==='SUPER_ADMIN'){
+    if(next!==base.accessRole)result.access_role=next
+   }
+   return result
+  }
   for(const field of fieldSet){
    let newValue=draft[field.key]
    if(newValue===undefined)continue
@@ -108,7 +124,9 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
   try{
    const data=await api<Preview>('preview',{
     kind,key:id.trim(),patch:changes,
-    expectedUpdatedAt:kind==='account.create'?null:base?.updated_at??null,
+    expectedUpdatedAt:kind==='account.create'?null:
+     kind==='person.access'&&base&&'accessVersion' in base?
+      base.accessVersion??null:base?.updated_at??null,
     reason:reason.trim()
    })
    setPreview(data)
@@ -136,7 +154,15 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
   ))
   return <label key={field.key} className="block rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs font-semibold text-slate-700">
    <span>{field.label}</span>
-   {field.type==='role'?<select className={input+' mt-2'} value={String(value)}
+   {field.type==='app-role'?<select className={input+' mt-2'} value={String(value)}
+    onChange={e=>setField(field.key,e.target.value)}>
+    <option value="NONE">None (operational role only)</option>
+    <option value="ADMIN">Admin (read-only Admin Control)</option>
+    <option value="SUPER_ADMIN" disabled={!approvedSuperAdmins.has(id)}>
+     Super Admin (approved identities only)
+    </option>
+    {value==='UNAVAILABLE'&&<option value="UNAVAILABLE" disabled>Role-grant schema unavailable</option>}
+   </select>:field.type==='role'?<select className={input+' mt-2'} value={String(value)}
     onChange={e=>setField(field.key,e.target.value)}>
     <option value="">Choose role</option>{roles.map(x=><option key={x} value={x}>{x.replaceAll('_',' ')}</option>)}
    </select>:field.type==='active'?<select className={input+' mt-2'}
@@ -157,7 +183,8 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
     maxLength={field.key==='sagi_workspace_label'?140:field.type==='email'?200:120}
     onChange={e=>setField(field.key,e.target.value)}/>}
    <p className="mt-1 text-[10px] font-normal text-slate-500">
-    Current: {fmt(base?(base as unknown as Record<string,unknown>)[field.key]:null)}
+    Current: {fmt(base?(field.key==='access_role'&&'accessRole' in base?
+     base.accessRole:(base as unknown as Record<string,unknown>)[field.key]):null)}
    </p>
   </label>
  }
@@ -168,15 +195,15 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
   aria-label="Full-access granular Admin Control">
   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
    <div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-indigo-600"/>
-    <h2 className="text-sm font-bold text-slate-900">Super Admin · Owner-only granular editor</h2>
+    <h2 className="text-sm font-bold text-slate-900">Super Admin · Granular and dual-role editor</h2>
    </div>
    <span className="rounded-lg border border-slate-200 px-3 py-1 text-[11px] font-semibold text-slate-600">
     {caps?.canApply?'Audited changes available':'Read / preview by default'}
    </span>
   </div>
   <p className="mb-3 text-xs leading-5 text-slate-600">
-   Edit individual employee profile fields, promotions, cross-team transfers, managers,
-   account owners, workspace labels and active statuses. CHUCK checks role dependencies.
+   Edit one operational role plus one optional Admin/Super Admin role per employee,
+   alongside profiles, managers, account owners, workspace labels and statuses. CHUCK checks role dependencies.
    Slack IDs, record identities, audit history and system timestamps cannot be overwritten.
   </p>
   {capError&&<p role="alert" className="mb-3 text-xs text-amber-800">{capError}</p>}
@@ -187,7 +214,8 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
    <label className="text-xs font-semibold">Edit operation
     <select className={input+' mt-2'} value={kind}
      onChange={e=>reset(e.target.value as Kind,'',null)}>
-     <option value="person.update">Edit employee · any supported role</option>
+     <option value="person.update">Edit operational role / employee details</option>
+     <option value="person.access">Edit second role · Admin / Super Admin</option>
      <option value="account.update">Edit account · individual fields</option>
      <option value="account.create">Create new account</option>
     </select>
@@ -198,17 +226,33 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
      onChange={e=>{setId(e.target.value);setPreview(null);setConfirmation('')}}/>:
      <select className={input+' mt-2'} value={id} onChange={e=>{
       const key=e.target.value
-      const source=kind==='person.update'?people.find(x=>x.member_id===key):
+      const source=(kind==='person.update'||kind==='person.access')?people.find(x=>x.member_id===key):
        accountRows.find(x=>x.account===key)
       reset(kind,key,source?Object.fromEntries(Object.entries(source)):null)
      }}>
-      <option value="">Select {kind==='person.update'?'employee':'account'}</option>
-      {(kind==='person.update'?people.map(p=>({key:p.member_id,label:p.name+' · '+p.role})):
+      <option value="">Select {kind.startsWith('person.')?'employee':'account'}</option>
+      {(kind.startsWith('person.')?people.map(p=>({key:p.member_id,label:p.name+' · '+p.role})):
        accountRows.map(c=>({key:c.account,label:c.account})))
        .map(x=><option key={x.key} value={x.key}>{x.label}</option>)}
      </select>}
    </label>
   </div>
+  {kind==='person.access'&&base&&'role' in base&&
+   <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+    <p className="font-semibold text-slate-800">Two-role assignment</p>
+    <p className="mt-1">Role 1 · Operational: <strong>{base.role.replaceAll('_',' ')}</strong> (unchanged by this action)</p>
+    <p className="mt-1">Role 2 · Administrative: <strong>{
+     base.accessRole==='UNAVAILABLE'?'Schema not installed':base.accessRole||'None'
+    }</strong></p>
+    <p className="mt-2 text-slate-600">
+     Administrative access requires independently verified Slack OTP enrollment.
+     TL and ATL do not gain editing permission from their operational role.
+    </p>
+   </div>}
+  {kind==='person.access'&&caps&&!caps.roleEditingReady&&
+   <p role="status" className="mt-3 text-xs font-semibold text-amber-800">
+    Second-role editing requires the audited D1 role-version migration.
+   </p>}
   {(kind==='account.create'||base)&&<div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
    {fieldSet.map(field)}
   </div>}
@@ -221,7 +265,9 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
   </label>
   <div className="mt-3 flex flex-wrap items-center gap-3">
    <button type="button" onClick={()=>void check()}
-    disabled={busy||!caps?.previewAvailable||!id.trim()||reason.trim().length<12||
+    disabled={busy||!caps?.previewAvailable||
+     (kind==='person.access'&&!caps.roleEditingReady)||
+     !id.trim()||reason.trim().length<12||
      Object.keys(changes).length===0}
     className="rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-40">
     Preview {Object.keys(changes).length} field change(s)

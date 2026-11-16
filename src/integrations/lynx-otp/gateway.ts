@@ -357,17 +357,21 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const ready=status.status===200&&status.body.ready===true
    const canWrite=ready&&status.body.writesEnabled===true&&
     env.LYNX_ADMIN_FULL_WRITES_ENABLED==='true'
+   const roleEditingReady=ready&&status.body.roleEditingReady===true
    if(capabilities){
     const cookie=await refresh(found,env,now)
     if(!cookie)return reply({ok:false,error:'Session expired'},401)
     return reply({ok:true,hasFullAccess:true,previewAvailable:ready,
-     canApply:canWrite&&fresh,requiresFreshOtp:!fresh,writeFlagEnabled:canWrite,
+     roleEditingReady,canApply:canWrite&&fresh,requiresFreshOtp:!fresh,writeFlagEnabled:canWrite,
      systemFieldsLocked:true,reason:!ready?'CHUCK mapping bridge requires provisioned credentials and audit migration':
       !canWrite?'Reviewed mapping writes are disabled by deployment policy':
       !fresh?'Sign in again with CHUCK OTP to make changes':
       'Signed, audited changes are available'},200,{'Set-Cookie':cookie})
    }
    if(!ready)return reply({ok:false,error:'CHUCK mapping service not ready'},503)
+   // A role-grant edit additionally requires its own versioned D1 schema.
+   // Business record edits continue to use their separate mapping schema.
+
    if(!(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
     return reply({ok:false,error:'Expected JSON'},415)
    const raw=await request.text()
@@ -383,6 +387,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      !['kind','key','patch','expectedUpdatedAt','reason'].every(x=>x in obj))
      return reply({ok:false,error:'Invalid change request'},400)
     const input=obj as FullInput
+    if(input.kind==='person.access'&&!roleEditingReady)
+     return reply({ok:false,error:'Second-role migration is not installed'},503)
     const result=await adminBridge(env,'preview',found.row.public_id,found.row.slack_member_id,input)
     if(result.status!==200)return reply(result.body,result.status)
     const ticket=await issueFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,input,now)
@@ -397,11 +403,16 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     return reply({ok:false,error:'Signed preview and APPLY confirmation required'},400)
    const verified=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,obj.ticket,now)
    if(!verified)return reply({ok:false,error:'Preview expired or session changed; preview again'},403)
+   if(verified.input.kind==='person.access'&&!roleEditingReady)
+    return reply({ok:false,error:'Second-role editing is not enabled'},503)
    const applied=await adminBridge(env,'apply',found.row.public_id,found.row.slack_member_id,
     verified.input,verified.requestId)
    if(applied.status!==200)return reply(applied.body,applied.status)
    // Self-deactivation revokes this OTP session transactionally in CHUCK.
    // Report the successful mutation while clearing the now-invalid cookie.
+   if(verified.input.kind==='person.access'&&
+      verified.input.key===found.row.slack_member_id)
+    return reply(applied.body,200,{'Set-Cookie':clearCookie()})
    if(verified.input.kind==='person.update'&&
       verified.input.key===found.row.slack_member_id&&
       verified.input.patch.active===0)

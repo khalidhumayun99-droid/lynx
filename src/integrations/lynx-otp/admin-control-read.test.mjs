@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 
-function fakeDb({auditTable=true,mappingTable=true}={}){
+function fakeDb({auditTable=true,mappingTable=true,roleTables=false}={}){
  const observed=[]
  const accounts=[{
   account:'Client Alpha',coe_member_id:'U012345678A',apm_member_id:null,
@@ -37,7 +37,11 @@ function fakeDb({auditTable=true,mappingTable=true}={}){
     bind(...xs){values=xs;return this},
     async all(){
      let results
-     if(sql.includes('FROM account_team_mapping'))results=accounts
+     if(sql.includes('FROM org_people p')){
+      results=people.map(p=>({member_id:p.member_id,accessRole:'ADMIN',
+       accessVersion:'2026-11-16T08:00:00.000Z',otpReady:1}))
+     }
+     else if(sql.includes('FROM account_team_mapping'))results=accounts
      else if(sql.includes('FROM org_people'))results=people
      else if(sql.includes('FROM sdr_reporting_mapping'))results=sdrs
      else if(sql.includes('FROM admin_control_audit_log'))results=adm
@@ -48,7 +52,9 @@ function fakeDb({auditTable=true,mappingTable=true}={}){
     async first(){
      if(sql.startsWith('SELECT name FROM sqlite_master')){
       const present=values[0]==='admin_control_audit_log'?auditTable:
-       values[0]==='mapping_audit_log'?mappingTable:false
+       values[0]==='mapping_audit_log'?mappingTable:
+       ['lynx_otp_identities','lynx_otp_access_grants','lynx_admin_full_grants',
+        'lynx_admin_role_versions'].includes(values[0])?roleTables:false
       return present?{name:values[0]}:null
      }
      if(sql.startsWith('SELECT COUNT(*) AS n')){
@@ -104,4 +110,22 @@ test('Missing audit tables are reported unavailable, not falsely shown as zero e
  assert.equal(a.auditCount,null)
  assert.equal(a.mappingHistoryCount,null)
  assert.deepEqual(a.events,[])
+})
+
+test('dual-role snapshot shows one operational + one Admin role without mutating org role',async()=>{
+ const {db,observed}=fakeDb({roleTables:true})
+ const snapshot=await getAdminControlSnapshot(db,'slack:U0A00000001')
+ assert.equal(snapshot.dualRoleSchemaReady,true)
+ assert.equal(snapshot.people[0].role,'ATL')
+ assert.equal(snapshot.people[0].accessRole,'ADMIN')
+ assert.deepEqual(snapshot.people[0].roles,['ATL','ADMIN'])
+ assert.equal(snapshot.people[0].accessVersion,'2026-11-16T08:00:00.000Z')
+ assert(observed.every(sql=>/^\s*SELECT /.test(sql)))
+})
+test('missing role migration never fabricates an ADMIN or SUPER_ADMIN role',async()=>{
+ const {db}=fakeDb({roleTables:false})
+ const snapshot=await getAdminControlSnapshot(db,'slack:U0A00000001')
+ assert.equal(snapshot.dualRoleSchemaReady,false)
+ assert.equal(snapshot.people[0].accessRole,'UNAVAILABLE')
+ assert.deepEqual(snapshot.people[0].roles,['ATL'])
 })

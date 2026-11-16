@@ -13,6 +13,7 @@ type Account={
 type Person={
  member_id:string;name:string;email:string|null;team:string|null
  role:string;manager_member_id:string|null;active:number;updated_at:string|null
+ accessRole?:'NONE'|'ADMIN'|'SUPER_ADMIN'|'UNAVAILABLE';accessVersion?:string|null;roles?:string[];otpReady?:boolean
 }
 type Sdr={
  sdr_member_id:string;sdr_name:string|null;sdr_email:string|null
@@ -164,7 +165,7 @@ export function AdminControlPage(){
     </section>
     <div className="mb-5 flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs leading-5 text-slate-600">
      <LockKeyhole className="mt-0.5 size-4 shrink-0 text-indigo-600"/>
-     <p><strong className="text-slate-800">Administrator write access is separately granted.</strong> Superadmins can preview granular account and employee edits; applying requires a fresh OTP, signed proposal, CHUCK source validation, version guard and immutable audit. Unapproved deployments remain read-only.</p>
+     <p><strong className="text-slate-800">Two roles maximum: one operational plus one optional Admin or Super Admin.</strong> TL/ATL retain only their operational privileges. Role and record edits require verified Super Admin access, fresh OTP, signed preview, reason, CHUCK validation and immutable audit. Unapproved deployments remain read-only.</p>
     </div>
     <AdminFullEditor people={snapshot.people} accountRows={snapshot.accounts} onCommitted={refresh}/>
     <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls||[]}/>
@@ -221,7 +222,7 @@ export function AdminControlPage(){
         </tbody></table>{sdrs.length===0&&<p className="py-8 text-center text-sm text-slate-500">No matching SDRs.</p>}</div>
       </>}
       {tab==='people'&&<>
-       <p className="mb-3 text-xs text-slate-500">{people.length} people shown across all CHUCK organization roles. OTP identities are maintained separately.</p>
+       <p className="mb-3 text-xs text-slate-500">{people.length} people shown. Role 1 is the organizational role; Role 2 is a separate, revocable Admin/Super Admin permission. An unavailable Role 2 means the grant schema has not been installed.</p>
        <div className="mb-4 flex flex-wrap gap-2 text-xs">
         {[...new Set(people.map(x=>x.role))].sort().map(role=><span key={role} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-700">
          {role}: {people.filter(x=>x.role===role&&isActive(x.active)).length} active
@@ -229,11 +230,12 @@ export function AdminControlPage(){
        </div>
        <div className="overflow-x-auto"><table className="w-full min-w-[660px] text-left text-xs">
         <thead className="border-b border-slate-100 text-slate-500"><tr>
-         {['Employee','Role','Slack member ID','Manager member ID','Status'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}
+         {['Employee','Role 1 · Operational','Role 2 · Administrative','Slack member ID','Manager member ID','Status'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}
         </tr></thead><tbody>
         {people.map(row=><tr key={row.member_id} className="border-b border-slate-100 last:border-none">
          <td className="px-3 py-3 font-semibold">{row.name}<p className="mt-1 font-normal text-slate-500">{value(row.email)}</p></td>
-         <td className="px-3 py-3 font-semibold">{row.role}</td>
+         <td className="px-3 py-3 font-semibold">{row.role.replaceAll('_',' ')}</td>
+         <td className="px-3 py-3"><span className="rounded-md border border-slate-200 px-2 py-1 font-semibold">{row.accessRole==='UNAVAILABLE'?'Not configured':row.accessRole||'None'}</span></td>
          <td className="px-3 py-3 font-mono">{row.member_id}</td>
          <td className="px-3 py-3 font-mono">{value(row.manager_member_id)}</td>
          <td className="px-3 py-3">{isActive(row.active)?'Active':'Inactive'}</td>

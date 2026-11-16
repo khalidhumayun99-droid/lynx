@@ -19,6 +19,21 @@ const sdrSql=
  'SELECT sdr_member_id,sdr_name,sdr_email,atl_member_id,atl_name,atl_email,'+
  'tl_member_id,tl_name,active,updated_at '+
  'FROM sdr_reporting_mapping ORDER BY sdr_name LIMIT 601'
+const accessRolesSql=
+ 'SELECT p.member_id,'+
+ "CASE WHEN g.public_id IS NOT NULL AND g.revoked_at_utc IS NULL AND "+
+ "a.public_id IS NOT NULL AND a.revoked_at_utc IS NULL THEN 'SUPER_ADMIN' "+
+ "WHEN a.public_id IS NOT NULL AND a.revoked_at_utc IS NULL THEN 'ADMIN' "+
+ "ELSE 'NONE' END AS accessRole,"+
+ "v.updated_at_utc AS accessVersion,"+
+ "CASE WHEN i.public_id IS NOT NULL AND i.active=1 AND i.verified_at_utc IS NOT NULL "+
+ "AND length(trim(i.verified_by))>0 THEN 1 ELSE 0 END AS otpReady "+
+ 'FROM org_people p '+
+ 'LEFT JOIN lynx_otp_identities i ON i.slack_member_id=p.member_id '+
+ "LEFT JOIN lynx_otp_access_grants a ON a.public_id=i.public_id AND a.permission='lynx.admin' "+
+ 'LEFT JOIN lynx_admin_full_grants g ON g.public_id=i.public_id '+
+ 'LEFT JOIN lynx_admin_role_versions v ON v.member_id=p.member_id '+
+ 'ORDER BY p.team,p.role,p.name LIMIT 501'
 const mappingAuditSql=
  'SELECT change_id,entity_type,entity_key,action,field_name,old_value,new_value,'+
  'changed_by_member_id,changed_at FROM mapping_audit_log '+
@@ -47,7 +62,10 @@ function jsonValue(raw:unknown):Record<string,unknown>|null{
    ?value as Record<string,unknown>:null
  }catch{return null}
 }
-async function hasTable(db:D1Database,table:'admin_control_audit_log'|'mapping_audit_log'){
+type KnownTable='admin_control_audit_log'|'mapping_audit_log'|
+ 'lynx_otp_identities'|'lynx_otp_access_grants'|'lynx_admin_full_grants'|
+ 'lynx_admin_role_versions'
+async function hasTable(db:D1Database,table:KnownTable){
  return Boolean(await db.prepare(
   "SELECT name FROM sqlite_master WHERE type='table' AND name=?"
  ).bind(table).first())
@@ -61,7 +79,20 @@ export async function getAdminControlSnapshot(db:D1Database,operatorId:string){
    hasTable(db,'mapping_audit_log')
   ])
  const accounts=short(accountRows,600)
- const people=short(peopleRows,500)
+ const roleTables:KnownTable[]=['lynx_otp_identities','lynx_otp_access_grants',
+  'lynx_admin_full_grants','lynx_admin_role_versions']
+ const roleReady=(await Promise.all(roleTables.map(t=>hasTable(db,t)))).every(Boolean)
+ const roleRows=roleReady?await rows(db,accessRolesSql):[]
+ const byMember=new Map(roleRows.map(x=>[String(x.member_id||''),x]))
+ const people:Row[]=short(peopleRows,500).map(person=>{
+  const access=byMember.get(String(person.member_id||''))
+  const accessRole=roleReady?String(access?.accessRole||'NONE'):'UNAVAILABLE'
+  const operationalRole=String(person.role||'')
+  return {...person,accessRole,accessVersion:access?.accessVersion??null,
+   otpReady:Number(access?.otpReady)===1,
+   roles:[operationalRole,...(['ADMIN','SUPER_ADMIN'].includes(accessRole)?[accessRole]:[])]
+   }
+ })
  const sdrs=short(sdrRows,600)
  const atls=people.filter(x=>x.role==='ATL'&&bool(x.active))
   .map(x=>({memberId:x.member_id,name:x.name}))
@@ -73,6 +104,7 @@ export async function getAdminControlSnapshot(db:D1Database,operatorId:string){
   ok:true as const,operatorId,role:'admin' as const,ownAtl:null,
   source:'injcoedb',readOnly:true as const,
   accounts,people,sdrs,atls,
+  dualRoleSchemaReady:roleReady,
   stats:{
    totalAccounts:allAccounts,totalPeople:allPeople,totalSdrMappings:allSdrs,
    activeAccounts:accounts.filter(x=>bool(x.active)).length,
