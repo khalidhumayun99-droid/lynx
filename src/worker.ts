@@ -3,7 +3,7 @@ import { handleInsightsGateway, type InsightsEnv } from './integrations/chuck-in
 import {handlePublicLeaderboard} from './integrations/chuck-leaderboard/public-gateway.ts'
 import {handleSagiGateway} from './integrations/sagi/gateway.ts'
 import { handleAdminGateway, type AdminGatewayEnv } from './integrations/admin-control/gateway.ts'
-import {handleLynxOtp, authorizeLynxDomainList, type OtpEnv} from './integrations/lynx-otp/gateway.ts'
+import {handleLynxOtp, type OtpEnv} from './integrations/lynx-otp/gateway.ts'
 import { handleOperationsRequest, isOperationsPath, type OperationsPilotEnv } from './integrations/operations/private-gateway.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
 import { handlePublicCqiRequest } from './integrations/cqi/public-read.ts'
@@ -40,15 +40,8 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url)
 
-    // Named lists contain client prospecting selections. Require an existing
-    // active LYNX employee OTP session before allowing read or write.
-    if (pathname === '/api/domain-intel/lists' ||
+    if (DOMAIN_ENGINE_ROUTES.has(pathname) ||
         /^\/api\/domain-intel\/lists\/[a-f0-9-]{36}$/.test(pathname)) {
-      const denied=await authorizeLynxDomainList(request,env)
-      if(denied)return denied
-      return env.DOMAIN_ENGINE.fetch(request)
-    }
-    if (DOMAIN_ENGINE_ROUTES.has(pathname)) {
       return env.DOMAIN_ENGINE.fetch(request)
     }
 
