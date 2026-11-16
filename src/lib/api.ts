@@ -74,6 +74,7 @@ export type CoeMasterExportResult = {
 export type DomainIntelResult = {
   verified: boolean
   dnp: boolean
+  suppressedContacts?: number
   website: string
   domainHash: string
   intel: CompanyIntel | null
@@ -81,6 +82,16 @@ export type DomainIntelResult = {
   contactCount: number
   matchedContactCount: number
   contacts: BuyerContact[]
+}
+
+export type SavedDomainList = {
+  id: string
+  name: string
+  domains: string[]
+  contactIds: number[]
+  version: number
+  createdAt?: string
+  updatedAt: string
 }
 
 export type DomainIntelBatchResult = {
@@ -177,6 +188,7 @@ export async function getDomainIntel(
       data: {
         verified: Boolean(json.verified),
         dnp: Boolean(json.dnp),
+        suppressedContacts: Number(json.suppressedContacts ?? 0),
         website: json.website ?? normalized,
         domainHash: json.domainHash ?? '',
         intel: json.intel ?? null,
@@ -344,6 +356,31 @@ export async function exportCoeMasterContacts(
       error: 'Unable to export selected COE_MASTER leads.',
     }
   }
+}
+
+
+/* Named Domain Engine lists, persisted in chuck-intel-db. */
+async function savedListRequest<T>(path:string, method:'GET'|'POST'|'PUT', body?:unknown):Promise<ApiResult<T>> {
+  try {
+    const response=await fetch(`${API_BASE_URL}/api/domain-intel/lists${path}`, {
+      method, credentials:'include',
+      headers:{Accept:'application/json',...(body===undefined?{}:{'Content-Type':'application/json'})},
+      ...(body===undefined?{}:{body:JSON.stringify(body)}),
+    })
+    const json=await response.json().catch(()=>null) as {ok?:boolean;error?:string;list?:SavedDomainList;lists?:SavedDomainList[]}|null
+    if(!response.ok||!json?.ok)return {ok:false,error:json?.error??`List request failed (${response.status}).`}
+    return {ok:true,data:json as T}
+  } catch {return {ok:false,error:'Unable to reach saved Domain Engine lists.'}}
+}
+
+export async function getSavedDomainLists() {
+  return savedListRequest<{lists:SavedDomainList[]}>('', 'GET')
+}
+export async function createSavedDomainList(input:{name:string;domains:string[];contactIds:number[]}) {
+  return savedListRequest<{list:SavedDomainList}>('', 'POST', input)
+}
+export async function updateSavedDomainList(id:string,input:{name:string;domains:string[];contactIds:number[];expectedVersion:number}) {
+  return savedListRequest<{list:SavedDomainList}>(`/${encodeURIComponent(id)}`,'PUT',input)
 }
 
 /* ----------------------------------------
