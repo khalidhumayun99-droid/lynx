@@ -84,7 +84,7 @@ export async function getAdminControlSnapshot(db:D1Database,operatorId:string){
  const roleReady=(await Promise.all(roleTables.map(t=>hasTable(db,t)))).every(Boolean)
  const roleRows=roleReady?await rows(db,accessRolesSql):[]
  const byMember=new Map(roleRows.map(x=>[String(x.member_id||''),x]))
- const people=short(peopleRows,500).map(person=>{
+ const people:Row[]=short(peopleRows,500).map(person=>{
   const access=byMember.get(String(person.member_id||''))
   const accessRole=roleReady?String(access?.accessRole||'NONE'):'UNAVAILABLE'
   const operationalRole=String(person.role||'')
