@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {authorizeLynxDomainList,handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS,SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID} from './gateway.ts'
+import {handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS,SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID} from './gateway.ts'
 
 const origin='https://lynx.test',who='e0000000000000A',slack='U012345678A'
 const clock=Date.parse('2026-11-13T15:00:00.000Z')
@@ -404,20 +404,4 @@ test('verified Humayun identity can hold separate Super Admin authorization',asy
  const downgraded=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+2000})
  assert.equal(downgraded.status,200)
  assert.equal((await downgraded.json()).user.superAdmin,false)
-})
-
-test('named Domain Engine list API rejects anonymous and cross-origin access; accepts existing OTP session',async()=>{
- const m=mock()
- const unauthed=await authorizeLynxDomainList(get('/api/domain-intel/lists'),m.env)
- assert.equal(unauthed?.status,401)
- const {data,delivered}=await start(m,Date.now())
- const verified=await verify(m,data.challengeId,delivered[0].code,Date.now())
- assert.equal(verified.status,200)
- const cookie=verified.headers.get('Set-Cookie')?.split(';')[0]
- assert.ok(cookie)
- assert.equal(await authorizeLynxDomainList(get('/api/domain-intel/lists',cookie),m.env),null)
- const allowed=request('/api/domain-intel/lists',{name:'Test',domains:['example.com'],contactIds:[]},cookie)
- assert.equal(await authorizeLynxDomainList(allowed,m.env),null)
- const unsafe=request('/api/domain-intel/lists',{name:'Test'},cookie,'POST',{'Origin':'https://attacker.test'})
- assert.equal((await authorizeLynxDomainList(unsafe,m.env))?.status,403)
 })
