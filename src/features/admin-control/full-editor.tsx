@@ -183,7 +183,8 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
     maxLength={field.key==='sagi_workspace_label'?140:field.type==='email'?200:120}
     onChange={e=>setField(field.key,e.target.value)}/>}
    <p className="mt-1 text-[10px] font-normal text-slate-500">
-    Current: {fmt(base?(base as unknown as Record<string,unknown>)[field.key]:null)}
+    Current: {fmt(base?(field.key==='access_role'&&'accessRole' in base?
+     base.accessRole:(base as unknown as Record<string,unknown>)[field.key]):null)}
    </p>
   </label>
  }
