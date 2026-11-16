@@ -75,7 +75,7 @@ try{
  await page.getByText('Design preview:').waitFor({state:'visible'})
  await page.goto(origin+'/AdminControl',{waitUntil:'domcontentloaded'})
  await page.getByRole('heading',{name:'Admin Control',exact:true}).waitFor({state:'visible'})
- assert(await page.getByRole('alert').count()>0,'Disabled Admin Control must explain unavailable access')
+ await page.getByRole('alert').first().waitFor({state:'visible'}) // async OTP denial must render
  await page.goto(origin+'/SDRChat',{waitUntil:'domcontentloaded'})
  await page.locator('main').first().waitFor({state:'visible'})
  await page.goto(origin+'/COEOps',{waitUntil:'domcontentloaded'})

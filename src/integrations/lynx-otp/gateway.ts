@@ -11,9 +11,12 @@ import {listQboForAdmin,getQboForAdmin,previewQboForAdmin,previewArchiveQboForAd
 import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo,qboAdminWriteReady} from './qbo-record-write.ts'
 import {previewAdminChange} from './admin-control-plan.ts'
 import {issueQboIntent,readQboIntent} from './qbo-intent.ts'
+import {issueFullAdminIntent,readFullAdminIntent,type FullInput} from './admin-full-intent.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
+ LYNX_ADMIN_FULL_WRITES_ENABLED?:string
+ LYNX_ADMIN_BRIDGE_TOKEN?:string
  LYNX_OTP_HASH_SECRET?:string
  LYNX_OTP_DISPATCH_TOKEN?:string
  CHUCK_OTP_DELIVERY?:Fetcher
@@ -26,6 +29,13 @@ type SessionRow=Identity&{
  absolute_expires_ms:number;last_active_ms:number;revoked_ms:number|null
 }
 const encoder=new TextEncoder()
+// Fixed two-person overlay: only these verified Slack identities can acquire Super Admin.
+// It is never an organizational SDR/ATL/TL/COE/PM role.
+export const SUPER_ADMIN_OWNER_SLACK_ID='U0AVDCE4CNB'
+export const SUPER_ADMIN_SECOND_SLACK_ID='U0BGWJ4LFBM'
+export const APPROVED_SUPER_ADMIN_SLACK_IDS=Object.freeze([
+ SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID
+])
 const COOKIE='__Host-lynx-otp'
 export const OTP_TTL_MS=5*60*1000
 export const OTP_IDLE_MS=12*60*60*1000
@@ -131,24 +141,57 @@ async function refresh(found:{row:SessionRow;token:string;hash:string},env:OtpEn
  if(update.meta.changes!==1)return null
  return authCookie(found.token,(until-now)/1000)
 }
+async function grantedFullAdmin(db:D1Database,publicId:string):Promise<boolean>{
+ try{
+  const grant=await db.prepare(
+   'SELECT 1 AS allowed FROM lynx_admin_full_grants g '+
+   'JOIN lynx_otp_identities i ON i.public_id=g.public_id AND i.active=1 '+
+   'JOIN org_people p ON p.member_id=i.slack_member_id AND p.active=1 '+
+   "JOIN lynx_otp_access_grants a ON a.public_id=g.public_id "+
+   "AND a.permission='lynx.admin' AND a.revoked_at_utc IS NULL "+
+   'WHERE g.public_id=? AND i.slack_member_id IN (?,?) AND i.verified_at_utc IS NOT NULL '+
+   'AND g.revoked_at_utc IS NULL LIMIT 1'
+  ).bind(publicId,...APPROVED_SUPER_ADMIN_SLACK_IDS).first<{allowed:number}>()
+  return grant?.allowed===1
+ }catch{return false}
+}
+async function adminBridge(env:OtpEnv,endpoint:'status'|'preview'|'apply',
+ publicId:string,slackMemberId:string,input?:FullInput,requestId?:string):
+ Promise<{status:number;body:Record<string,unknown>}>{
+ if(!env.CHUCK_OTP_DELIVERY?.fetch||
+  typeof env.LYNX_ADMIN_BRIDGE_TOKEN!=='string'||env.LYNX_ADMIN_BRIDGE_TOKEN.length<32)
+  return {status:503,body:{ok:false,error:'CHUCK admin bridge not configured'}}
+ try{
+  const upstream=await env.CHUCK_OTP_DELIVERY.fetch(
+   new Request('https://chuck-automation.internal/internal/lynx-admin/'+endpoint,{
+    method:'POST',headers:{'Content-Type':'application/json',
+     'x-lynx-admin-internal':env.LYNX_ADMIN_BRIDGE_TOKEN},
+    body:JSON.stringify({publicId,actorMemberId:slackMemberId,
+     ...(input?{input}:{}),...(requestId?{requestId}:{})})
+   }))
+  const value:unknown=await upstream.json()
+  if(!value||typeof value!=='object'||Array.isArray(value))
+   return {status:503,body:{ok:false,error:'Invalid mapping service response'}}
+  return {status:upstream.status,body:value as Record<string,unknown>}
+ }catch{return {status:503,body:{ok:false,error:'CHUCK admin mapping service unavailable'}}}
+}
 async function grantedQboWrite(db:D1Database,publicId:string,permission:'qbo.records.edit'|'qbo.records.delete'):Promise<boolean>{
  try{
   const row=await db.prepare(
    'SELECT 1 AS permitted FROM lynx_qbo_record_grants '+
    'WHERE public_id=? AND permission=? AND revoked_at_utc IS NULL LIMIT 1'
   ).bind(publicId,permission).first<{permitted:number}>()
-  return row?.permitted===1
- }catch{return false}
+  return row?.permitted===1||await grantedFullAdmin(db,publicId)
+ }catch{return await grantedFullAdmin(db,publicId)}
 }
 async function grantedQboRead(db:D1Database,publicId:string):Promise<boolean>{
- // Separate, revocable grant; no implicit access based on SDR or read-only admin.
  try{
   const row=await db.prepare(
    "SELECT 1 AS permitted FROM lynx_qbo_record_grants "+
    "WHERE public_id=? AND permission='qbo.records.read' AND revoked_at_utc IS NULL LIMIT 1"
   ).bind(publicId).first<{permitted:number}>()
-  return row?.permitted===1
- }catch{return false}
+  return row?.permitted===1||await grantedFullAdmin(db,publicId)
+ }catch{return await grantedFullAdmin(db,publicId)}
 }
 async function grantedAdmin(db:D1Database,publicId:string):Promise<boolean>{
  // Fail closed if a migration is not yet applied or D1 is unavailable.
@@ -160,8 +203,9 @@ async function grantedAdmin(db:D1Database,publicId:string):Promise<boolean>{
   return grant?.permitted===1
  }catch{return false}
 }
-function exposed(row:Identity,admin=false){
- return {id:row.public_id,name:row.display_name,role:row.role,admin}
+function exposed(row:Identity,admin=false,superAdmin=false){
+ return {id:row.public_id,name:row.display_name,role:row.role,admin,superAdmin,
+  appRole:superAdmin?'SUPER_ADMIN':admin?'ADMIN':'EMPLOYEE'}
 }
 export async function handleLynxOtp(request:Request,env:OtpEnv,{
  now=Date.now(),
@@ -182,6 +226,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
    '/api/lynx-auth/admin/control/audit',
     '/api/lynx-auth/admin/control/preview',
+   '/api/lynx-auth/admin/full/capabilities',
+   '/api/lynx-auth/admin/full/preview',
+   '/api/lynx-auth/admin/full/apply',
    '/api/lynx-auth/admin/qbo/search','/api/lynx-auth/admin/qbo/record',
    '/api/lynx-auth/admin/qbo/preview','/api/lynx-auth/admin/qbo/archive-preview',
    '/api/lynx-auth/admin/qbo/capabilities',
@@ -214,7 +261,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false},401)
    const cookie=await refresh(found,env,now)
-   return cookie?reply({ok:true,user:exposed(found.row,await grantedAdmin(db,found.row.public_id))},200,{'Set-Cookie':cookie}):
+   return cookie?reply({ok:true,user:exposed(found.row,
+    await grantedAdmin(db,found.row.public_id),
+    await grantedFullAdmin(db,found.row.public_id))},200,{'Set-Cookie':cookie}):
     reply({ok:false},401)
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
  }
@@ -260,6 +309,83 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   }catch{
    return reply({ok:false,error:'Admin data temporarily unavailable'},503)
   }
+ }
+ const fullPaths=new Set(['/api/lynx-auth/admin/full/capabilities',
+  '/api/lynx-auth/admin/full/preview','/api/lynx-auth/admin/full/apply'])
+ if(fullPaths.has(path)){
+  const capabilities=path.endsWith('capabilities')
+  if(request.method!==(capabilities?'GET':'POST'))return reply({ok:false},405)
+  if(!capabilities&&!secureOrigin(request))return reply({ok:false,error:'Forbidden'},403)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   if(!await grantedAdmin(db,found.row.public_id)||
+      !await grantedFullAdmin(db,found.row.public_id))
+    return reply({ok:false,error:'Full administrator permission required'},403)
+   const fresh=Number.isSafeInteger(found.row.created_ms)&&
+    now>=found.row.created_ms&&now-found.row.created_ms<=10*60*1000
+   if(!capabilities){
+    const ip=(request.headers.get('CF-Connecting-IP')||'unknown').slice(0,90)
+    const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({key:'lynx-full-admin:'+ip})
+    if(!limited.success)return reply({ok:false,error:'Too many admin requests'},429)
+   }
+   const status=await adminBridge(env,'status',found.row.public_id,found.row.slack_member_id)
+   const ready=status.status===200&&status.body.ready===true
+   const canWrite=ready&&status.body.writesEnabled===true&&
+    env.LYNX_ADMIN_FULL_WRITES_ENABLED==='true'
+   if(capabilities){
+    const cookie=await refresh(found,env,now)
+    if(!cookie)return reply({ok:false,error:'Session expired'},401)
+    return reply({ok:true,hasFullAccess:true,previewAvailable:ready,
+     canApply:canWrite&&fresh,requiresFreshOtp:!fresh,writeFlagEnabled:canWrite,
+     systemFieldsLocked:true,reason:!ready?'CHUCK mapping bridge requires provisioned credentials and audit migration':
+      !canWrite?'Reviewed mapping writes are disabled by deployment policy':
+      !fresh?'Sign in again with CHUCK OTP to make changes':
+      'Signed, audited changes are available'},200,{'Set-Cookie':cookie})
+   }
+   if(!ready)return reply({ok:false,error:'CHUCK mapping service not ready'},503)
+   if(!(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+    return reply({ok:false,error:'Expected JSON'},415)
+   const raw=await request.text()
+   if(raw.length>6000)return reply({ok:false,error:'Request too large'},413)
+   let value:unknown
+   try{value=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
+   if(!value||typeof value!=='object'||Array.isArray(value))
+    return reply({ok:false,error:'Invalid administrator request'},400)
+   const obj=value as Record<string,unknown>
+   const ctx={publicId:found.row.public_id,sessionHash:found.hash}
+   if(path.endsWith('/preview')){
+    if(Object.keys(obj).length!==5||
+     !['kind','key','patch','expectedUpdatedAt','reason'].every(x=>x in obj))
+     return reply({ok:false,error:'Invalid change request'},400)
+    const input=obj as FullInput
+    const result=await adminBridge(env,'preview',found.row.public_id,found.row.slack_member_id,input)
+    if(result.status!==200)return reply(result.body,result.status)
+    const ticket=await issueFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,input,now)
+    const cookie=await refresh(found,env,now)
+    if(!cookie)return reply({ok:false,error:'Session expired'},401)
+    return reply({...result.body,ticket,expiresInSeconds:180,
+     canApply:canWrite&&fresh,requiresConfirmation:true},200,{'Set-Cookie':cookie})
+   }
+   if(!canWrite)return reply({ok:false,error:'Full-admin changes are disabled'},503)
+   if(!fresh)return reply({ok:false,error:'Fresh CHUCK OTP login required within ten minutes'},403)
+   if(Object.keys(obj).length!==2||obj.confirmation!=='APPLY'||typeof obj.ticket!=='string')
+    return reply({ok:false,error:'Signed preview and APPLY confirmation required'},400)
+   const verified=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,obj.ticket,now)
+   if(!verified)return reply({ok:false,error:'Preview expired or session changed; preview again'},403)
+   const applied=await adminBridge(env,'apply',found.row.public_id,found.row.slack_member_id,
+    verified.input,verified.requestId)
+   if(applied.status!==200)return reply(applied.body,applied.status)
+   // Self-deactivation revokes this OTP session transactionally in CHUCK.
+   // Report the successful mutation while clearing the now-invalid cookie.
+   if(verified.input.kind==='person.update'&&
+      verified.input.key===found.row.slack_member_id&&
+      verified.input.patch.active===0)
+    return reply(applied.body,200,{'Set-Cookie':clearCookie()})
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(applied.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'Administrator operation unavailable'},503)}
  }
  const qboWriteRoutes=new Set([
   '/api/lynx-auth/admin/qbo/edit',
@@ -554,7 +680,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     'INSERT INTO lynx_otp_sessions (token_hash,public_id,created_ms,last_active_ms,'+
     'idle_expires_ms,absolute_expires_ms,revoked_ms) VALUES (?,?,?,?,?,?,NULL)'
    ).bind(hash,challenge.public_id,now,now,until,absolute).run()
-   return reply({ok:true,user:exposed(challenge,await grantedAdmin(db,challenge.public_id))},200,
+   return reply({ok:true,user:exposed(challenge,
+    await grantedAdmin(db,challenge.public_id),
+    await grantedFullAdmin(db,challenge.public_id))},200,
     {'Set-Cookie':authCookie(token,OTP_IDLE_MS/1000)})
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
  }

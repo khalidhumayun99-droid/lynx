@@ -2,11 +2,12 @@ import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {AdminChangePreview} from './change-preview'
 import {AdminQboRecords} from './qbo-records'
+import {AdminFullEditor} from './full-editor'
 import {ArrowLeft,BookOpenCheck,Building2,History,LockKeyhole,RefreshCw,Search,ShieldCheck,UsersRound,UserRoundCheck,Link2,Clock3} from 'lucide-react'
 
 type Account={
  account:string;coe_member_id:string|null;sdr_member_id:string|null;apm_member_id:string|null
- pm_member_id?:string|null;atl_member_id:string|null;atl_name:string|null
+ pm_member_id:string|null;atl_member_id:string|null;atl_name:string|null
  sagi_workspace_label:string|null;active:number;updated_at:string|null
 }
 type Person={
@@ -133,7 +134,7 @@ export function AdminControlPage(){
     </div>
     <div className="flex flex-wrap items-center gap-2">
      <span className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">{snapshot?'Verified Slack OTP admin':'Administrator verification required'}</span>
-     <span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">Read-only</span>
+     <span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">Read-only unless full-admin writes are approved</span>
     </div>
    </div>
   </header>
@@ -163,8 +164,9 @@ export function AdminControlPage(){
     </section>
     <div className="mb-5 flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs leading-5 text-slate-600">
      <LockKeyhole className="mt-0.5 size-4 shrink-0 text-indigo-600"/>
-     <p><strong className="text-slate-800">Mapping edits are locked.</strong> Account creation, ATL reassignment and employee changes require a separately validated write-authorized workflow and audit trail. This page cannot change records.</p>
+     <p><strong className="text-slate-800">Administrator write access is separately granted.</strong> Superadmins can preview granular account and employee edits; applying requires a fresh OTP, signed proposal, CHUCK source validation, version guard and immutable audit. Unapproved deployments remain read-only.</p>
     </div>
+    <AdminFullEditor people={snapshot.people} accountRows={snapshot.accounts} onCommitted={refresh}/>
     <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls||[]}/>
     <section className={panel+' overflow-hidden'}>
      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
@@ -261,7 +263,7 @@ export function AdminControlPage(){
     </section>
     {(snapshot.stats.accountListTruncated||snapshot.stats.peopleListTruncated||snapshot.stats.sdrListTruncated)&&
      <p className="mt-4 text-xs text-amber-700">Some result lists are limited to 500–600 records. Totals reflect the database, not just the displayed rows.</p>}
-    <p className="mt-6 text-xs text-slate-500">Server-enforced administrator permission · Secure CHUCK OTP session · Read-only D1 data · No browser-stored admin password or token.</p>
+    <p className="mt-6 text-xs text-slate-500">Server-enforced administrator entitlement · Verified CHUCK OTP · Signed preview and audited writes only · No browser-stored privileged token.</p>
    </>}
   </div>
  </main>

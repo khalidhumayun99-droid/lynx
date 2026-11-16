@@ -1,0 +1,38 @@
+name: LYNX Full Admin Control - disabled write contract
+on:
+  push:
+    branches: [feat/admin-control-full-access-20261114]
+    paths:
+      - "src/features/admin-control/**"
+      - "src/integrations/lynx-otp/**"
+      - "migrations/lynx-admin-full-004.sql"
+      - ".github/workflows/lynx-admin-full-access.yml"
+  pull_request:
+    paths:
+      - "src/features/admin-control/**"
+      - "src/integrations/lynx-otp/**"
+      - "migrations/lynx-admin-full-004.sql"
+      - ".github/workflows/lynx-admin-full-access.yml"
+permissions: {contents: read}
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22', cache: npm}
+      - run: npm ci
+      - name: Compile SPA and Cloudflare Worker
+        run: |
+          npm run build
+          npx --yes wrangler@latest deploy --dry-run
+      - name: Verify owner-only SQLite grant and bootstrap invariants
+        run: python3 scripts/test-lynx-superadmin-sql.py
+      - name: Validate signed intent, OTP boundary and QBO isolation
+        run: |
+          node --experimental-strip-types --test src/integrations/lynx-otp/admin-full-intent.test.mjs
+          node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs
+          node --experimental-strip-types --test src/integrations/lynx-otp/qbo-intent.test.mjs
+          node --experimental-strip-types --test src/integrations/lynx-otp/qbo-record-write.test.mjs
