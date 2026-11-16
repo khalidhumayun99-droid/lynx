@@ -253,6 +253,15 @@ export function DomainEngineLivePage() {
     selectForDomain(result, contactLimits[result.website] ?? 5)
   }
 
+  const listFileName = (suffix:string,extension:'csv'|'xlsx') => {
+    const safeName = listName.trim()
+      .replace(/[\\/:*?"<>|]/g,'-')
+      .replace(/\s+/g,' ')
+      .slice(0,90)
+      .trim() || 'domain-engine'
+    return safeName + '-' + suffix + '-' + new Date().toISOString().slice(0,10) + '.' + extension
+  }
+
   const downloadSeamlessList = () => {
     if (seamlessDomains.length === 0) return
     const blob = new Blob(
@@ -262,7 +271,7 @@ export function DomainEngineLivePage() {
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = 'domain-engine-seamless-list-' + new Date().toISOString().slice(0, 10) + '.csv'
+    anchor.download = listFileName('seamless-domains','csv')
     anchor.click()
     URL.revokeObjectURL(url)
   }
@@ -481,7 +490,7 @@ export function DomainEngineLivePage() {
 
         downloadDefaultWorkbook(
           result,
-          'domain-engine-sdr-' + new Date().toISOString().slice(0, 10) + '.xlsx',
+          listFileName('sdr','xlsx'),
         )
 
         const parts = [
@@ -537,7 +546,7 @@ export function DomainEngineLivePage() {
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
-      anchor.download = 'domain-engine-leads-' + new Date().toISOString().slice(0, 10) + '.csv'
+      anchor.download = listFileName('leads','csv')
       anchor.click()
       URL.revokeObjectURL(url)
 
