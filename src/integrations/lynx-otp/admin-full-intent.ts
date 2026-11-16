@@ -4,7 +4,7 @@
  * Browser submits ONLY the ticket and explicit confirmation at commit.
  */
 export type FullInput={
- kind:'account.create'|'account.update'|'person.update'
+ kind:'account.create'|'account.update'|'person.update'|'person.access'
  key:string
  expectedUpdatedAt:string|null
  patch:Record<string,unknown>
@@ -59,7 +59,7 @@ export async function readFullAdminIntent(secret:string,ctx:Context,ticket:unkno
     !/^[0-9a-f]{32}$/i.test(t.requestId||'')||
     !t.input||typeof t.input!=='object'||Array.isArray(t.input))return null
   const input=t.input
-  if(!['account.create','account.update','person.update'].includes(input.kind)||
+  if(!['account.create','account.update','person.update','person.access'].includes(input.kind)||
    typeof input.key!=='string'||typeof input.reason!=='string'||
    !input.patch||typeof input.patch!=='object'||Array.isArray(input.patch)||
    !Object.prototype.hasOwnProperty.call(input,'expectedUpdatedAt'))return null
