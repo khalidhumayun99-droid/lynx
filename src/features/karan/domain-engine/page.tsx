@@ -22,6 +22,10 @@ import {
   exportCoeMasterContacts,
   getCoeMasterFields,
   getDomainIntelBatch,
+  getSavedDomainLists,
+  createSavedDomainList,
+  updateSavedDomainList,
+  type SavedDomainList,
   type BuyerContact,
   type CoeMasterField,
   type DomainIntelResult,
@@ -115,6 +119,13 @@ export function DomainEngineLivePage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [listName, setListName] = useState('')
+  const [savedLists, setSavedLists] = useState<SavedDomainList[]>([])
+  const [currentList, setCurrentList] = useState<SavedDomainList | null>(null)
+  const [listsLoading, setListsLoading] = useState(false)
+  const [listsSaving, setListsSaving] = useState(false)
+  const [listsError, setListsError] = useState<string | null>(null)
+  const [listsNotice, setListsNotice] = useState<string | null>(null)
   const [contactLimits, setContactLimits] = useState<Record<string, number>>({})
   const [seamlessListOpen, setSeamlessListOpen] = useState(false)
   const [fields, setFields] = useState<CoeMasterField[]>([])
@@ -158,9 +169,73 @@ export function DomainEngineLivePage() {
     }
   }, [])
 
+  const refreshSavedLists = async () => {
+    setListsLoading(true)
+    const response = await getSavedDomainLists()
+    setListsLoading(false)
+    if (!response.ok) { setListsError(response.error); return }
+    setSavedLists(response.data.lists)
+    setListsError(null)
+  }
+
+  useEffect(() => {
+    void refreshSavedLists()
+  }, [])
+
+  const openSavedList = async (id: string) => {
+    if (!id) return
+    const list = savedLists.find((item) => item.id === id)
+    if (!list) return
+    setListsError(null)
+    setListsNotice(null)
+    setListsLoading(true)
+    try {
+      const response = await getDomainIntelBatch(list.domains)
+      if (!response.ok) { setListsError(response.error); return }
+      const allowed = new Set(response.data.results.flatMap((item) => item.contacts.map((lead) => lead.id)))
+      setText(list.domains.join('\n'))
+      setResults(response.data.results)
+      setExpanded(response.data.results[0]?.website ?? null)
+      setSelectedIds(new Set(list.contactIds.filter((id) => allowed.has(id))))
+      setCurrentList(list)
+      setListName(list.name)
+      setListsNotice('List opened from D1. QBO-flagged leads and contacts no longer available were not reselected.')
+    } finally { setListsLoading(false) }
+  }
+
+  const saveNamedList = async () => {
+    if (!listName.trim()) { setListsError('Enter a list name.'); return }
+    if (!results.length) { setListsError('Run a domain check before saving a list.'); return }
+    setListsError(null)
+    setListsNotice(null)
+    setListsSaving(true)
+    const payload = {
+      name:listName.trim(),
+      domains:results.map((item) => item.website),
+      contactIds:[...selectedIds],
+    }
+    const response = currentList
+      ? await updateSavedDomainList(currentList.id,{...payload,expectedVersion:currentList.version})
+      : await createSavedDomainList(payload)
+    setListsSaving(false)
+    if (!response.ok) { setListsError(response.error); return }
+    setCurrentList(response.data.list)
+    setListName(response.data.list.name)
+    setListsNotice('Saved to D1. This list can be reopened after refreshing or closing LYNX.')
+    await refreshSavedLists()
+  }
+
+  const startNewList = () => {
+    setCurrentList(null)
+    setListName('')
+    setSelectedIds(new Set())
+    setListsError(null)
+    setListsNotice(null)
+  }
+
   const summary = useMemo(() => {
     const verified = results.filter((item) => item.verified).length
-    const dnp = results.filter((item) => item.dnp).length
+    const dnp = results.reduce((sum, item) => sum + (item.suppressedContacts ?? 0), 0)
     const contacts = results.reduce((sum, item) => sum + item.contactCount, 0)
 
     return {
@@ -247,6 +322,7 @@ export function DomainEngineLivePage() {
       setSelectedIds(new Set())
       setContactLimits({})
       setSeamlessListOpen(false)
+      setCurrentList(null)
     })
   }
 
@@ -492,12 +568,38 @@ export function DomainEngineLivePage() {
       </PageHeader>
 
       <main className="flex flex-col gap-5 px-4 py-5 md:px-6 md:py-6">
+        <section className="rounded-xl border bg-card p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[13px] font-semibold">Named Prospecting Lists</h2>
+              <p className="mt-1 text-[11px] text-muted-foreground">Save selected COE leads to D1, reopen them later, or create a new list.</p>
+            </div>
+            <button type="button" onClick={startNewList} className="rounded-md border px-3 py-2 text-[11px] hover:bg-accent">New List</button>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+            <input value={listName} onChange={(event)=>setListName(event.target.value)}
+              maxLength={150} aria-label="Prospecting list name" placeholder="List name, e.g. Eaton November Prospecting"
+              className="h-9 min-w-0 rounded-md border bg-background px-3 text-[12px]" />
+            <select aria-label="Open saved prospecting list" value={currentList?.id ?? ''}
+              disabled={listsLoading} onChange={(event)=>void openSavedList(event.target.value)}
+              className="h-9 min-w-0 rounded-md border bg-background px-2 text-[12px]">
+              <option value="">Open saved list…</option>
+              {savedLists.map((item)=><option key={item.id} value={item.id}>{item.name} · {item.contactIds.length} leads</option>)}
+            </select>
+            <button type="button" onClick={()=>void saveNamedList()} disabled={listsSaving || listsLoading}
+              className="h-9 rounded-md bg-primary px-4 text-[12px] font-semibold text-primary-foreground disabled:opacity-40">
+              {listsSaving ? 'Saving…' : currentList ? 'Update List' : 'Save List'}
+            </button>
+          </div>
+          {listsError && <p role="alert" className="mt-2 text-[11px] text-destructive">{listsError}</p>}
+          {listsNotice && <p className="mt-2 text-[11px] text-muted-foreground">{listsNotice}</p>}
+        </section>
         <section>
           <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-foreground md:text-[22px]">
             Domain Check
           </h1>
           <p className="mt-1 max-w-2xl text-[12px] leading-5 text-muted-foreground md:text-[13px]">
-            Check company intelligence, review DNP suppression, choose the COE leads you want,
+            Check company intelligence, exclude individually QBO-flagged leads, choose the COE leads you want,
             and export either custom COE_MASTER fields or the final SDR workbook format.
           </p>
         </section>
@@ -602,7 +704,7 @@ export function DomainEngineLivePage() {
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Kpi label="Domains checked" value={results.length} />
           <Kpi label="Verified intel" value={summary.verified} />
-          <Kpi label="DNP suppressed" value={summary.dnp} />
+          <Kpi label="QBO leads excluded" value={summary.dnp} />
           <Kpi label="Leads selected" value={summary.selected} detail={summary.contacts ? summary.contacts.toLocaleString() + ' available' : undefined} />
         </section>
 
@@ -680,7 +782,7 @@ export function DomainEngineLivePage() {
                       </div>
 
                       <div className="hidden md:block">
-                        <DnpBadge dnp={result.dnp} />
+                        <DnpBadge count={result.suppressedContacts ?? 0} />
                       </div>
 
                       <div className="hidden min-w-24 text-right md:block">
@@ -714,7 +816,7 @@ export function DomainEngineLivePage() {
                       <div className="border-t bg-muted/10 p-4">
                         <div className="mb-3 flex flex-wrap items-center gap-2 md:hidden">
                           <IntelBadge verified={result.verified} />
-                          <DnpBadge dnp={result.dnp} />
+                          <DnpBadge count={result.suppressedContacts ?? 0} />
                           <span className="text-[10.5px] text-muted-foreground">
                             {result.contactCount.toLocaleString()} COE leads
                           </span>
@@ -750,7 +852,7 @@ export function DomainEngineLivePage() {
                   <span className="rounded-md bg-muted px-2 py-0.5 font-mono text-[10px]">{seamlessDomains.length}</span>
                 </h2>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  Domains with zero COE_MASTER contacts. DNP-suppressed domains are excluded.
+                  Domains with zero COE_MASTER contacts. Companies with only QBO-flagged contacts are excluded.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1109,7 +1211,7 @@ function CoeSection({
           <div>
             <p className="text-[12px] font-semibold text-destructive">DNP — suppressed</p>
             <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
-              Leads for this company are blocked from selection and CSV export.
+              QBO-flagged contacts are excluded individually; other contacts remain available.
             </p>
           </div>
         </div>
@@ -1332,12 +1434,12 @@ function IntelBadge({ verified }: { verified: boolean }) {
   )
 }
 
-function DnpBadge({ dnp }: { dnp: boolean }) {
-  if (dnp) {
+function DnpBadge({ count }: { count: number }) {
+  if (count > 0) {
     return (
       <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-destructive/20 bg-destructive/5 px-2 text-[10.5px] font-semibold text-destructive">
         <ShieldAlert className="size-3" aria-hidden="true" />
-        DNP
+        {count} QBO excluded
       </span>
     )
   }
