@@ -284,3 +284,25 @@ test('QBO preview requests deny cross-origin even with a logged-in admin cookie'
  assert.equal((await handleLynxOtp(post,m.env,{now:clock})).status,403)
  assert.equal(m.sessions.size,0)
 })
+
+test('QBO edit/archive/restore APIs are invisible unless the production write flag is enabled',async()=>{
+ const m=mock(),{data,delivered}=await start(m)
+ const verified=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=verified.headers.get('Set-Cookie')
+ m.grants.add(who)
+ const paths=['/api/lynx-auth/admin/qbo/edit','/api/lynx-auth/admin/qbo/archive',
+  '/api/lynx-auth/admin/qbo/restore']
+ for(const path of paths){
+  const res=await handleLynxOtp(request(path,{id:'A123'},cookie),m.env,{now:clock+1000})
+  assert.equal(res.status,404,'Disabled QBO write path should not be reachable: '+path)
+ }
+ assert.equal((await handleLynxOtp(get('/api/lynx-auth/admin/qbo/archived',cookie),
+  m.env,{now:clock+1000})).status,404)
+ m.env.LYNX_QBO_ADMIN_WRITES_ENABLED='true'
+ // Even after code flag is enabled, current user has no independently
+ // granted qbo.records.edit or qbo.records.delete permission.
+ for(const path of paths){
+  assert.equal((await handleLynxOtp(request(path,{id:'A123'},cookie),
+   m.env,{now:clock+2000})).status,403)
+ }
+})

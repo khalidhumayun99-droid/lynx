@@ -60,12 +60,13 @@ test('QBO detail returns all 51 fields and source; reject invalid/unknown IDs',a
 test('edits validate field values and exact current record version',async()=>{
  const {db,queries}=dbMock()
  const body={id:'A123',expectedUpdatedAt:record.updated_at,
-  patch:{prospect_name:'Corrected Prospect'}}
+  patch:{prospect_name:'Corrected Prospect'},reason:'Correction verified by administrator'}
  const v=await previewQboForAdmin(db,body)
  assert.equal(v.status,200)
  assert.deepEqual(v.body.before,{prospect_name:'Example Prospect'})
  assert.deepEqual(v.body.after,{prospect_name:'Corrected Prospect'})
  assert.equal(v.body.commitAvailable,false)
+ assert.equal((await previewQboForAdmin(db,{...body,reason:'short'})).status,400)
  assert.equal((await previewQboForAdmin(db,{...body,expectedUpdatedAt:'old'})).status,409)
  assert.equal((await previewQboForAdmin(db,{...body,patch:{id:'A222'}})).status,400)
  assert(queries.every(x=>/^\s*SELECT /i.test(x)))

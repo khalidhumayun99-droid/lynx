@@ -32,14 +32,15 @@ async function record(db:D1Database,id:string){
  return row??null
 }
 export async function listQboForAdmin(db:D1Database,input:{query?:unknown;offset?:unknown;limit?:unknown}){
- const query=readText(input.query??'',80)
- if(query===null)return fail('Search must be at most 80 characters')
+ const query=readText(input.query??'',40)
+ if(query===null)return fail('Search must be at most 40 characters')
  const offset=safeNumber(input.offset??0,0,5000)
  const limit=safeNumber(input.limit??MAX_LIMIT,MAX_LIMIT,MAX_LIMIT)||MAX_LIMIT
  if(query&&query.length<2)return fail('Enter at least two characters to search')
  // ID/account/company/prospect search, bounded to one indexed-ish page.
  // SQL identifiers are constant, and wildcard characters are escaped.
  const term='%'+(query||'').replace(/[\\%_]/g,'\\$&')+'%'
+ if(new TextEncoder().encode(term).length>50)return fail('Search exceeds D1 pattern limit')
  const where=query?(
   "WHERE id LIKE ? ESCAPE '\\' OR account LIKE ? ESCAPE '\\' "+
   "OR company_name LIKE ? ESCAPE '\\' OR prospect_name LIKE ? ESCAPE '\\' "
@@ -67,11 +68,13 @@ export async function getQboForAdmin(db:D1Database,idValue:unknown){
 export async function previewQboForAdmin(db:D1Database,input:unknown){
  if(!input||typeof input!=='object'||Array.isArray(input))return fail('Invalid preview')
  const v=input as Record<string,unknown>,keys=Object.keys(v)
- if(keys.length!==3||!['id','expectedUpdatedAt','patch'].every(k=>k in v))
-  return fail('Expected id, expectedUpdatedAt and patch')
+ if(keys.length!==4||!['id','expectedUpdatedAt','patch','reason'].every(k=>k in v))
+  return fail('Expected id, expectedUpdatedAt, patch and reason')
  if(typeof v.id!=='string'||!RESPONSE_ID.test(v.id)||
   !(v.expectedUpdatedAt===null||typeof v.expectedUpdatedAt==='string')||
-  (typeof v.expectedUpdatedAt==='string'&&v.expectedUpdatedAt.length>75))return fail('Invalid id or record version')
+  (typeof v.expectedUpdatedAt==='string'&&v.expectedUpdatedAt.length>75)||
+  typeof v.reason!=='string'||v.reason.trim()!==v.reason||
+  v.reason.length<12||v.reason.length>500)return fail('Invalid id, version or audit reason')
  const row=await record(db,v.id)
  if(!row)return fail('QBO record not found',404)
  if(row.updated_at!==v.expectedUpdatedAt)

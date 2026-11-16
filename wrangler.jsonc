@@ -11,7 +11,8 @@
     "OPS_TEMP_OPEN_MODE": "true",
     "CHUCK_INSIGHTS_ENABLED": "true",
     "LYNX_ADMIN_CONTROL_ENABLED": "false",
-    "LYNX_SLACK_OTP_ENABLED": "true"
+    "LYNX_SLACK_OTP_ENABLED": "true",
+    "LYNX_QBO_ADMIN_WRITES_ENABLED": "false"
   },
   "assets": {
     "directory": "./dist",
