@@ -15,7 +15,11 @@ async function json(res:Response):Promise<Record<string,unknown>>{
 }
 
 /** Real session gate; employee selection is never treated as authorization. */
-export function SlackOtpGate({children}:{children:ReactNode}){
+export function SlackOtpGate({children,inline=false,onAuthChange}:{
+ children:ReactNode
+ inline?:boolean
+ onAuthChange?:(authenticated:boolean)=>void
+}){
  const navigate=useNavigate(),location=useLocation()
  const [self,setSelf]=useState<Self|null>(null)
  const [mode,setMode]=useState<Mode>('loading')
@@ -25,6 +29,7 @@ export function SlackOtpGate({children}:{children:ReactNode}){
  const [challenge,setChallenge]=useState<string|null>(null)
  const [code,setCode]=useState('')
  const [busy,setBusy]=useState(false)
+ const [inlineSignInOpen,setInlineSignInOpen]=useState(false)
  const [error,setError]=useState('')
  const lastActivity=useRef(0)
  const check=useCallback(async()=>{
@@ -95,8 +100,11 @@ export function SlackOtpGate({children}:{children:ReactNode}){
   }
  },[self,check])
  useEffect(()=>{
-  if(self&&location.pathname==='/' )navigate('/SDR',{replace:true})
- },[self,location.pathname,navigate])
+  if(!inline&&self&&location.pathname==='/' )navigate('/SDR',{replace:true})
+ },[self,location.pathname,navigate,inline])
+ useEffect(()=>{
+  if(inline&&mode==='ready')onAuthChange?.(Boolean(self))
+ },[inline,mode,self,onAuthChange])
  async function start(e:FormEvent){
   e.preventDefault()
   if(busy||!selected)return
@@ -143,8 +151,16 @@ export function SlackOtpGate({children}:{children:ReactNode}){
    navigate('/',{replace:true})
   }
  }
- if(mode==='loading')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-slate-600">Checking your LYNX session…</main>
- if(mode==='error')return <main className="grid min-h-dvh place-items-center bg-slate-50 px-6 text-sm text-rose-700">{error}</main>
+ if(mode==='loading')return inline
+  ? <p className="mt-3 text-[11px] text-muted-foreground">Checking your LYNX list access…</p>
+  : <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-slate-600">Checking your LYNX session…</main>
+ if(mode==='error')return inline
+  ? <p className="mt-3 text-[11px] text-destructive" role="alert">{error}</p>
+  : <main className="grid min-h-dvh place-items-center bg-slate-50 px-6 text-sm text-rose-700">{error}</main>
+ if(self&&inline)return <>
+  <p className="mt-2 text-[11px] text-muted-foreground">Signed in as <strong className="text-foreground">{self.name}</strong>. Your saved lists are available below.</p>
+  {children}
+ </>
  if(self)return <>
   <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-2 text-xs text-slate-700">
    <span>Signed in as <strong>{self.name}</strong> · {self.role.toUpperCase()}{self.admin?' · LYNX ADMINISTRATOR':''}</span>
@@ -158,43 +174,59 @@ export function SlackOtpGate({children}:{children:ReactNode}){
   </div>
   {children}
  </>
- return <main className="flex min-h-dvh items-center justify-center bg-slate-50 px-4 py-12">
-  <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-lg">
-   <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+ if(inline&&!inlineSignInOpen)return (
+  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/20 p-3">
+   <p className="text-[11px] text-muted-foreground">Sign in here to save and reopen named lists. Your domain checks and contact selections remain available.</p>
+   <button type="button" onClick={()=>setInlineSignInOpen(true)}
+     className="rounded-md bg-primary px-3 py-2 text-[11px] font-semibold text-primary-foreground hover:opacity-90">
+     Sign in to manage lists
+   </button>
+  </div>
+ )
+ const inlineControl='w-full min-w-0 rounded-md border bg-background px-3 py-2 text-[12px] text-foreground outline-none focus:ring-2 focus:ring-ring'
+ const inlineButton='w-full rounded-md bg-primary px-3 py-2 text-[12px] font-semibold text-primary-foreground disabled:opacity-50'
+ const panel=<section className={inline
+  ? 'mt-3 w-full max-w-lg rounded-md border bg-card p-4'
+  : 'w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-lg'}>
+   {!inline&&<div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
     <LockKeyhole className="h-6 w-6" aria-hidden="true"/>
-   </div>
-   <h1 className="mt-5 text-2xl font-bold text-slate-900">Sign in to LYNX</h1>
-   <p className="mt-2 text-sm leading-6 text-slate-600">Select your name. CHUCK will send a one-time code to your private Slack DM.</p>
-   {!challenge?<form onSubmit={e=>void start(e)} className="mt-6 space-y-4">
+   </div>}
+   <h1 className={inline?'text-[13px] font-semibold text-foreground':'mt-5 text-2xl font-bold text-slate-900'}>
+    {inline?'Sign in to manage saved lists':'Sign in to LYNX'}
+   </h1>
+   <p className={inline?'mt-1 text-[11px] text-muted-foreground':'mt-2 text-sm leading-6 text-slate-600'}>Select your name. CHUCK will send a one-time code to your private Slack DM.</p>
+   {!challenge?<form onSubmit={e=>void start(e)} className={inline?'mt-3 space-y-3':'mt-6 space-y-4'}>
     <label htmlFor="lynx-otp-person" className="block text-xs font-semibold text-slate-700">Who are you?</label>
-    <input type="search" className={control} value={search} autoComplete="off"
+    <input type="search" className={inline?inlineControl:control} value={search} autoComplete="off"
      onChange={e=>{setSearch(e.target.value);setSelected('')}}
      placeholder="Search your name" aria-label="Search employee directory"/>
-    <select id="lynx-otp-person" className={control} value={selected} onChange={e=>setSelected(e.target.value)} required>
+    <select id="lynx-otp-person" className={inline?inlineControl:control} value={selected} onChange={e=>setSelected(e.target.value)} required>
      <option value="">Select your verified name</option>
      {people.filter(p=>p.name.toLowerCase().includes(search.trim().toLowerCase()))
       .slice(0,100).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
     </select>
-    <button type="submit" disabled={busy||!selected} className={button}>
+    <button type="submit" disabled={busy||!selected} className={inline?inlineButton:button}>
      {busy?'Requesting…':'Send code to my CHUCK DM'}
     </button>
-   </form>:<form onSubmit={e=>void verify(e)} className="mt-6 space-y-4">
+   </form>:<form onSubmit={e=>void verify(e)} className={inline?'mt-3 space-y-3':'mt-6 space-y-4'}>
     <p className="text-sm text-slate-600">If your employee account is enabled, check your CHUCK DM. The code expires in five minutes.</p>
     <label htmlFor="lynx-otp-code" className="block text-xs font-semibold text-slate-700">8-digit code</label>
     <input id="lynx-otp-code" inputMode="numeric" autoComplete="one-time-code"
-     maxLength={8} pattern="[0-9]{8}" className={control} value={code}
+     maxLength={8} pattern="[0-9]{8}" className={inline?inlineControl:control} value={code}
      onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,'').slice(0,8))} required/>
-    <button type="submit" disabled={busy||code.length!==8} className={button}>
+    <button type="submit" disabled={busy||code.length!==8} className={inline?inlineButton:button}>
      {busy?'Checking…':'Verify and sign in'}
     </button>
     <button type="button" className="text-xs font-semibold text-indigo-700 hover:underline"
      onClick={()=>{setChallenge(null);setCode('');setError('')}}>Choose a different employee or request a new code</button>
    </form>}
    {error&&<p className="mt-4 rounded-lg bg-rose-50 p-3 text-xs text-rose-700" role="alert">{error}</p>}
-   <p className="mt-6 flex items-start gap-2 border-t border-slate-100 pt-5 text-xs leading-5 text-slate-500">
+   <p className={inline?'mt-3 flex items-start gap-2 border-t pt-3 text-[10px] text-muted-foreground':'mt-6 flex items-start gap-2 border-t border-slate-100 pt-5 text-xs leading-5 text-slate-500'}>
     <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true"/>
     Your session expires after 12 hours without activity. Your permissions come from CHUCK's verified directory, not the name you select.
    </p>
   </section>
- </main>
+ return inline?panel:(
+  <main className="flex min-h-dvh items-center justify-center bg-slate-50 px-4 py-12">{panel}</main>
+ )
 }
