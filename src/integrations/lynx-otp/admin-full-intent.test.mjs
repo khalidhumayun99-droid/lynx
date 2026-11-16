@@ -17,3 +17,14 @@ test('full administrator requires a signed, short-lived intent for the same OTP 
  assert.equal(await readFullAdminIntent(secret,ctx,ticket,t+180000),null)
  assert.equal(await readFullAdminIntent(secret,ctx,ticket.slice(0,-1)+'z',t+1000),null)
 })
+
+test('second-role assignment is signed and bound to the same OTP identity',async()=>{
+ const roleChange={kind:'person.access',key:'U0BGWJ4LFBM',
+  patch:{access_role:'SUPER_ADMIN'},expectedUpdatedAt:null,
+  reason:'Verified second Super Admin entitlement'}
+ const ticket=await issueFullAdminIntent(secret,ctx,roleChange,t)
+ const accepted=await readFullAdminIntent(secret,ctx,ticket,t+2000)
+ assert.deepEqual(accepted?.input,roleChange)
+ assert.equal(await readFullAdminIntent(secret,{...ctx,sessionHash:'other'},ticket,t+2000),null)
+ assert.equal(await readFullAdminIntent(secret,ctx,ticket,t+180000),null)
+})
