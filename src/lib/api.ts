@@ -163,6 +163,7 @@ export async function getDomainIntel(
           ok?: boolean
           verified?: boolean
           dnp?: boolean
+          suppressedContacts?: number
           website?: string
           domainHash?: string
           intel?: CompanyIntel | null
