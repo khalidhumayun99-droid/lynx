@@ -152,8 +152,8 @@ function WeeklyProduction({d}:{d:Dashboard}){
   <div className="mt-7 flex h-44 items-end justify-between gap-3 border-b border-slate-100 pb-2">
    {data.map(x=><div className="flex h-full flex-1 flex-col justify-end text-center" key={x.race}>
     <div className="flex h-full items-end justify-center gap-1.5">
-     <div title={'Driver points '+x.driverPoints} className="w-[28%] min-w-[9px] rounded-t-md bg-indigo-600" style={{height:Math.max(2,x.driverPoints/high*100)+'%'}}/>
-     <div title={'Constructor points '+x.constructorPoints} className="w-[28%] min-w-[9px] rounded-t-md bg-cyan-500" style={{height:Math.max(2,x.constructorPoints/high*100)+'%'}}/>
+     <div title={'Driver points '+x.driverPoints} className="w-[28%] min-w-[9px] rounded-t-md bg-indigo-600" style={{height:x.driverPoints/high*100+'%'}}/>
+     <div title={'Constructor points '+x.constructorPoints} className="w-[28%] min-w-[9px] rounded-t-md bg-cyan-500" style={{height:x.constructorPoints/high*100+'%'}}/>
     </div>
    </div>)}
   </div>
@@ -223,7 +223,7 @@ function TargetTrajectory({d,target}:{d:Dashboard;target:TargetInfo|null}){
   <div className="mt-6 flex h-32 items-end justify-between gap-3 border-b border-slate-100">
    {values.map((n,i)=><div className="flex h-full flex-1 flex-col justify-end text-center" key={i}>
     <strong className="mb-1 text-[10px] text-slate-600">{n}</strong>
-    <div className="mx-auto w-[45%] max-w-12 rounded-t-md bg-indigo-600" style={{height:Math.max(2,n/high*100)+'%'}}/>
+    <div className="mx-auto w-[45%] max-w-12 rounded-t-md bg-indigo-600" style={{height:n/high*100+'%'}}/>
    </div>)}
   </div>
   <div className="mt-2 flex gap-3 text-center text-[10px] text-slate-400">{values.map((_,i)=><span className="flex-1" key={i}>R{i+1}</span>)}</div>
