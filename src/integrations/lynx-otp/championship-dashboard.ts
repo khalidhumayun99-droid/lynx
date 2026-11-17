@@ -16,7 +16,7 @@ const unavailable:Result={status:503,body:{ok:false,error:'Championship dashboar
 const deny:Result={status:403,body:{ok:false,error:'Verified Championship access required'}}
 const member=/^[UW][A-Z0-9]{8,16}$/
 const VALID_SCHEMA='CHUCK_CHAMPIONSHIP_DASHBOARD/v1'
-const INT=x=>Number.isSafeInteger(x)&&x>=0
+const INT=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0
 const textValue=(x:unknown,max=130)=>
  typeof x==='string'&&x.length<=max&&!/[\u0000-\u001f<>@]/.test(x)
 function rank(x:any){
@@ -62,8 +62,8 @@ function target(x:any){
  let forecast=null;
  if(f!==null){
   if(!f||!INT(f.elapsedEffectiveWorkdays)||!INT(f.remainingEffectiveWorkdays)||
-     ![null,'number'].includes(typeof f.requiredQbosPerRemainingWorkday)||
-     ![null,'number'].includes(typeof f.projectedEndMonthQbos))
+     !(f.requiredQbosPerRemainingWorkday===null||typeof f.requiredQbosPerRemainingWorkday==='number')||
+     !(f.projectedEndMonthQbos===null||typeof f.projectedEndMonthQbos==='number'))
    throw Error('Invalid forecast');
   forecast={elapsedEffectiveWorkdays:f.elapsedEffectiveWorkdays,
    remainingEffectiveWorkdays:f.remainingEffectiveWorkdays,
@@ -92,6 +92,7 @@ export function projectChampionshipDashboard(raw:unknown,session:Subject):Record
     !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(v.month))||
     !['OPEN','REOPENED','FINALIZED','NOT_OPEN'].includes(v.season?.status)||
     typeof v.season?.official!=='boolean'||
+    typeof v.season?.provisional!=='boolean'||
     v.season?.provisional===v.season?.official||
     !INT(v.overview?.driverProductionPoints)||
     !INT(v.overview?.constructorProductionPoints)||
@@ -106,7 +107,7 @@ export function projectChampionshipDashboard(raw:unknown,session:Subject):Record
  const drivers=ranks(v.standings?.drivers),constructors=ranks(v.standings?.constructors);
  const races=v.races.map(race);
  const tgt=target(v.selectedTarget);
- const allowMaybeCount=x=>x===null||INT(x);
+ const allowMaybeCount=(x:unknown)=>x===null||INT(x);
  for(const k of ['pendingSourceCount','candidateSourceCount',
   'reviewedExclusions','approvedStageOnlyCount'])
   if(!allowMaybeCount(v.reconciliation[k]))throw Error('Invalid coverage');
