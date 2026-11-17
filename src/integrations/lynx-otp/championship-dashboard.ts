@@ -114,8 +114,29 @@ export function projectChampionshipDashboard(raw:unknown,session:Subject):Record
  if(tgt&&tgt.memberId!==session.slackMemberId&&
     v.visibility==='SDR_SELF')throw Error('Foreign target in SDR scope');
  if(v.visibility==='SDR_SELF'&&
-    (drivers.some((x:any)=>x.memberId!==session.slackMemberId)||
-     constructors.length>1))throw Error('Unscoped SDR scoreboard');
+    drivers.some((x:any)=>x.memberId!==session.slackMemberId))
+  throw Error('Unscoped SDR scoreboard');
+ // Transfers may legitimately produce MULTIPLE historical Constructors for
+ // one SDR; they are not treated as unauthorized foreign team rows.
+ if(drivers.reduce((n:number,x:any)=>n+x.productionPoints,0)!==v.overview.driverProductionPoints||
+    constructors.reduce((n:number,x:any)=>n+x.productionPoints,0)!==v.overview.constructorProductionPoints||
+    (v.overview.sourceMix.meetings+v.overview.sourceMix.ndas+v.overview.sourceMix.rfqs)*10!==
+      v.overview.driverProductionPoints)
+  throw Error('Unreconciled dashboard totals');
+ const position=v.ownDriverPosition;
+ let ownDriverPosition=null;
+ if(v.subject.role==='SDR'){
+  if(!position||![null,'number'].includes(position.rank)||
+     typeof position.sharedRank!=='boolean'||
+     !['UNRANKED','TRAILING','JOINT_LEAD','SOLE_LEAD'].includes(position.status)||
+     !(position.gapToTieNextRankPoints===null||INT(position.gapToTieNextRankPoints))||
+     !(position.gapToTieNextRankQbos===null||INT(position.gapToTieNextRankQbos)))
+    throw Error('Invalid personal rank');
+  ownDriverPosition={rank:position.rank,sharedRank:position.sharedRank,
+   gapToTieNextRankPoints:position.gapToTieNextRankPoints,
+   gapToTieNextRankQbos:position.gapToTieNextRankQbos,
+   status:position.status};
+ }
  return {
   ok:true,readOnly:true,schema:VALID_SCHEMA,month:v.month,
   generatedAtUtc:textValue(v.generatedAtUtc,40)?v.generatedAtUtc:null,
@@ -132,7 +153,7 @@ export function projectChampionshipDashboard(raw:unknown,session:Subject):Record
    sourceMix:{meetings:v.overview.sourceMix.meetings,
     ndas:v.overview.sourceMix.ndas,rfqs:v.overview.sourceMix.rfqs},
    attendance:{showRate:null,status:'OUTCOME_RECONCILIATION_PENDING'}},
-  standings:{drivers,constructors},races,selectedTarget:tgt,
+  standings:{drivers,constructors},races,ownDriverPosition,selectedTarget:tgt,
   targetUnavailableReason:v.targetUnavailableReason===null?null:
    textValue(v.targetUnavailableReason,100)?v.targetUnavailableReason:'TARGET_UNAVAILABLE',
   reconciliation:{ledgerConsistent:true,
