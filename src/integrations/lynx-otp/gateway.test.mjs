@@ -405,3 +405,53 @@ test('verified Humayun identity can hold separate Super Admin authorization',asy
  assert.equal(downgraded.status,200)
  assert.equal((await downgraded.json()).user.superAdmin,false)
 })
+
+test('Championship context is OTP-bound, scoped to current employee, and OFF by default',async()=>{
+ const m=mock(),calls=[];
+ const target='/api/lynx-auth/championship/context';
+ assert.equal((await handleLynxOtp(get(target),m.env,{now:clock+1000})).status,404);
+ m.env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED='true';
+ m.env.CHUCK_INSIGHTS_INTERNAL_TOKEN='I'.repeat(48);
+ m.env.CHUCK_DATA_ENGINE={fetch:async r=>{
+  calls.push({path:new URL(r.url).pathname,
+   method:r.method,token:r.headers.get('x-chuck-insights-token'),
+   body:await r.json()});
+  return Response.json({ok:true,readOnly:true,memberId:slack,
+   role:'SDR',team:'SDR',adminRole:'NONE'});
+ }};
+ const unauthenticated=await handleLynxOtp(get(target),m.env,{now:clock+1000});
+ assert.equal(unauthenticated.status,401);
+ assert.equal(calls.length,0);
+ const {data,delivered}=await start(m);
+ const login=await verify(m,data.challengeId,delivered[0].code);
+ const cookie=login.headers.get('Set-Cookie');
+ const response=await handleLynxOtp(get(target+'?role=SUPER_ADMIN&memberId=OTHER',cookie),m.env,{now:clock+1000});
+ assert.equal(response.status,200);
+ const result=await response.json();
+ assert.deepEqual(result,{ok:true,readOnly:true,memberId:slack,
+  operationalRole:'SDR',administrativeRole:'NONE',team:'SDR'});
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].path,'/v1/private/championship/identity');
+ assert.equal(calls[0].method,'POST');
+ assert.equal(calls[0].token,'I'.repeat(48));
+ assert.deepEqual(calls[0].body,{publicId:who,slackMemberId:slack});
+ m.identities.get(who).active=0;
+ assert.equal((await handleLynxOtp(get(target,cookie),m.env,{now:clock+2000})).status,401);
+ assert.equal(calls.length,1);
+});
+test('Championship context rejects upstream impersonation and missing internal secret',async()=>{
+ const m=mock();
+ m.env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED='true';
+ const {data,delivered}=await start(m);
+ const login=await verify(m,data.challengeId,delivered[0].code);
+ const cookie=login.headers.get('Set-Cookie');
+ const target='/api/lynx-auth/championship/context';
+ const missing=await handleLynxOtp(get(target,cookie),m.env,{now:clock+1000});
+ assert.equal(missing.status,503);
+ m.env.CHUCK_INSIGHTS_INTERNAL_TOKEN='I'.repeat(48);
+ m.env.CHUCK_DATA_ENGINE={fetch:async()=>Response.json({ok:true,readOnly:true,
+  memberId:'U0IMPERSONATE',role:'TL',team:'SDR',adminRole:'SUPER_ADMIN'})};
+ const forged=await handleLynxOtp(get(target,cookie),m.env,{now:clock+2000});
+ assert.equal(forged.status,503);
+ assert.equal((await forged.json()).ok,false);
+});
