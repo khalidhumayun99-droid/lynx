@@ -8,6 +8,7 @@
  */
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 import {readChampionshipContext} from './championship-context.ts'
+import {readChampionshipDashboardFromChuck} from './championship-dashboard.ts'
 import {listQboForAdmin,getQboForAdmin,previewQboForAdmin,previewArchiveQboForAdmin,verifiedQboSchema} from './qbo-record-read.ts'
 import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo,qboAdminWriteReady} from './qbo-record-write.ts'
 import {previewAdminChange} from './admin-control-plan.ts'
@@ -16,6 +17,7 @@ import {issueFullAdminIntent,readFullAdminIntent,type FullInput} from './admin-f
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
  LYNX_CHAMPIONSHIP_IDENTITY_ENABLED?:string
+ LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED?:string
  CHUCK_DATA_ENGINE?:Fetcher
  CHUCK_INSIGHTS_INTERNAL_TOKEN?:string
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
@@ -287,6 +289,44 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    })
    return reply(result.body,result.status,{'Set-Cookie':cookie})
   }catch{return reply({ok:false,error:'Championship identity unavailable'},503)}
+ }
+ // Step 06: authenticated read-only Championship, strictly separate from
+ // public QBO Insights and admin mutation routes. The browser cannot submit
+ // its own role/identity, and CHUCK repeats organization authorization.
+ if(path==='/api/lynx-auth/championship/dashboard'){
+  if(env.LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED!=='true')
+   return reply({ok:false,error:'Not found'},404)
+  if(request.method!=='GET')return reply({ok:false,error:'Method not allowed'},405)
+  const params=new URL(request.url).searchParams
+  const keys=[...params.keys()]
+  const custom=keys.length===3
+  if(![1,3].includes(keys.length)||
+     keys.some(k=>!['month','targetKind','targetMemberId'].includes(k))||
+     !/^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('month')||'')||
+     (custom&&(!['SDR','ATL'].includes(params.get('targetKind')||'')||
+      !/^[UW][A-Z0-9]{8,16}$/.test(params.get('targetMemberId')||''))))
+   return reply({ok:false,error:'Invalid request'},400)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   const limiter=await env.LYNX_OTP_RATE_LIMITER!.limit({
+    key:'lynx-championship:'+found.hash.slice(0,24)
+   })
+   if(!limiter.success)return reply({ok:false,error:'Too many requests'},429)
+   const result=await readChampionshipDashboardFromChuck(env,{
+    publicId:found.row.public_id,slackMemberId:found.row.slack_member_id
+   },{
+    month:params.get('month')!,
+    ...(custom?{
+     targetKind:params.get('targetKind') as 'SDR'|'ATL',
+     targetMemberId:params.get('targetMemberId')!
+    }:{})
+   })
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'Championship dashboard unavailable'},503)}
  }
  if(path==='/api/lynx-auth/admin/roster'){
   if(request.method!=='GET')return reply({ok:false},405)
