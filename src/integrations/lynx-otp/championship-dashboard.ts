@@ -6,6 +6,7 @@
  */
 export type ChampionshipDashboardEnv={
  LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED?:string
+ LYNX_CHAMPIONSHIP_IDENTITY_ENABLED?:string
  CHUCK_DATA_ENGINE?:Fetcher
  CHUCK_INSIGHTS_INTERNAL_TOKEN?:string
 }
@@ -202,7 +203,8 @@ export function projectChampionshipDashboard(raw:unknown,session:Subject):Record
 export async function readChampionshipDashboardFromChuck(
  env:ChampionshipDashboardEnv,session:Subject,selection:Selection
 ):Promise<Result>{
- if(env.LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED!=='true')
+ if(env.LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED!=='true'||
+    env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED!=='true')
   return {status:404,body:{ok:false,error:'Not found'}};
  if(!env.CHUCK_DATA_ENGINE?.fetch||!env.CHUCK_INSIGHTS_INTERNAL_TOKEN||
     env.CHUCK_INSIGHTS_INTERNAL_TOKEN.length<32)return unavailable;
