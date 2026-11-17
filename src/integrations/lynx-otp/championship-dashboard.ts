@@ -126,7 +126,7 @@ export function projectChampionshipDashboard(raw:unknown,session:Subject):Record
  const position=v.ownDriverPosition;
  let ownDriverPosition=null;
  if(v.subject.role==='SDR'){
-  if(!position||![null,'number'].includes(position.rank)||
+  if(!position||!(position.rank===null||(INT(position.rank)&&position.rank>=1))||
      typeof position.sharedRank!=='boolean'||
      !['UNRANKED','TRAILING','JOINT_LEAD','SOLE_LEAD'].includes(position.status)||
      !(position.gapToTieNextRankPoints===null||INT(position.gapToTieNextRankPoints))||
