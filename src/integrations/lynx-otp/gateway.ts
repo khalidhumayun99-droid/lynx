@@ -229,6 +229,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  const valid=new Set(['/api/lynx-auth/status','/api/lynx-auth/directory',
   '/api/lynx-auth/start','/api/lynx-auth/verify','/api/lynx-auth/session',
   '/api/lynx-auth/championship/context',
+  '/api/lynx-auth/championship/dashboard',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
    '/api/lynx-auth/admin/control/audit',
