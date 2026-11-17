@@ -284,11 +284,10 @@ export function ChampionshipDashboardPage(){
  const [revision,setRevision]=useState(0)
  const [state,setState]=useState<State>('loading')
  const [dashboard,setDashboard]=useState<Dashboard|null>(null)
- const [selectionDenied,setSelectionDenied]=useState(false)
  const monthChoices=useMemo(options,[])
  useEffect(()=>{
   const abort=new AbortController()
-  setState('loading');setSelectionDenied(false)
+  setState('loading')
   const params=new URLSearchParams({month})
   if(targetSelection){params.set('targetKind',targetSelection.kind);params.set('targetMemberId',targetSelection.memberId)}
   void fetch('/api/lynx-auth/championship/dashboard?'+params.toString(),{
@@ -317,9 +316,10 @@ export function ChampionshipDashboardPage(){
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[month,targetSelection,revision])
  const week=dashboard?.races.find(x=>x.raceNumber===race)
+ const currentRace=dashboard?.races.find(x=>x.displayState==='IN_PROGRESS_PROVISIONAL')
  const driverRows=week?.drivers||dashboard?.standings.drivers||[]
  const constructorRows=week?.constructors||dashboard?.standings.constructors||[]
- const clear=()=>{setSelection(null);setTargetSelection(null);setSelectionDenied(false)}
+ const clear=()=>{setSelection(null);setTargetSelection(null)}
  return <main className="min-h-dvh bg-[#f6f8fc] text-[#253450]">
   <div className="mx-auto max-w-[1400px] px-4 py-7 sm:px-8 sm:py-10">
    <nav className="mb-6 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
@@ -368,6 +368,14 @@ export function ChampionshipDashboardPage(){
        <p className="text-[11px] text-slate-500">{dashboard.ownDriverPosition.status.replaceAll('_',' ').toLowerCase()}</p>
       </div>
      </section>}
+    {currentRace&&<section className={card+' mt-5 flex flex-wrap items-center justify-between gap-5 p-5'} aria-label="Current verified weekly race">
+      <div><p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.17em] text-indigo-600"><CalendarDays className="h-4 w-4"/>CURRENT WEEKLY RACE</p>
+       <h2 className="mt-2 text-base font-semibold text-[#20304a]">Race {currentRace.raceNumber} · {dayLabel(currentRace.from)} – {dayLabel(currentRace.to)}</h2>
+       <p className="mt-1 text-xs text-slate-500">In progress and provisional until the full month is certified.</p>
+      </div>
+      <div className="grid gap-3 text-xs sm:grid-cols-2"><div><p className="text-slate-400">Leading Drivers</p><strong className="mt-1 block max-w-[210px] text-slate-700">{currentRace.drivers.filter(x=>x.rank===1).map(x=>x.name).join(' · ')||'No verified result yet'}</strong></div>
+       <div><p className="text-slate-400">Leading Constructors</p><strong className="mt-1 block max-w-[210px] text-slate-700">{currentRace.constructors.filter(x=>x.rank===1).map(x=>x.name).join(' · ')||'No verified result yet'}</strong></div></div>
+     </section>}
     <section className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Championship production summary">
      <Metric icon={Trophy} title="Driver production points" value={fmt(dashboard.overview.driverProductionPoints)} detail="10 points per verified Driver QBO"/>
      <Metric icon={UsersRound} title="Constructor production points" value={fmt(dashboard.overview.constructorProductionPoints)} detail="Historical ATL cluster attribution"/>
@@ -393,12 +401,9 @@ export function ChampionshipDashboardPage(){
      <Ranking kind="SDR" rows={driverRows} selected={selection} onSelect={setSelection}/>
      <Ranking kind="ATL" rows={constructorRows} selected={selection} onSelect={setSelection}/>
     </section>
-    {!selectionDenied&&<ParticipantProfile d={dashboard} selection={selection} onTarget={setTargetSelection}/>}
-    {selectionDenied&&<div role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
-     The selected goal is outside your current verified management scope. Historical production can remain visible where authorized.
-     <button type="button" onClick={clear} className="ml-3 font-semibold underline">Clear</button></div>}
+    <ParticipantProfile d={dashboard} selection={selection} onTarget={setTargetSelection}/>
     <div className="mt-6 grid gap-5 xl:grid-cols-[1.2fr_.8fr]">
-     <TargetPanel target={selectionDenied?null:dashboard.selectedTarget} reason={selectionDenied?'TARGET_SCOPE_FORBIDDEN':dashboard.targetUnavailableReason} selected={targetSelection} onClear={clear}/>
+     <TargetPanel target={dashboard.selectedTarget} reason={dashboard.targetUnavailableReason} selected={targetSelection} onClear={clear}/>
      <Evidence d={dashboard}/>
     </div>
     {seriesReconciled(dashboard)?
@@ -409,7 +414,7 @@ export function ChampionshipDashboardPage(){
      <div role="alert" className="mt-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">Graph source totals did not reconcile. Charts are suppressed rather than displaying contradictory points.</div>}
     <section className="mt-6 grid gap-5 xl:grid-cols-2" aria-label="Contribution and target trajectory">
      <Contribution d={dashboard}/>
-     <TargetTrajectory d={dashboard} target={selectionDenied?null:dashboard.selectedTarget}/>
+     <TargetTrajectory d={dashboard} target={dashboard.selectedTarget}/>
     </section>
     <div className="mt-6"><Podiums d={dashboard}/></div>
     <footer className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 text-[11px] text-slate-500">
