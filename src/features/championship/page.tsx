@@ -77,7 +77,7 @@ function Ranking({kind,rows,selected,onSelect}:{kind:'SDR'|'ATL';rows:Rank[];sel
        onClick={()=>onSelect({kind,memberId:r.memberId})}
        className={'rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition '+
         (selected?.memberId===r.memberId&&selected.kind===kind?'border-indigo-300 bg-indigo-100 text-indigo-700':'border-slate-200 text-slate-600 hover:border-indigo-300 hover:text-indigo-700')}>
-       View <ChevronRight className="inline h-3 w-3"/></button></td>
+       Profile <ChevronRight className="inline h-3 w-3"/></button></td>
      </tr>)}
     </tbody>
    </table>
@@ -246,7 +246,7 @@ function Podiums({d}:{d:Dashboard}){
 }
 
 /** Authorized drill-down uses ONLY the scoped monthly/weekly production rows. */
-function ParticipantProfile({d,selection}:{d:Dashboard;selection:Selection}){
+function ParticipantProfile({d,selection,onTarget}:{d:Dashboard;selection:Selection;onTarget:(x:Selection)=>void}){
  if(!selection)return null
  const rows=selection.kind==='SDR'?d.standings.drivers:d.standings.constructors
  const who=rows.find(r=>r.memberId===selection.memberId)
@@ -263,7 +263,7 @@ function ParticipantProfile({d,selection}:{d:Dashboard;selection:Selection}){
     <h3 className="mt-1 text-lg font-semibold text-[#1d2e48]">{who.name}</h3>
     <p className="mt-1 text-xs text-slate-500">{selection.kind==='SDR'?'Driver':'Constructor'} · Competition rank #{who.rank}{who.sharedRank?' (shared)':''} · Original QBO achievement dates</p>
    </div>
-   <div className="text-right"><strong className="text-xl text-indigo-700">{who.productionPoints} pts</strong><p className="text-[11px] text-slate-500">{who.verifiedQbos} verified QBOs</p></div>
+   <div className="text-right"><strong className="text-xl text-indigo-700">{who.productionPoints} pts</strong><p className="text-[11px] text-slate-500">{who.verifiedQbos} verified QBOs</p><button type="button" onClick={()=>onTarget(selection)} className="mt-2 text-xs font-semibold text-indigo-700 hover:underline">Inspect approved goal</button></div>
   </div>
   <div className="overflow-x-auto"><table className="w-full min-w-[490px] text-left text-xs">
    <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500"><tr><th className="px-6 py-3">Weekly race</th><th className="px-4 py-3">Period</th><th className="px-4 py-3 text-right">Verified QBO</th><th className="px-6 py-3 text-right">Production points</th></tr></thead>
@@ -280,6 +280,7 @@ export function ChampionshipDashboardPage(){
  const [month,setMonth]=useState(chicagoMonth)
  const [race,setRace]=useState(0)
  const [selection,setSelection]=useState<Selection>(null)
+ const [targetSelection,setTargetSelection]=useState<Selection>(null)
  const [revision,setRevision]=useState(0)
  const [state,setState]=useState<State>('loading')
  const [dashboard,setDashboard]=useState<Dashboard|null>(null)
@@ -289,7 +290,7 @@ export function ChampionshipDashboardPage(){
   const abort=new AbortController()
   setState('loading');setSelectionDenied(false)
   const params=new URLSearchParams({month})
-  if(selection){params.set('targetKind',selection.kind);params.set('targetMemberId',selection.memberId)}
+  if(targetSelection){params.set('targetKind',targetSelection.kind);params.set('targetMemberId',targetSelection.memberId)}
   void fetch('/api/lynx-auth/championship/dashboard?'+params.toString(),{
    credentials:'same-origin',cache:'no-store',signal:abort.signal
   }).then(async r=>{
@@ -314,11 +315,11 @@ export function ChampionshipDashboardPage(){
   return ()=>abort.abort()
   // The existing dashboard is retained only for a denied target drill-down.
   // eslint-disable-next-line react-hooks/exhaustive-deps
- },[month,selection,revision])
+ },[month,targetSelection,revision])
  const week=dashboard?.races.find(x=>x.raceNumber===race)
  const driverRows=week?.drivers||dashboard?.standings.drivers||[]
  const constructorRows=week?.constructors||dashboard?.standings.constructors||[]
- const clear=()=>{setSelection(null);setSelectionDenied(false)}
+ const clear=()=>{setSelection(null);setTargetSelection(null);setSelectionDenied(false)}
  return <main className="min-h-dvh bg-[#f6f8fc] text-[#253450]">
   <div className="mx-auto max-w-[1400px] px-4 py-7 sm:px-8 sm:py-10">
    <nav className="mb-6 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
@@ -336,7 +337,7 @@ export function ChampionshipDashboardPage(){
      <div className="flex flex-wrap items-end gap-3"><label className="text-[11px] font-semibold text-[#c4d2f4]">Season month
        <select aria-label="Championship season month" value={month} onChange={e=>{
         if(!monthChoices.includes(e.target.value))return
-        setDashboard(null);setMonth(e.target.value);setRace(0);setSelection(null)
+        setDashboard(null);setMonth(e.target.value);setRace(0);setSelection(null);setTargetSelection(null)
        }} className="mt-2 block min-w-[172px] rounded-xl border border-white/20 bg-white px-3.5 py-2.5 text-sm font-semibold text-[#1a2844] outline-none focus:ring-2 focus:ring-indigo-300">
         {monthChoices.map(v=><option key={v} value={v}>{monthLabel(v)}</option>)}
        </select></label>
@@ -392,12 +393,12 @@ export function ChampionshipDashboardPage(){
      <Ranking kind="SDR" rows={driverRows} selected={selection} onSelect={setSelection}/>
      <Ranking kind="ATL" rows={constructorRows} selected={selection} onSelect={setSelection}/>
     </section>
-    {!selectionDenied&&<ParticipantProfile d={dashboard} selection={selection}/>}
+    {!selectionDenied&&<ParticipantProfile d={dashboard} selection={selection} onTarget={setTargetSelection}/>}
     {selectionDenied&&<div role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
      The selected goal is outside your current verified management scope. Historical production can remain visible where authorized.
      <button type="button" onClick={clear} className="ml-3 font-semibold underline">Clear</button></div>}
     <div className="mt-6 grid gap-5 xl:grid-cols-[1.2fr_.8fr]">
-     <TargetPanel target={selectionDenied?null:dashboard.selectedTarget} reason={selectionDenied?'TARGET_SCOPE_FORBIDDEN':dashboard.targetUnavailableReason} selected={selection} onClear={clear}/>
+     <TargetPanel target={selectionDenied?null:dashboard.selectedTarget} reason={selectionDenied?'TARGET_SCOPE_FORBIDDEN':dashboard.targetUnavailableReason} selected={targetSelection} onClear={clear}/>
      <Evidence d={dashboard}/>
     </div>
     {seriesReconciled(dashboard)?
