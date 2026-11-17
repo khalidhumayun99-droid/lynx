@@ -245,6 +245,37 @@ function Podiums({d}:{d:Dashboard}){
  </section>
 }
 
+/** Authorized drill-down uses ONLY the scoped monthly/weekly production rows. */
+function ParticipantProfile({d,selection}:{d:Dashboard;selection:Selection}){
+ if(!selection)return null
+ const rows=selection.kind==='SDR'?d.standings.drivers:d.standings.constructors
+ const who=rows.find(r=>r.memberId===selection.memberId)
+ if(!who)return null
+ const weeks=d.races.map(r=>{
+  const item=(selection.kind==='SDR'?r.drivers:r.constructors)
+   .find(x=>x.memberId===selection.memberId)
+  return {race:r.raceNumber,from:r.from,to:r.to,verifiedQbos:item?.verifiedQbos||0,
+   points:item?.productionPoints||0}
+ })
+ return <section className={card+' mt-6 overflow-hidden'} aria-label="Scoped Championship participant profile">
+  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-6 py-5">
+   <div><p className="text-[10px] font-bold uppercase tracking-[.17em] text-indigo-600">AUTHORIZED PROFILE</p>
+    <h3 className="mt-1 text-lg font-semibold text-[#1d2e48]">{who.name}</h3>
+    <p className="mt-1 text-xs text-slate-500">{selection.kind==='SDR'?'Driver':'Constructor'} · Competition rank #{who.rank}{who.sharedRank?' (shared)':''} · Original QBO achievement dates</p>
+   </div>
+   <div className="text-right"><strong className="text-xl text-indigo-700">{who.productionPoints} pts</strong><p className="text-[11px] text-slate-500">{who.verifiedQbos} verified QBOs</p></div>
+  </div>
+  <div className="overflow-x-auto"><table className="w-full min-w-[490px] text-left text-xs">
+   <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500"><tr><th className="px-6 py-3">Weekly race</th><th className="px-4 py-3">Period</th><th className="px-4 py-3 text-right">Verified QBO</th><th className="px-6 py-3 text-right">Production points</th></tr></thead>
+   <tbody className="divide-y divide-slate-100">{weeks.map(w=><tr key={w.race}>
+    <td className="px-6 py-3 font-semibold">Race {w.race}</td><td className="px-4 py-3 text-slate-500">{dayLabel(w.from)} – {dayLabel(w.to)}</td>
+    <td className="px-4 py-3 text-right">{w.verifiedQbos}</td><td className="px-6 py-3 text-right font-semibold text-indigo-700">{w.points}</td>
+   </tr>)}</tbody>
+  </table></div>
+  <p className="px-6 py-4 text-[11px] text-slate-500">This profile contains signed aggregate achievement counts only. Private client, meeting and source records are not exposed.</p>
+ </section>
+}
+
 export function ChampionshipDashboardPage(){
  const [month,setMonth]=useState(chicagoMonth)
  const [race,setRace]=useState(0)
@@ -361,6 +392,7 @@ export function ChampionshipDashboardPage(){
      <Ranking kind="SDR" rows={driverRows} selected={selection} onSelect={setSelection}/>
      <Ranking kind="ATL" rows={constructorRows} selected={selection} onSelect={setSelection}/>
     </section>
+    {!selectionDenied&&<ParticipantProfile d={dashboard} selection={selection}/>}
     {selectionDenied&&<div role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
      The selected goal is outside your current verified management scope. Historical production can remain visible where authorized.
      <button type="button" onClick={clear} className="ml-3 font-semibold underline">Clear</button></div>}
