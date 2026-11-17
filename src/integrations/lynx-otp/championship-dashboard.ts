@@ -106,6 +106,37 @@ export function projectChampionshipDashboard(raw:unknown,session:Subject):Record
   throw Error('Invalid dashboard projection');
  const drivers=ranks(v.standings?.drivers),constructors=ranks(v.standings?.constructors);
  const races=v.races.map(race);
+ // Every weekly aggregate must reconcile to the MONTHLY member totals.
+ // This prevents inconsistent graphs even if a future backend accidentally
+ // returns a different week set or duplicates a member in a race.
+ const checkRaceRows=(type:'drivers'|'constructors',monthly:ReturnType<typeof ranks>)=>{
+  const month=new Map(monthly.map(x=>[x.memberId,x.productionPoints]));
+  if(month.size!==monthly.length)throw Error('Duplicate monthly participant');
+  const byWeek=new Map<string,number>();
+  let combined=0;
+  const seen=new Set<number>();
+  for(const w of races){
+   if(seen.has(w.raceNumber))throw Error('Duplicate race');
+   seen.add(w.raceNumber);
+   const rows=w[type];
+   if(new Set(rows.map(x=>x.memberId)).size!==rows.length)
+    throw Error('Duplicate weekly participant');
+   for(const row of rows){
+    if(!month.has(row.memberId))throw Error('Unlisted weekly participant');
+    byWeek.set(row.memberId,(byWeek.get(row.memberId)||0)+row.productionPoints);
+    combined+=row.productionPoints;
+   }
+  }
+  for(const row of monthly)
+   if((byWeek.get(row.memberId)||0)!==row.productionPoints)
+    throw Error('Monthly/weekly production mismatch');
+  return combined;
+ };
+ const weeklyDriver=checkRaceRows('drivers',drivers);
+ const weeklyConstructor=checkRaceRows('constructors',constructors);
+ if(weeklyDriver!==v.overview.driverProductionPoints||
+    weeklyConstructor!==v.overview.constructorProductionPoints)
+  throw Error('Charts do not reconcile to verified ledger production');
  const tgt=target(v.selectedTarget);
  const allowMaybeCount=(x:unknown)=>x===null||INT(x);
  for(const k of ['pendingSourceCount','candidateSourceCount',
