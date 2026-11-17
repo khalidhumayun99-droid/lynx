@@ -15,7 +15,7 @@ type Dashboard={
  subject:{memberId:string;name:string;role:string;administrativeRole:string};visibility:string
  season:{status:string;official:boolean;provisional:boolean;source:string;pointsPerQbo:number}
  overview:{verifiedDrivers:number;verifiedConstructors:number;driverProductionPoints:number;constructorProductionPoints:number;sourceMix:{meetings:number;ndas:number;rfqs:number};attendance:{showRate:null;status:string}}
- standings:{drivers:Rank[];constructors:Rank[]};races:Race[];selectedTarget:TargetInfo|null;targetUnavailableReason:string|null
+ standings:{drivers:Rank[];constructors:Rank[]};races:Race[];ownDriverPosition:{rank:number|null;sharedRank:boolean;gapToTieNextRankPoints:number|null;gapToTieNextRankQbos:number|null;status:string}|null;selectedTarget:TargetInfo|null;targetUnavailableReason:string|null
  reconciliation:{ledgerConsistent:boolean;pendingSourceCount:number|null;candidateSourceCount:number|null;reviewedExclusions:number|null;approvedStageOnlyCount:number|null;sourceCoverageStatus:string;scoringRowsVerified:string}
  policy:{targetEditsAffectProduction:false;challengeBonusesExcluded:true;noShowDoesNotReversePoints:true;clientDetailsExcluded:true}
 }
@@ -290,7 +290,7 @@ export function ChampionshipDashboardPage(){
  return <main className="min-h-dvh bg-[#f6f8fc] text-[#253450]">
   <div className="mx-auto max-w-[1400px] px-4 py-7 sm:px-8 sm:py-10">
    <nav className="mb-6 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
-    <Link to="/SDR" className="inline-flex items-center gap-2 text-indigo-700 hover:underline"><ArrowLeft className="h-4 w-4"/>SDR workspace</Link>
+    <Link to="/SDR/Workspaces" className="inline-flex items-center gap-2 text-indigo-700 hover:underline"><ArrowLeft className="h-4 w-4"/>SDR workspace</Link>
     <Link to="/Insights" className="inline-flex items-center gap-2 text-slate-500 hover:text-indigo-700">Existing QBO insights <ArrowRight className="h-4 w-4"/></Link>
    </nav>
    <header className="relative overflow-hidden rounded-[28px] bg-[#111d38] px-6 py-8 text-white sm:px-9 sm:py-9">
@@ -317,7 +317,7 @@ export function ChampionshipDashboardPage(){
    {state!=='loading'&&state!=='ready'&&<section role="alert" className={card+' mt-6 p-7'}><div className="flex gap-4">
     <span className="h-fit rounded-xl bg-amber-50 p-3 text-amber-700"><LockKeyhole className="h-6 w-6"/></span>
     <div><h2 className="text-lg font-semibold">{failureMessage(state)[0]}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">{failureMessage(state)[1]}</p>
-     <Link to="/SDR" className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-indigo-700 hover:underline">Return to SDR workspace <ArrowRight className="h-4 w-4"/></Link></div>
+     <Link to="/SDR/Workspaces" className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-indigo-700 hover:underline">Return to SDR workspace <ArrowRight className="h-4 w-4"/></Link></div>
    </div></section>}
    {state==='ready'&&dashboard&&<>
     <div className="mt-6 flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -325,6 +325,16 @@ export function ChampionshipDashboardPage(){
       <strong>{dashboard.season.official?'Official finalized season':'Provisional season'}</strong><span className="text-slate-500">· {dashboard.season.status.replaceAll('_',' ').toLowerCase()}</span></p>
      <span className="text-[11px] text-slate-400">Business calendar: America/Chicago · Read-only</span>
     </div>
+    {dashboard.subject.role==='SDR'&&dashboard.ownDriverPosition&&<section role="status" className={card+' mt-5 flex flex-wrap items-center justify-between gap-4 p-5'}>
+      <div><p className="text-[10px] font-semibold uppercase tracking-[.15em] text-indigo-600">MY DRIVER STATUS</p>
+       <p className="mt-2 text-xl font-bold text-[#203050]">{dashboard.ownDriverPosition.rank===null?'Not ranked yet':'Position #'+dashboard.ownDriverPosition.rank}</p>
+       <p className="mt-1 text-xs text-slate-500">{dashboard.ownDriverPosition.sharedRank?'Shared position':'Verified individual production'} · Global rank is private; competitor identities are not disclosed.</p>
+      </div>
+      <div><p className="text-[11px] text-slate-500">Gap to tie next higher position</p>
+       <p className="mt-1 text-2xl font-semibold text-indigo-700">{dashboard.ownDriverPosition.gapToTieNextRankQbos===null?'—':fmt(dashboard.ownDriverPosition.gapToTieNextRankQbos)+' QBOs'}</p>
+       <p className="text-[11px] text-slate-500">{dashboard.ownDriverPosition.status.replaceAll('_',' ').toLowerCase()}</p>
+      </div>
+     </section>}
     <section className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Championship production summary">
      <Metric icon={Trophy} title="Driver production points" value={fmt(dashboard.overview.driverProductionPoints)} detail="10 points per verified Driver QBO"/>
      <Metric icon={UsersRound} title="Constructor production points" value={fmt(dashboard.overview.constructorProductionPoints)} detail="Historical ATL cluster attribution"/>
@@ -354,9 +364,20 @@ export function ChampionshipDashboardPage(){
      The selected goal is outside your current verified management scope. Historical production can remain visible where authorized.
      <button type="button" onClick={clear} className="ml-3 font-semibold underline">Clear</button></div>}
     <div className="mt-6 grid gap-5 xl:grid-cols-[1.2fr_.8fr]">
-     <TargetPanel target={dashboard.selectedTarget} reason={dashboard.targetUnavailableReason} selected={selection} onClear={clear}/>
+     <TargetPanel target={selectionDenied?null:dashboard.selectedTarget} reason={selectionDenied?'TARGET_SCOPE_FORBIDDEN':dashboard.targetUnavailableReason} selected={selection} onClear={clear}/>
      <Evidence d={dashboard}/>
     </div>
+    {seriesReconciled(dashboard)?
+     <section className="mt-6 grid gap-5 xl:grid-cols-2" aria-label="Reconciled Championship graphs">
+      <WeeklyProduction d={dashboard}/>
+      <CumulativePoints d={dashboard}/>
+     </section>:
+     <div role="alert" className="mt-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">Graph source totals did not reconcile. Charts are suppressed rather than displaying contradictory points.</div>}
+    <section className="mt-6 grid gap-5 xl:grid-cols-2" aria-label="Contribution and target trajectory">
+     <Contribution d={dashboard}/>
+     <TargetTrajectory d={dashboard} target={selectionDenied?null:dashboard.selectedTarget}/>
+    </section>
+    <div className="mt-6"><Podiums d={dashboard}/></div>
     <footer className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 text-[11px] text-slate-500">
      <span>CHUCK Championship v1 · Verified production ledger · No Challenge bonus inflation</span>
      <span>Generated: {dashboard.generatedAtUtc?new Date(dashboard.generatedAtUtc).toLocaleString('en-US'):'Unavailable'}</span>
