@@ -85,7 +85,7 @@ test('Strict projection contains verified data and strips private unexpected rec
 });
 test('A historically transferred SDR may have multiple Constructor entries',()=>{
  const r=fixture();
- r.standings.drivers[0].verifiedQbos=2;r.standings.drivers[0].productionPoints=20;
+ r.standings.drivers[0]={...r.standings.drivers[0],verifiedQbos:2,productionPoints:20};
  r.overview.driverProductionPoints=20;r.overview.constructorProductionPoints=20;
  r.overview.sourceMix.meetings=2;
  r.standings.constructors.push(points(ATL2,'Second Historic ATL',10,1));
@@ -157,4 +157,11 @@ test('Browser cannot override or omit verified target selector values',async()=>
   month:'2026-11',targetKind:'SDR'});
  assert.equal(r.status,400);
  assert.equal(sent.length,0);
+});
+
+test('Week graph mismatches are rejected before the browser receives them',()=>{
+ const bad=fixture();
+ bad.races[0].drivers[0]={...bad.races[0].drivers[0],
+  verifiedQbos:2,productionPoints:20};
+ assert.throws(()=>projectChampionshipDashboard(bad,subject));
 });
