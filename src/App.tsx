@@ -26,6 +26,59 @@ function SdrChatPreview({onBack}:{onBack:()=>void}){
   return <main className="flex min-h-screen items-center justify-center bg-[#f6f8fc] px-6"><section className="max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-wider text-indigo-500">SDR WORKSPACE · SAFE PREVIEW</p><h1 className="mt-3 text-2xl font-bold text-[#20304c]">SDR Chat</h1><p className="mt-3 text-sm leading-6 text-slate-600">The existing SDR Chat is preserved in production. This isolated example-data preview does not call live chat, CHUCK or Circleback services.</p><div className="mt-6 flex flex-wrap gap-3"><Link to="/Insights" className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Open Insights</Link><button type="button" onClick={onBack} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold">Back to workspaces</button></div></section></main>
 }
 
+/**
+ * Once the read-only Championship has been independently activated, signed-in
+ * SDRs land there automatically. Until then preserve the CURRENT SDR hub.
+ * No browser preference, workspace selector or forged role grants access.
+ */
+function SdrChampionshipLanding({onBack}:{onBack:()=>void}){
+ const navigate=useNavigate()
+ const [mode,setMode]=useState<'checking'|'hub'>('checking')
+ useEffect(()=>{
+  let active=true
+  const controller=new AbortController()
+  void (async()=>{
+   try{
+    const session=await fetch('/api/lynx-auth/session',{
+     credentials:'same-origin',cache:'no-store',signal:controller.signal
+    })
+    if(!active||!session.ok){if(active)setMode('hub');return}
+    const data:unknown=await session.json()
+    const user=data&&typeof data==='object'&&!Array.isArray(data)?
+     (data as {user?:{role?:unknown}}).user:null
+    if(!user||user.role!=='sdr'){if(active)setMode('hub');return}
+    const parts=new Intl.DateTimeFormat('en-US',{
+     timeZone:'America/Chicago',year:'numeric',month:'2-digit'
+    }).formatToParts(new Date())
+    const get=(name:string)=>parts.find(x=>x.type===name)?.value||''
+    const month=get('year')+'-'+get('month')
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)){
+     if(active)setMode('hub');return
+    }
+    const r=await fetch('/api/lynx-auth/championship/dashboard?month='+month,{
+     credentials:'same-origin',cache:'no-store',signal:controller.signal
+    })
+    if(!active)return
+    if(!r.ok){setMode('hub');return}
+    const body:unknown=await r.json()
+    const result=body&&typeof body==='object'&&!Array.isArray(body)?
+     body as {ok?:boolean;readOnly?:boolean;schema?:string;month?:string}:null
+    if(result?.ok===true&&result.readOnly===true&&
+       result.schema==='CHUCK_CHAMPIONSHIP_DASHBOARD/v1'&&
+       result.month===month){
+     navigate('/Championship',{replace:true});return
+    }
+    setMode('hub')
+   }catch{if(active)setMode('hub')}
+  })()
+  return ()=>{active=false;controller.abort()}
+ },[navigate])
+ if(mode==='hub')return <SdrWorkspaceHub onBack={onBack}/>
+ return <main role="status" className="grid min-h-dvh place-items-center bg-[#f6f8fc] px-6 text-sm text-slate-600">
+  Checking your authenticated Championship landing…
+ </main>
+}
+
 function LegacyApp() {
   const [role, setRole] = useState<UserRole | null>(null)
   const { pathname } = useLocation()
@@ -34,7 +87,7 @@ function LegacyApp() {
   // These are direct, shareable browser URLs. The workspace selector is a
   // presentation choice, never authentication or authorization.
   const isDirectSdrChat = pathname.toLowerCase() === '/sdrchat'
-  const isSdrHub = pathname.toLowerCase() === '/sdr'
+  const isSdrHub = pathname.toLowerCase() === '/sdr' || pathname.toLowerCase() === '/sdr/workspaces'
   const isAdminControl = pathname.toLowerCase() === '/admincontrol'
   const isChampionshipRoute = pathname.toLowerCase() === '/championship'
   const isInsightsRoute = pathname.toLowerCase() === '/insights' || pathname.toLowerCase().startsWith('/insights/')
@@ -100,7 +153,8 @@ function LegacyApp() {
   return (
     <WorkspaceSwitchProvider onSwitch={switchWorkspace}>
       <Routes>
-        <Route path="SDR" element={<SdrWorkspaceHub onBack={switchWorkspace}/>} />
+        <Route path="SDR" element={<SdrChampionshipLanding onBack={switchWorkspace}/>} />
+        <Route path="SDR/Workspaces" element={<SdrWorkspaceHub onBack={switchWorkspace}/>} />
         <Route path="AdminControl" element={<AdminControlPage />} />
         <Route path="SDRChat" element={import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'?<SdrChatPreview onBack={switchWorkspace}/>:<SdrChat onBack={switchWorkspace}/>} />
         <Route path="Insights" element={<GeneralLeaderboardPage/>}/>
@@ -151,7 +205,7 @@ export function App(){
  const route=pathname.toLowerCase()
  // Keep existing SIR / Operations workspaces reachable until their own employee
  // directory and authorization policy is implemented. OTP gates SDR workspace.
- const needsOtp=route==='/sdr'||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'||route==='/championship'
+ const needsOtp=route==='/sdr'||route.startsWith('/sdr/')||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'||route==='/championship'
  const [otpMode,setOtpMode]=useState<'loading'|'disabled'|'enabled'|'error'>('loading')
  useEffect(()=>{
   let current=true
