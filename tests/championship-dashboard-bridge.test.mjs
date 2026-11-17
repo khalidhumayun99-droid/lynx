@@ -60,6 +60,7 @@ function fixture(){
 function connected(raw=fixture()){
  const sent=[];
  const env={LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED:'true',
+  LYNX_CHAMPIONSHIP_IDENTITY_ENABLED:'true',
   CHUCK_INSIGHTS_INTERNAL_TOKEN:'s'.repeat(48),
   CHUCK_DATA_ENGINE:{
    async fetch(request){
