@@ -131,6 +131,120 @@ function Evidence({d}:{d:Dashboard}){
   <p className="mt-6 border-t border-slate-100 pt-4 text-[11px] leading-5 text-slate-500">No client names, private QBO records or SAGI call details are exposed here. This is separate from the legacy public leaderboard.</p>
  </section>
 }
+
+function weeklySeries(d:Dashboard){
+ return d.races.map(r=>({
+  race:r.raceNumber,from:r.from,to:r.to,
+  driverPoints:r.drivers.reduce((n,x)=>n+x.productionPoints,0),
+  constructorPoints:r.constructors.reduce((n,x)=>n+x.productionPoints,0)
+ }))
+}
+function seriesReconciled(d:Dashboard){
+ const rows=weeklySeries(d)
+ return rows.reduce((n,x)=>n+x.driverPoints,0)===d.overview.driverProductionPoints&&
+  rows.reduce((n,x)=>n+x.constructorPoints,0)===d.overview.constructorProductionPoints
+}
+function WeeklyProduction({d}:{d:Dashboard}){
+ const data=weeklySeries(d)
+ const high=Math.max(10,...data.map(x=>x.driverPoints),...data.map(x=>x.constructorPoints))
+ return <section className={card+' p-5'}>
+  <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-semibold">Weekly verified production</h3><p className="mt-1 text-xs text-slate-500">Distinct Driver and Constructor point buckets · signed ledger</p></div><BarChart3 className="h-5 w-5 text-indigo-600"/></div>
+  <div className="mt-7 flex h-44 items-end justify-between gap-3 border-b border-slate-100 pb-2">
+   {data.map(x=><div className="flex h-full flex-1 flex-col justify-end text-center" key={x.race}>
+    <div className="flex h-full items-end justify-center gap-1.5">
+     <div title={'Driver points '+x.driverPoints} className="w-[28%] min-w-[9px] rounded-t-md bg-indigo-600" style={{height:Math.max(2,x.driverPoints/high*100)+'%'}}/>
+     <div title={'Constructor points '+x.constructorPoints} className="w-[28%] min-w-[9px] rounded-t-md bg-cyan-500" style={{height:Math.max(2,x.constructorPoints/high*100)+'%'}}/>
+    </div>
+   </div>)}
+  </div>
+  <div className="mt-2 flex justify-between gap-3 text-center text-[10px] text-slate-500">
+   {data.map(x=><span className="flex-1" key={x.race}>R{x.race}<span className="block text-[9px]">{x.driverPoints} / {x.constructorPoints}</span></span>)}
+  </div>
+  <div className="mt-5 flex items-center gap-5 text-[11px] text-slate-500">
+   <span><i className="mr-2 inline-block h-2 w-2 rounded-sm bg-indigo-600"/>Driver points</span>
+   <span><i className="mr-2 inline-block h-2 w-2 rounded-sm bg-cyan-500"/>Constructor points</span>
+  </div>
+ </section>
+}
+function CumulativePoints({d}:{d:Dashboard}){
+ const rows=weeklySeries(d)
+ let drivers=0,constructors=0
+ const series=[{driver:0,constructor:0}]
+ for(const row of rows){
+  drivers+=row.driverPoints;constructors+=row.constructorPoints
+  series.push({driver:drivers,constructor:constructors})
+ }
+ const high=Math.max(10,...series.map(x=>x.driver),...series.map(x=>x.constructor))
+ const points=(kind:'driver'|'constructor')=>series.map((x,i)=>{
+  const px=26+i*(558/(series.length-1))
+  const py=166-x[kind]/high*136
+  return String(px)+','+String(py)
+ }).join(' ')
+ return <section className={card+' p-5'}>
+  <div className="flex items-start justify-between gap-3"><div><h3 className="text-sm font-semibold">Cumulative production</h3><p className="mt-1 text-xs text-slate-500">Running verified points, not forecast or raw QBO volume</p></div><TrendingUp className="h-5 w-5 text-indigo-600"/></div>
+  <svg role="img" aria-label="Driver and Constructor cumulative verified point totals across races" viewBox="0 0 610 198" className="mt-5 w-full">
+   <line x1="26" y1="166" x2="584" y2="166" stroke="#e2e8f0"/>
+   <line x1="26" y1="98" x2="584" y2="98" stroke="#f1f5f9"/>
+   <line x1="26" y1="30" x2="584" y2="30" stroke="#f1f5f9"/>
+   <polyline fill="none" stroke="#4f46e5" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" points={points('driver')}/>
+   <polyline fill="none" stroke="#06b6d4" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" points={points('constructor')}/>
+   {series.map((x,i)=><g key={i}><circle cx={26+i*558/(series.length-1)} cy={166-x.driver/high*136} r="4" fill="#4f46e5"><title>{'Driver: '+x.driver+' points'}</title></circle>
+    <circle cx={26+i*558/(series.length-1)} cy={166-x.constructor/high*136} r="3.5" fill="#06b6d4"><title>{'Constructor: '+x.constructor+' points'}</title></circle></g>)}
+   {rows.map((x,i)=><text x={26+(i+1)*558/(series.length-1)} y="187" textAnchor="middle" fontSize="12" fill="#94a3b8" key={x.race}>{'R'+x.race}</text>)}
+  </svg>
+  <p className="mt-1 text-xs text-slate-500">End of month: <strong>{drivers} Driver</strong> and <strong>{constructors} Constructor</strong> points. Both are independent awards.</p>
+ </section>
+}
+function Contribution({d}:{d:Dashboard}){
+ const total=d.standings.constructors.reduce((n,x)=>n+x.productionPoints,0)
+ return <section className={card+' p-5'}>
+  <div className="flex items-center justify-between"><h3 className="text-sm font-semibold">Constructor contribution</h3><UsersRound className="h-5 w-5 text-indigo-600"/></div>
+  <p className="mt-1 text-xs text-slate-500">Verified production attributed to historical ATL clusters in your scope.</p>
+  <div className="mt-6 space-y-4">{d.standings.constructors.slice(0,8).map(x=><div key={x.memberId}>
+   <div className="mb-2 flex justify-between gap-3 text-xs"><span className="max-w-[220px] truncate font-semibold text-[#273754]">{x.name}</span><span className="text-slate-500">{x.productionPoints} pts · {total?Math.round(100*x.productionPoints/total):0}%</span></div>
+   <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-cyan-500" style={{width:(total?100*x.productionPoints/total:0)+'%'}}/></div>
+  </div>)}</div>
+  {!d.standings.constructors.length&&<p className="mt-6 text-xs text-slate-500">No verified Constructor contributions in this season.</p>}
+ </section>
+}
+function TargetTrajectory({d,target}:{d:Dashboard;target:TargetInfo|null}){
+ if(!target)return <section className={card+' p-5'}><h3 className="text-sm font-semibold">Target trajectory</h3>
+  <p className="mt-5 text-xs leading-5 text-slate-500">Select an authorized SDR or ATL to see verified cumulative progress against the reviewed monthly target.</p></section>
+ const series=d.races.map(r=>{
+  const arr=target.targetKind==='SDR'?r.drivers:r.constructors
+  return arr.find(x=>x.memberId===target.memberId)?.verifiedQbos||0
+ })
+ const total=series.reduce((s,n)=>s+n,0),high=Math.max(1,total,target.targetQbos||0)
+ let cumulative=0
+ const values=series.map(n=>(cumulative+=n))
+ return <section className={card+' p-5'}>
+  <h3 className="text-sm font-semibold">Target trajectory · {target.memberName}</h3>
+  <p className="mt-1 text-xs text-slate-500">Verified cumulative QBOs by race versus monthly objective; no inferred daily expectation.</p>
+  <div className="mt-6 flex h-32 items-end justify-between gap-3 border-b border-slate-100">
+   {values.map((n,i)=><div className="flex h-full flex-1 flex-col justify-end text-center" key={i}>
+    <strong className="mb-1 text-[10px] text-slate-600">{n}</strong>
+    <div className="mx-auto w-[45%] max-w-12 rounded-t-md bg-indigo-600" style={{height:Math.max(2,n/high*100)+'%'}}/>
+   </div>)}
+  </div>
+  <div className="mt-2 flex gap-3 text-center text-[10px] text-slate-400">{values.map((_,i)=><span className="flex-1" key={i}>R{i+1}</span>)}</div>
+  <p className="mt-4 text-xs text-slate-600">Actual: <strong>{total} verified QBOs</strong> · Monthly target: <strong>{fmt(target.targetQbos)} QBOs</strong></p>
+  {target.targetQbos===null&&<p className="mt-2 text-[11px] text-amber-700">Constructor allocation not yet approved; no target line is implied.</p>}
+ </section>
+}
+function Podiums({d}:{d:Dashboard}){
+ const complete=d.races.filter(r=>r.displayState==='FINAL'||r.displayState==='COMPLETE_PROVISIONAL').slice().reverse()
+ const winners=(rows:Rank[])=>rows.filter(x=>x.rank<=3).map(x=>x.name+' (#'+x.rank+')').join(' · ')
+ return <section className={card+' p-5'}>
+  <div className="flex items-center gap-2"><Trophy className="h-5 w-5 text-indigo-600"/><h3 className="text-sm font-semibold">Historical weekly podiums</h3></div>
+  <p className="mt-1 text-xs text-slate-500">Completed races within this season. Past months remain available through the month selector; provisional podiums are not certified winners.</p>
+  {complete.length?<div className="mt-4 divide-y divide-slate-100">{complete.map(r=><div className="grid gap-2 py-3 text-xs sm:grid-cols-[90px_1fr_1fr]" key={r.raceNumber}>
+   <strong className="text-indigo-700">Race {r.raceNumber}{r.displayState!=='FINAL'&&<span className="block text-[9px] font-normal text-amber-700">Provisional</span>}</strong>
+   <span className="text-slate-600"><span className="mb-1 block text-[10px] uppercase text-slate-400">Driver podium</span>{winners(r.drivers)||'No verified result'}</span>
+   <span className="text-slate-600"><span className="mb-1 block text-[10px] uppercase text-slate-400">Constructor podium</span>{winners(r.constructors)||'No verified result'}</span>
+  </div>)}</div>:<p className="mt-5 text-xs text-slate-500">No completed race in the selected month.</p>}
+ </section>
+}
+
 export function ChampionshipDashboardPage(){
  const [month,setMonth]=useState(chicagoMonth)
  const [race,setRace]=useState(0)
