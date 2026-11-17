@@ -7,6 +7,7 @@
  * Those APIs must separately enforce role AND row-level authorization.
  */
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
+import {readChampionshipContext} from './championship-context.ts'
 import {listQboForAdmin,getQboForAdmin,previewQboForAdmin,previewArchiveQboForAdmin,verifiedQboSchema} from './qbo-record-read.ts'
 import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo,qboAdminWriteReady} from './qbo-record-write.ts'
 import {previewAdminChange} from './admin-control-plan.ts'
@@ -14,6 +15,9 @@ import {issueQboIntent,readQboIntent} from './qbo-intent.ts'
 import {issueFullAdminIntent,readFullAdminIntent,type FullInput} from './admin-full-intent.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
+ LYNX_CHAMPIONSHIP_IDENTITY_ENABLED?:string
+ CHUCK_DATA_ENGINE?:Fetcher
+ CHUCK_INSIGHTS_INTERNAL_TOKEN?:string
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
  LYNX_ADMIN_FULL_WRITES_ENABLED?:string
  LYNX_ADMIN_BRIDGE_TOKEN?:string
@@ -222,6 +226,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  const path=new URL(request.url).pathname
  const valid=new Set(['/api/lynx-auth/status','/api/lynx-auth/directory',
   '/api/lynx-auth/start','/api/lynx-auth/verify','/api/lynx-auth/session',
+  '/api/lynx-auth/championship/context',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
    '/api/lynx-auth/admin/control/audit',
@@ -266,6 +271,22 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     await grantedFullAdmin(db,found.row.public_id))},200,{'Set-Cookie':cookie}):
     reply({ok:false},401)
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
+ }
+ // Championship self-context: browser never chooses its role or team.
+ // Entirely unavailable until both Worker feature flags are enabled.
+ if(path==='/api/lynx-auth/championship/context'){
+  if(env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED!=='true')return reply({ok:false},404)
+  if(request.method!=='GET')return reply({ok:false},405)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   const result=await readChampionshipContext(env,{
+    publicId:found.row.public_id,slackMemberId:found.row.slack_member_id
+   })
+   return reply(result.body,result.status,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'Championship identity unavailable'},503)}
  }
  if(path==='/api/lynx-auth/admin/roster'){
   if(request.method!=='GET')return reply({ok:false},405)
