@@ -266,7 +266,8 @@ export function ChampionshipDashboardPage(){
    if(r.status===404){setDashboard(null);setState('disabled');return}
    if(r.status===401){setDashboard(null);setState('login');return}
    if(r.status===403){
-    if(selection&&dashboard?.month===month){setSelectionDenied(true);setState('ready');return}
+    // A 403 may indicate SESSION/IDENTITY revocation, not just a target
+    // selection error. Never retain the previous private dashboard on 403.
     setDashboard(null);setState('denied');return
    }
    if(!r.ok){setDashboard(null);setState('unavailable');return}
