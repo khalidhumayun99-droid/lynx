@@ -12,7 +12,7 @@ const snapshot={
  people:[],privacy:{scope:'atl',ownAtl:'Test ATL',crossClusterAggregatesOnly:true},
  dataQuality:{forecastReady:true},
  records:[
-  q('a','2026-11-02'),q('b','2026-11-03','NDA'),
+  q('a','2026-11-02'),q('b','2026-11-08','NDA'),
   q('c','2026-11-04','RFQ',{account:'Example Client B'}),
   q('d','2026-11-05','Meeting',{approved:'No'}),
   q('e','2026-11-05','Meeting',{approved:null}),
@@ -40,7 +40,7 @@ test('client QBO timeline does not count rejected meetings',()=>{
  const trend=clientDailyTrend(snapshot,'Example Client A')
  assert(trend.length===14)
  assert.equal(trend.find(x=>x.key==='2026-11-05').qbos,0)
- assert.equal(trend.find(x=>x.key==='2026-11-03').qbos,1)
+ assert.equal(trend.find(x=>x.key==='2026-11-08').qbos,1)
 })
 test('per-person working-day pace and forecast are gated by readiness',()=>{
  assert.deepEqual(measuredPace(6,3,20,true),{pacePerDay:2,projectedMonthEnd:40})
