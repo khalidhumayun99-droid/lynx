@@ -13,7 +13,8 @@
     "LYNX_ADMIN_CONTROL_ENABLED": "false",
     "LYNX_SLACK_OTP_ENABLED": "true",
     "LYNX_QBO_ADMIN_WRITES_ENABLED": "false",
-    "LYNX_ADMIN_FULL_WRITES_ENABLED": "false"
+    "LYNX_ADMIN_FULL_WRITES_ENABLED": "false",
+    "LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED": "false"
   },
   "assets": {
     "directory": "./dist",
