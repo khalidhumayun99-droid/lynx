@@ -295,7 +295,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  // public QBO Insights and admin mutation routes. The browser cannot submit
  // its own role/identity, and CHUCK repeats organization authorization.
  if(path==='/api/lynx-auth/championship/dashboard'){
-  if(env.LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED!=='true')
+  if(env.LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED!=='true'||
+     env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED!=='true')
    return reply({ok:false,error:'Not found'},404)
   if(request.method!=='GET')return reply({ok:false,error:'Method not allowed'},405)
   const params=new URL(request.url).searchParams
