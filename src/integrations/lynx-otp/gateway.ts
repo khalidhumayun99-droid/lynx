@@ -143,6 +143,7 @@ async function session(request:Request,env:OtpEnv,now:number):
   'FROM lynx_otp_sessions s JOIN lynx_otp_identities i ON i.public_id=s.public_id '+
   'WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 LIMIT 1'
  ).bind(hash).first<SessionRow>()
+ if(row?.role==='management'&&!await grantedManagementRead(env.injcoedb,row.public_id))return null
  if(!row||!Number.isSafeInteger(row.idle_expires_ms)||
    !Number.isSafeInteger(row.absolute_expires_ms)||row.idle_expires_ms<=now||
    row.absolute_expires_ms<=now)return null
@@ -283,6 +284,18 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  if(env.LYNX_SLACK_OTP_ENABLED!=='true')return reply({ok:false},404)
  if(!configReady(env))return reply({ok:false,error:'Login unavailable'},503)
  const db=env.injcoedb!
+ const managementRoutes=new Set([
+  '/api/lynx-auth/session','/api/lynx-auth/activity','/api/lynx-auth/logout',
+  '/api/lynx-auth/admin/control/snapshot','/api/lynx-auth/admin/control/audit',
+  '/api/lynx-auth/admin/qbo/search','/api/lynx-auth/admin/qbo/record',
+  '/api/lynx-auth/admin/qbo/capabilities'
+ ])
+ if(!['/api/lynx-auth/directory','/api/lynx-auth/start','/api/lynx-auth/verify'].includes(path)){
+  const visitor=await session(request,env,now).catch(()=>null)
+  if(visitor?.row.role==='management'&&(!managementRoutes.has(path)||
+    (request.method!=='GET'&&!['/api/lynx-auth/activity','/api/lynx-auth/logout'].includes(path))))
+   return reply({ok:false,error:'Management access is read-only'},403)
+ }
  if(path==='/api/lynx-auth/directory'){
   if(request.method!=='GET')return reply({ok:false},405)
   try{
@@ -914,6 +927,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     'FROM lynx_otp_identities WHERE public_id=? AND active=1 LIMIT 1'
    ).bind(input.employeeId).first<Identity>()
    if(!person||!/^[UW][A-Z0-9]{8,16}$/.test(person.slack_member_id))return started()
+   if(person.role==='management'&&!await grantedManagementRead(db,person.public_id))return started()
    const rate=await db.prepare(
     'SELECT COUNT(*) AS n,MAX(issued_ms) AS latest FROM lynx_otp_challenges '+
     'WHERE public_id=? AND issued_ms>?'
@@ -953,6 +967,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     attempts_left:number;active:number;slack_member_id:string
     display_name:string;role:'sdr'|'atl'|'tl'|'management'
    }>()
+   if(challenge?.role==='management'&&!await grantedManagementRead(db,challenge.public_id))
+    return reply({ok:false,error:'Access revoked'},403)
    if(!challenge||challenge.active!==1||challenge.expires_ms<=now||
      challenge.attempts_left<=0)return reply({ok:false,error:'Invalid code'},401)
    const attempt=await db.prepare(
