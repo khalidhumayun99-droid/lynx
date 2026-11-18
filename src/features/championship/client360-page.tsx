@@ -1,8 +1,8 @@
 import {useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
-import {ArrowLeft,BarChart3,CalendarDays,CheckCircle2,ChevronRight,
- Clock3,FileCheck2,Link2,LockKeyhole,RefreshCw,Search,
- ShieldAlert,ShieldCheck,Target,TrendingUp,UsersRound} from 'lucide-react'
+import {ArrowLeft,BarChart3,CalendarDays,ChevronRight,
+ Clock3,Link2,LockKeyhole,RefreshCw,Search,
+ ShieldAlert,ShieldCheck,UsersRound} from 'lucide-react'
 
 type Mix={Meeting:number;NDA:number;RFQ:number}
 type Account={account:string;verifiedQbos:number;mix:Mix;rawSourceRows:number;lastVerifiedDate:string|null;ownerLine:string}
@@ -101,7 +101,7 @@ function OpportunityPanel({v}:{v:View}){
      ['Meeting → NDA → RFQ',x.completeMeetingNdaRfq]].map(([label,n])=><div key={label} className="rounded-xl bg-slate-50 p-3">
     <p className="text-[11px] text-slate-500">{label}</p><strong className="mt-2 block text-xl">{fmt(n as number|null)}</strong></div>)}
   </div>
-  <p className="mt-4 text-[11px] leading-5 text-amber-800">Conversion rate: **not certified**. These are evidence-linked milestones, not a percentage of meetings converted to RFQs.</p>
+  <p className="mt-4 text-[11px] leading-5 text-amber-800">Conversion rate: not certified. These are evidence-linked milestones, not a percentage of meetings converted to RFQs.</p>
   {x.examples.length>0&&<div className="mt-4 space-y-2 border-t border-slate-100 pt-4">
    {x.examples.map(e=><div className="flex flex-wrap justify-between gap-2 text-xs" key={e.label}><span className="font-semibold">{e.label}</span><span className="text-slate-500">{e.stages.join(' · ')} · {e.earliestEvidenceDate?dayLabel(e.earliestEvidenceDate):'Date unverified'}</span></div>)}
   </div>}
