@@ -48,9 +48,17 @@ function authorizeSubject(x:any,session:Session){
   administrativeRole:x.administrativeRole}
 }
 function scopeRead(x:any){
- if(!x||!validScope(x.kind,x.ref)||!safe(x.label,160))
+ if(!x||!validScope(x.kind,x.ref)||!safe(x.label,160)||
+    !Array.isArray(x.ownerOptions)||x.ownerOptions.length>100)
   throw Error('Invalid verified scope')
- return {kind:x.kind,ref:x.ref,label:x.label}
+ const ownerOptions=x.ownerOptions.map((a:any)=>{
+  if(!managerId(a?.memberId)||!safe(a?.name,100)||!a.name.trim())
+   throw Error('Invalid authorized action owner')
+  return {memberId:a.memberId,name:a.name}
+ })
+ if(new Set(ownerOptions.map((a:any)=>a.memberId)).size!==ownerOptions.length)
+  throw Error('Duplicated action owners')
+ return {kind:x.kind,ref:x.ref,label:x.label,ownerOptions}
 }
 function historyEvent(x:any){
  if(!x||!safe(x.eventId,100)||!status(x.stage)||!managerId(x.actorMemberId)||
