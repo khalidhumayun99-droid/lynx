@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test:championship": "node --experimental-strip-types --test tests/championship-dashboard-bridge.test.mjs",
+    "test:championship": "node --experimental-strip-types --test tests/championship-dashboard-bridge.test.mjs && node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs src/integrations/lynx-otp/qbo-record-write.test.mjs",
     "test:championship:performance": "node --experimental-strip-types --test tests/championship-performance-bridge.test.mjs",
     "test:championship:clients": "node --experimental-strip-types --test tests/championship-client360-bridge.test.mjs",
     "test:championship:ops": "node --experimental-strip-types --test tests/championship-ops-bridge.test.mjs",
