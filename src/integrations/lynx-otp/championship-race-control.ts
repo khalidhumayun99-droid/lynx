@@ -15,8 +15,6 @@ const MONTH=/^20\d{2}-(0[1-9]|1[0-2])$/
 const valid=(x:unknown,n=500)=>typeof x==='string'&&x.length>0&&
  x.length<=n&&!/[\u0000-\u001f<>]/.test(x)
 const maybeMember=(x:unknown)=>x===null||typeof x==='string'&&MEMBER.test(x)
-const maybeCount=(x:unknown)=>x===null||typeof x==='number'&&
- Number.isSafeInteger(x)&&x>=0
 const count=(x:unknown)=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0
 const date=(x:unknown)=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&
  !Number.isNaN(Date.parse(x+'T00:00:00Z'))
