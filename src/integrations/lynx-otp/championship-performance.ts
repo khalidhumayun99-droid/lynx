@@ -139,6 +139,26 @@ export function projectChampionshipPerformance(raw:unknown,session:Session):Reco
    throw Error('SDR private calling scope violation')
   return {...r,linkedSagiOutboundCalls:x.linkedSagiOutboundCalls}
  })
+ const teamSummary=v.team.personalSummary;
+ let personalSummary=null;
+ if(role==='SDR'){
+  if(!teamSummary||![
+    'VERIFIED_HISTORICAL_CONSTRUCTOR_PRODUCTION_ONLY',
+    'HISTORICAL_TEAM_MEMBERSHIP_UNVERIFIED',
+    'TEAM_SUMMARY_RESTRICTED'
+   ].includes(teamSummary.status)||
+   !(teamSummary.verifiedTeamQbos===null||INT(teamSummary.verifiedTeamQbos))||
+   !(teamSummary.productionPoints===null||INT(teamSummary.productionPoints))||
+   teamSummary.rosterSize!==null||
+   (teamSummary.productionPoints!==null&&
+    teamSummary.productionPoints!==teamSummary.verifiedTeamQbos*10))
+   throw Error('Invalid anonymous SDR team summary')
+  personalSummary={status:teamSummary.status,
+   verifiedTeamQbos:teamSummary.verifiedTeamQbos,
+   productionPoints:teamSummary.productionPoints,
+   rosterSize:null}
+ }else if(teamSummary!==null)
+  throw Error('Unexpected personal summary in manager view')
  const constructors=v.team.constructors.map(rank)
  const daily=days(v.production.days,v.month)
  const sum=daily.reduce((n,r)=>n+r.verifiedQbos,0)
@@ -205,7 +225,7 @@ export function projectChampionshipPerformance(raw:unknown,session:Session):Reco
    expected:{status:expected.status,byDay:goalLine},
    paceAcceleration:{status:p.status,last7Qbos:p.last7Qbos,
     previous7Qbos:p.previous7Qbos,changeQbos:p.changeQbos}},
-  team:{members:teamMembers,constructors,
+  team:{personalSummary,members:teamMembers,constructors,
    coverageStatus:'VERIFIED_LEDGER_PRODUCERS_ONLY_ZERO_EVENT_ROSTER_NOT_CERTIFIED'},
   intake:approval,sagi,
   activityVsQbo:{method:'INDEPENDENT_PARALLEL_SERIES',conversionRate:null,
