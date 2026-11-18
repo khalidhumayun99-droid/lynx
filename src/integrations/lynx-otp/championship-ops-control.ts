@@ -200,10 +200,10 @@ export function projectOpsControl(raw:unknown,session:Session):Record<string,unk
     subject.administrativeRole==='SUPER_ADMIN'&&
     subject.memberId!=='U0AVDCE4CNB')&&op.writeEnabled)
   throw Error('Admin cannot mutate issue queue')
- const scopes=op.scopes.map(scopeRead),permitted=new Set(scopes.map(s=>s.kind+':'+s.ref))
+ const scopes=op.scopes.map(scopeRead),permitted=new Set(scopes.map((s:ReturnType<typeof scopeRead>)=>s.kind+':'+s.ref))
  if(permitted.size!==scopes.length)throw Error('Duplicate authorized scopes')
  const cases=op.cases.map(caseRead)
- if(cases.some(c=>!permitted.has(c.scopeKind+':'+c.scopeRef)))
+ if(cases.some((c:ReturnType<typeof caseRead>)=>!permitted.has(c.scopeKind+':'+c.scopeRef)))
   throw Error('Unscoped issue in COO read')
  const stageCounts={detected:0,reviewed:0,assigned:0,actioned:0,
   resolved:0,open:0,overdue:0}
