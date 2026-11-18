@@ -28,7 +28,7 @@ test('SAGI public diagnostics returns approved counts only without raw keys or c
  assert(!text.includes('private'));
  const value=JSON.parse(text);
  assert.equal(value.providerTotal,1234);
- assert.equal(value.workspace,'SAGI_Bremer');
+ assert.equal(value.workspace,'REDACTED');
  assert.equal(h.calls(),1);
 });
 test('SAGI public aggregates include only validated outbound buckets',async()=>{
@@ -38,7 +38,13 @@ test('SAGI public aggregates include only validated outbound buckets',async()=>{
  const body=await response.json();
  assert.equal(body.total,3);
  assert.equal(body.rows.length,1);
- assert.deepEqual(body.rows[0],{d:'2026-11-10',h:10,w:'SAGI_Bremer',s:'SDR 1',p:'Unmarked',cl:'Bremer',n:3});
+ assert.deepEqual(body.rows[0],{d:'2026-11-10',h:10,w:'All Workspaces',s:'All SDRs',p:'UNKNOWN',cl:'',n:3});
+ assert.equal(body.deidentified,true);
+ assert.equal(body.employeeIdentifiersExcluded,true);
+ assert.equal(body.clientIdentifiersExcluded,true);
+ assert(!JSON.stringify(body).includes('SAGI_Bremer'));
+ assert(!JSON.stringify(body).includes('SDR 1'));
+ assert(!JSON.stringify(body).includes('Bremer'));
  assert(!JSON.stringify(body).includes('PRIVATE-ID'));
  assert(!JSON.stringify(body).includes('private@example.com'));
 });
@@ -96,4 +102,24 @@ test('unknown backend errors never surface internal details on the public SAGI r
  const res=await handleSagiGateway(req('/api/sagi/diagnostics'),env);
  assert.equal(res.status,503);
  assert.deepEqual(await res.json(),{ok:false,schema:'SAGI_PROBE_ERROR/v1',reason:'SAGI_PROVIDER_UNAVAILABLE'});
+});
+
+test('public SAGI folds named employees, workspaces, clients and unsafe dispositions into anonymous totals',async()=>{
+ const first={d:'2026-11-10',h:9,w:'CLIENT_PRIVATE_A',s:'PRIVATE_EMPLOYEE_A',
+  p:'Connected',cl:'CLIENT_SECRET_A',n:4};
+ const second={...first,w:'CLIENT_PRIVATE_B',s:'PRIVATE_EMPLOYEE_B',
+  p:'Connected',cl:'CLIENT_SECRET_B',n:5};
+ const third={...first,p:'Prospect Alice needs internal quote',n:2};
+ const h=envFor({...sampleData,total:11,rows:[first,second,third]});
+ const response=await handleSagiGateway(req('/api/sagi/aggregates?from=2026-11-01&to=2026-11-12'),h.env);
+ assert.equal(response.status,200);
+ const body=await response.json(),text=JSON.stringify(body);
+ assert.equal(body.total,11);
+ assert.equal(body.rows.length,2);
+ assert.equal(body.rows.find(x=>x.p==='CONNECTED_OR_ENGAGED').n,9);
+ assert.equal(body.rows.find(x=>x.p==='UNKNOWN').n,2);
+ for(const secret of ['PRIVATE_EMPLOYEE_A','PRIVATE_EMPLOYEE_B',
+   'CLIENT_PRIVATE_A','CLIENT_PRIVATE_B','CLIENT_SECRET_A',
+   'CLIENT_SECRET_B','Prospect Alice'])
+  assert(!text.includes(secret));
 });

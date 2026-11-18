@@ -21,6 +21,7 @@ import {AtlClustersInsightsPage,MeetingsInsightsPage} from '@/features/sdr-insig
 import {CompareInsightsPage,PaceInsightsPage,ClientInsightsPage,ClientProfileInsightsPage} from '@/features/sdr-insights/comparison-pages'
 import {SagiCallingInsightsPage} from '@/features/sagi/page'
 import {ChampionshipDashboardPage} from '@/features/championship/page'
+import {ChampionshipPerformancePage} from '@/features/championship/performance-page'
 
 function SdrChatPreview({onBack}:{onBack:()=>void}){
   return <main className="flex min-h-screen items-center justify-center bg-[#f6f8fc] px-6"><section className="max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-wider text-indigo-500">SDR WORKSPACE · SAFE PREVIEW</p><h1 className="mt-3 text-2xl font-bold text-[#20304c]">SDR Chat</h1><p className="mt-3 text-sm leading-6 text-slate-600">The existing SDR Chat is preserved in production. This isolated example-data preview does not call live chat, CHUCK or Circleback services.</p><div className="mt-6 flex flex-wrap gap-3"><Link to="/Insights" className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Open Insights</Link><button type="button" onClick={onBack} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold">Back to workspaces</button></div></section></main>
@@ -90,6 +91,7 @@ function LegacyApp() {
   const isSdrHub = pathname.toLowerCase() === '/sdr' || pathname.toLowerCase() === '/sdr/workspaces'
   const isAdminControl = pathname.toLowerCase() === '/admincontrol'
   const isChampionshipRoute = pathname.toLowerCase() === '/championship'
+  const isPerformanceRoute = pathname.toLowerCase() === '/performance'
   const isInsightsRoute = pathname.toLowerCase() === '/insights' || pathname.toLowerCase().startsWith('/insights/')
   const isLegacyAtlRoute = pathname.toLowerCase() === '/atlclusters'
   const isMarketIntelligence = pathname.toLowerCase() === '/marketintelligence' ||
@@ -102,8 +104,8 @@ function LegacyApp() {
     // A direct Market Intelligence link should also keep the SIR shell
     // available when the visitor later navigates to another SIR page.
     if (isMarketRoute || isOperationsRoute) setRole('sir')
-    if (isInsightsRoute || isLegacyAtlRoute || isSdrHub || isChampionshipRoute) setRole('sdr')
-  }, [isMarketRoute, isOperationsRoute, isInsightsRoute, isLegacyAtlRoute, isSdrHub, isChampionshipRoute])
+    if (isInsightsRoute || isLegacyAtlRoute || isSdrHub || isChampionshipRoute || isPerformanceRoute) setRole('sdr')
+  }, [isMarketRoute, isOperationsRoute, isInsightsRoute, isLegacyAtlRoute, isSdrHub, isChampionshipRoute, isPerformanceRoute])
 
   function switchWorkspace() {
     setRole(null)
@@ -131,7 +133,7 @@ function LegacyApp() {
     navigate('/')
   }
 
-  if (!role && !isDirectSdrChat && !isSdrHub && !isAdminControl && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute && !isChampionshipRoute) {
+  if (!role && !isDirectSdrChat && !isSdrHub && !isAdminControl && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute && !isChampionshipRoute && !isPerformanceRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -141,7 +143,7 @@ function LegacyApp() {
   }
 
   // Browser Back from /SDRChat must not leave an SDR-only view at '/'.
-  if (role === 'sdr' && !isDirectSdrChat && !isSdrHub && !isAdminControl && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute && !isChampionshipRoute) {
+  if (role === 'sdr' && !isDirectSdrChat && !isSdrHub && !isAdminControl && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute && !isChampionshipRoute && !isPerformanceRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -159,6 +161,7 @@ function LegacyApp() {
         <Route path="SDRChat" element={import.meta.env.VITE_ATL_SYNTHETIC_PREVIEW==='true'?<SdrChatPreview onBack={switchWorkspace}/>:<SdrChat onBack={switchWorkspace}/>} />
         <Route path="Insights" element={<GeneralLeaderboardPage/>}/>
         <Route path="Championship" element={<ChampionshipDashboardPage/>}/>
+        <Route path="Performance" element={<ChampionshipPerformancePage/>}/>
         <Route path="Insights/management" element={<InsightsDashboardPage/>}/>
         <Route path="Insights/admin" element={<LynxAdminRosterPage/>}/>
         <Route path="Insights/sdrs" element={<SdrDirectoryPage/>}/>
@@ -205,7 +208,7 @@ export function App(){
  const route=pathname.toLowerCase()
  // Keep existing SIR / Operations workspaces reachable until their own employee
  // directory and authorization policy is implemented. OTP gates SDR workspace.
- const needsOtp=route==='/sdr'||route.startsWith('/sdr/')||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'||route==='/championship'
+ const needsOtp=route==='/sdr'||route.startsWith('/sdr/')||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'||route==='/championship'||route==='/performance'
  const [otpMode,setOtpMode]=useState<'loading'|'disabled'|'enabled'|'error'>('loading')
  useEffect(()=>{
   let current=true
