@@ -12,6 +12,7 @@ import {readChampionshipDashboardFromChuck} from './championship-dashboard.ts'
 import {readPerformanceFromChuck} from './championship-performance.ts'
 import {readClient360FromChuck} from './championship-client360.ts'
 import {readOpsFromChuck,writeOpsToChuck} from './championship-ops-control.ts'
+import {readRaceControlFromChuck,writeRaceControlToChuck} from './championship-race-control.ts'
 import {listQboForAdmin,getQboForAdmin,previewQboForAdmin,previewArchiveQboForAdmin,verifiedQboSchema} from './qbo-record-read.ts'
 import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo,qboAdminWriteReady} from './qbo-record-write.ts'
 import {previewAdminChange} from './admin-control-plan.ts'
@@ -25,6 +26,8 @@ export type OtpEnv={
  LYNX_CHAMPIONSHIP_CLIENT360_ENABLED?:string
  LYNX_CHAMPIONSHIP_OPS_ENABLED?:string
  LYNX_CHAMPIONSHIP_OPS_WRITES_ENABLED?:string
+ LYNX_CHAMPIONSHIP_RACE_CONTROL_ENABLED?:string
+ LYNX_CHAMPIONSHIP_CHALLENGE_WRITES_ENABLED?:string
  CHUCK_DATA_ENGINE?:Fetcher
  CHUCK_INSIGHTS_INTERNAL_TOKEN?:string
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
@@ -47,7 +50,7 @@ const encoder=new TextEncoder()
 export const SUPER_ADMIN_OWNER_SLACK_ID='U0AVDCE4CNB'
 export const SUPER_ADMIN_SECOND_SLACK_ID='U0BGWJ4LFBM'
 export const APPROVED_SUPER_ADMIN_SLACK_IDS=Object.freeze([
- SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID
+ SUPER_ADMIN_OWNER_SLACK_ID
 ])
 const COOKIE='__Host-lynx-otp'
 export const OTP_TTL_MS=5*60*1000
@@ -162,9 +165,9 @@ async function grantedFullAdmin(db:D1Database,publicId:string):Promise<boolean>{
    'JOIN org_people p ON p.member_id=i.slack_member_id AND p.active=1 '+
    "JOIN lynx_otp_access_grants a ON a.public_id=g.public_id "+
    "AND a.permission='lynx.admin' AND a.revoked_at_utc IS NULL "+
-   'WHERE g.public_id=? AND i.slack_member_id IN (?,?) AND i.verified_at_utc IS NOT NULL '+
+   'WHERE g.public_id=? AND i.slack_member_id=? AND i.verified_at_utc IS NOT NULL '+
    'AND g.revoked_at_utc IS NULL LIMIT 1'
-  ).bind(publicId,...APPROVED_SUPER_ADMIN_SLACK_IDS).first<{allowed:number}>()
+  ).bind(publicId,SUPER_ADMIN_OWNER_SLACK_ID).first<{allowed:number}>()
   return grant?.allowed===1
  }catch{return false}
 }
@@ -241,6 +244,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/championship/client360',
   '/api/lynx-auth/championship/operations',
   '/api/lynx-auth/championship/operations/action',
+  '/api/lynx-auth/championship/race-control',
+  '/api/lynx-auth/championship/race-control/action',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
    '/api/lynx-auth/admin/control/audit',
@@ -472,6 +477,63 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(!cookie)return reply({ok:false,error:'Session expired'},401)
    return reply(result.body,200,{'Set-Cookie':cookie})
   }catch{return reply({ok:false,error:'Operations Control action unavailable'},503)}
+ }
+ // Step10: authenticated Race Control reads, opt-ins and audited governed writes.
+ if(path==='/api/lynx-auth/championship/race-control'){
+  if(env.LYNX_CHAMPIONSHIP_RACE_CONTROL_ENABLED!=='true'||
+     env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED!=='true')
+   return reply({ok:false,error:'Not found'},404)
+  if(request.method!=='GET')return reply({ok:false,error:'Method not allowed'},405)
+  const query=new URL(request.url).searchParams
+  if([...query.keys()].length!==1||query.getAll('month').length!==1||
+     !/^\d{4}-(0[1-9]|1[0-2])$/.test(query.get('month')||''))
+   return reply({ok:false,error:'Invalid request'},400)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({
+    key:'lynx-race-control:'+found.hash.slice(0,24)})
+   if(!limited.success)return reply({ok:false,error:'Too many requests'},429)
+   const result=await readRaceControlFromChuck(env,{
+    publicId:found.row.public_id,slackMemberId:found.row.slack_member_id
+   },query.get('month')!)
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'Race Control unavailable'},503)}
+ }
+ if(path==='/api/lynx-auth/championship/race-control/action'){
+  if(env.LYNX_CHAMPIONSHIP_RACE_CONTROL_ENABLED!=='true'||
+     env.LYNX_CHAMPIONSHIP_CHALLENGE_WRITES_ENABLED!=='true'||
+     env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED!=='true')
+   return reply({ok:false,error:'Not found'},404)
+  if(request.method!=='POST')return reply({ok:false,error:'Method not allowed'},405)
+  if(!secureOrigin(request))return reply({ok:false,error:'Forbidden'},403)
+  if(!(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+   return reply({ok:false,error:'Invalid request'},400)
+  let payload:Record<string,unknown>
+  try{
+   const raw=await request.text()
+   if(raw.length>1800)throw Error('Excessive action body')
+   const x:unknown=JSON.parse(raw)
+   if(!x||typeof x!=='object'||Array.isArray(x))throw Error('Invalid action')
+   payload=x as Record<string,unknown>
+  }catch{return reply({ok:false,error:'Invalid request'},400)}
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({
+    key:'lynx-race-write:'+found.hash.slice(0,24)})
+   if(!limited.success)return reply({ok:false,error:'Too many requests'},429)
+   const result=await writeRaceControlToChuck(env,{
+    publicId:found.row.public_id,slackMemberId:found.row.slack_member_id
+   },payload)
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'Race Control action unavailable'},503)}
  }
  if(path==='/api/lynx-auth/admin/roster'){
   if(request.method!=='GET')return reply({ok:false},405)
