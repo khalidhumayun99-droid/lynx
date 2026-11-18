@@ -190,7 +190,7 @@ export function projectChampionshipPerformance(raw:unknown,session:Session):Reco
     efficiency.personnelDecisionsSupported!==false)
    throw Error('Unverified personnel/efficiency metric')
  const p=v.production.paceAcceleration
- if(!p||!['INSUFFICIENT_14_CALENDAR_DAYS',
+ if(!p||!['INSUFFICIENT_14_CALENDAR_DAYS','FUTURE_MONTH_NOT_STARTED',
     'OBSERVED_7_DAY_WINDOWS_NOT_WORKDAY_FORECAST'].includes(p.status)||
     ![p.last7Qbos,p.previous7Qbos,p.changeQbos].every(x=>
        x===null||(typeof x==='number'&&Number.isSafeInteger(x))))
