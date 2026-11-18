@@ -203,3 +203,9 @@ test('invalid target or upstream month fails closed',async()=>{
   month:'2026-11'
  })).status,503);
 });
+
+test('SDR cannot receive individual mapped-call totals inside otherwise allowed team records',()=>{
+ const raw=fixture();
+ raw.team.members[0].linkedSagiOutboundCalls=999;
+ assert.throws(()=>projectChampionshipPerformance(raw,session));
+});
