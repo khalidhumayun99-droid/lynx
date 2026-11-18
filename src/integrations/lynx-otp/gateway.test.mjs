@@ -274,13 +274,15 @@ test('QBO read endpoints fail closed without OTP and the separate read grant',as
  const cookie=login.headers.get('Set-Cookie')
  assert.equal((await handleLynxOtp(get(route,cookie),m.env,{now:clock+1000})).status,403)
  m.grants.add(who)
- assert.equal((await handleLynxOtp(get(route,cookie),m.env,{now:clock+2000})).status,403)
+ // This fixture intentionally omits the canonical QBO schema; authorization succeeds,
+ // but the schema guard must still fail closed rather than exposing records.
+ assert.equal((await handleLynxOtp(get(route,cookie),m.env,{now:clock+2000})).status,503)
  const detail=await handleLynxOtp(get('/api/lynx-auth/admin/qbo/record?id=A123',cookie),m.env,{now:clock+3000})
- assert.equal(detail.status,403)
+ assert.equal(detail.status,503)
  const preview=await handleLynxOtp(request('/api/lynx-auth/admin/qbo/preview',{
   id:'A123',expectedUpdatedAt:'2026-11-13T10:00:00Z',patch:{prospect_name:'Changed'}
  },cookie),m.env,{now:clock+4000})
- assert.equal(preview.status,403)
+ assert.equal(preview.status,503)
 })
 test('QBO preview requests deny cross-origin even with a logged-in admin cookie',async()=>{
  const m=mock()
@@ -305,15 +307,15 @@ test('QBO edit/archive/restore APIs are invisible unless the production write fl
  assert.equal((await handleLynxOtp(get('/api/lynx-auth/admin/qbo/archived',cookie),
   m.env,{now:clock+1000})).status,404)
  m.env.LYNX_QBO_ADMIN_WRITES_ENABLED='true'
- // Even after code flag is enabled, current user has no independently
- // granted qbo.records.edit or qbo.records.delete permission.
+ // QBO writes use the verified Admin grant, but malformed requests remain rejected.
+ // The source protection schema and signed preview are checked separately.
  for(const path of paths){
   assert.equal((await handleLynxOtp(request(path,{id:'A123'},cookie),
-   m.env,{now:clock+2000})).status,403)
+   m.env,{now:clock+2000})).status,503)
  }
 })
 
-test('full-admin preview and commit require live grant, signed OTP session and independent write flags',async()=>{
+test('business admin preview and commit require verified Admin, signed OTP session and independent write flags',async()=>{
  const m=mock(),calls=[]
  m.identities.get(who).slack_member_id=SUPER_ADMIN_OWNER_SLACK_ID
  m.env.LYNX_ADMIN_FULL_WRITES_ENABLED='true'
@@ -339,7 +341,8 @@ test('full-admin preview and commit require live grant, signed OTP session and i
  assert.equal(response.status,403)
  m.grants.add(who)
  response=await handleLynxOtp(get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+2000})
- assert.equal(response.status,403)
+ assert.equal(response.status,200)
+ assert.equal((await response.json()).canManageGrants,false)
  m.fullGrants.add(who)
  response=await handleLynxOtp(get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+3000})
  assert.equal(response.status,200)
@@ -362,13 +365,12 @@ test('full-admin preview and commit require live grant, signed OTP session and i
  assert.equal((await valid.json()).applied,true)
  assert.match(calls.at(-1).body.requestId,/^[0-9a-f]{32}$/)
  m.fullGrants.delete(who)
- const revoked=await handleLynxOtp(request('/api/lynx-auth/admin/full/apply',{
-  ticket:signed.ticket,confirmation:'APPLY'
- },cookie),m.env,{now:clock+7000})
- assert.equal(revoked.status,403)
+ const downgraded=await handleLynxOtp(get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+7000})
+ assert.equal(downgraded.status,200)
+ assert.equal((await downgraded.json()).canManageGrants,false)
 })
 
-test('owner-only Super Admin rejects an otherwise fully granted non-owner identity',async()=>{
+test('non-owner Admin may edit business records but cannot manage privilege grants',async()=>{
  const m=mock()
  m.grants.add(who)
  m.fullGrants.add(who)
@@ -383,7 +385,16 @@ test('owner-only Super Admin rejects an otherwise fully granted non-owner identi
  assert.equal(user.appRole,'ADMIN')
  const elevated=await handleLynxOtp(
   get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+2000})
- assert.equal(elevated.status,403)
+ assert.equal(elevated.status,200)
+ assert.equal((await elevated.json()).canManageGrants,false)
+ // Configure the bridge so the request reaches the explicit no-privilege-grants guard.
+ m.env.LYNX_ADMIN_BRIDGE_TOKEN='private-bridge-secret-'.repeat(3)
+ m.env.CHUCK_OTP_DELIVERY={fetch:async()=>Response.json({ok:true,ready:true,writesEnabled:false})}
+ const access={kind:'person.access',key:SUPER_ADMIN_SECOND_SLACK_ID,
+  patch:{access_role:'ADMIN'},expectedUpdatedAt:null,
+  reason:'Request to assign administrator privileges'}
+ const attempt=await handleLynxOtp(request('/api/lynx-auth/admin/full/preview',access,cookie),m.env,{now:clock+3000})
+ assert.equal(attempt.status,403)
 })
 
 test('verified Humayun identity can hold separate Super Admin authorization',async()=>{

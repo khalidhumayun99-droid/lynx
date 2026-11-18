@@ -135,7 +135,7 @@ export function AdminControlPage(){
     </div>
     <div className="flex flex-wrap items-center gap-2">
      <span className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">{snapshot?'Verified Slack OTP admin':'Administrator verification required'}</span>
-     <span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">Read-only unless full-admin writes are approved</span>
+     <span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">Edits require verified Admin privileges and a signed audit</span>
     </div>
    </div>
   </header>
@@ -165,7 +165,7 @@ export function AdminControlPage(){
     </section>
     <div className="mb-5 flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs leading-5 text-slate-600">
      <LockKeyhole className="mt-0.5 size-4 shrink-0 text-indigo-600"/>
-     <p><strong className="text-slate-800">Two roles maximum: one operational plus one optional Admin or Super Admin.</strong> TL/ATL retain only their operational privileges. Role and record edits require verified Super Admin access, fresh OTP, signed preview, reason, CHUCK validation and immutable audit. Unapproved deployments remain read-only.</p>
+     <p><strong className="text-slate-800">Two roles maximum: one operational plus one optional Admin or Super Admin.</strong> TL/ATL retain only their operational privileges. Operational role and business-record edits require verified Admin or Super Admin access, fresh OTP, signed preview, reason, CHUCK validation and immutable audit. Only Super Admin may manage administrator privileges. Unapproved deployments remain read-only.</p>
     </div>
     <AdminFullEditor people={snapshot.people} accountRows={snapshot.accounts} onCommitted={refresh}/>
     <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls||[]}/>
