@@ -48,7 +48,8 @@ function fixture(role='SDR'){
    paceAcceleration:{status:'OBSERVED_7_DAY_WINDOWS_NOT_WORKDAY_FORECAST',
     last7Qbos:0,previous7Qbos:1,changeQbos:-1}
   },
-  team:{members:[{memberId:SDR,name:'Verified Driver 1',verifiedQbos:1,
+  team:{personalSummary:role==='SDR'?{status:'VERIFIED_HISTORICAL_CONSTRUCTOR_PRODUCTION_ONLY',verifiedTeamQbos:1,productionPoints:10,rosterSize:null}:null,
+   members:[{memberId:SDR,name:'Verified Driver 1',verifiedQbos:1,
    productionPoints:10,linkedSagiOutboundCalls:mgr?5:null}],
    constructors:[{memberId:ATL,name:'Verified Constructor',rank:1,
     verifiedQbos:1,productionPoints:10}],
@@ -208,4 +209,15 @@ test('SDR cannot receive individual mapped-call totals inside otherwise allowed 
  const raw=fixture();
  raw.team.members[0].linkedSagiOutboundCalls=999;
  assert.throws(()=>projectChampionshipPerformance(raw,session));
+});
+
+test('SDR team summary is anonymous aggregate only, not a colleague or call detail',()=>{
+ const x=projectChampionshipPerformance(fixture(),session);
+ assert.equal(x.team.personalSummary.verifiedTeamQbos,1);
+ assert.equal(x.team.personalSummary.productionPoints,10);
+ assert.equal(x.team.personalSummary.rosterSize,null);
+ const bad=fixture();
+ bad.team.personalSummary.memberId=OTHER;
+ const projected=projectChampionshipPerformance(bad,session);
+ assert(!JSON.stringify(projected).includes(OTHER));
 });
