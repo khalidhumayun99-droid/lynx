@@ -182,7 +182,7 @@ export function AdminControlPage(){
       </div>}
      </div>
      <div className="p-4 sm:p-5" role="tabpanel">
-      {tab==='qbo'&&<AdminQboRecords/>}
+      {tab==='qbo'&&<AdminQboRecords viewerMode={snapshot.viewerMode===true}/>}
       {tab==='accounts'&&<>
        <div className="mb-4 flex flex-wrap justify-between gap-3 text-xs text-slate-500">
         <p>{accounts.length} shown · {snapshot.stats.totalAccounts} total accounts</p>
