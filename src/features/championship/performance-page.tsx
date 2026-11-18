@@ -23,7 +23,7 @@ type Data={
   expected:{status:string;byDay:Expected[]|null}
   paceAcceleration:{status:string;last7Qbos:number|null;previous7Qbos:number|null;changeQbos:number|null}
  }
- team:{personalSummary:{status:string;verifiedTeamQbos:number|null;productionPoints:number|null;rosterSize:null}|null;members:Member[];constructors:Constructor[];coverageStatus:string}
+ team:{personalSummary:{status:string;verifiedTeamQbos:number|null;productionPoints:number|null;rosterSize:null}|null;members:Member[];constructors:Constructor[];coverageStatus:string;efficiency:{status:string;callsPerWorkday:null;verifiedQbosPerWorkday:null;workloadImbalance:null;productionRisk:null;personnelDecisionsSupported:false}}
  intake:{source:'CHUCK_INTAKE_ONLY';total:number;approved:number;rejected:number;pending:number;unknown:number;approvalRatePercent:number|null;coverage:string}
  sagi:{
   status:string;source?:string;timeZone?:string;outboundCalls?:number
@@ -258,6 +258,10 @@ function Team({d,onSelect}:{d:Data;onSelect:(id:string)=>void}){
    </table>
    {!d.team.members.length&&<p className="py-6 text-center text-xs text-slate-500">No verified production attributed to this scope in the selected season.</p>}
   </div>
+  {d.subject.role==='TL'&&<div className="mt-5 rounded-xl border border-amber-100 bg-amber-50 p-4">
+   <p className="text-xs font-semibold text-amber-900">Department efficiency and workload imbalance — not certified</p>
+   <p className="mt-1 text-[11px] leading-5 text-amber-800">Complete verified staffing and approved workday denominators are required before per-person call rates, utilization, workload imbalance or production-risk conclusions can be published.</p>
+  </div>}
   {d.subject.role==='TL'&&<div className="mt-6 border-t border-slate-100 pt-5">
    <h3 className="text-xs font-semibold text-slate-700">ATL Constructor comparison</h3>
    <div className="mt-4 space-y-3">{d.team.constructors.map(c=><div className="flex items-center justify-between gap-4 text-xs" key={c.memberId}><span>{c.name} · rank #{c.rank||'—'}</span><strong className="text-indigo-700">{c.productionPoints} pts</strong></div>)}</div>
