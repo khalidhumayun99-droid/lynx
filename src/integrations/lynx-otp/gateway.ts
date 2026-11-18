@@ -9,6 +9,7 @@
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 import {readChampionshipContext} from './championship-context.ts'
 import {readChampionshipDashboardFromChuck} from './championship-dashboard.ts'
+import {readPerformanceFromChuck} from './championship-performance.ts'
 import {listQboForAdmin,getQboForAdmin,previewQboForAdmin,previewArchiveQboForAdmin,verifiedQboSchema} from './qbo-record-read.ts'
 import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo,qboAdminWriteReady} from './qbo-record-write.ts'
 import {previewAdminChange} from './admin-control-plan.ts'
@@ -18,6 +19,7 @@ export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
  LYNX_CHAMPIONSHIP_IDENTITY_ENABLED?:string
  LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED?:string
+ LYNX_CHAMPIONSHIP_PERFORMANCE_ENABLED?:string
  CHUCK_DATA_ENGINE?:Fetcher
  CHUCK_INSIGHTS_INTERNAL_TOKEN?:string
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
@@ -230,6 +232,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/start','/api/lynx-auth/verify','/api/lynx-auth/session',
   '/api/lynx-auth/championship/context',
   '/api/lynx-auth/championship/dashboard',
+  '/api/lynx-auth/championship/performance',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
    '/api/lynx-auth/admin/control/audit',
@@ -329,6 +332,43 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(!cookie)return reply({ok:false,error:'Session expired'},401)
    return reply(result.body,200,{'Set-Cookie':cookie})
   }catch{return reply({ok:false,error:'Championship dashboard unavailable'},503)}
+ }
+ // Step 07: personal performance, governed manager-only SAGI aggregates.
+ // The query can request a subject, but NEVER choose its authorizing role or
+ // team. Invalid/unverified target requests fail closed inside CHUCK.
+ if(path==='/api/lynx-auth/championship/performance'){
+  if(env.LYNX_CHAMPIONSHIP_PERFORMANCE_ENABLED!=='true'||
+     env.LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED!=='true'||
+     env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED!=='true')
+   return reply({ok:false,error:'Not found'},404)
+  if(request.method!=='GET')return reply({ok:false,error:'Method not allowed'},405)
+  const p=new URL(request.url).searchParams
+  const keys=[...p.keys()]
+  if(![1,2].includes(keys.length)||
+     p.getAll('month').length!==1||
+     keys.some(k=>!['month','member'].includes(k))||
+     !/^\d{4}-(0[1-9]|1[0-2])$/.test(p.get('month')||'')||
+     (keys.length===2&&(p.getAll('member').length!==1||
+       !/^[UW][A-Z0-9]{8,16}$/.test(p.get('member')||''))))
+   return reply({ok:false,error:'Invalid request'},400)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   const check=await env.LYNX_OTP_RATE_LIMITER!.limit({
+    key:'lynx-champ-performance:'+found.hash.slice(0,24)
+   })
+   if(!check.success)return reply({ok:false,error:'Too many requests'},429)
+   const result=await readPerformanceFromChuck(env,{
+    publicId:found.row.public_id,slackMemberId:found.row.slack_member_id
+   },{
+    month:p.get('month')!,
+    ...(keys.includes('member')?{subjectMemberId:p.get('member')!}:{})
+   })
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'Performance intelligence unavailable'},503)}
  }
  if(path==='/api/lynx-auth/admin/roster'){
   if(request.method!=='GET')return reply({ok:false},405)
