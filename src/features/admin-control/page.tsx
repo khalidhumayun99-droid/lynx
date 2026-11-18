@@ -28,7 +28,7 @@ type Stats={
  accountListTruncated:boolean;peopleListTruncated:boolean;sdrListTruncated:boolean
 }
 type Snapshot={
- ok:true;operatorId:string;role:'admin';readOnly:true;source:'injcoedb'
+ ok:true;operatorId:string;role:'admin';readOnly:true;source:'injcoedb';viewerMode?:boolean
  accounts:Account[];people:Person[];sdrs:Sdr[]
  atls:{memberId:string;name:string}[]
  stats:Stats
@@ -134,8 +134,8 @@ export function AdminControlPage(){
      </div>
     </div>
     <div className="flex flex-wrap items-center gap-2">
-     <span className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">{snapshot?'Verified Slack OTP admin':'Administrator verification required'}</span>
-     <span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">Read-only unless full-admin writes are approved</span>
+     <span className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">{snapshot?.viewerMode?'Verified management viewer':snapshot?'Verified Slack OTP admin':'Administrator verification required'}</span>
+     <span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">{snapshot?.viewerMode?'Read-only management access':'Read-only unless full-admin writes are approved'}</span>
     </div>
    </div>
   </header>
@@ -167,8 +167,8 @@ export function AdminControlPage(){
      <LockKeyhole className="mt-0.5 size-4 shrink-0 text-indigo-600"/>
      <p><strong className="text-slate-800">Two roles maximum: one operational plus one optional Admin or Super Admin.</strong> TL/ATL retain only their operational privileges. Role and record edits require verified Super Admin access, fresh OTP, signed preview, reason, CHUCK validation and immutable audit. Unapproved deployments remain read-only.</p>
     </div>
-    <AdminFullEditor people={snapshot.people} accountRows={snapshot.accounts} onCommitted={refresh}/>
-    <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls||[]}/>
+    {!snapshot.viewerMode&&<><AdminFullEditor people={snapshot.people} accountRows={snapshot.accounts} onCommitted={refresh}/>
+    <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls||[]}/></>}
     <section className={panel+' overflow-hidden'}>
      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Admin Control sections">
