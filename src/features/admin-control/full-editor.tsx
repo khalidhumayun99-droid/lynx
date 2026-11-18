@@ -9,7 +9,7 @@ type Person={member_id:string;name:string;email:string|null;role:string;team:str
 type Account={account:string;coe_member_id:string|null;sdr_member_id:string|null;
  apm_member_id:string|null;pm_member_id:string|null;sagi_workspace_label:string|null;
  active:number;updated_at:string|null}
-type Caps={ok:true;hasFullAccess:boolean;previewAvailable:boolean;roleEditingReady:boolean;canApply:boolean;
+type Caps={ok:true;hasFullAccess:boolean;canManageGrants:boolean;previewAvailable:boolean;roleEditingReady:boolean;canApply:boolean;
  requiresFreshOtp:boolean;writeFlagEnabled:boolean;reason:string}
 type Field={key:string;label:string;type:'text'|'email'|'role'|'app-role'|'member'|'active';ownerRole?:string}
 type Preview={ok:true;before:Record<string,unknown>|null;after:Record<string,unknown>;
@@ -188,22 +188,22 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
    </p>
   </label>
  }
- // Other administrators do not receive the Super Admin editing interface.
- // The CHUCK and LYNX APIs independently enforce the same owner-only restriction.
+ // Business-edit capabilities are available to verified Admin and Super Admin.
+ // Privilege-grant changes are visible only to verified Super Admin sessions.
  if(capError)return null
  return <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
   aria-label="Full-access granular Admin Control">
   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
    <div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-indigo-600"/>
-    <h2 className="text-sm font-bold text-slate-900">Super Admin · Granular and dual-role editor</h2>
+    <h2 className="text-sm font-bold text-slate-900">Admin Control · Audited business editor</h2>
    </div>
    <span className="rounded-lg border border-slate-200 px-3 py-1 text-[11px] font-semibold text-slate-600">
     {caps?.canApply?'Audited changes available':'Read / preview by default'}
    </span>
   </div>
   <p className="mb-3 text-xs leading-5 text-slate-600">
-   Edit one operational role plus one optional Admin/Super Admin role per employee,
-   alongside profiles, managers, account owners, workspace labels and statuses. CHUCK checks role dependencies.
+   Edit operational roles, employee details, reporting managers, account owners and statuses.
+   Only Super Admin may modify administrator privileges; CHUCK validates reporting dependencies.
    Slack IDs, record identities, audit history and system timestamps cannot be overwritten.
   </p>
   {capError&&<p role="alert" className="mb-3 text-xs text-amber-800">{capError}</p>}
@@ -215,7 +215,7 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
     <select className={input+' mt-2'} value={kind}
      onChange={e=>reset(e.target.value as Kind,'',null)}>
      <option value="person.update">Edit operational role / employee details</option>
-     <option value="person.access">Edit second role · Admin / Super Admin</option>
+     {caps?.canManageGrants&&<option value="person.access">Edit second role · Admin / Super Admin</option>}
      <option value="account.update">Edit account · individual fields</option>
      <option value="account.create">Create new account</option>
     </select>
@@ -266,7 +266,7 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
   <div className="mt-3 flex flex-wrap items-center gap-3">
    <button type="button" onClick={()=>void check()}
     disabled={busy||!caps?.previewAvailable||
-     (kind==='person.access'&&!caps.roleEditingReady)||
+     (kind==='person.access'&&(!caps.canManageGrants||!caps.roleEditingReady))||
      !id.trim()||reason.trim().length<12||
      Object.keys(changes).length===0}
     className="rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-40">
