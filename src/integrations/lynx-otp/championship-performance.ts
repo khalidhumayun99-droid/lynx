@@ -134,8 +134,9 @@ export function projectChampionshipPerformance(raw:unknown,session:Session):Reco
   const r=rank(x)
   if(!(x.linkedSagiOutboundCalls===null||INT(x.linkedSagiOutboundCalls)))
    throw Error('Unverified member calling count')
-  if(role==='SDR'&&r.memberId!==session.slackMemberId)
-   throw Error('Foreign SDR team member')
+  if(role==='SDR'&&(r.memberId!==session.slackMemberId||
+    x.linkedSagiOutboundCalls!==null))
+   throw Error('SDR private calling scope violation')
   return {...r,linkedSagiOutboundCalls:x.linkedSagiOutboundCalls}
  })
  const constructors=v.team.constructors.map(rank)
