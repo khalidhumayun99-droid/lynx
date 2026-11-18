@@ -13,7 +13,7 @@ function projectProbe(raw:any){
  const fields=['page','requestedPageSize','callsOnPage','outboundOnPage','inboundOnPage','unmarkedOnPage','invalidOnPage','distinctWorkspaceIdsOnPage']
  for(const key of fields)if(!integer(raw[key]))throw Error('Invalid metric')
  if(raw.timeZone!=='unverified')throw Error('Invalid time zone')
- return {ok:true,schema:'SAGI_PROBE/v1',workspace:raw.workspace,providerTotal:raw.providerTotal,
+ return {ok:true,schema:'SAGI_PROBE/v1',workspace:'REDACTED',providerTotal:raw.providerTotal,
   ...Object.fromEntries(fields.map(k=>[k,raw[k]])),timeZone:'unverified'}
 }
 function projectAggregate(raw:any,from:string,to:string){
@@ -21,15 +21,48 @@ function projectAggregate(raw:any,from:string,to:string){
   raw.from!==from||raw.to!==to||raw.source!=='injcoedb.sagi_call_logs'||
   !integer(raw.total)||typeof raw.truncated!=='boolean'||raw.timeZone!=='source-reported'||
   !Array.isArray(raw.rows)||raw.rows.length>10000)throw Error('Invalid SAGI aggregates')
- const rows=raw.rows.map((r:any)=>{
+ // The older public route used to forward named SDR + client/workspace
+ // bucket identifiers. This is not suitable for anonymous reporting.
+ // Only fixed, anonymized disposition categories are now released here;
+ // individual employee/office/contact metrics are served by the OTP-gated
+ // Step 07 reader after verified evidence mapping and manager authorization.
+ const category=(p:string)=>{
+  const v=p.trim().toLowerCase().replace(/\s+/g,' ')
+  if(['no answer','busy'].includes(v))return 'NO_RESPONSE'
+  if(['voicemail','voice mail'].includes(v))return 'VOICEMAIL'
+  if(['connected','interested','presentation','presentations','meeting'].includes(v))
+   return 'CONNECTED_OR_ENGAGED'
+  if(['not interested','not intrested'].includes(v))return 'NOT_INTERESTED'
+  if(['not the right person','not the correct person','not the right peron',
+      'not right person'].includes(v))return 'WRONG_CONTACT'
+  if(['wrong number','not in service','not in servioce',
+      'no longer in service','no longer in services','number not in use'].includes(v))
+   return 'INVALID_NUMBER'
+  if(['call back later','call back','callback requested'].includes(v))
+   return 'CALLBACK_REQUEST'
+  return 'UNKNOWN'
+ }
+ const totals=new Map<string,{d:string;h:number;w:string;s:string;p:string;cl:string;n:number}>()
+ let sum=0
+ for(const r of raw.rows){
   if(!r||!date(r.d)||r.d<from||r.d>to||!integer(r.h)||r.h>23||
    !name(r.w)||!r.w||!name(r.s)||!r.s||!name(r.p)||!r.p||
    !name(r.cl)||!integer(r.n)||r.n===0)throw Error('Invalid bucket')
-  return {d:r.d,h:r.h,w:r.w,s:r.s,p:r.p,cl:r.cl,n:r.n}
- })
- if(rows.reduce((s:any,r:any)=>s+r.n,0)!==raw.total)throw Error('Incorrect totals')
+  sum+=r.n
+  if(!Number.isSafeInteger(sum))throw Error('Aggregate overflow')
+  const p=category(r.p),key=r.d+'|'+r.h+'|'+p
+  const prev=totals.get(key)
+  if(prev)prev.n+=r.n
+  else totals.set(key,{d:r.d,h:r.h,w:'All Workspaces',s:'All SDRs',
+   p,cl:'',n:r.n})
+ }
+ if(sum!==raw.total)throw Error('Incorrect totals')
+ const rows=[...totals.values()].sort((a,b)=>
+  a.d.localeCompare(b.d)||a.h-b.h||a.p.localeCompare(b.p))
  return {ok:true,schema:'SAGI_CALLING_AGGREGATES/v1',source:raw.source,from,to,
-  timeZone:'source-reported',truncated:raw.truncated,total:raw.total,rows}
+  timeZone:'source-reported',truncated:raw.truncated,
+  deidentified:true,clientIdentifiersExcluded:true,
+  employeeIdentifiersExcluded:true,total:raw.total,rows}
 }
 export async function handleSagiGateway(request:Request,env:SagiEnv):Promise<Response>{
  const url=new URL(request.url)
