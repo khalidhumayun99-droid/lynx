@@ -176,7 +176,7 @@ export function projectChampionshipPerformance(raw:unknown,session:Session):Reco
   MEMBER.test(v.selectedMemberId)?v.selectedMemberId:null
  if(v.selectedMemberId!==null&&!selected)throw Error('Invalid selected member')
  const sagi=sagisource(v.sagi,role)
- const original=teamMembers.reduce((n,x)=>n+x.verifiedQbos,0)
+ const original=teamMembers.reduce((n:number,x:{verifiedQbos:number})=>n+x.verifiedQbos,0)
  // A selected-member drilldown has a narrower production total than the
  // team's persistent standings. An unselected view must reconcile exactly.
  if(!selected&&original!==sum)throw Error('Unscoped team production')
