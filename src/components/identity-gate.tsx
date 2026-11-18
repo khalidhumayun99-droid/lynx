@@ -6,6 +6,7 @@ import {
   UsersRound,
   BriefcaseBusiness,
   BarChart3,
+  Trophy,
   MessageSquareText,
   ChevronRight,
   ClipboardList,
@@ -340,6 +341,18 @@ export function SdrWorkspaceHub({onBack}:{onBack:()=>void}) {
             </div>
           </section>
         </div>
+
+        <Link to="/Championship" className="group mt-4 flex items-center gap-4 rounded-2xl border border-indigo-200 bg-indigo-50/90 p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-400 hover:bg-indigo-100/90">
+         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white"><Trophy className="h-5 w-5"/></span>
+         <span className="min-w-0 flex-1"><strong className="block text-base font-semibold text-[#222d52]">CHUCK Championship</strong><span className="mt-1 block text-xs leading-5 text-slate-600">Verified Driver and Constructor standings, weekly races and approved targets. Requires authorized OTP access.</span></span>
+         <ChevronRight className="h-5 w-5 shrink-0 text-indigo-600 transition group-hover:translate-x-1"/>
+        </Link>
+
+        <Link to="/Performance" className="group mt-3 flex items-center gap-4 rounded-2xl border bg-card/95 p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-300 hover:bg-indigo-50">
+         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border bg-muted/60 text-indigo-700"><BarChart3 className="h-5 w-5"/></span>
+         <span className="min-w-0 flex-1"><strong className="block text-base font-semibold text-[#222d52]">Performance &amp; SAGI Intelligence</strong><span className="mt-1 block text-xs leading-5 text-slate-600">Verified production, target pacing and role-protected calling diagnostics. Live data requires authorized release.</span></span>
+         <ChevronRight className="h-5 w-5 shrink-0 text-indigo-600 transition group-hover:translate-x-1"/>
+        </Link>
 
         <div id="sdr-insights-pages" className={insightsOpen?'mt-4 rounded-2xl border bg-card/95 p-4 shadow-[0_16px_44px_rgba(15,23,42,0.08)] sm:p-5':'hidden'}>
           <div className="mb-4 flex items-center justify-between gap-3">

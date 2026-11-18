@@ -4,6 +4,11 @@ on:
     paths:
       - "src/integration/**"
       - "src/features/sdr-insights/**"
+      - "src/features/championship/**"
+      - "src/integrations/lynx-otp/championship-dashboard.ts"
+      - "tests/championship-dashboard-bridge.test.mjs"
+      - "tests/championship-performance-bridge.test.mjs"
+      - "src/integrations/sagi/**"
       - "src/features/sagi/**"
       - "src/integrations/sagi/**"
       - "public/sagi-hourly.html"
@@ -41,6 +46,8 @@ jobs:
           node --experimental-strip-types --test src/integrations/operations/*.test.mjs src/integrations/cqi/*.test.mjs src/integrations/market-intelligence/*.test.mjs
       - name: Parse and validate production release safety helper (NO DEPLOY)
         run: node --check scripts/release-lynx-dashboards-20261111.mjs
+      - name: Verify Championship token, identity scope, and score reconciliation
+        run: npm run test:championship && npm run test:championship:performance
       - name: Compile LYNX web app and Cloudflare Worker
         run: |
           npm run build
