@@ -324,7 +324,7 @@ export function ChampionshipDashboardPage(){
   <div className="mx-auto max-w-[1400px] px-4 py-7 sm:px-8 sm:py-10">
    <nav className="mb-6 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
     <Link to="/SDR/Workspaces" className="inline-flex items-center gap-2 text-indigo-700 hover:underline"><ArrowLeft className="h-4 w-4"/>SDR workspace</Link>
-    <Link to="/Insights" className="inline-flex items-center gap-2 text-slate-500 hover:text-indigo-700">Existing QBO insights <ArrowRight className="h-4 w-4"/></Link>
+    <div className="flex flex-wrap items-center gap-5"><Link to="/Performance" className="inline-flex items-center gap-2 text-indigo-700 hover:underline">Performance &amp; SAGI <ArrowRight className="h-4 w-4"/></Link><Link to="/Insights" className="inline-flex items-center gap-2 text-slate-500 hover:text-indigo-700">Existing QBO insights <ArrowRight className="h-4 w-4"/></Link></div>
    </nav>
    <header className="relative overflow-hidden rounded-[28px] bg-[#111d38] px-6 py-8 text-white sm:px-9 sm:py-9">
     <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full border border-white/10"/>
