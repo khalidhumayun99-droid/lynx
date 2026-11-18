@@ -50,7 +50,7 @@ const encoder=new TextEncoder()
 export const SUPER_ADMIN_OWNER_SLACK_ID='U0AVDCE4CNB'
 export const SUPER_ADMIN_SECOND_SLACK_ID='U0BGWJ4LFBM'
 export const APPROVED_SUPER_ADMIN_SLACK_IDS=Object.freeze([
- SUPER_ADMIN_OWNER_SLACK_ID
+ SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID
 ])
 const COOKIE='__Host-lynx-otp'
 export const OTP_TTL_MS=5*60*1000
@@ -165,9 +165,9 @@ async function grantedFullAdmin(db:D1Database,publicId:string):Promise<boolean>{
    'JOIN org_people p ON p.member_id=i.slack_member_id AND p.active=1 '+
    "JOIN lynx_otp_access_grants a ON a.public_id=g.public_id "+
    "AND a.permission='lynx.admin' AND a.revoked_at_utc IS NULL "+
-   'WHERE g.public_id=? AND i.slack_member_id=? AND i.verified_at_utc IS NOT NULL '+
+   'WHERE g.public_id=? AND i.slack_member_id IN (?,?) AND i.verified_at_utc IS NOT NULL '+
    'AND g.revoked_at_utc IS NULL LIMIT 1'
-  ).bind(publicId,SUPER_ADMIN_OWNER_SLACK_ID).first<{allowed:number}>()
+  ).bind(publicId,SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID).first<{allowed:number}>()
   return grant?.allowed===1
  }catch{return false}
 }
@@ -197,8 +197,8 @@ async function grantedQboWrite(db:D1Database,publicId:string,permission:'qbo.rec
    'SELECT 1 AS permitted FROM lynx_qbo_record_grants '+
    'WHERE public_id=? AND permission=? AND revoked_at_utc IS NULL LIMIT 1'
   ).bind(publicId,permission).first<{permitted:number}>()
-  return row?.permitted===1||await grantedFullAdmin(db,publicId)
- }catch{return await grantedFullAdmin(db,publicId)}
+  return row?.permitted===1||await grantedAdmin(db,publicId)
+ }catch{return await grantedAdmin(db,publicId)}
 }
 async function grantedQboRead(db:D1Database,publicId:string):Promise<boolean>{
  try{
@@ -206,8 +206,8 @@ async function grantedQboRead(db:D1Database,publicId:string):Promise<boolean>{
    "SELECT 1 AS permitted FROM lynx_qbo_record_grants "+
    "WHERE public_id=? AND permission='qbo.records.read' AND revoked_at_utc IS NULL LIMIT 1"
   ).bind(publicId).first<{permitted:number}>()
-  return row?.permitted===1||await grantedFullAdmin(db,publicId)
- }catch{return await grantedFullAdmin(db,publicId)}
+  return row?.permitted===1||await grantedAdmin(db,publicId)
+ }catch{return await grantedAdmin(db,publicId)}
 }
 async function grantedAdmin(db:D1Database,publicId:string):Promise<boolean>{
  // Fail closed if a migration is not yet applied or D1 is unavailable.
@@ -587,9 +587,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   try{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false,error:'Login required'},401)
-   if(!await grantedAdmin(db,found.row.public_id)||
-      !await grantedFullAdmin(db,found.row.public_id))
-    return reply({ok:false,error:'Full administrator permission required'},403)
+   if(!await grantedAdmin(db,found.row.public_id))
+    return reply({ok:false,error:'Administrator permission required'},403)
+   const canManageGrants=await grantedFullAdmin(db,found.row.public_id)
    const fresh=Number.isSafeInteger(found.row.created_ms)&&
     now>=found.row.created_ms&&now-found.row.created_ms<=10*60*1000
    if(!capabilities){
@@ -604,7 +604,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(capabilities){
     const cookie=await refresh(found,env,now)
     if(!cookie)return reply({ok:false,error:'Session expired'},401)
-    return reply({ok:true,hasFullAccess:true,previewAvailable:ready,
+    return reply({ok:true,hasFullAccess:canManageGrants,
+     canManageGrants,roleEditingReady:canManageGrants&&status.body.roleEditingReady===true,
+     previewAvailable:ready,
      canApply:canWrite&&fresh,requiresFreshOtp:!fresh,writeFlagEnabled:canWrite,
      systemFieldsLocked:true,reason:!ready?'CHUCK mapping bridge requires provisioned credentials and audit migration':
       !canWrite?'Reviewed mapping writes are disabled by deployment policy':
@@ -627,6 +629,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      !['kind','key','patch','expectedUpdatedAt','reason'].every(x=>x in obj))
      return reply({ok:false,error:'Invalid change request'},400)
     const input=obj as FullInput
+    if(input.kind==='person.access'&&!canManageGrants)
+     return reply({ok:false,error:'Only Super Admin may manage administrator privileges'},403)
     const result=await adminBridge(env,'preview',found.row.public_id,found.row.slack_member_id,input)
     if(result.status!==200)return reply(result.body,result.status)
     const ticket=await issueFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,input,now)
@@ -641,6 +645,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     return reply({ok:false,error:'Signed preview and APPLY confirmation required'},400)
    const verified=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,obj.ticket,now)
    if(!verified)return reply({ok:false,error:'Preview expired or session changed; preview again'},403)
+   if(verified.input.kind==='person.access'&&!canManageGrants)
+    return reply({ok:false,error:'Only Super Admin may manage administrator privileges'},403)
    const applied=await adminBridge(env,'apply',found.row.public_id,found.row.slack_member_id,
     verified.input,verified.requestId)
    if(applied.status!==200)return reply(applied.body,applied.status)
