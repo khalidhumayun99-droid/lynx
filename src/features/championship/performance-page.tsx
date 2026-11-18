@@ -23,7 +23,7 @@ type Data={
   expected:{status:string;byDay:Expected[]|null}
   paceAcceleration:{status:string;last7Qbos:number|null;previous7Qbos:number|null;changeQbos:number|null}
  }
- team:{members:Member[];constructors:Constructor[];coverageStatus:string}
+ team:{personalSummary:{status:string;verifiedTeamQbos:number|null;productionPoints:number|null;rosterSize:null}|null;members:Member[];constructors:Constructor[];coverageStatus:string}
  intake:{source:'CHUCK_INTAKE_ONLY';total:number;approved:number;rejected:number;pending:number;unknown:number;approvalRatePercent:number|null;coverage:string}
  sagi:{
   status:string;source?:string;timeZone?:string;outboundCalls?:number
@@ -233,6 +233,13 @@ function Team({d,onSelect}:{d:Data;onSelect:(id:string)=>void}){
    <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700">{d.team.members.length} scored Drivers</span>
   </div>
   <p className="mt-2 text-xs leading-5 text-slate-500">Historical signed production inside your authorized scope. Zero-event roster coverage is not yet certified; rankings must not imply complete staffing or workload utilization.</p>
+  {d.subject.role==='SDR'&&d.team.personalSummary&&<div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4">
+   <p className="text-[11px] font-semibold uppercase tracking-wide text-indigo-700">Authorized team summary</p>
+   {d.team.personalSummary.status==='VERIFIED_HISTORICAL_CONSTRUCTOR_PRODUCTION_ONLY'?<>
+    <p className="mt-2 text-xl font-semibold text-[#253454]">{f(d.team.personalSummary.verifiedTeamQbos)} verified ATL team QBOs</p>
+    <p className="mt-1 text-xs text-slate-600">Aggregated historical Constructor production credited to your currently verified ATL. No colleagues' identities, individual call records or team headcount are exposed.</p>
+   </>:<p className="mt-2 text-xs text-amber-800">Team membership evidence is not yet sufficient to calculate a trusted anonymous team summary.</p>}
+  </div>}
   <div className="mt-5 overflow-x-auto">
    <table className="w-full min-w-[460px] text-left text-xs">
     <thead className="border-b border-slate-100 text-[10px] uppercase text-slate-400"><tr>
