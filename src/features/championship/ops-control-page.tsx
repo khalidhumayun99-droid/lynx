@@ -1,8 +1,7 @@
-import {useEffect,useMemo,useState} from 'react'
+import {useEffect,useMemo,useState,type FormEvent} from 'react'
 import {Link} from 'react-router-dom'
-import {ArrowLeft,ArrowRight,BarChart3,CalendarDays,CheckCircle2,
- ClipboardCheck,Clock3,FileCheck2,LockKeyhole,RefreshCw,ShieldAlert,
- ShieldCheck,Target,UsersRound} from 'lucide-react'
+import {ArrowLeft,ArrowRight,BarChart3,ClipboardCheck,Clock3,FileCheck2,
+ LockKeyhole,RefreshCw,ShieldCheck,UsersRound} from 'lucide-react'
 
 type Owner={memberId:string;name:string}
 type Scope={kind:'ATL'|'TL'|'CLIENT';ref:string;label:string;ownerOptions:Owner[]}
@@ -128,7 +127,7 @@ function Form({view,caseItem,stage,onClose,onComplete}:{
  const chosen=useMemo(()=>view.operations.scopes.find(s=>scopeKey(s)===draft.scopeKey)||
   scopeInitial,[view,draft.scopeKey,scopeInitial])
  const edit=(k:keyof Draft,v:string)=>setDraft(x=>({...x,[k]:v}))
- async function submit(e:React.FormEvent){
+ async function submit(e:FormEvent){
   e.preventDefault()
   if(saving)return
   setSaving(true);setError('')
