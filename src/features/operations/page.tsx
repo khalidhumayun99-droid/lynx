@@ -5,6 +5,7 @@ import {
   Search, ShieldAlert, SlidersHorizontal, UsersRound, X,
 } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
+import {Link} from 'react-router-dom'
 import { AccountEditor, SheetEditor } from './editors'
 import {
   displayDate, dueLevel, exportSheetRows, fetchOperations, sharingLabel, todayIST,
@@ -192,7 +193,8 @@ export function OperationsHubPage() {
           <h1 className="text-3xl font-semibold tracking-[-0.045em] sm:text-4xl">Operations Hub</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Track cleaned datasets, SDR handoffs, client verification and upcoming delivery deadlines from one place.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/Client360" className={softButton}><LayoutDashboard className="size-4"/>Verified Client 360 <ArrowRight className="size-4"/></Link>
           <button type="button" className={softButton} onClick={downloadCSV} disabled={!rows.length}><Download className="size-4"/>Export CSV</button>
           <button type="button" className={softButton} disabled={refreshing} onClick={() => {void reload(true)}}>
             <RefreshCw className={'size-4 ' + (refreshing ? 'animate-spin' : '')}/>Refresh
