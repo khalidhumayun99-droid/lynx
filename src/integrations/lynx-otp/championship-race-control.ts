@@ -106,7 +106,7 @@ function projectedHall(x:any){
  })
  return {seasonMonth:x.seasonMonth,driverWinners:drivers,
   constructorWinners:x.constructorWinners.map((r:any)=>{
-   const found=constructors.find(z=>z.memberId===r.memberId)
+   const found=constructors.find((z:{memberId:string;productionPoints:number;bonusPoints:number;totalPoints:number})=>z.memberId===r.memberId)
    if(!found||found.totalPoints!==r.totalPoints)
     throw Error('Winner standings conflict')
    return found
