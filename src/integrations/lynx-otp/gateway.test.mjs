@@ -274,7 +274,9 @@ test('QBO read endpoints fail closed without OTP and the separate read grant',as
  const cookie=login.headers.get('Set-Cookie')
  assert.equal((await handleLynxOtp(get(route,cookie),m.env,{now:clock+1000})).status,403)
  m.grants.add(who)
- assert.equal((await handleLynxOtp(get(route,cookie),m.env,{now:clock+2000})).status,403)
+ // This fixture intentionally omits the canonical QBO schema; authorization succeeds,
+ // but the schema guard must still fail closed rather than exposing records.
+ assert.equal((await handleLynxOtp(get(route,cookie),m.env,{now:clock+2000})).status,503)
  const detail=await handleLynxOtp(get('/api/lynx-auth/admin/qbo/record?id=A123',cookie),m.env,{now:clock+3000})
  assert.equal(detail.status,403)
  const preview=await handleLynxOtp(request('/api/lynx-auth/admin/qbo/preview',{
@@ -309,7 +311,7 @@ test('QBO edit/archive/restore APIs are invisible unless the production write fl
  // The source protection schema and signed preview are checked separately.
  for(const path of paths){
   assert.equal((await handleLynxOtp(request(path,{id:'A123'},cookie),
-   m.env,{now:clock+2000})).status,403)
+   m.env,{now:clock+2000})).status,503)
  }
 })
 
@@ -385,6 +387,9 @@ test('non-owner Admin may edit business records but cannot manage privilege gran
   get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+2000})
  assert.equal(elevated.status,200)
  assert.equal((await elevated.json()).canManageGrants,false)
+ // Configure the bridge so the request reaches the explicit no-privilege-grants guard.
+ m.env.LYNX_ADMIN_BRIDGE_TOKEN='private-bridge-secret-'.repeat(3)
+ m.env.CHUCK_OTP_DELIVERY={fetch:async()=>Response.json({ok:true,ready:true,writesEnabled:false})}
  const access={kind:'person.access',key:SUPER_ADMIN_SECOND_SLACK_ID,
   patch:{access_role:'ADMIN'},expectedUpdatedAt:null,
   reason:'Request to assign administrator privileges'}
