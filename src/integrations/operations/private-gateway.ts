@@ -6,11 +6,8 @@ const reads=new Set(['/api/operations/sheets','/api/operations/accounts','/api/o
 const denied=(error:string,status:number)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'no-store'}});
 export const isOperationsPath=(p:string)=>p==='/api/operations'||p.startsWith('/api/operations/');
 export function operationsPilotAllowed(request:Request,env:OperationsPilotEnv):boolean{
- // Temporary, explicit public-review override. This exposes operational
- // account metadata to anyone who can access the site, so remove this flag
- // immediately after the review. Private backend service credentials remain
- // server-only; exact-route, same-origin write, and validation gates still apply.
- if(env.OPS_TEMP_OPEN_MODE==='true')return true;
+ // Legacy public-open configuration is deliberately ignored.
+ // Public preview override retired: only the explicitly enabled IP pilot is allowed.
  if(env.OPS_PILOT_ENABLED!=='true')return false;
  const ip=request.headers.get('CF-Connecting-IP');
  const allowed=(env.OPS_PILOT_ALLOWED_IPS??'').split(',').map(x=>x.trim()).filter(Boolean);
