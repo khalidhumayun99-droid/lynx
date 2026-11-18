@@ -195,6 +195,7 @@ export function OperationsHubPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link to="/Client360" className={softButton}><LayoutDashboard className="size-4"/>Verified Client 360 <ArrowRight className="size-4"/></Link>
+          <Link to="/COOControl" className={softButton}><LayoutDashboard className="size-4"/>COO Operations Control <ArrowRight className="size-4"/></Link>
           <button type="button" className={softButton} onClick={downloadCSV} disabled={!rows.length}><Download className="size-4"/>Export CSV</button>
           <button type="button" className={softButton} disabled={refreshing} onClick={() => {void reload(true)}}>
             <RefreshCw className={'size-4 ' + (refreshing ? 'animate-spin' : '')}/>Refresh

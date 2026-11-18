@@ -9,6 +9,7 @@ on:
       - "tests/championship-dashboard-bridge.test.mjs"
       - "tests/championship-performance-bridge.test.mjs"
       - "tests/championship-client360-bridge.test.mjs"
+      - "tests/championship-ops-bridge.test.mjs"
       - "src/integrations/sagi/**"
       - "src/features/sagi/**"
       - "src/integrations/sagi/**"
@@ -48,7 +49,7 @@ jobs:
       - name: Parse and validate production release safety helper (NO DEPLOY)
         run: node --check scripts/release-lynx-dashboards-20261111.mjs
       - name: Verify Championship token, identity scope, and score reconciliation
-        run: npm run test:championship && npm run test:championship:performance && npm run test:championship:clients
+        run: npm run test:championship && npm run test:championship:performance && npm run test:championship:clients && npm run test:championship:ops
       - name: Compile LYNX web app and Cloudflare Worker
         run: |
           npm run build
