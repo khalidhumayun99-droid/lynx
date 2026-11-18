@@ -11,6 +11,7 @@ import {readChampionshipContext} from './championship-context.ts'
 import {readChampionshipDashboardFromChuck} from './championship-dashboard.ts'
 import {readPerformanceFromChuck} from './championship-performance.ts'
 import {readClient360FromChuck} from './championship-client360.ts'
+import {readOpsFromChuck,writeOpsToChuck} from './championship-ops-control.ts'
 import {listQboForAdmin,getQboForAdmin,previewQboForAdmin,previewArchiveQboForAdmin,verifiedQboSchema} from './qbo-record-read.ts'
 import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo,qboAdminWriteReady} from './qbo-record-write.ts'
 import {previewAdminChange} from './admin-control-plan.ts'
@@ -22,6 +23,8 @@ export type OtpEnv={
  LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED?:string
  LYNX_CHAMPIONSHIP_PERFORMANCE_ENABLED?:string
  LYNX_CHAMPIONSHIP_CLIENT360_ENABLED?:string
+ LYNX_CHAMPIONSHIP_OPS_ENABLED?:string
+ LYNX_CHAMPIONSHIP_OPS_WRITES_ENABLED?:string
  CHUCK_DATA_ENGINE?:Fetcher
  CHUCK_INSIGHTS_INTERNAL_TOKEN?:string
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
@@ -236,6 +239,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/championship/dashboard',
   '/api/lynx-auth/championship/performance',
   '/api/lynx-auth/championship/client360',
+  '/api/lynx-auth/championship/operations',
+  '/api/lynx-auth/championship/operations/action',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
    '/api/lynx-auth/admin/control/audit',
@@ -406,6 +411,67 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(!cookie)return reply({ok:false,error:'Session expired'},401)
    return reply(result.body,200,{'Set-Cookie':cookie})
   }catch{return reply({ok:false,error:'Client 360 unavailable'},503)}
+ }
+ // Step 09: COO read and managed intervention lifecycle.
+ // The browser may choose a month or submit a reviewed action, but NEVER its
+ // own manager role, D1 scope, author or Slack identity.
+ if(path==='/api/lynx-auth/championship/operations'){
+  if(env.LYNX_CHAMPIONSHIP_OPS_ENABLED!=='true'||
+     env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED!=='true')
+   return reply({ok:false,error:'Not found'},404)
+  if(request.method!=='GET')return reply({ok:false,error:'Method not allowed'},405)
+  const u=new URL(request.url),keys=[...u.searchParams.keys()]
+  if(keys.length!==1||keys[0]!=='month'||u.searchParams.getAll('month').length!==1||
+     !/^\d{4}-(0[1-9]|1[0-2])$/.test(u.searchParams.get('month')||''))
+   return reply({ok:false,error:'Invalid request'},400)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({
+    key:'lynx-ops-read:'+found.hash.slice(0,24)
+   })
+   if(!limited.success)return reply({ok:false,error:'Too many requests'},429)
+   const result=await readOpsFromChuck(env,{
+    publicId:found.row.public_id,slackMemberId:found.row.slack_member_id
+   },u.searchParams.get('month')!)
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'Operations Control unavailable'},503)}
+ }
+ if(path==='/api/lynx-auth/championship/operations/action'){
+  if(env.LYNX_CHAMPIONSHIP_OPS_ENABLED!=='true'||
+     env.LYNX_CHAMPIONSHIP_OPS_WRITES_ENABLED!=='true'||
+     env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED!=='true')
+   return reply({ok:false,error:'Not found'},404)
+  if(request.method!=='POST')return reply({ok:false,error:'Method not allowed'},405)
+  if(!secureOrigin(request))return reply({ok:false,error:'Forbidden'},403)
+  if(!(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+   return reply({ok:false,error:'Invalid request'},400)
+  let input:Record<string,unknown>
+  try{
+   const raw=await request.text()
+   if(raw.length>2200)throw Error('Request too large')
+   const x:unknown=JSON.parse(raw)
+   if(!x||typeof x!=='object'||Array.isArray(x))throw Error('Invalid action')
+   input=x as Record<string,unknown>
+  }catch{return reply({ok:false,error:'Invalid request'},400)}
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({
+    key:'lynx-ops-write:'+found.hash.slice(0,24)
+   })
+   if(!limited.success)return reply({ok:false,error:'Too many requests'},429)
+   const result=await writeOpsToChuck(env,{
+    publicId:found.row.public_id,slackMemberId:found.row.slack_member_id
+   },input)
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'Operations Control action unavailable'},503)}
  }
  if(path==='/api/lynx-auth/admin/roster'){
   if(request.method!=='GET')return reply({ok:false},405)
