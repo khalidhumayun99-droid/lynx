@@ -53,7 +53,10 @@ function fixture(role='SDR'){
    productionPoints:10,linkedSagiOutboundCalls:mgr?5:null}],
    constructors:[{memberId:ATL,name:'Verified Constructor',rank:1,
     verifiedQbos:1,productionPoints:10}],
-   coverageStatus:'VERIFIED_LEDGER_PRODUCERS_ONLY_ZERO_EVENT_ROSTER_NOT_CERTIFIED'},
+   coverageStatus:'VERIFIED_LEDGER_PRODUCERS_ONLY_ZERO_EVENT_ROSTER_NOT_CERTIFIED',
+   efficiency:{status:'COMPLETE_ROSTER_AND_APPROVED_WORKDAY_DENOMINATOR_MISSING',
+    callsPerWorkday:null,verifiedQbosPerWorkday:null,workloadImbalance:null,
+    productionRisk:null,personnelDecisionsSupported:false}},
   intake:{source:'CHUCK_INTAKE_ONLY',coverage:'PARTIAL_OF_ALL_QBO_SOURCES',
    total:3,approved:1,rejected:1,pending:1,unknown:0,
    approvalRatePercent:50},
@@ -220,4 +223,13 @@ test('SDR team summary is anonymous aggregate only, not a colleague or call deta
  bad.team.personalSummary.memberId=OTHER;
  const projected=projectChampionshipPerformance(bad,session);
  assert(!JSON.stringify(projected).includes(OTHER));
+});
+
+test('unverified per-employee efficiency or risk metrics are rejected rather than published',()=>{
+ const x=fixture();
+ x.team.efficiency.productionRisk=0.9;
+ assert.throws(()=>projectChampionshipPerformance(x,session));
+ const y=fixture();
+ y.team.efficiency.callsPerWorkday=29;
+ assert.throws(()=>projectChampionshipPerformance(y,session));
 });
