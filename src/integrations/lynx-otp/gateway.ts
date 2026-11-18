@@ -10,6 +10,7 @@ import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read
 import {readChampionshipContext} from './championship-context.ts'
 import {readChampionshipDashboardFromChuck} from './championship-dashboard.ts'
 import {readPerformanceFromChuck} from './championship-performance.ts'
+import {readClient360FromChuck} from './championship-client360.ts'
 import {listQboForAdmin,getQboForAdmin,previewQboForAdmin,previewArchiveQboForAdmin,verifiedQboSchema} from './qbo-record-read.ts'
 import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo,qboAdminWriteReady} from './qbo-record-write.ts'
 import {previewAdminChange} from './admin-control-plan.ts'
@@ -20,6 +21,7 @@ export type OtpEnv={
  LYNX_CHAMPIONSHIP_IDENTITY_ENABLED?:string
  LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED?:string
  LYNX_CHAMPIONSHIP_PERFORMANCE_ENABLED?:string
+ LYNX_CHAMPIONSHIP_CLIENT360_ENABLED?:string
  CHUCK_DATA_ENGINE?:Fetcher
  CHUCK_INSIGHTS_INTERNAL_TOKEN?:string
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
@@ -233,6 +235,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/championship/context',
   '/api/lynx-auth/championship/dashboard',
   '/api/lynx-auth/championship/performance',
+  '/api/lynx-auth/championship/client360',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
    '/api/lynx-auth/admin/control/audit',
@@ -369,6 +372,40 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(!cookie)return reply({ok:false,error:'Session expired'},401)
    return reply(result.body,200,{'Set-Cookie':cookie})
   }catch{return reply({ok:false,error:'Performance intelligence unavailable'},503)}
+ }
+ // Step 08: private Client 360. Authenticated OTP identity comes from session
+ // only; CHUCK derives authorized accounts from D1 current owner mapping.
+ if(path==='/api/lynx-auth/championship/client360'){
+  if(env.LYNX_CHAMPIONSHIP_CLIENT360_ENABLED!=='true'||
+     env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED!=='true')
+   return reply({ok:false,error:'Not found'},404)
+  if(request.method!=='GET')return reply({ok:false,error:'Method not allowed'},405)
+  const params=new URL(request.url).searchParams
+  const keys=[...params.keys()]
+  if(![1,2].includes(keys.length)||params.getAll('month').length!==1||
+     keys.some(k=>!['month','account'].includes(k))||
+     !/^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('month')||'')||
+     (keys.length===2&&(params.getAll('account').length!==1||
+       !params.get('account')?.trim()||params.get('account')!.length>160)))
+   return reply({ok:false,error:'Invalid request'},400)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Login required'},401)
+   const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({
+    key:'lynx-client360:'+found.hash.slice(0,24)
+   })
+   if(!limited.success)return reply({ok:false,error:'Too many requests'},429)
+   const result=await readClient360FromChuck(env,{
+    publicId:found.row.public_id,slackMemberId:found.row.slack_member_id
+   },{
+    month:params.get('month')!,
+    ...(keys.includes('account')?{account:params.get('account')!}:{})
+   })
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'Client 360 unavailable'},503)}
  }
  if(path==='/api/lynx-auth/admin/roster'){
   if(request.method!=='GET')return reply({ok:false},405)
