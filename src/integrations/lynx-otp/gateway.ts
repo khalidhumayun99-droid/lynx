@@ -47,7 +47,7 @@ const encoder=new TextEncoder()
 export const SUPER_ADMIN_OWNER_SLACK_ID='U0AVDCE4CNB'
 export const SUPER_ADMIN_SECOND_SLACK_ID='U0BGWJ4LFBM'
 export const APPROVED_SUPER_ADMIN_SLACK_IDS=Object.freeze([
- SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID
+ SUPER_ADMIN_OWNER_SLACK_ID
 ])
 const COOKIE='__Host-lynx-otp'
 export const OTP_TTL_MS=5*60*1000
@@ -162,9 +162,9 @@ async function grantedFullAdmin(db:D1Database,publicId:string):Promise<boolean>{
    'JOIN org_people p ON p.member_id=i.slack_member_id AND p.active=1 '+
    "JOIN lynx_otp_access_grants a ON a.public_id=g.public_id "+
    "AND a.permission='lynx.admin' AND a.revoked_at_utc IS NULL "+
-   'WHERE g.public_id=? AND i.slack_member_id IN (?,?) AND i.verified_at_utc IS NOT NULL '+
+   'WHERE g.public_id=? AND i.slack_member_id=? AND i.verified_at_utc IS NOT NULL '+
    'AND g.revoked_at_utc IS NULL LIMIT 1'
-  ).bind(publicId,...APPROVED_SUPER_ADMIN_SLACK_IDS).first<{allowed:number}>()
+  ).bind(publicId,SUPER_ADMIN_OWNER_SLACK_ID).first<{allowed:number}>()
   return grant?.allowed===1
  }catch{return false}
 }
