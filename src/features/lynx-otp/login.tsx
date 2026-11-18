@@ -3,7 +3,7 @@ import {useLocation,useNavigate} from 'react-router-dom'
 import {LockKeyhole,ShieldCheck} from 'lucide-react'
 
 type Person={id:string;name:string}
-type Self={id:string;name:string;role:'sdr'|'atl'|'tl';admin:boolean}
+type Self={id:string;name:string;role:'sdr'|'atl'|'tl'|'management';admin:boolean;readOnly:boolean}
 type Mode='idle'|'loading'|'error'|'ready'
 const button='w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50'
 const control='w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100'
@@ -34,8 +34,8 @@ export function SlackOtpGate({children}:{children:ReactNode}){
   if(!u||typeof u!=='object'||Array.isArray(u))return null
   const user=u as Record<string,unknown>
   if(typeof user.id!=='string'||typeof user.name!=='string'||
-    !['sdr','atl','tl'].includes(String(user.role)))return null
-  return {id:user.id,name:user.name,role:user.role,admin:user.admin===true} as Self
+    !['sdr','atl','tl','management'].includes(String(user.role)))return null
+  return {id:user.id,name:user.name,role:user.role,admin:user.admin===true,readOnly:user.readOnly===true} as Self
  },[])
  useEffect(()=>{
   let active=true
@@ -95,7 +95,7 @@ export function SlackOtpGate({children}:{children:ReactNode}){
   }
  },[self,check])
  useEffect(()=>{
-  if(self&&location.pathname==='/' )navigate('/SDR',{replace:true})
+  if(self&&location.pathname==='/' )navigate(self.readOnly?'/AdminControl':'/SDR',{replace:true})
  },[self,location.pathname,navigate])
  async function start(e:FormEvent){
   e.preventDefault()
@@ -147,11 +147,11 @@ export function SlackOtpGate({children}:{children:ReactNode}){
  if(mode==='error')return <main className="grid min-h-dvh place-items-center bg-slate-50 px-6 text-sm text-rose-700">{error}</main>
  if(self)return <>
   <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-2 text-xs text-slate-700">
-   <span>Signed in as <strong>{self.name}</strong> · {self.role.toUpperCase()}{self.admin?' · LYNX ADMINISTRATOR':''}</span>
+   <span>Signed in as <strong>{self.name}</strong> · {self.readOnly?'MANAGEMENT VIEWER':self.role.toUpperCase()}{self.admin?' · LYNX ADMINISTRATOR':''}</span>
    <div className="flex items-center gap-2">
-    {self.admin&&<>
-     <button type="button" onClick={()=>navigate('/AdminControl')} className="rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-100">Admin Control</button>
-     <button type="button" onClick={()=>navigate('/Insights/admin')} className="rounded-md border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100">Employee directory</button>
+    {(self.admin||self.readOnly)&&<>
+     <button type="button" onClick={()=>navigate('/AdminControl')} className="rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-100">{self.readOnly?'Management View':'Admin Control'}</button>
+     <button type="button" disabled={self.readOnly} onClick={()=>navigate('/Insights/admin')} className="rounded-md border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100">Employee directory</button>
     </>}
     <button type="button" onClick={()=>void logout()} className="rounded-md border border-slate-200 px-3 py-1.5 font-semibold hover:bg-slate-100">Log out</button>
    </div>
