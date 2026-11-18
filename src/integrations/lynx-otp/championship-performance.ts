@@ -180,6 +180,15 @@ export function projectChampionshipPerformance(raw:unknown,session:Session):Reco
  // A selected-member drilldown has a narrower production total than the
  // team's persistent standings. An unselected view must reconcile exactly.
  if(!selected&&original!==sum)throw Error('Unscoped team production')
+ const efficiency=v.team.efficiency
+ if(!efficiency||efficiency.status!==
+    'COMPLETE_ROSTER_AND_APPROVED_WORKDAY_DENOMINATOR_MISSING'||
+    efficiency.callsPerWorkday!==null||
+    efficiency.verifiedQbosPerWorkday!==null||
+    efficiency.workloadImbalance!==null||
+    efficiency.productionRisk!==null||
+    efficiency.personnelDecisionsSupported!==false)
+   throw Error('Unverified personnel/efficiency metric')
  const p=v.production.paceAcceleration
  if(!p||!['INSUFFICIENT_14_CALENDAR_DAYS',
     'OBSERVED_7_DAY_WINDOWS_NOT_WORKDAY_FORECAST'].includes(p.status)||
@@ -226,7 +235,10 @@ export function projectChampionshipPerformance(raw:unknown,session:Session):Reco
    paceAcceleration:{status:p.status,last7Qbos:p.last7Qbos,
     previous7Qbos:p.previous7Qbos,changeQbos:p.changeQbos}},
   team:{personalSummary,members:teamMembers,constructors,
-   coverageStatus:'VERIFIED_LEDGER_PRODUCERS_ONLY_ZERO_EVENT_ROSTER_NOT_CERTIFIED'},
+   coverageStatus:'VERIFIED_LEDGER_PRODUCERS_ONLY_ZERO_EVENT_ROSTER_NOT_CERTIFIED',
+   efficiency:{status:'COMPLETE_ROSTER_AND_APPROVED_WORKDAY_DENOMINATOR_MISSING',
+    callsPerWorkday:null,verifiedQbosPerWorkday:null,workloadImbalance:null,
+    productionRisk:null,personnelDecisionsSupported:false}},
   intake:approval,sagi,
   activityVsQbo:{method:'INDEPENDENT_PARALLEL_SERIES',conversionRate:null,
    canInferConversion:false,qboDateBasis:'CHICAGO_QBO_ACHIEVEMENT_DATE',
