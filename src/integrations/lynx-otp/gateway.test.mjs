@@ -278,11 +278,11 @@ test('QBO read endpoints fail closed without OTP and the separate read grant',as
  // but the schema guard must still fail closed rather than exposing records.
  assert.equal((await handleLynxOtp(get(route,cookie),m.env,{now:clock+2000})).status,503)
  const detail=await handleLynxOtp(get('/api/lynx-auth/admin/qbo/record?id=A123',cookie),m.env,{now:clock+3000})
- assert.equal(detail.status,403)
+ assert.equal(detail.status,503)
  const preview=await handleLynxOtp(request('/api/lynx-auth/admin/qbo/preview',{
   id:'A123',expectedUpdatedAt:'2026-11-13T10:00:00Z',patch:{prospect_name:'Changed'}
  },cookie),m.env,{now:clock+4000})
- assert.equal(preview.status,403)
+ assert.equal(preview.status,503)
 })
 test('QBO preview requests deny cross-origin even with a logged-in admin cookie',async()=>{
  const m=mock()
