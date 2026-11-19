@@ -35,3 +35,21 @@ test('revoked and inactive identities cannot read',async()=>{
 test('database failure denies access',async()=>{
  assert.equal(await grantedManagementRead({prepare(){throw Error('db unavailable')}},'person'),false)
 })
+
+test('CAN-211 canonical management read still requires an explicit grant and no employee profile',async()=>{
+ const queries=[]
+ const canonicalDb={prepare(sql){
+  queries.push(sql)
+  return{bind(){return{async first(){return {permitted:1}}}}}
+ }}
+ assert.equal(await grantedManagementRead(canonicalDb,'person',true),true)
+ assert.match(queries[0],/v_canonical_org_people_current/)
+ assert.match(queries[0],/lynx_management_read_grants/)
+ assert.match(queries[0],/i.role='management'/)
+})
+test('CAN-211 canonical management read fails closed when its view is missing',async()=>{
+ const unavailable={prepare(sql){
+  if(sql.includes('v_canonical_org_people_current'))throw Error('canonical migration missing')
+ }}
+ assert.equal(await grantedManagementRead(unavailable,'person',true),false)
+})
