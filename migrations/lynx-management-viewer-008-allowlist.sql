@@ -1,5 +1,5 @@
 -- LYNX-008: explicit management reader onboarding (pending release approval).
--- Only these six individually identified Slack identities are eligible.
+-- Only these seven individually identified Slack identities are eligible.
 -- Each must still be active in Slack and NOT in org_people at execution time.
 -- To revoke: UPDATE lynx_management_read_grants SET revoked_at_utc=CURRENT_TIMESTAMP
 -- WHERE public_id=?; existing OTP sessions then fail closed on their next request.
@@ -93,4 +93,21 @@ INSERT INTO lynx_management_read_grants
  FROM lynx_otp_identities
  WHERE slack_member_id='U0BPEPTK2P3' AND role='management' AND active=1
  AND NOT EXISTS(SELECT 1 FROM org_people WHERE member_id='U0BPEPTK2P3')
+ ON CONFLICT(public_id) DO NOTHING;
+
+-- Sourav Chandra (APAC Lead); Slack directory identity verified 2026-11-19.
+-- Production release must independently reverify account status and approval.
+INSERT INTO lynx_otp_identities
+ (public_id,slack_member_id,display_name,role,active,verified_by,verified_at_utc)
+ SELECT '531fdf1f-ed21-4205-a4d5-f18171ed57ce','U0B0T2RDK0R','Sourav Chandra','management',1,
+ 'management-read-access-2026-11-19',CURRENT_TIMESTAMP
+ WHERE NOT EXISTS(SELECT 1 FROM org_people WHERE member_id='U0B0T2RDK0R')
+ AND NOT EXISTS(SELECT 1 FROM lynx_otp_identities WHERE slack_member_id='U0B0T2RDK0R');
+INSERT INTO lynx_management_read_grants
+ (public_id,permission,granted_by,reason,granted_at_utc)
+ SELECT public_id,'lynx.read_all','management-read-access-2026-11-19',
+ 'Explicit management viewer; no org role or mutation access',CURRENT_TIMESTAMP
+ FROM lynx_otp_identities
+ WHERE slack_member_id='U0B0T2RDK0R' AND role='management' AND active=1
+ AND NOT EXISTS(SELECT 1 FROM org_people WHERE member_id='U0B0T2RDK0R')
  ON CONFLICT(public_id) DO NOTHING;
