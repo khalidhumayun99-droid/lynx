@@ -31,6 +31,7 @@ export type OtpEnv={
  CHUCK_DATA_ENGINE?:Fetcher
  CHUCK_INSIGHTS_INTERNAL_TOKEN?:string
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
+ CHUCK_CANONICAL_OPS_READS_ENABLED?:string
  LYNX_ADMIN_FULL_WRITES_ENABLED?:string
  LYNX_ADMIN_BRIDGE_TOKEN?:string
  LYNX_OTP_HASH_SECRET?:string
@@ -607,7 +608,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const cookie=await refresh(found,env,now)
    if(!cookie)return reply({ok:false,error:'Session expired'},401)
    const result=path.endsWith('/snapshot')
-    ?await getAdminControlSnapshot(db,'slack:'+found.row.slack_member_id)
+    ?await getAdminControlSnapshot(db,'slack:'+found.row.slack_member_id,{
+      canonical:env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'
+    })
     :await getAdminControlAudit(db)
    return reply({...result,viewerMode:viewer},200,{'Set-Cookie':cookie})
   }catch{
