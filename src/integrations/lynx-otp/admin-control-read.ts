@@ -22,12 +22,12 @@ const sdrSql=
 // CAN Stage 2: numeric relationship projection for Admin Control.
  // Only SAGI's source-specific workspace label remains on the legacy account
  // table during this transition. The authorization grants are unchanged.
+// Admin-display-only projection preserves unresolved labels for review.
+ // It must NEVER be consulted for account authorization or privilege grants.
 const accountCanonicalSql =
- 'SELECT a.account,a.coe_member_id,a.sdr_member_id,a.apm_member_id,a.pm_member_id,'+
- 'a.atl_member_id,a.atl_name,legacy.sagi_workspace_label,a.active,a.updated_at '+
- 'FROM v_canonical_account_team_current a '+
- 'LEFT JOIN account_team_mapping legacy ON legacy.account=a.account '+
- 'ORDER BY a.account LIMIT 601'
+ 'SELECT account,coe_member_id,sdr_member_id,apm_member_id,pm_member_id,'+
+ 'atl_member_id,atl_name,sagi_workspace_label,active,updated_at '+
+ 'FROM v_canonical_admin_account_display_only ORDER BY account LIMIT 601'
 const peopleCanonicalSql =
  'SELECT member_id,name,email,team,role,manager_member_id,active,updated_at '+
  'FROM v_canonical_org_people_current ORDER BY team,role,name LIMIT 501'
