@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 
-function fakeDb({auditTable=true,mappingTable=true,roleTables=false}={}){
+function fakeDb({auditTable=true,mappingTable=true,roleTables=false,viewReady=true}={}){
  const observed=[]
  const accounts=[{
   account:'Client Alpha',coe_member_id:'U012345678A',apm_member_id:null,
@@ -24,11 +24,20 @@ function fakeDb({auditTable=true,mappingTable=true,roleTables=false}={}){
   changed_by_member_id:'U0A00000001',changed_at:'2026-11-11T11:00:00Z'
  }]
  const adm=[{
-  event_id:'admin1',operator_id:'ADMIN@CHUCK',entity_type:'sdr',
+  event_id:'admin1',request_id:'request-admin1',actor_member_id:'U0A00000001',
+  source_system:'LYNX_ADMIN_CONTROL',entity_type:'sdr',
   entity_key:'U012345678A',action:'sdr.assign',
   before_json:'{"atl_name":"Old ATL"}',after_json:'{"atl_name":"Sample ATL"}',
-  reason:'Validated transfer',created_at:'2026-11-12T11:00:00Z'
+  reason:'Validated transfer',recorded_at_utc:'2026-11-12T11:00:00Z'
  }]
+ const history=[...adm,{
+  event_id:'change1',request_id:'change1',actor_member_id:'U0A00000001',
+  source_system:'LEGACY_MAPPING',entity_type:'account',entity_key:'Client Alpha',
+  action:'assign',before_json:'{"field":"atl_name","raw_value":"ATL Old"}',
+  after_json:'{"field":"atl_name","raw_value":"Sample ATL"}',
+  reason:'Legacy history',recorded_at_utc:'2026-11-11T11:00:00Z'
+ }]
+
  const db={
   prepare(sql){
    observed.push(sql)
@@ -44,14 +53,15 @@ function fakeDb({auditTable=true,mappingTable=true,roleTables=false}={}){
      else if(sql.includes('FROM v_canonical_admin_account_display_only')||sql.includes('FROM account_team_mapping'))results=accounts
      else if(sql.includes('FROM v_canonical_org_people_current')||sql.includes('FROM org_people'))results=people
      else if(sql.includes('FROM v_canonical_sdr_reporting_current')||sql.includes('FROM sdr_reporting_mapping'))results=sdrs
-     else if(sql.includes('FROM admin_control_audit_log'))results=adm
+     else if(sql.includes('FROM v_admin_history_unified_v1'))results=history
      else if(sql.includes('FROM mapping_audit_log'))results=legacy
      else throw Error('Unexpected admin query: '+sql)
      return {success:true,results}
     },
     async first(){
      if(sql.startsWith('SELECT name FROM sqlite_master')){
-      const present=values[0]==='admin_control_audit_log'?auditTable:
+      if(sql.includes("type='view'"))return viewReady?{name:'v_admin_history_unified_v1'}:null
+      const present=values[0]==='admin_event_log_v1'?auditTable:
        values[0]==='mapping_audit_log'?mappingTable:
        ['lynx_otp_identities','lynx_otp_access_grants','lynx_admin_full_grants',
         'lynx_admin_role_versions'].includes(values[0])?roleTables:false
@@ -61,7 +71,7 @@ function fakeDb({auditTable=true,mappingTable=true,roleTables=false}={}){
       if(sql.includes('FROM v_canonical_admin_account_display_only')||sql.includes('FROM account_team_mapping'))return {n:accounts.length}
       if(sql.includes('FROM v_canonical_org_people_current')||sql.includes('FROM org_people'))return {n:people.length}
       if(sql.includes('FROM v_canonical_sdr_reporting_current')||sql.includes('FROM sdr_reporting_mapping'))return {n:sdrs.length}
-      if(sql.includes('FROM admin_control_audit_log'))return {n:adm.length}
+      if(sql.includes('FROM admin_event_log_v1'))return {n:adm.length}
       if(sql.includes('FROM mapping_audit_log'))return {n:legacy.length}
      }
      throw Error('Unexpected first SQL: '+sql)
@@ -87,7 +97,7 @@ test('Admin Control snapshot reads the current mapping tables without writing',a
  assert.deepEqual(s.atls,[{memberId:'U0B0T2WAKDF',name:'Sample ATL'}])
  assert(observed.every(sql=>/^\s*SELECT /.test(sql)),'Only SELECT statements allowed')
 })
-test('Two audit histories stay distinct, sorted, and include no invented reason',async()=>{
+test('Unified audit view preserves new and original history without invented legacy reasons',async()=>{
  const {db,observed}=fakeDb()
  const a=await getAdminControlAudit(db)
  assert.equal(a.ok,true)
@@ -95,7 +105,7 @@ test('Two audit histories stay distinct, sorted, and include no invented reason'
  assert.equal(a.auditCount,1)
  assert.equal(a.mappingHistoryCount,1)
  assert.equal(a.events.length,2)
- assert.equal(a.events[0].source,'admin_control_audit_log')
+ assert.equal(a.events[0].source,'admin_event_log_v1')
  assert.equal(a.events[1].source,'mapping_audit_log')
  assert.equal(a.events[1].reason,null)
  assert.deepEqual(a.events[1].before,{atl_name:'ATL Old'})
@@ -157,3 +167,24 @@ test('CAN final: canonical Admin read does not join legacy mapping tables or inf
  assert(!observed.some(sql=>sql.includes('JOIN account_team_mapping')))
  assert.equal(snapshot.people[0].accessRole,'ADMIN')
 })
+
+test('Stage 3: audit view is required; missing view fails closed without falling back to duplicate tables',async()=>{
+ const {db,observed}=fakeDb({viewReady:false});
+ const a=await getAdminControlAudit(db);
+ assert.equal(a.auditAvailable,false);
+ assert.equal(a.mappingHistoryAvailable,true);
+ assert.deepEqual(a.events,[]);
+ assert(!observed.some(sql=>sql.includes('FROM admin_control_audit_log')));
+});
+
+test('Stage 3: audit history uses the unified view without legacy direct query reads',async()=>{
+ const {db,observed}=fakeDb();
+ const a=await getAdminControlAudit(db);
+ assert.equal(a.auditCount,1);
+ assert.equal(a.mappingHistoryCount,1);
+ assert.equal(a.events[0].source,'admin_event_log_v1');
+ assert.equal(a.events[1].source,'mapping_audit_log');
+ assert(observed.some(sql=>sql.includes('FROM v_admin_history_unified_v1')));
+ assert(!observed.some(sql=>sql.includes('FROM admin_control_audit_log')));
+ assert(!observed.some(sql=>sql.includes('FROM mapping_audit_log ')));
+});
