@@ -19,6 +19,22 @@ const sdrSql=
  'SELECT sdr_member_id,sdr_name,sdr_email,atl_member_id,atl_name,atl_email,'+
  'tl_member_id,tl_name,active,updated_at '+
  'FROM sdr_reporting_mapping ORDER BY sdr_name LIMIT 601'
+// CAN Stage 2: numeric relationship projection for Admin Control.
+ // Only SAGI's source-specific workspace label remains on the legacy account
+ // table during this transition. The authorization grants are unchanged.
+const accountCanonicalSql =
+ 'SELECT a.account,a.coe_member_id,a.sdr_member_id,a.apm_member_id,a.pm_member_id,'+
+ 'a.atl_member_id,a.atl_name,legacy.sagi_workspace_label,a.active,a.updated_at '+
+ 'FROM v_canonical_account_team_current a '+
+ 'LEFT JOIN account_team_mapping legacy ON legacy.account=a.account '+
+ 'ORDER BY a.account LIMIT 601'
+const peopleCanonicalSql =
+ 'SELECT member_id,name,email,team,role,manager_member_id,active,updated_at '+
+ 'FROM v_canonical_org_people_current ORDER BY team,role,name LIMIT 501'
+const sdrCanonicalSql =
+ 'SELECT sdr_member_id,sdr_name,sdr_email,atl_member_id,atl_name,atl_email,'+
+ 'tl_member_id,tl_name,active,updated_at '+
+ 'FROM v_canonical_sdr_reporting_current ORDER BY sdr_name LIMIT 601'
 const accessRolesSql=
  'SELECT p.member_id,'+
  "CASE WHEN g.public_id IS NOT NULL AND g.revoked_at_utc IS NULL AND "+
@@ -34,6 +50,8 @@ const accessRolesSql=
  'LEFT JOIN lynx_admin_full_grants g ON g.public_id=i.public_id '+
  'LEFT JOIN lynx_admin_role_versions v ON v.member_id=p.member_id '+
  'ORDER BY p.team,p.role,p.name LIMIT 501'
+const accessRolesCanonicalSql =
+ accessRolesSql.replace('FROM org_people p ','FROM v_canonical_org_people_current p ')
 const mappingAuditSql=
  'SELECT change_id,entity_type,entity_key,action,field_name,old_value,new_value,'+
  'changed_by_member_id,changed_at FROM mapping_audit_log '+
@@ -48,7 +66,7 @@ async function rows(db:D1Database,sql:string):Promise<Row[]>{
  return output.results||[]
 }
 async function count(db:D1Database,table:
- 'account_team_mapping'|'org_people'|'sdr_reporting_mapping'|'admin_control_audit_log'|'mapping_audit_log'){
+ 'account_team_mapping'|'org_people'|'sdr_reporting_mapping'|'v_canonical_account_team_current'|'v_canonical_org_people_current'|'v_canonical_sdr_reporting_current'|'admin_control_audit_log'|'mapping_audit_log'){
  const row=await db.prepare('SELECT COUNT(*) AS n FROM '+table).first<{n:number}>()
  return Number(row?.n||0)
 }
@@ -70,19 +88,24 @@ async function hasTable(db:D1Database,table:KnownTable){
   "SELECT name FROM sqlite_master WHERE type='table' AND name=?"
  ).bind(table).first())
 }
-export async function getAdminControlSnapshot(db:D1Database,operatorId:string){
+export async function getAdminControlSnapshot(db:D1Database,operatorId:string,
+ {canonical=false}:{canonical?:boolean}={}){
  const [accountRows,peopleRows,sdrRows,allAccounts,allPeople,allSdrs,hasAudit,hasMappingAudit]=
   await Promise.all([
-   rows(db,accountSql),rows(db,peopleSql),rows(db,sdrSql),
-   count(db,'account_team_mapping'),count(db,'org_people'),
-   count(db,'sdr_reporting_mapping'),hasTable(db,'admin_control_audit_log'),
+   rows(db,canonical?accountCanonicalSql:accountSql),
+   rows(db,canonical?peopleCanonicalSql:peopleSql),
+   rows(db,canonical?sdrCanonicalSql:sdrSql),
+   count(db,canonical?'v_canonical_account_team_current':'account_team_mapping'),
+   count(db,canonical?'v_canonical_org_people_current':'org_people'),
+   count(db,canonical?'v_canonical_sdr_reporting_current':'sdr_reporting_mapping'),
+   hasTable(db,'admin_control_audit_log'),
    hasTable(db,'mapping_audit_log')
   ])
  const accounts=short(accountRows,600)
  const roleTables:KnownTable[]=['lynx_otp_identities','lynx_otp_access_grants',
   'lynx_admin_full_grants','lynx_admin_role_versions']
  const roleReady=(await Promise.all(roleTables.map(t=>hasTable(db,t)))).every(Boolean)
- const roleRows=roleReady?await rows(db,accessRolesSql):[]
+ const roleRows=roleReady?await rows(db,canonical?accessRolesCanonicalSql:accessRolesSql):[]
  const byMember=new Map(roleRows.map(x=>[String(x.member_id||''),x]))
  const people:Row[]=short(peopleRows,500).map(person=>{
   const access=byMember.get(String(person.member_id||''))
