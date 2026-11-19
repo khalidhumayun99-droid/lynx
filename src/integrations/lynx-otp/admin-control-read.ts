@@ -52,21 +52,23 @@ const accessRolesSql=
  'ORDER BY p.team,p.role,p.name LIMIT 501'
 const accessRolesCanonicalSql =
  accessRolesSql.replace('FROM org_people p ','FROM v_canonical_org_people_current p ')
-const mappingAuditSql=
- 'SELECT change_id,entity_type,entity_key,action,field_name,old_value,new_value,'+
- 'changed_by_member_id,changed_at FROM mapping_audit_log '+
- 'ORDER BY changed_at DESC,change_id DESC LIMIT 121'
-const auditSql=
- 'SELECT event_id,operator_id,entity_type,entity_key,action,before_json,'+
- 'after_json,reason,created_at FROM admin_control_audit_log '+
- 'ORDER BY created_at DESC,event_id DESC LIMIT 121'
+// Stage 3: one read model over new admin_event_log_v1 plus immutable legacy mapping_audit_log.
+// No raw legacy LYNX/Domain audit table lookups; view presence is required.
+const unifiedAuditSql=
+ 'SELECT v.event_id,v.request_id,v.actor_member_id,v.entity_type,v.entity_key,'+
+ 'v.action,v.source_system,v.before_json,v.after_json,v.reason,v.recorded_at_utc '+
+ 'FROM v_admin_history_unified_v1 v '+
+ "WHERE v.source_system<>'LEGACY_MAPPING' OR NOT EXISTS ("+
+ 'SELECT 1 FROM admin_event_log_v1 e WHERE e.request_id=v.request_id '+
+ 'AND e.event_sequence=v.event_sequence) '+
+ 'ORDER BY v.recorded_at_utc DESC,v.event_id DESC LIMIT 121'
 async function rows(db:D1Database,sql:string):Promise<Row[]>{
  const output=await db.prepare(sql).all<Row>()
  if(!output.success)throw Error('Database query failed')
  return output.results||[]
 }
 async function count(db:D1Database,table:
- 'account_team_mapping'|'org_people'|'sdr_reporting_mapping'|'v_canonical_account_team_current'|'v_canonical_org_people_current'|'v_canonical_sdr_reporting_current'|'admin_control_audit_log'|'mapping_audit_log'){
+ 'account_team_mapping'|'org_people'|'sdr_reporting_mapping'|'v_canonical_account_team_current'|'v_canonical_org_people_current'|'v_canonical_sdr_reporting_current'|'admin_event_log_v1'|'mapping_audit_log'){
  const row=await db.prepare('SELECT COUNT(*) AS n FROM '+table).first<{n:number}>()
  return Number(row?.n||0)
 }
@@ -80,13 +82,34 @@ function jsonValue(raw:unknown):Record<string,unknown>|null{
    ?value as Record<string,unknown>:null
  }catch{return null}
 }
-type KnownTable='admin_control_audit_log'|'mapping_audit_log'|
+type KnownTable='admin_event_log_v1'|'mapping_audit_log'|
  'lynx_otp_identities'|'lynx_otp_access_grants'|'lynx_admin_full_grants'|
  'lynx_admin_role_versions'
 async function hasTable(db:D1Database,table:KnownTable){
  return Boolean(await db.prepare(
   "SELECT name FROM sqlite_master WHERE type='table' AND name=?"
  ).bind(table).first())
+}
+async function hasUnifiedAuditView(db:D1Database){
+ return Boolean(await db.prepare(
+  "SELECT name FROM sqlite_master WHERE type='view' AND name='v_admin_history_unified_v1'"
+ ).first())
+}
+function fromUnifiedAudit(row:Row){
+ const legacy=row.source_system==='LEGACY_MAPPING'
+ const before=jsonValue(row.before_json)
+ const after=jsonValue(row.after_json)
+ const field=String(before?.field||after?.field||'field')
+ return {
+  eventId:String(row.event_id||''),operatorId:String(row.actor_member_id||''),
+  entity:String(row.entity_type||''),key:String(row.entity_key||''),
+  action:String(row.action||''),
+  before:legacy?{[field]:before?.raw_value??null}:before,
+  after:legacy?{[field]:after?.raw_value??null}:after,
+  reason:legacy?null:String(row.reason||''),
+  at:String(row.recorded_at_utc||''),
+  source:legacy?'mapping_audit_log' as const:'admin_event_log_v1' as const
+ }
 }
 export async function getAdminControlSnapshot(db:D1Database,operatorId:string,
  {canonical=false}:{canonical?:boolean}={}){
@@ -98,7 +121,7 @@ export async function getAdminControlSnapshot(db:D1Database,operatorId:string,
    count(db,canonical?'v_canonical_account_team_current':'account_team_mapping'),
    count(db,canonical?'v_canonical_org_people_current':'org_people'),
    count(db,canonical?'v_canonical_sdr_reporting_current':'sdr_reporting_mapping'),
-   hasTable(db,'admin_control_audit_log'),
+   hasTable(db,'admin_event_log_v1'),
    hasTable(db,'mapping_audit_log')
   ])
  const accounts=short(accountRows,600)
@@ -120,7 +143,7 @@ export async function getAdminControlSnapshot(db:D1Database,operatorId:string,
  const atls=people.filter(x=>x.role==='ATL'&&bool(x.active))
   .map(x=>({memberId:x.member_id,name:x.name}))
  const [auditTotal,mappingAuditTotal]=await Promise.all([
-  hasAudit?count(db,'admin_control_audit_log'):Promise.resolve(null),
+  hasAudit?count(db,'admin_event_log_v1'):Promise.resolve(null),
   hasMappingAudit?count(db,'mapping_audit_log'):Promise.resolve(null)
  ])
  return {
@@ -142,39 +165,22 @@ export async function getAdminControlSnapshot(db:D1Database,operatorId:string,
  }
 }
 export async function getAdminControlAudit(db:D1Database){
- const [hasAdmin,hasMapping]=await Promise.all([
-  hasTable(db,'admin_control_audit_log'),hasTable(db,'mapping_audit_log')
+ const [hasAdmin,hasMapping,ready]=await Promise.all([
+  hasTable(db,'admin_event_log_v1'),hasTable(db,'mapping_audit_log'),
+  hasUnifiedAuditView(db)
  ])
- if(!hasAdmin&&!hasMapping)return {
+ if(!ready||!hasAdmin||!hasMapping)return {
   ok:true as const,readOnly:true as const,auditAvailable:false,
-  mappingHistoryAvailable:false,events:[],auditCount:null,
+  mappingHistoryAvailable:hasMapping,events:[],auditCount:null,
   mappingHistoryCount:null,historyTruncated:false
  }
- const [adminRows,mappingRows,adminCount,mappingCount]=await Promise.all([
-  hasAdmin?rows(db,auditSql):Promise.resolve([]),
-  hasMapping?rows(db,mappingAuditSql):Promise.resolve([]),
-  hasAdmin?count(db,'admin_control_audit_log'):Promise.resolve(null),
-  hasMapping?count(db,'mapping_audit_log'):Promise.resolve(null)
+ const [raw,adminCount,mappingCount]=await Promise.all([
+  rows(db,unifiedAuditSql),count(db,'admin_event_log_v1'),
+  count(db,'mapping_audit_log')
  ])
- const events=[
-  ...short(adminRows,120).map(x=>({
-   eventId:String(x.event_id||''),operatorId:String(x.operator_id||''),
-   entity:String(x.entity_type||''),key:String(x.entity_key||''),
-   action:String(x.action||''),before:jsonValue(x.before_json),
-   after:jsonValue(x.after_json),reason:String(x.reason||''),
-   at:String(x.created_at||''),source:'admin_control_audit_log' as const
-  })),
-  ...short(mappingRows,120).map(x=>({
-   eventId:String(x.change_id||''),operatorId:String(x.changed_by_member_id||''),
-   entity:String(x.entity_type||''),key:String(x.entity_key||''),
-   action:String(x.action||''),
-   before:{[String(x.field_name||'field')]:x.old_value??null},
-   after:{[String(x.field_name||'field')]:x.new_value??null},
-   reason:null,at:String(x.changed_at||''),source:'mapping_audit_log' as const
-  }))
- ].sort((a,b)=>b.at.localeCompare(a.at)).slice(0,120)
- return {ok:true as const,readOnly:true as const,auditAvailable:hasAdmin,
-  mappingHistoryAvailable:hasMapping,events,auditCount:adminCount,
+ const events=short(raw,120).map(fromUnifiedAudit)
+ return {ok:true as const,readOnly:true as const,auditAvailable:true,
+  mappingHistoryAvailable:true,events,auditCount:adminCount,
   mappingHistoryCount:mappingCount,
-  historyTruncated:(adminCount||0)+(mappingCount||0)>events.length}
+  historyTruncated:(adminCount+mappingCount)>events.length}
 }
