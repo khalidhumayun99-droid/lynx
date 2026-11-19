@@ -6,14 +6,15 @@
   "packageManager": "pnpm@12.3.4",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run test:stage3-admin && tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test:championship": "node --experimental-strip-types --test tests/championship-dashboard-bridge.test.mjs && node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs src/integrations/lynx-otp/qbo-record-write.test.mjs",
     "test:championship:performance": "node --experimental-strip-types --test tests/championship-performance-bridge.test.mjs",
     "test:championship:clients": "node --experimental-strip-types --test tests/championship-client360-bridge.test.mjs",
     "test:championship:ops": "node --experimental-strip-types --test tests/championship-ops-bridge.test.mjs",
-    "test:championship:race": "node --experimental-strip-types --test tests/championship-race-control-bridge.test.mjs"
+    "test:championship:race": "node --experimental-strip-types --test tests/championship-race-control-bridge.test.mjs",
+    "test:stage3-admin": "node --experimental-strip-types --test src/integrations/lynx-otp/admin-control-read.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",
