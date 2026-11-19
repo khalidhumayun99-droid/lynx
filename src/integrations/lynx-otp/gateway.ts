@@ -39,7 +39,7 @@ export type OtpEnv={
  LYNX_OTP_RATE_LIMITER?:{limit(input:{key:string}):Promise<{success:boolean}>}
  injcoedb?:D1Database
 }
-type Identity={public_id:string;slack_member_id:string;display_name:string;role:'sdr'|'atl'|'tl';active:number}
+type Identity={public_id:string;slack_member_id:string;display_name:string;role:'sdr'|'atl'|'tl'|'management';active:number}
 type SessionRow=Identity&{
  token_hash:string;created_ms:number;idle_expires_ms:number
  absolute_expires_ms:number;last_active_ms:number;revoked_ms:number|null
@@ -143,6 +143,7 @@ async function session(request:Request,env:OtpEnv,now:number):
   'FROM lynx_otp_sessions s JOIN lynx_otp_identities i ON i.public_id=s.public_id '+
   'WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 LIMIT 1'
  ).bind(hash).first<SessionRow>()
+ if(row?.role==='management'&&!await grantedManagementRead(env.injcoedb,row.public_id))return null
  if(!row||!Number.isSafeInteger(row.idle_expires_ms)||
    !Number.isSafeInteger(row.absolute_expires_ms)||row.idle_expires_ms<=now||
    row.absolute_expires_ms<=now)return null
@@ -209,19 +210,35 @@ async function grantedQboRead(db:D1Database,publicId:string):Promise<boolean>{
   return row?.permitted===1||await grantedAdmin(db,publicId)
  }catch{return await grantedAdmin(db,publicId)}
 }
+// Explicit management read overlay; absence from org_people never creates a grant.
+export async function grantedManagementRead(db:D1Database,publicId:string):Promise<boolean>{
+ try{
+  const row=await db.prepare(
+   "SELECT 1 AS permitted FROM lynx_management_read_grants g "+
+   "JOIN lynx_otp_identities i ON i.public_id=g.public_id "+
+   "WHERE g.public_id=? AND g.permission='lynx.read_all' "+
+   "AND g.revoked_at_utc IS NULL AND i.active=1 "+
+   "AND i.role='management' AND i.verified_at_utc IS NOT NULL "+
+   "AND NOT EXISTS (SELECT 1 FROM org_people p WHERE p.member_id=i.slack_member_id) LIMIT 1"
+  ).bind(publicId).first<{permitted:number}>()
+  return row?.permitted===1
+ }catch{return false}
+}
 async function grantedAdmin(db:D1Database,publicId:string):Promise<boolean>{
  // Fail closed if a migration is not yet applied or D1 is unavailable.
  try{
   const grant=await db.prepare(
    "SELECT 1 AS permitted FROM lynx_otp_access_grants "+
-   "WHERE public_id=? AND permission='lynx.admin' AND revoked_at_utc IS NULL LIMIT 1"
+   "WHERE public_id=? AND permission='lynx.admin' AND revoked_at_utc IS NULL AND EXISTS(SELECT 1 FROM lynx_otp_identities i WHERE i.public_id=lynx_otp_access_grants.public_id AND i.role<>'management' AND i.active=1) LIMIT 1"
   ).bind(publicId).first<{permitted:number}>()
   return grant?.permitted===1
  }catch{return false}
 }
-function exposed(row:Identity,admin=false,superAdmin=false){
- return {id:row.public_id,name:row.display_name,role:row.role,admin,superAdmin,
-  appRole:superAdmin?'SUPER_ADMIN':admin?'ADMIN':'EMPLOYEE'}
+function exposed(row:Identity,admin=false,superAdmin=false,managementRead=false){
+ const viewer=row.role==='management'&&managementRead
+ return {id:row.public_id,name:row.display_name,role:row.role,
+  admin:admin&&!viewer,superAdmin:superAdmin&&!viewer,readOnly:viewer,
+  appRole:viewer?'SUPER_ADMIN_LITE':superAdmin?'SUPER_ADMIN':admin?'ADMIN':'EMPLOYEE'}
 }
 export async function handleLynxOtp(request:Request,env:OtpEnv,{
  now=Date.now(),
@@ -267,6 +284,18 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  if(env.LYNX_SLACK_OTP_ENABLED!=='true')return reply({ok:false},404)
  if(!configReady(env))return reply({ok:false,error:'Login unavailable'},503)
  const db=env.injcoedb!
+ const managementRoutes=new Set([
+  '/api/lynx-auth/session','/api/lynx-auth/activity','/api/lynx-auth/logout',
+  '/api/lynx-auth/admin/control/snapshot','/api/lynx-auth/admin/control/audit',
+  '/api/lynx-auth/admin/qbo/search','/api/lynx-auth/admin/qbo/record',
+  '/api/lynx-auth/admin/qbo/capabilities'
+ ])
+ if(!['/api/lynx-auth/directory','/api/lynx-auth/start','/api/lynx-auth/verify'].includes(path)){
+  const visitor=await session(request,env,now).catch(()=>null)
+  if(visitor?.row.role==='management'&&(!managementRoutes.has(path)||
+    (request.method!=='GET'&&!['/api/lynx-auth/activity','/api/lynx-auth/logout'].includes(path))))
+   return reply({ok:false,error:'Management access is read-only'},403)
+ }
  if(path==='/api/lynx-auth/directory'){
   if(request.method!=='GET')return reply({ok:false},405)
   try{
@@ -287,7 +316,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const cookie=await refresh(found,env,now)
    return cookie?reply({ok:true,user:exposed(found.row,
     await grantedAdmin(db,found.row.public_id),
-    await grantedFullAdmin(db,found.row.public_id))},200,{'Set-Cookie':cookie}):
+    await grantedFullAdmin(db,found.row.public_id),
+     await grantedManagementRead(db,found.row.public_id))},200,{'Set-Cookie':cookie}):
     reply({ok:false},401)
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
  }
@@ -446,6 +476,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   }catch{return reply({ok:false,error:'Operations Control unavailable'},503)}
  }
  if(path==='/api/lynx-auth/championship/operations/action'){
+  const viewerSession=await session(request,env,now).catch(()=>null)
+  if(viewerSession?.row.role==='management')return reply({ok:false,error:'Read-only management access'},403)
   if(env.LYNX_CHAMPIONSHIP_OPS_ENABLED!=='true'||
      env.LYNX_CHAMPIONSHIP_OPS_WRITES_ENABLED!=='true'||
      env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED!=='true')
@@ -504,6 +536,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   }catch{return reply({ok:false,error:'Race Control unavailable'},503)}
  }
  if(path==='/api/lynx-auth/championship/race-control/action'){
+  const viewerSession=await session(request,env,now).catch(()=>null)
+  if(viewerSession?.row.role==='management')return reply({ok:false,error:'Read-only management access'},403)
   if(env.LYNX_CHAMPIONSHIP_RACE_CONTROL_ENABLED!=='true'||
      env.LYNX_CHAMPIONSHIP_CHALLENGE_WRITES_ENABLED!=='true'||
      env.LYNX_CHAMPIONSHIP_IDENTITY_ENABLED!=='true')
@@ -566,14 +600,16 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   try{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false,error:'Login required'},401)
-   if(!await grantedAdmin(db,found.row.public_id))
+   if(!await grantedAdmin(db,found.row.public_id)&&
+      !await grantedManagementRead(db,found.row.public_id))
     return reply({ok:false,error:'Administrator access required'},403)
+   const viewer=await grantedManagementRead(db,found.row.public_id)
    const cookie=await refresh(found,env,now)
    if(!cookie)return reply({ok:false,error:'Session expired'},401)
    const result=path.endsWith('/snapshot')
     ?await getAdminControlSnapshot(db,'slack:'+found.row.slack_member_id)
     :await getAdminControlAudit(db)
-   return reply(result,200,{'Set-Cookie':cookie})
+   return reply({...result,viewerMode:viewer},200,{'Set-Cookie':cookie})
   }catch{
    return reply({ok:false,error:'Admin data temporarily unavailable'},503)
   }
@@ -768,9 +804,12 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   try{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false,error:'Login required'},401)
-   if(!await grantedAdmin(db,found.row.public_id)||
-      !await grantedQboRead(db,found.row.public_id))
+   const managementRead=await grantedManagementRead(db,found.row.public_id)
+   if(!managementRead&&(!await grantedAdmin(db,found.row.public_id)||
+      !await grantedQboRead(db,found.row.public_id)))
     return reply({ok:false,error:'QBO records permission required'},403)
+   if(managementRead&&isPreview)
+    return reply({ok:false,error:'Read-only management cannot preview changes'},403)
    const schema=await verifiedQboSchema(db)
    if(!schema.ok)return reply({ok:false,error:'QBO schema changed; administrator access paused'},503)
    const query=new URL(request.url).searchParams
@@ -780,8 +819,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     const schemaReady=enabled?await qboAdminWriteReady(db):false
     const fresh=Number.isSafeInteger(found.row.created_ms)&&
      now>=found.row.created_ms&&now-found.row.created_ms<=10*60*1000
-    const edit=enabled&&schemaReady&&fresh&&await grantedQboWrite(db,found.row.public_id,'qbo.records.edit')
-    const del=enabled&&schemaReady&&fresh&&await grantedQboWrite(db,found.row.public_id,'qbo.records.delete')
+    const edit=!managementRead&&enabled&&schemaReady&&fresh&&await grantedQboWrite(db,found.row.public_id,'qbo.records.edit')
+    const del=!managementRead&&enabled&&schemaReady&&fresh&&await grantedQboWrite(db,found.row.public_id,'qbo.records.delete')
     result={status:200,body:{ok:true,readOnly:!edit&&!del,
      canEdit:edit,canArchive:del,canRestore:del,
      requiresFreshOtp:!fresh,sourceGuardsReady:schemaReady,
@@ -894,6 +933,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     'FROM lynx_otp_identities WHERE public_id=? AND active=1 LIMIT 1'
    ).bind(input.employeeId).first<Identity>()
    if(!person||!/^[UW][A-Z0-9]{8,16}$/.test(person.slack_member_id))return started()
+   if(person.role==='management'&&!await grantedManagementRead(db,person.public_id))return started()
    const rate=await db.prepare(
     'SELECT COUNT(*) AS n,MAX(issued_ms) AS latest FROM lynx_otp_challenges '+
     'WHERE public_id=? AND issued_ms>?'
@@ -931,8 +971,10 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    ).bind(input.challengeId).first<{
     challenge_id:string;public_id:string;code_mac:string;expires_ms:number
     attempts_left:number;active:number;slack_member_id:string
-    display_name:string;role:'sdr'|'atl'|'tl'
+    display_name:string;role:'sdr'|'atl'|'tl'|'management'
    }>()
+   if(challenge?.role==='management'&&!await grantedManagementRead(db,challenge.public_id))
+    return reply({ok:false,error:'Access revoked'},403)
    if(!challenge||challenge.active!==1||challenge.expires_ms<=now||
      challenge.attempts_left<=0)return reply({ok:false,error:'Invalid code'},401)
    const attempt=await db.prepare(
@@ -956,7 +998,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    ).bind(hash,challenge.public_id,now,now,until,absolute).run()
    return reply({ok:true,user:exposed(challenge,
     await grantedAdmin(db,challenge.public_id),
-    await grantedFullAdmin(db,challenge.public_id))},200,
+    await grantedFullAdmin(db,challenge.public_id),
+     await grantedManagementRead(db,challenge.public_id))},200,
     {'Set-Cookie':authCookie(token,OTP_IDLE_MS/1000)})
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
  }
