@@ -68,7 +68,7 @@ function fakeDb({auditTable=true,mappingTable=true,roleTables=false,viewReady=tr
       return present?{name:values[0]}:null
      }
      if(sql.startsWith('SELECT COUNT(*) AS n')){
-      if(sql.includes('FROM v_canonical_admin_account_display_only')||sql.includes('FROM account_team_mapping'))return {n:accounts.length}
+      if(sql.includes('FROM v_canonical_account_team_current')||sql.includes('FROM v_canonical_admin_account_display_only')||sql.includes('FROM account_team_mapping'))return {n:accounts.length}
       if(sql.includes('FROM v_canonical_org_people_current')||sql.includes('FROM org_people'))return {n:people.length}
       if(sql.includes('FROM v_canonical_sdr_reporting_current')||sql.includes('FROM sdr_reporting_mapping'))return {n:sdrs.length}
       if(sql.includes('FROM admin_event_log_v1'))return {n:adm.length}
