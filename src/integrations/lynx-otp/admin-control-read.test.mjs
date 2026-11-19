@@ -140,7 +140,7 @@ test('CAN-211: numeric Admin snapshot keeps human names and independent grants',
  assert(observed.some(q=>q.includes('FROM v_canonical_account_team_current')))
  assert(observed.some(q=>q.includes('FROM v_canonical_org_people_current')))
  assert(observed.some(q=>q.includes('FROM v_canonical_sdr_reporting_current')))
- assert(observed.every(q=>/^\\s*SELECT /.test(q)))
+ assert(observed.every(q=>/^\s*SELECT /.test(q)))
 })
 test('CAN-211: canonical organizational roles do not grant SUPER_ADMIN',async()=>{
  const {db}=fakeDb({roleTables:false})
