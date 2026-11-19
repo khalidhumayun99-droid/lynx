@@ -6,6 +6,7 @@
   "main": "src/worker.ts",
   "keep_vars": true,
   "vars": {
+    "CHUCK_CANONICAL_OPS_READS_ENABLED": "false",
     "MI_PRIVATE_ENABLED": "false",
     "MI_WORKSPACE_WRITE_ENABLED": "false",
     "OPS_TEMP_OPEN_MODE": "false",

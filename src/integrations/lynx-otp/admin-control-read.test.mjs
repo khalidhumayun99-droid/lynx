@@ -37,13 +37,13 @@ function fakeDb({auditTable=true,mappingTable=true,roleTables=false}={}){
     bind(...xs){values=xs;return this},
     async all(){
      let results
-     if(sql.includes('FROM org_people p')){
+     if(sql.includes('FROM v_canonical_org_people_current p')||sql.includes('FROM org_people p')){
       results=people.map(p=>({member_id:p.member_id,accessRole:'ADMIN',
        accessVersion:'2026-11-16T08:00:00.000Z',otpReady:1}))
      }
-     else if(sql.includes('FROM account_team_mapping'))results=accounts
-     else if(sql.includes('FROM org_people'))results=people
-     else if(sql.includes('FROM sdr_reporting_mapping'))results=sdrs
+     else if(sql.includes('FROM v_canonical_account_team_current')||sql.includes('FROM account_team_mapping'))results=accounts
+     else if(sql.includes('FROM v_canonical_org_people_current')||sql.includes('FROM org_people'))results=people
+     else if(sql.includes('FROM v_canonical_sdr_reporting_current')||sql.includes('FROM sdr_reporting_mapping'))results=sdrs
      else if(sql.includes('FROM admin_control_audit_log'))results=adm
      else if(sql.includes('FROM mapping_audit_log'))results=legacy
      else throw Error('Unexpected admin query: '+sql)
@@ -58,9 +58,9 @@ function fakeDb({auditTable=true,mappingTable=true,roleTables=false}={}){
       return present?{name:values[0]}:null
      }
      if(sql.startsWith('SELECT COUNT(*) AS n')){
-      if(sql.includes('FROM account_team_mapping'))return {n:accounts.length}
-      if(sql.includes('FROM org_people'))return {n:people.length}
-      if(sql.includes('FROM sdr_reporting_mapping'))return {n:sdrs.length}
+      if(sql.includes('FROM v_canonical_account_team_current')||sql.includes('FROM account_team_mapping'))return {n:accounts.length}
+      if(sql.includes('FROM v_canonical_org_people_current')||sql.includes('FROM org_people'))return {n:people.length}
+      if(sql.includes('FROM v_canonical_sdr_reporting_current')||sql.includes('FROM sdr_reporting_mapping'))return {n:sdrs.length}
       if(sql.includes('FROM admin_control_audit_log'))return {n:adm.length}
       if(sql.includes('FROM mapping_audit_log'))return {n:legacy.length}
      }
@@ -126,6 +126,25 @@ test('missing role migration never fabricates an ADMIN or SUPER_ADMIN role',asyn
  const {db}=fakeDb({roleTables:false})
  const snapshot=await getAdminControlSnapshot(db,'slack:U0A00000001')
  assert.equal(snapshot.dualRoleSchemaReady,false)
+ assert.equal(snapshot.people[0].accessRole,'UNAVAILABLE')
+ assert.deepEqual(snapshot.people[0].roles,['ATL'])
+})
+
+test('CAN-211: numeric Admin snapshot keeps human names and independent grants',async()=>{
+ const {db,observed}=fakeDb({roleTables:true})
+ const snapshot=await getAdminControlSnapshot(db,'slack:U0A00000001',{canonical:true})
+ assert.equal(snapshot.ok,true)
+ assert.equal(snapshot.people[0].role,'ATL')
+ assert.deepEqual(snapshot.people[0].roles,['ATL','ADMIN'])
+ assert.equal(snapshot.accounts[0].sagi_workspace_label,'SAGI_ALPHA')
+ assert(observed.some(q=>q.includes('FROM v_canonical_account_team_current')))
+ assert(observed.some(q=>q.includes('FROM v_canonical_org_people_current')))
+ assert(observed.some(q=>q.includes('FROM v_canonical_sdr_reporting_current')))
+ assert(observed.every(q=>/^\s*SELECT /.test(q)))
+})
+test('CAN-211: canonical organizational roles do not grant SUPER_ADMIN',async()=>{
+ const {db}=fakeDb({roleTables:false})
+ const snapshot=await getAdminControlSnapshot(db,'slack:U0A00000001',{canonical:true})
  assert.equal(snapshot.people[0].accessRole,'UNAVAILABLE')
  assert.deepEqual(snapshot.people[0].roles,['ATL'])
 })
