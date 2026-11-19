@@ -30,7 +30,7 @@ function toValue(field:Field,input:string):string|number|null{
  const number=Number(input)
  return Number.isFinite(number)?number:null
 }
-export function AdminQboRecords(){
+export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
  const [search,setSearch]=useState('')
  const [actualSearch,setActualSearch]=useState('')
  const [offset,setOffset]=useState(0)
@@ -197,12 +197,12 @@ export function AdminQboRecords(){
      const modified=f.name in changed
      return <label key={f.name} className={'rounded-xl border p-3 '+(modified?'border-indigo-300 bg-indigo-50':'border-slate-200 bg-white')}>
       <span className="mb-1.5 block break-words text-xs font-semibold text-slate-700">{f.name.replaceAll('_',' ')}</span>
-      {f.name==='call_summary'?<textarea rows={3} className={input+' w-full'} value={value} disabled={kind==='system'||busy}
+      {viewerMode?<div className="break-words rounded-lg bg-slate-50 p-2 text-xs text-slate-700">{format(original)}</div>:f.name==='call_summary'?<textarea rows={3} className={input+' w-full'} value={value} disabled={kind==='system'||busy}
        onChange={e=>inputChange(f.name,e.target.value)}/>:
        <input className={input+' w-full'} value={value} disabled={kind==='system'||busy}
         type={f.type==='text'?'text':'number'} step={f.type==='integer'?'1':'any'} maxLength={f.type==='text'?100000:undefined}
         onChange={e=>inputChange(f.name,toValue(f,e.target.value))}/>}
-      {kind!=='system'&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+      {!viewerMode&&kind!=='system'&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
        <span>{modified?'Changed from '+format(original):f.nullable?'Nullable':'Required'}</span>
        <span className="flex gap-2">{f.nullable&&<button type="button" className="text-indigo-700 underline" onClick={()=>inputChange(f.name,null)}>Set NULL</button>}
         {f.name in draft&&<button type="button" className="text-indigo-700 underline" onClick={()=>{setDraft(x=>{const y={...x};delete y[f.name];return y});setPreview(null)}}>Revert</button>}</span>
@@ -214,8 +214,8 @@ export function AdminQboRecords(){
  }
  return <section aria-label="QBO Records administrator" className="space-y-5">
   <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4 text-xs leading-5 text-indigo-900">
-   <p className="flex items-center gap-2 font-bold"><Database className="h-4 w-4"/>Canonical QBO Records · read and preview</p>
-   <p className="mt-1">Search all 51 QBO fields, preview corrections, and review archive impact. Saving requires a separate current grant, source-sync protection and a recent CHUCK OTP login.</p>
+   <p className="flex items-center gap-2 font-bold"><Database className="h-4 w-4"/>Canonical QBO Records · {viewerMode?'management read only':'read and preview'}</p>
+   <p className="mt-1">{viewerMode?'Search and inspect QBO records. All edits, approvals, archive and restore actions are disabled.':'Search all 51 QBO fields, preview corrections, and review archive impact. Saving requires a separate current grant, source-sync protection and a recent CHUCK OTP login.'}</p>
   </div>
   <form onSubmit={submitSearch} className="flex flex-wrap gap-2">
    <input className={input+' min-w-0 flex-1'} value={search} maxLength={40} placeholder="Response ID, account, company or prospect"
@@ -264,7 +264,7 @@ export function AdminQboRecords(){
    {renderGroup('Standard record fields','standard')}
    {renderGroup('Advanced: affects ownership, status or reporting','advanced')}
    {renderGroup('System-managed (read only)','system')}
-   <div className="mt-5 space-y-3 rounded-lg border border-slate-200 bg-white p-4">
+   {!viewerMode&&<><div className="mt-5 space-y-3 rounded-lg border border-slate-200 bg-white p-4">
     <label className="block text-xs font-semibold text-slate-700">Required audit reason (12+ characters)
      <textarea className={input+' mt-2 w-full'} rows={2} maxLength={500}
       value={reason} onChange={e=>{setReason(e.target.value);setConfirmation('');setPreview(null);setArchive(null);setRestoreIntent(null)}}/>
@@ -336,7 +336,7 @@ export function AdminQboRecords(){
     </div>)}
     {archivedList?.hasMore&&<button type="button" className="mt-3 text-xs text-indigo-700 underline"
      onClick={()=>void loadArchived(archivedOffset+25)} disabled={busy}>More archived records</button>}
-   </section>}
+   </section>}</>}
   </div>}
  </section>
 }
