@@ -81,6 +81,7 @@ const api=async<T,>(path:string,options?:RequestInit):Promise<T>=>{
 
 export function SdrTlControlCenterPage(){
  const [allowed,setAllowed]=useState<'checking'|'yes'|'no'>('checking')
+ const [planWritable,setPlanWritable]=useState(false)
  const [error,setError]=useState('')
  const [tab,setTab]=useState<Tab>('overview')
  const [month,setMonth]=useState(monthNow())
@@ -104,8 +105,8 @@ export function SdrTlControlCenterPage(){
  },[month])
  useEffect(()=>{
   let alive=true
-  void api<{allowed:boolean}>('access').then(x=>{
-   if(alive)setAllowed(x.allowed?'yes':'no')
+  void api<{allowed:boolean;canPlan?:boolean}>('access').then(x=>{
+   if(alive){setAllowed(x.allowed?'yes':'no');setPlanWritable(x.canPlan===true)}
   }).catch(()=>{if(alive)setAllowed('no')})
   return ()=>{alive=false}
  },[])
@@ -130,7 +131,7 @@ export function SdrTlControlCenterPage(){
   setDraft(clientDraft(x));setReason('');setConfirm('');setSuccess('')
  }
  async function save(){
-  if(!selected||reason.trim().length<12||confirm!=='APPLY')return
+  if(!selected||!planWritable||reason.trim().length<12||confirm!=='APPLY')return
   setSaving(true);setError('');setSuccess('')
   try{
    const values:Record<string,unknown>={}
@@ -245,7 +246,8 @@ export function SdrTlControlCenterPage(){
          <textarea className={input+' mt-1'} rows={2} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
         <label className="text-xs font-semibold text-slate-700">Type APPLY to confirm
          <input className={input+' mt-1'} autoComplete="off" maxLength={5} value={confirm} onChange={e=>setConfirm(e.target.value.toUpperCase())}/></label>
-        <button type="button" disabled={saving||reason.trim().length<12||confirm!=='APPLY'} onClick={()=>void save()}
+        {!planWritable&&<p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Plan edits are prepared but not activated for production until the release acceptance checks finish.</p>}
+        <button type="button" disabled={!planWritable||saving||reason.trim().length<12||confirm!=='APPLY'} onClick={()=>void save()}
          className="flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-xs font-bold text-white disabled:opacity-40">
          <ShieldCheck className="size-4"/>{saving?'Saving and auditing…':'Apply validated management plan'}</button>
         <p className="text-xs leading-5 text-slate-500">Only the management inputs above can be edited. Employee identities, role changes, client ownership and QBO history use separate controlled services.</p>
