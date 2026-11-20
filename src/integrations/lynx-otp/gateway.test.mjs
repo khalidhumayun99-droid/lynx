@@ -10,16 +10,16 @@ function mock(){
  const identities=new Map([[who,{public_id:who,slack_member_id:slack,
   display_name:'Example SDR',role:'sdr',active:1}]])
  const challenges=new Map(),sessions=new Map(),sql=[],grants=new Set(),fullGrants=new Set()
- const canonicalRoles=new Map()
- const effective=row=>row&&row.role==='management'&&
-  ['COE','COE_ATL','COE_TL','APM','PM'].includes(canonicalRoles.get(row.slack_member_id))
+ const canonicalRoles=new Map(),inactiveOrg=new Set()
+ const effective=row=>row&&['SDR','ATL','TL','COE','COE_ATL','COE_TL','APM','PM'].includes(canonicalRoles.get(row.slack_member_id))
   ?{...row,role:canonicalRoles.get(row.slack_member_id).toLowerCase()}:row
+ const eligible=row=>row&&!inactiveOrg.has(row.slack_member_id)
  const db={prepare(statement){
   sql.push(statement)
   const bound=(...values)=>({
    async first(){
     if(statement.startsWith('SELECT i.public_id,i.slack_member_id')){
-     const row=identities.get(values[0]);return row?.active?effective({...row}):null
+     const row=identities.get(values[0]);return row?.active&&eligible(row)?effective({...row}):null
     }
     if(statement.startsWith('SELECT COUNT(*) AS n')){
      const cs=[...challenges.values()].filter(c=>c.public_id===values[0]&&c.issued_ms>values[1])
@@ -27,7 +27,7 @@ function mock(){
     }
     if(statement.startsWith('SELECT c.challenge_id')){
      const c=challenges.get(values[0])
-     return !c||c.consumed_ms!==null?null:{...c,...effective(identities.get(c.public_id))}
+     return !c||c.consumed_ms!==null||!eligible(identities.get(c.public_id))?null:{...c,...effective(identities.get(c.public_id))}
     }
     if(statement.startsWith('SELECT 1 AS allowed FROM lynx_admin_full_grants g')){
      return fullGrants.has(values[0])&&
@@ -41,7 +41,7 @@ function mock(){
     if(statement.startsWith('SELECT s.*,i.slack_member_id')){
      const s=sessions.get(values[0])
      const i=s&&identities.get(s.public_id)
-     return !s||s.revoked_ms!==null||!i?.active?null:{...s,...effective(i)}
+     return !s||s.revoked_ms!==null||!i?.active||!eligible(i)?null:{...s,...effective(i)}
     }
     throw Error('unexpected first SQL: '+statement)
    },
@@ -108,7 +108,7 @@ function mock(){
   CHUCK_OTP_DELIVERY:{fetch:async()=>new Response(null,{status:200})},
   injcoedb:db
  }
- return {env,db,identities,challenges,sessions,grants,fullGrants,canonicalRoles,sql}
+ return {env,db,identities,challenges,sessions,grants,fullGrants,canonicalRoles,inactiveOrg,sql}
 }
 function request(path,body,cookie,method='POST',other={}){
  const headers={
@@ -504,4 +504,31 @@ test('unmapped external management persona with no explicit read grant never rec
  const {res,delivered}=await start(m)
  assert.equal(res.status,200) // uniform response avoids identity enumeration
  assert.equal(delivered.length,0)
+})
+
+test('existing COE ATL with legacy SDR OTP marker gets canonical role, not SDR permission',async()=>{
+ const m=mock();m.canonicalRoles.set(slack,'COE_ATL')
+ const {data,delivered}=await start(m)
+ assert.equal(delivered.length,1)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ assert.equal(login.status,200)
+ const result=await login.json()
+ assert.equal(result.user.role,'coe_atl')
+ assert.equal(result.user.admin,false)
+ const cookie=login.headers.get('Set-Cookie')
+ const denied=await handleLynxOtp(get('/api/lynx-auth/championship/context',cookie),m.env,{now:clock+1000})
+ assert.equal(denied.status,403)
+})
+test('deactivating an organizational employee blocks new OTPs and existing sessions',async()=>{
+ const m=mock();m.canonicalRoles.set(slack,'COE')
+ const {data,delivered}=await start(m)
+ const logged=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=logged.headers.get('Set-Cookie')
+ m.inactiveOrg.add(slack)
+ const session=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+3000})
+ assert.equal(session.status,401)
+ const attempt=await start(m,clock+100000)
+ assert.equal(attempt.res.status,200)
+ assert.equal(attempt.delivered.length,0)
+ assert(m.sql.some(x=>x.includes('(p.member_id IS NULL OR p.active=1)')))
 })

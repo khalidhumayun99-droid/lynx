@@ -54,8 +54,10 @@ const encoder=new TextEncoder()
 // COE/APM/PM employees use management as a STORAGE COMPATIBILITY marker.
 // Their effective role always comes from an ACTIVE CHUCK org_people row;
 // they NEVER inherit the external management viewer's company-wide grant.
-const effectiveRoleSql="CASE WHEN i.role='management' AND p.active=1 "+
- "AND p.role IN ('COE','COE_ATL','COE_TL','APM','PM') "+
+// Every active CHUCK employee uses the organizational role. The legacy OTP
+// role is only a storage format; it cannot override or upgrade CHUCK.
+const effectiveRoleSql="CASE WHEN p.active=1 AND p.role IN "+
+ "('SDR','ATL','TL','COE','COE_ATL','COE_TL','APM','PM') "+
  "THEN lower(p.role) ELSE i.role END"
 const internalOrgLoginRoles=new Set(['coe','coe_atl','coe_tl','apm','pm'])
 const COOKIE='__Host-lynx-otp'
@@ -148,7 +150,8 @@ async function session(request:Request,env:OtpEnv,now:number):
   'SELECT s.*,i.slack_member_id,i.display_name,'+effectiveRoleSql+' AS role,i.active '+
   'FROM lynx_otp_sessions s JOIN lynx_otp_identities i ON i.public_id=s.public_id '+
   'LEFT JOIN org_people p ON p.member_id=i.slack_member_id '+
-  'WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 LIMIT 1'
+  'WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 '+
+  'AND (p.member_id IS NULL OR p.active=1) LIMIT 1'
  ).bind(hash).first<SessionRow>()
  if(row?.role==='management'&&!await grantedManagementRead(env.injcoedb,row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))return null
  if(!row||!Number.isSafeInteger(row.idle_expires_ms)||
@@ -967,7 +970,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const person=await db.prepare(
     'SELECT i.public_id,i.slack_member_id,i.display_name,'+effectiveRoleSql+' AS role,i.active '+
     'FROM lynx_otp_identities i LEFT JOIN org_people p ON p.member_id=i.slack_member_id '+
-    'WHERE i.public_id=? AND i.active=1 LIMIT 1'
+    'WHERE i.public_id=? AND i.active=1 '+
+    'AND (p.member_id IS NULL OR p.active=1) LIMIT 1'
    ).bind(input.employeeId).first<Identity>()
    if(!person||!/^[UW][A-Z0-9]{8,16}$/.test(person.slack_member_id))return started()
    if(person.role==='management'&&!await grantedManagementRead(db,person.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))return started()
@@ -1005,7 +1009,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     'i.active,i.slack_member_id,i.display_name,'+effectiveRoleSql+' AS role '+
     'FROM lynx_otp_challenges c JOIN lynx_otp_identities i ON i.public_id=c.public_id '+
     'LEFT JOIN org_people p ON p.member_id=i.slack_member_id '+
-    'WHERE c.challenge_id=? AND c.consumed_ms IS NULL LIMIT 1'
+    'WHERE c.challenge_id=? AND c.consumed_ms IS NULL '+
+    'AND (p.member_id IS NULL OR p.active=1) LIMIT 1'
    ).bind(input.challengeId).first<{
     challenge_id:string;public_id:string;code_mac:string;expires_ms:number
     attempts_left:number;active:number;slack_member_id:string

@@ -4,6 +4,7 @@ import { AppLayout } from '@/components/app-layout'
 import { IdentityGate, SdrWorkspaceHub, type SirDestination, type UserRole } from '@/components/identity-gate'
 import { SdrChat } from '@/components/sdr-chat'
 import {SlackOtpGate} from '@/features/lynx-otp/login'
+import {EmployeeHomePage} from '@/features/lynx-otp/employee-home'
 import {LynxAdminRosterPage} from '@/features/lynx-otp/admin-roster'
 import { NewRunPage } from '@/pages/new-run'
 import { NotFoundPage } from '@/pages/not-found'
@@ -244,6 +245,13 @@ export function App(){
   })()
   return ()=>{current=false}
  },[])
+ // The employee sign-in is a first-class public route. It never bypasses
+ // the existing authenticated OTP gate, even if a demo host lacks OTP APIs.
+ if(route==='/login'||route==='/myworkspace'){
+  if(otpMode==='loading')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm">Checking LYNX access…</main>
+  if(otpMode!=='enabled')return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-sm text-rose-700">Secure employee sign-in is unavailable. No access was granted.</main>
+  return <SlackOtpGate><EmployeeHomePage/></SlackOtpGate>
+ }
  if(!needsOtp)return <LegacyApp/>
  if(otpMode==='loading')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-slate-600">Checking LYNX access…</main>
  if(otpMode==='error')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-rose-700">LYNX identity service is temporarily unavailable.</main>

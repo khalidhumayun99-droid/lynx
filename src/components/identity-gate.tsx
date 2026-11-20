@@ -135,6 +135,15 @@ export function IdentityGate({
             <LynxLogo className="h-8 w-auto sm:h-9" />
           </div>
 
+          <div className="mx-auto mb-7 max-w-lg rounded-2xl border border-indigo-200 bg-white p-5 text-center shadow-[0_12px_38px_rgba(15,23,42,0.08)]">
+            <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-700">InsideJob employees</div>
+            <h2 className="mt-2 text-xl font-semibold tracking-tight text-slate-900">Sign in to LYNX</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">SDR, ATL, TL, COE, APM, PM and team leads can sign in with their verified Slack identity. Access to workspaces is managed separately.</p>
+            <Link to="/Login" className="mt-4 inline-flex w-full items-center justify-center rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
+              Employee sign in with Slack OTP
+            </Link>
+          </div>
+
           <h1 className="text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
             WHO AM I?
           </h1>
