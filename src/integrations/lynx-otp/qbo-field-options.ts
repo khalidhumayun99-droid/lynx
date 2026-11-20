@@ -59,7 +59,7 @@ export async function loadQboEditOptions(db:D1Database){
    team_lead:'active unique TL names',other:'observed QBO values / fixed domain types'}}
 }
 /** Fails closed for NEW reassignment, but leaves older legacy values intact. */
-export async function validateQboReferencePatch(db:D1Database,patch:unknown){
+export async function validateQboReferencePatch(db:D1Database,patch:unknown):Promise<{ok:true}|{ok:false;error:string}>{
  if(!patch||typeof patch!=='object'||Array.isArray(patch))return {ok:false,error:'Invalid reference patch'}
  const input=patch as Record<string,unknown>
  if(Object.prototype.hasOwnProperty.call(input,'account')){
