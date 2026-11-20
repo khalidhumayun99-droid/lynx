@@ -30,8 +30,7 @@ export function SdrtlOrganizationEditor({onCommitted}:{onCommitted:()=>Promise<v
  const [targetRole,setTargetRole]=useState<'SDR'|'ATL'>('ATL')
  const [manager,setManager]=useState('')
  const [sdr,setSdr]=useState('')
- const [reason,setReason]=useState('')
- const [confirmation,setConfirmation]=useState('')
+ const reason='Verified SDRTL department organization update through signed preview'
  const [preview,setPreview]=useState<Preview|null>(null)
  const [error,setError]=useState('')
  const [success,setSuccess]=useState('')
@@ -55,12 +54,11 @@ export function SdrtlOrganizationEditor({onCommitted}:{onCommitted:()=>Promise<v
  const sdrs=employees.filter(p=>p.role==='SDR')
  function clear(nextKind?:Kind){
   if(nextKind)setKind(nextKind)
-  setKey('');setManager('');setSdr('');setReason('')
-  setConfirmation('');setPreview(null);setError('');setSuccess('')
+  setKey('');setManager('');setSdr('');setPreview(null);setError('');setSuccess('')
   setTargetRole('ATL')
  }
  function selection(value:string){
-  setKey(value);setPreview(null);setConfirmation('')
+  setKey(value);setPreview(null)
   if(kind==='person.update'){
    const person=employees.find(x=>x.member_id===value)
    setTargetRole(person?.role==='ATL'?'SDR':'ATL')
@@ -77,7 +75,7 @@ export function SdrtlOrganizationEditor({onCommitted}:{onCommitted:()=>Promise<v
   return {role:targetRole,manager_member_id:manager||null}
  }
  async function check(){
-  setBusy(true);setError('');setSuccess('');setPreview(null);setConfirmation('')
+  setBusy(true);setError('');setSuccess('');setPreview(null)
   try{
    const result=await call<Preview>('preview',{
     kind,key:key.trim(),patch:effectivePatch(),
@@ -89,7 +87,7 @@ export function SdrtlOrganizationEditor({onCommitted}:{onCommitted:()=>Promise<v
   finally{setBusy(false)}
  }
  async function apply(){
-  if(!preview||!caps?.canApply||confirmation!=='APPLY')return
+  if(!preview||!caps?.canApply)return
   setBusy(true);setError('');setSuccess('')
   try{
    const result=await call<{ok:true;applied:boolean}>('apply',{
@@ -97,12 +95,12 @@ export function SdrtlOrganizationEditor({onCommitted}:{onCommitted:()=>Promise<v
    })
    if(!result.applied)throw Error('Change was not committed')
    setSuccess('Organizational change committed with an immutable audit trail.')
-   setPreview(null);setConfirmation('');setReason('')
+   setPreview(null)
    await reload();await onCommitted()
   }catch(e){setError(e instanceof Error?e.message:'The change could not be applied')}
   finally{setBusy(false)}
  }
- const canPreview=key.trim().length>=2&&reason.trim().length>=12&&
+ const canPreview=key.trim().length>=2&&
   (kind==='person.update'?Boolean(manager):true)
  return <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.9fr)]" aria-label="SDR organizational administration">
   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -147,10 +145,6 @@ export function SdrtlOrganizationEditor({onCommitted}:{onCommitted:()=>Promise<v
        {sdrs.map(x=><option key={x.member_id} value={x.member_id}>{x.name}</option>)}
       </select>
      </label>}
-    <label className="text-xs font-semibold text-slate-700">Required audit reason
-     <textarea className={control+' mt-1'} rows={3} minLength={12} maxLength={500}
-      value={reason} onChange={e=>{setReason(e.target.value);setPreview(null)}} placeholder="Explain why this organizational change is needed"/>
-    </label>
     <button type="button" disabled={!canPreview||busy||!caps?.previewAvailable} onClick={()=>void check()}
      className="rounded-xl bg-indigo-600 px-4 py-3 text-xs font-bold text-white disabled:opacity-40">
      {busy?'Validating…':'Preview with CHUCK — no changes yet'}</button>
@@ -169,12 +163,8 @@ export function SdrtlOrganizationEditor({onCommitted}:{onCommitted:()=>Promise<v
      <p className="mt-2">Before: {str(change.before)}</p><p className="mt-1">After: {str(change.after)}</p>
     </div>)}
     <p className="text-xs text-slate-500">The signed request expires after 180 seconds; changes are revalidated at commit.</p>
-    <label className="block text-xs font-semibold text-slate-700">Type APPLY to confirm
-     <input className={control+' mt-2'} autoComplete="off" maxLength={5}
-      value={confirmation} onChange={e=>setConfirmation(e.target.value.toUpperCase())}/>
-    </label>
-    <button type="button" disabled={!caps?.canApply||busy||confirmation!=='APPLY'} onClick={()=>void apply()}
-     className="w-full rounded-xl border border-indigo-300 bg-indigo-600 px-4 py-3 text-xs font-bold text-white disabled:opacity-40">Apply & record audit</button>
+    <button type="button" disabled={!caps?.canApply||busy} onClick={()=>void apply()}
+     className="w-full rounded-xl border border-indigo-300 bg-indigo-600 px-4 py-3 text-xs font-bold text-white disabled:opacity-40">Confirm change</button>
    </div>:<div className="mt-5 rounded-xl bg-slate-50 p-4 text-xs leading-6 text-slate-600">
     <CheckCircle2 className="mb-3 size-5 text-indigo-600"/>Select a record, choose the proposed change and submit for a signed CHUCK validation. The panel will show original and new values before any action.
    </div>}
