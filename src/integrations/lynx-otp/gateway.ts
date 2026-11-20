@@ -37,6 +37,7 @@ export type OtpEnv={
  CHUCK_INSIGHTS_INTERNAL_TOKEN?:string
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
  LYNX_SDRTL_QBO_WRITES_ENABLED?:string
+ LYNX_SDRTL_ORG_WRITES_ENABLED?:string
  CHUCK_CANONICAL_OPS_READS_ENABLED?:string
  LYNX_ADMIN_FULL_WRITES_ENABLED?:string
  LYNX_ADMIN_BRIDGE_TOKEN?:string
@@ -188,7 +189,7 @@ async function grantedFullAdmin(db:D1Database,publicId:string,canonical=false):P
   return grant?.allowed===1
  }catch{return false}
 }
-async function adminBridge(env:OtpEnv,endpoint:'status'|'preview'|'apply',
+async function adminBridge(env:OtpEnv,endpoint:'status'|'preview'|'apply'|'sdrtl-status'|'sdrtl-preview'|'sdrtl-apply',
  publicId:string,slackMemberId:string,input?:FullInput,requestId?:string):
  Promise<{status:number;body:Record<string,unknown>}>{
  if(!env.CHUCK_OTP_DELIVERY?.fetch||
@@ -305,6 +306,10 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    '/api/lynx-auth/sdrtl/access','/api/lynx-auth/sdrtl/overview',
    '/api/lynx-auth/sdrtl/plan','/api/lynx-auth/sdrtl/qbo',
    '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history',
+  '/api/lynx-auth/sdrtl/org/options','/api/lynx-auth/sdrtl/org/capabilities',
+  '/api/lynx-auth/sdrtl/org/preview','/api/lynx-auth/sdrtl/org/apply',
+   '/api/lynx-auth/sdrtl/org/options','/api/lynx-auth/sdrtl/org/capabilities',
+   '/api/lynx-auth/sdrtl/org/preview','/api/lynx-auth/sdrtl/org/apply',
     ...SDRTL_QBO_SUFFIXES.map(s=>'/api/lynx-auth/sdrtl/qbo/'+s)])
  if(!valid.has(path))return reply({ok:false},404)
  if(path==='/api/lynx-auth/status'){
@@ -721,6 +726,99 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(!cookie)return reply({ok:false,error:'Session expired'},401)
    return reply(result.body,200,{'Set-Cookie':cookie})
   }catch{return reply({ok:false,error:'SDR TL QBO action unavailable'},503)}
+ }
+
+
+ // SDR/ATL promotions, client creation and reassignment are validated twice:
+ // by the OTP-bound LYNX department gate and by CHUCK's canonical business
+ // rules. Neither gateway permits arbitrary employee roles or admin grants.
+ const orgPaths=new Set(['/api/lynx-auth/sdrtl/org/options',
+  '/api/lynx-auth/sdrtl/org/capabilities',
+  '/api/lynx-auth/sdrtl/org/preview','/api/lynx-auth/sdrtl/org/apply'])
+ if(orgPaths.has(path)){
+  const isPost=path.endsWith('/preview')||path.endsWith('/apply')
+  if(request.method!==(isPost?'POST':'GET'))return reply({ok:false},405)
+  if(isPost&&!secureOrigin(request))return reply({ok:false,error:'Same-origin request required'},403)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Slack OTP required'},401)
+   const owner=await grantedFullAdmin(db,found.row.public_id,
+    env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+   const actor=await authorizeSdrtl(db,found.row.public_id,found.row.slack_member_id,owner)
+   if(!actor)return reply({ok:false,error:'SDR TL authority required'},403)
+   const fresh=Number.isSafeInteger(found.row.created_ms)&&now>=found.row.created_ms&&
+    now-found.row.created_ms<=10*60*1000
+   const q=new URL(request.url).searchParams
+   if([...q.keys()].length)return reply({ok:false,error:'Unexpected organization query'},400)
+   if(path.endsWith('/options')){
+    const [employees,accounts]=await Promise.all([
+     db.prepare("SELECT member_id,name,role,manager_member_id,updated_at "+
+      "FROM org_people WHERE team='SDR' AND active=1 "+
+      "AND role IN ('SDR','ATL','TL') ORDER BY role,name LIMIT 150").all(),
+     db.prepare('SELECT account,sdr_member_id,updated_at FROM account_team_mapping '+
+      'WHERE active=1 ORDER BY account LIMIT 250').all()
+    ])
+    const cookie=await refresh(found,env,now)
+    if(!cookie)return reply({ok:false,error:'Session expired'},401)
+    return reply({ok:true,people:employees.results||[],accounts:accounts.results||[]},
+     200,{'Set-Cookie':cookie})
+   }
+   const status=await adminBridge(env,'sdrtl-status',
+    found.row.public_id,found.row.slack_member_id)
+   const ready=status.status===200&&status.body.ready===true
+   const canWrite=ready&&status.body.writesEnabled===true&&
+    env.LYNX_SDRTL_ORG_WRITES_ENABLED==='true'
+   if(path.endsWith('/capabilities')){
+    const cookie=await refresh(found,env,now)
+    if(!cookie)return reply({ok:false,error:'Session expired'},401)
+    return reply({ok:true,previewAvailable:ready,
+     canApply:canWrite&&fresh,writeFlagEnabled:canWrite,requiresFreshOtp:!fresh,
+     reason:!ready?'CHUCK department adapter unavailable':
+      !canWrite?'Department organizational writes are awaiting release approval':
+      !fresh?'Sign in again with Slack OTP to apply changes':
+      'Scoped role, account and ownership changes are available'},
+     200,{'Set-Cookie':cookie})
+   }
+   if(!ready)return reply({ok:false,error:'CHUCK department validator unavailable'},503)
+   const ip=(request.headers.get('CF-Connecting-IP')||'unknown').slice(0,90)
+   const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({key:'lynx-sdrtl-org:'+ip})
+   if(!limited.success)return reply({ok:false,error:'Too many management changes'},429)
+   if(!(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+    return reply({ok:false,error:'JSON required'},415)
+   const raw=await request.text()
+   if(raw.length>6000)return reply({ok:false,error:'Request too large'},413)
+   let value:unknown
+   try{value=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
+   if(!value||typeof value!=='object'||Array.isArray(value))return reply({ok:false,error:'Invalid operation'},400)
+   const obj=value as Record<string,unknown>
+   const ctx={publicId:found.row.public_id,sessionHash:found.hash}
+   if(path.endsWith('/preview')){
+    if(Object.keys(obj).length!==5||!['kind','key','patch','expectedUpdatedAt','reason'].every(k=>k in obj)||
+     obj.kind==='person.access')
+     return reply({ok:false,error:'Only SDR/ATL and SDR client changes allowed'},400)
+    const input=obj as FullInput
+    const proposed=await adminBridge(env,'sdrtl-preview',
+     found.row.public_id,found.row.slack_member_id,input)
+    if(proposed.status!==200)return reply(proposed.body,proposed.status)
+    const ticket=await issueFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,input,now)
+    const cookie=await refresh(found,env,now)
+    if(!cookie)return reply({ok:false,error:'Session expired'},401)
+    return reply({...proposed.body,ticket,expiresInSeconds:180,
+     canApply:canWrite&&fresh},200,{'Set-Cookie':cookie})
+   }
+   if(!canWrite)return reply({ok:false,error:'Department writes are not enabled'},403)
+   if(!fresh)return reply({ok:false,error:'Fresh Slack OTP required before apply'},403)
+   if(Object.keys(obj).length!==2||obj.confirmation!=='APPLY'||typeof obj.ticket!=='string')
+    return reply({ok:false,error:'Signed preview and APPLY required'},400)
+   const verified=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,obj.ticket,now)
+   if(!verified)return reply({ok:false,error:'Preview expired or changed'},403)
+   const changed=await adminBridge(env,'sdrtl-apply',
+    found.row.public_id,found.row.slack_member_id,verified.input,verified.requestId)
+   if(changed.status!==200)return reply(changed.body,changed.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(changed.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'Department organization service unavailable'},503)}
  }
 
  if(path==='/api/lynx-auth/admin/roster'){
