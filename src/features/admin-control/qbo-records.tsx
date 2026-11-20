@@ -231,16 +231,43 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
      const controlled=f.name in draft?draft[f.name]:original
      const value=controlled===null||controlled===undefined?'':String(controlled)
      const modified=f.name in changed
+     const options=choiceData?.options[f.name]||[]
+     const useSuggestions=suggestionFields.has(f.name)&&options.length>0
+     const mustSelect=staffOrClient.has(f.name)||f.name==='qbo'||f.name==='record_type'||f.name.startsWith('is_')
+     const useDropdown=!useSuggestions&&(options.length>0||mustSelect)
+     const legacy=value!==''&&!options.some(option=>option.value===value)
+     const asDate=['booked_date','actual_date','achievement_date','week_start'].includes(f.name)&&
+      (!value||/^\\d{4}-\\d{2}-\\d{2}$/.test(value))
+     const asTime=f.name==='meeting_time'&&(!value||/^\\d{2}:\\d{2}$/.test(value))
      return <label key={f.name} className={'rounded-xl border p-3 '+(modified?'border-indigo-300 bg-indigo-50':'border-slate-200 bg-white')}>
-      <span className="mb-1.5 block break-words text-xs font-semibold text-slate-700">{f.name.replaceAll('_',' ')}</span>
-      {viewerMode?<div className="break-words rounded-lg bg-slate-50 p-2 text-xs text-slate-700">{format(original)}</div>:f.name==='call_summary'?<textarea rows={3} className={input+' w-full'} value={value} disabled={kind==='system'||busy}
-       onChange={e=>inputChange(f.name,e.target.value)}/>:
-       <input className={input+' w-full'} value={value} disabled={kind==='system'||busy}
-        type={f.type==='text'?'text':'number'} step={f.type==='integer'?'1':'any'} maxLength={f.type==='text'?100000:undefined}
-        onChange={e=>inputChange(f.name,toValue(f,e.target.value))}/>}
-      {!viewerMode&&kind!=='system'&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-       <span>{modified?'Changed from '+format(original):f.nullable?'Nullable':'Required'}</span>
-       <span className="flex gap-2">{f.nullable&&<button type="button" className="text-indigo-700 underline" onClick={()=>inputChange(f.name,null)}>Set NULL</button>}
+      <span className="mb-1.5 block break-words text-xs font-semibold text-slate-700">{friendlyNames[f.name]||f.name.replaceAll('_',' ')}</span>
+      {viewerMode||action!=='edit'?<div className="break-words rounded-lg bg-slate-50 p-2 text-xs text-slate-700">{format(original)}</div>:
+       kind==='system'?<div className="break-words rounded-lg bg-slate-50 p-2 text-xs text-slate-700">{format(original)}</div>:
+       useDropdown?
+        <select className={input+' w-full'} value={value}
+         disabled={busy||!options.length}
+         aria-label={friendlyNames[f.name]||f.name.replaceAll('_',' ')}
+         onChange={e=>inputChange(f.name,f.type==='text'?(e.target.value||null):toValue(f,e.target.value))}>
+         <option value="" disabled={!f.nullable}>Select {friendlyNames[f.name]||f.name.replaceAll('_',' ')}…</option>
+         {legacy&&<option value={value} disabled>Existing legacy value: {value}</option>}
+         {options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>:
+       f.name==='call_summary'?<textarea rows={3} className={input+' w-full'} value={value}
+        onChange={e=>inputChange(f.name,e.target.value)}/>:
+       <><input className={input+' w-full'} value={value} disabled={busy}
+        type={asDate?'date':asTime?'time':f.type==='text'?'text':'number'}
+        list={useSuggestions?'qbo-suggest-'+f.name:undefined}
+        step={f.type==='integer'?'1':'any'} maxLength={f.type==='text'?100000:undefined}
+        onChange={e=>inputChange(f.name,toValue(f,e.target.value))}/>
+        {useSuggestions&&<datalist id={'qbo-suggest-'+f.name}>
+         {options.map(option=><option key={option.value} value={option.value}/>)}
+        </datalist>}</>}
+      {action==='edit'&&!viewerMode&&kind!=='system'&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+       <span>{modified?'Changed from '+format(original):f.nullable?'Nullable':'Required'}
+        {staffOrClient.has(f.name)&&<span className="ml-1 text-indigo-700">Verified registry options</span>}
+        {useSuggestions&&<span className="ml-1 text-indigo-700">Suggestions; custom text allowed</span>}
+       </span>
+       <span className="flex gap-2">{f.nullable&&f.name!=='account'&&<button type="button" className="text-indigo-700 underline" onClick={()=>inputChange(f.name,null)}>Set NULL</button>}
         {f.name in draft&&<button type="button" className="text-indigo-700 underline" onClick={()=>{setDraft(x=>{const y={...x};delete y[f.name];return y});setPreview(null)}}>Revert</button>}</span>
       </div>}
      </label>
