@@ -111,7 +111,7 @@ export async function previewArchiveQboForAdmin(db:D1Database,input:unknown){
   linkedIntakeSubmissions:Number(inputLinks?.n||0),
   action:'archive',reversible:true,
   effect:'Record must be excluded from ALL QBO reporting, and remain suppressed on future source refreshes.',
-  warnings:['No change has been made. The archive/purge write endpoint is not enabled.',
+  warnings:['No change has been made. Archiving requires a separately authorized, signed confirmation.',
    'CHUCK intake approvals, recording references and source history must remain auditable.'],
   applied:false,commitAvailable:false})
 }
