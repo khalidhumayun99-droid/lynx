@@ -295,6 +295,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    '/api/lynx-auth/admin/qbo/search','/api/lynx-auth/admin/qbo/record',
    '/api/lynx-auth/admin/qbo/preview','/api/lynx-auth/admin/qbo/archive-preview',
    '/api/lynx-auth/admin/qbo/capabilities',
+   '/api/lynx-auth/admin/qbo/options',
    '/api/lynx-auth/admin/qbo/edit','/api/lynx-auth/admin/qbo/archive',
    '/api/lynx-auth/admin/qbo/restore','/api/lynx-auth/admin/qbo/restore-preview',
    '/api/lynx-auth/admin/qbo/archived'])
