@@ -38,6 +38,7 @@ export type OtpEnv={
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
  LYNX_SDRTL_QBO_WRITES_ENABLED?:string
  LYNX_SDRTL_ORG_WRITES_ENABLED?:string
+ LYNX_SDRTL_ONBOARD_SDR_ENABLED?:string
  LYNX_SDRTL_PLAN_WRITES_ENABLED?:string
  CHUCK_CANONICAL_OPS_READS_ENABLED?:string
  LYNX_ADMIN_FULL_WRITES_ENABLED?:string
@@ -772,11 +773,14 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const ready=status.status===200&&status.body.ready===true
    const canWrite=ready&&status.body.writesEnabled===true&&
     env.LYNX_SDRTL_ORG_WRITES_ENABLED==='true'
+   const canOnboard=ready&&status.body.onboardingEnabled===true&&
+    env.LYNX_SDRTL_ONBOARD_SDR_ENABLED==='true'
    if(path.endsWith('/capabilities')){
     const cookie=await refresh(found,env,now)
     if(!cookie)return reply({ok:false,error:'Session expired'},401)
     return reply({ok:true,previewAvailable:ready,
-     canApply:canWrite&&fresh,writeFlagEnabled:canWrite,requiresFreshOtp:!fresh,
+     canApply:canWrite&&fresh,canOnboard:canOnboard&&fresh,
+     writeFlagEnabled:canWrite,requiresFreshOtp:!fresh,
      reason:!ready?'CHUCK department adapter unavailable':
       !canWrite?'Department organizational writes are awaiting release approval':
       !fresh?'Sign in again with Slack OTP to apply changes':
@@ -808,14 +812,15 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     const cookie=await refresh(found,env,now)
     if(!cookie)return reply({ok:false,error:'Session expired'},401)
     return reply({...proposed.body,ticket,expiresInSeconds:180,
-     canApply:canWrite&&fresh},200,{'Set-Cookie':cookie})
+     canApply:(input.kind==='person.create'?canOnboard:canWrite)&&fresh},200,{'Set-Cookie':cookie})
    }
-   if(!canWrite)return reply({ok:false,error:'Department writes are not enabled'},403)
    if(!fresh)return reply({ok:false,error:'Fresh Slack OTP required before apply'},403)
    if(Object.keys(obj).length!==2||obj.confirmation!=='APPLY'||typeof obj.ticket!=='string')
     return reply({ok:false,error:'Signed preview and APPLY required'},400)
    const verified=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,obj.ticket,now)
    if(!verified)return reply({ok:false,error:'Preview expired or changed'},403)
+   if(verified.input.kind==='person.create'?!canOnboard:!canWrite)
+    return reply({ok:false,error:'Department operation is not enabled'},403)
    const changed=await adminBridge(env,'sdrtl-apply',
     found.row.public_id,found.row.slack_member_id,verified.input,verified.requestId)
    if(changed.status!==200)return reply(changed.body,changed.status)
