@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {validateSdrtlPlan,authorizeSdrtl,saveSdrtlPlan} from './sdrtl-management.ts'
 import {handleSdrtlQbo} from './sdrtl-qbo-delegated.ts'
 import {QBO_ADMIN_COLUMNS} from '../admin-control/qbo-field-contract.ts'
+import {issueFullAdminIntent,readFullAdminIntent} from './admin-full-intent.ts'
 
 function validPlan(kind='sdr'){
  return {
@@ -100,4 +101,20 @@ test('separate SDR TL QBO release gate never implicitly enables edits or archive
   'https://lynx.test/api/lynx-auth/sdrtl/qbo/archive',{method:'POST'}),actor,
   'test-secret'.repeat(4),false,actor.createdMs+5_000)
  assert.equal(noWrite.status,403)
+})
+
+test('signed Add SDR intent retains validated fields and rejects spoofed sessions',async()=>{
+ const ctx={publicId:'verified-pranil',sessionHash:'active-session'}
+ const input={
+  kind:'person.create',key:'U0ABCDEFGHI',expectedUpdatedAt:null,
+  patch:{name:'New SDR',email:'new.sdr@insidejobsales.com',
+   joining_date:'2026-11-20',manager_member_id:'U0AVCMSH4G7'},
+  reason:'SDR onboarding through verified organization directory'
+ }
+ const secret='a'.repeat(48),now=1800000000000
+ const token=await issueFullAdminIntent(secret,ctx,input,now)
+ const verified=await readFullAdminIntent(secret,ctx,token,now+1000)
+ assert.deepEqual(verified?.input,input)
+ assert.equal(await readFullAdminIntent(secret,{...ctx,sessionHash:'forged'},token,now+1000),null)
+ assert.equal(await readFullAdminIntent(secret,ctx,token,now+180001),null)
 })

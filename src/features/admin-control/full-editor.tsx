@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useState} from 'react'
 import {LockKeyhole,ShieldCheck,RefreshCw} from 'lucide-react'
 import {isApprovedSuperAdminSlackIdentity} from '../../integrations/lynx-otp/superadmin-policy'
+import {SdrOnboardingPanel} from '../sdrtl-control/sdr-onboarding'
 
 type Kind='person.update'|'person.access'|'account.update'|'account.create'
 type Cell=string|number|null
@@ -299,6 +300,11 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
     {busy?<RefreshCw className="h-4 w-4 animate-spin"/>:<LockKeyhole className="h-4 w-4"/>}
     {caps?.canApply?'Apply verified change & audit':'Apply locked until approved deployment'}
    </button>
+  </div>}
+  {caps?.canManageGrants&&<div className="mt-7 border-t border-slate-100 pt-6">
+   <SdrOnboardingPanel mode="admin" onCommitted={onCommitted}
+    atls={people.filter(p=>p.role==='ATL'&&p.active===1)
+     .map(p=>({memberId:p.member_id,name:p.name}))}/>
   </div>}
  </section>
 }

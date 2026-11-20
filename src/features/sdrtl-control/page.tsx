@@ -2,10 +2,11 @@ import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {AdminQboRecords} from '@/features/admin-control/qbo-records'
 import {SdrtlOrganizationEditor} from './org-editor'
+import {SdrOnboardingPanel} from './sdr-onboarding'
 import {Activity,ArrowLeft,BarChart3,BriefcaseBusiness,CheckCircle2,ClipboardList,FileSearch,History,LockKeyhole,RefreshCw,ShieldCheck,UsersRound} from 'lucide-react'
 
 type Staff={
- user_id:number;employee_name:string|null;role_code:string;active:number;
+ user_id:number;slack_member_id:string;joining_date:string|null;atl_name:string|null;employee_name:string|null;role_code:string;active:number;
  manager_name:string|null;tl_name:string|null;account_capacity:number|null;
  monthly_qbo_target:number|null;monthly_call_target:number|null;
  attention_level:string|null;attention_reason:string|null;review_due_date:string|null;
@@ -30,8 +31,8 @@ type Selection={kind:'sdr'|'client';id:number;version:number;label:string}
 
 const tabs:{key:Tab;label:string;Icon:typeof Activity}[]=[
  {key:'overview',label:'Department',Icon:BarChart3},
- {key:'employees',label:'People & targets',Icon:UsersRound},
- {key:'clients',label:'Clients & plans',Icon:BriefcaseBusiness},
+ {key:'employees',label:'SDR teams',Icon:UsersRound},
+ {key:'clients',label:'Client management',Icon:BriefcaseBusiness},
  {key:'organization',label:'Roles & account setup',Icon:ShieldCheck},
  {key:'qbo',label:'QBO records',Icon:FileSearch},
  {key:'history',label:'Change history',Icon:History}
@@ -120,6 +121,21 @@ export function SdrTlControlCenterPage(){
  const people=useMemo(()=>summary?.staff.filter(x=>
   (x.employee_name||'').toLowerCase().includes(filter.toLowerCase())||
   x.role_code.toLowerCase().includes(filter.toLowerCase()))||[],[summary,filter])
+ const peopleGroups=useMemo(()=>{
+  const groups=new Map<string,Staff[]>()
+  for(const person of people){
+   const label=person.role_code==='TL'?'Department leadership':
+    person.role_code==='ATL'?(person.employee_name||'ATL'):
+    person.atl_name||'ATL unassigned'
+   if(!groups.has(label))groups.set(label,[])
+   groups.get(label)!.push(person)
+  }
+  return [...groups.entries()].sort(([a],[b])=>{
+   if(a==='Department leadership')return -1
+   if(b==='Department leadership')return 1
+   return a.localeCompare(b)
+  })
+ },[people])
  const accounts=useMemo(()=>summary?.clients.filter(x=>
   (x.client_name||x.account_key).toLowerCase().includes(filter.toLowerCase()))||[],[summary,filter])
  const selectStaff=(x:Staff)=>{
@@ -213,14 +229,16 @@ export function SdrTlControlCenterPage(){
       </div>
       <div className="max-h-[640px] overflow-auto">
        {tab==='employees'?<table className="w-full min-w-[520px] text-left text-xs">
-        <thead className="sticky top-0 bg-slate-50 text-slate-500"><tr>{['Employee','Role','Manager','Capacity','Monthly QBO target','Action'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}</tr></thead>
-        <tbody>{people.map(x=><tr key={x.user_id} className="border-t border-slate-100">
+        <thead className="sticky top-0 bg-slate-50 text-slate-500"><tr>{['Employee','Role','Reporting ATL / TL','Joining date','Capacity','Action'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}</tr></thead>
+        <tbody>{peopleGroups.flatMap(([label,team])=>[
+         <tr key={'heading:'+label} className="bg-indigo-50"><td colSpan={6} className="px-3 py-2 text-xs font-bold text-indigo-900">{label} · {team.filter(x=>x.role_code==='SDR').length} SDRs</td></tr>,
+         ...team.map(x=><tr key={x.user_id} className="border-t border-slate-100">
          <td className="px-3 py-3 font-semibold">{txt(x.employee_name)}</td><td className="px-3">{x.role_code}</td>
          <td className="px-3">{txt(x.manager_name)}</td>
+         <td className="px-3">{x.joining_date||'Unknown'}</td>
          <td className="px-3">{numberLabel(x.account_capacity)}</td>
-         <td className="px-3">{numberLabel(x.monthly_qbo_target)}</td>
-         <td className="px-3"><button type="button" onClick={()=>selectStaff(x)} disabled={x.role_code==='TL'} className="font-semibold text-indigo-700 underline disabled:text-slate-400 disabled:no-underline">{x.role_code==='TL'?'Managed by owner':'Manage plan'}</button></td>
-        </tr>)}</tbody></table>:
+         <td className="px-3"><button type="button" onClick={()=>selectStaff(x)} disabled={x.role_code!=='SDR'} className="font-semibold text-indigo-700 underline disabled:text-slate-400 disabled:no-underline">{x.role_code!=='SDR'?'Aggregated / read-only':'Manage settings'}</button></td>
+        </tr>)])}</tbody></table>:
         <table className="w-full min-w-[520px] text-left text-xs"><thead className="sticky top-0 bg-slate-50 text-slate-500"><tr>{['Client','ATL','SDR owner','Priority','QBO target','Action'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}</tr></thead>
          <tbody>{accounts.map(x=><tr key={x.client_id} className="border-t border-slate-100"><td className="px-3 py-3 font-semibold">{txt(x.client_name||x.account_key)}</td>
           <td className="px-3">{txt(x.canonical_atl_name)}</td>
@@ -254,7 +272,12 @@ export function SdrTlControlCenterPage(){
        </div></>}
      </div>
     </section>}
-    {tab==='organization'&&<SdrtlOrganizationEditor onCommitted={load}/>}
+    {tab==='organization'&&<div className="space-y-4">
+     <SdrOnboardingPanel mode="sdrtl" onCommitted={load}
+      atls={summary.staff.filter(x=>x.role_code==='ATL'&&x.active===1)
+       .map(x=>({memberId:x.slack_member_id,name:x.employee_name||'ATL'}))}/>
+     <SdrtlOrganizationEditor onCommitted={load}/>
+    </div>}
     {tab==='qbo'&&<section className="space-y-4">
      <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-xs leading-5 text-indigo-900">
       <p className="font-bold">QBO corrections and reversible deletion — verified SDR department scope</p>
