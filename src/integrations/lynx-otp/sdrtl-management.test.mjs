@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {validateSdrtlPlan,authorizeSdrtl,saveSdrtlPlan} from './sdrtl-management.ts'
+import {handleSdrtlQbo} from './sdrtl-qbo-delegated.ts'
+import {QBO_ADMIN_COLUMNS} from '../admin-control/qbo-field-contract.ts'
 
 function validPlan(kind='sdr'){
  return {
@@ -77,4 +79,25 @@ test('SDRTL plan writer batches one versioned mutation and one append-only audit
  assert.equal(r.status,200)
  assert.equal(r.body.version,1)
  assert.ok(statements.some(s=>s.sql.includes('SELECT * FROM "SDRTL-SDR-Settings"')))
+})
+
+test('separate SDR TL QBO release gate never implicitly enables edits or archives',async()=>{
+ const db={prepare(sql){return {bind(){return this},async all(){
+  if(sql.startsWith("PRAGMA table_info('qbo_records')"))
+   return {results:QBO_ADMIN_COLUMNS.map(name=>({name}))}
+  return {results:[]}
+ }}}}
+ const actor={publicId:'verified',sessionHash:'hash',slackMemberId:'U-TEST',createdMs:1_800_000_000_000}
+ const url='https://lynx.test/api/lynx-auth/sdrtl/qbo/capabilities'
+ const result=await handleSdrtlQbo(db,new Request(url),actor,'test-secret'.repeat(4),
+  false,actor.createdMs+5_000)
+ assert.equal(result.status,200)
+ assert.equal(result.body.canEdit,false)
+ assert.equal(result.body.canArchive,false)
+ assert.equal(result.body.canRestore,false)
+ assert.equal(result.body.enabled,false)
+ const noWrite=await handleSdrtlQbo(db,new Request(
+  'https://lynx.test/api/lynx-auth/sdrtl/qbo/archive',{method:'POST'}),actor,
+  'test-secret'.repeat(4),false,actor.createdMs+5_000)
+ assert.equal(noWrite.status,403)
 })
