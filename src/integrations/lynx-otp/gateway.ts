@@ -42,13 +42,22 @@ export type OtpEnv={
  LYNX_OTP_RATE_LIMITER?:{limit(input:{key:string}):Promise<{success:boolean}>}
  injcoedb?:D1Database
 }
-type Identity={public_id:string;slack_member_id:string;display_name:string;role:'sdr'|'atl'|'tl'|'management';active:number}
+type Identity={public_id:string;slack_member_id:string;display_name:string;role:'sdr'|'atl'|'tl'|'coe'|'coe_atl'|'coe_tl'|'apm'|'pm'|'management';active:number}
 type SessionRow=Identity&{
  token_hash:string;created_ms:number;idle_expires_ms:number
  absolute_expires_ms:number;last_active_ms:number;revoked_ms:number|null
 }
 const encoder=new TextEncoder()
 // Owner-only administrative overlay. Never an operational HR role.
+// Legacy OTP row.role is limited to SDR/ATL/TL/management. Until a
+// separately accepted role-schema migration, verified organizational
+// COE/APM/PM employees use management as a STORAGE COMPATIBILITY marker.
+// Their effective role always comes from an ACTIVE CHUCK org_people row;
+// they NEVER inherit the external management viewer's company-wide grant.
+const effectiveRoleSql="CASE WHEN i.role='management' AND p.active=1 "+
+ "AND p.role IN ('COE','COE_ATL','COE_TL','APM','PM') "+
+ "THEN lower(p.role) ELSE i.role END"
+const internalOrgLoginRoles=new Set(['coe','coe_atl','coe_tl','apm','pm'])
 const COOKIE='__Host-lynx-otp'
 export const OTP_TTL_MS=5*60*1000
 export const OTP_IDLE_MS=12*60*60*1000
@@ -136,8 +145,9 @@ async function session(request:Request,env:OtpEnv,now:number):
  if(!token||!env.injcoedb)return null
  const hash=await sessionHash(token)
  const row=await env.injcoedb.prepare(
-  'SELECT s.*,i.slack_member_id,i.display_name,i.role,i.active '+
+  'SELECT s.*,i.slack_member_id,i.display_name,'+effectiveRoleSql+' AS role,i.active '+
   'FROM lynx_otp_sessions s JOIN lynx_otp_identities i ON i.public_id=s.public_id '+
+  'LEFT JOIN org_people p ON p.member_id=i.slack_member_id '+
   'WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 LIMIT 1'
  ).bind(hash).first<SessionRow>()
  if(row?.role==='management'&&!await grantedManagementRead(env.injcoedb,row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))return null
@@ -229,7 +239,12 @@ async function grantedAdmin(db:D1Database,publicId:string):Promise<boolean>{
  try{
   const grant=await db.prepare(
    "SELECT 1 AS permitted FROM lynx_otp_access_grants "+
-   "WHERE public_id=? AND permission='lynx.admin' AND revoked_at_utc IS NULL AND EXISTS(SELECT 1 FROM lynx_otp_identities i WHERE i.public_id=lynx_otp_access_grants.public_id AND i.role<>'management' AND i.active=1) LIMIT 1"
+   "WHERE public_id=? AND permission='lynx.admin' AND revoked_at_utc IS NULL "+
+   "AND EXISTS(SELECT 1 FROM lynx_otp_identities i WHERE "+
+   "i.public_id=lynx_otp_access_grants.public_id AND i.active=1 "+
+   "AND (i.role<>'management' OR EXISTS (SELECT 1 FROM org_people p "+
+   "WHERE p.member_id=i.slack_member_id AND p.active=1 "+
+   "AND p.role IN ('COE','COE_ATL','COE_TL','APM','PM')))) LIMIT 1"
   ).bind(publicId).first<{permitted:number}>()
   return grant?.permitted===1
  }catch{return false}
@@ -290,11 +305,28 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/admin/qbo/search','/api/lynx-auth/admin/qbo/record',
   '/api/lynx-auth/admin/qbo/capabilities'
  ])
+ // New verified COE/APM/PM logins are intentionally denied access to SDR or
+ // Championship APIs until a separate scoped department-access rollout.
+ // Their ordinary login and explicitly granted Admin APIs remain available.
+ const internalOrgRoutes=new Set([
+  '/api/lynx-auth/session','/api/lynx-auth/activity','/api/lynx-auth/logout',
+  '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
+  '/api/lynx-auth/admin/control/audit','/api/lynx-auth/admin/control/preview',
+  '/api/lynx-auth/admin/full/capabilities','/api/lynx-auth/admin/full/preview',
+  '/api/lynx-auth/admin/full/apply',
+  '/api/lynx-auth/admin/qbo/search','/api/lynx-auth/admin/qbo/record',
+  '/api/lynx-auth/admin/qbo/capabilities','/api/lynx-auth/admin/qbo/preview',
+  '/api/lynx-auth/admin/qbo/archive-preview','/api/lynx-auth/admin/qbo/edit',
+  '/api/lynx-auth/admin/qbo/archive','/api/lynx-auth/admin/qbo/restore',
+  '/api/lynx-auth/admin/qbo/restore-preview','/api/lynx-auth/admin/qbo/archived'
+ ])
  if(!['/api/lynx-auth/directory','/api/lynx-auth/start','/api/lynx-auth/verify'].includes(path)){
   const visitor=await session(request,env,now).catch(()=>null)
   if(visitor?.row.role==='management'&&(!managementRoutes.has(path)||
     (request.method!=='GET'&&!['/api/lynx-auth/activity','/api/lynx-auth/logout'].includes(path))))
    return reply({ok:false,error:'Management access is read-only'},403)
+  if(visitor&&internalOrgLoginRoles.has(visitor.row.role)&&!internalOrgRoutes.has(path))
+   return reply({ok:false,error:'This department is not authorized for the requested workspace'},403)
  }
  if(path==='/api/lynx-auth/directory'){
   if(request.method!=='GET')return reply({ok:false},405)
@@ -581,8 +613,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    // Zero-mutating administrator visibility: roles and employee statuses.
    // Mapping changes require their own separately audited, step-up gate.
    const entries=await db.prepare(
-    'SELECT display_name,role,active,verified_at_utc FROM lynx_otp_identities '+
-    'ORDER BY display_name,public_id LIMIT 500'
+    'SELECT i.display_name,'+effectiveRoleSql+' AS role,i.active,i.verified_at_utc '+
+    'FROM lynx_otp_identities i LEFT JOIN org_people p ON p.member_id=i.slack_member_id '+
+    'ORDER BY i.display_name,i.public_id LIMIT 500'
    ).all<{display_name:string;role:string;active:number;verified_at_utc:string}>()
    const people=(entries.results||[]).map(x=>({
     name:x.display_name,role:x.role,active:x.active===1,verifiedAt:x.verified_at_utc
@@ -932,8 +965,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   const started=()=>reply({ok:true,challengeId:publicChallenge,expiresInSeconds:300})
   try{
    const person=await db.prepare(
-    'SELECT public_id,slack_member_id,display_name,role,active '+
-    'FROM lynx_otp_identities WHERE public_id=? AND active=1 LIMIT 1'
+    'SELECT i.public_id,i.slack_member_id,i.display_name,'+effectiveRoleSql+' AS role,i.active '+
+    'FROM lynx_otp_identities i LEFT JOIN org_people p ON p.member_id=i.slack_member_id '+
+    'WHERE i.public_id=? AND i.active=1 LIMIT 1'
    ).bind(input.employeeId).first<Identity>()
    if(!person||!/^[UW][A-Z0-9]{8,16}$/.test(person.slack_member_id))return started()
    if(person.role==='management'&&!await grantedManagementRead(db,person.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))return started()
@@ -968,13 +1002,14 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   try{
    const challenge=await db.prepare(
     'SELECT c.challenge_id,c.public_id,c.code_mac,c.expires_ms,c.attempts_left,'+
-    'i.active,i.slack_member_id,i.display_name,i.role '+
+    'i.active,i.slack_member_id,i.display_name,'+effectiveRoleSql+' AS role '+
     'FROM lynx_otp_challenges c JOIN lynx_otp_identities i ON i.public_id=c.public_id '+
+    'LEFT JOIN org_people p ON p.member_id=i.slack_member_id '+
     'WHERE c.challenge_id=? AND c.consumed_ms IS NULL LIMIT 1'
    ).bind(input.challengeId).first<{
     challenge_id:string;public_id:string;code_mac:string;expires_ms:number
     attempts_left:number;active:number;slack_member_id:string
-    display_name:string;role:'sdr'|'atl'|'tl'|'management'
+    display_name:string;role:'sdr'|'atl'|'tl'|'coe'|'coe_atl'|'coe_tl'|'apm'|'pm'|'management'
    }>()
    if(challenge?.role==='management'&&!await grantedManagementRead(db,challenge.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))
     return reply({ok:false,error:'Access revoked'},403)
