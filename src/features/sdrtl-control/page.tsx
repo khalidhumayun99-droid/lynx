@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
+import {AdminQboRecords} from '@/features/admin-control/qbo-records'
 import {Activity,ArrowLeft,BarChart3,BriefcaseBusiness,CheckCircle2,ClipboardList,FileSearch,History,LockKeyhole,RefreshCw,ShieldCheck,UsersRound} from 'lucide-react'
 
 type Staff={
@@ -21,8 +22,6 @@ type Summary={
  qboTotal:number;employeePlans:number;clientPlans:number};
  qboKinds:{qbo:string;count:number}[];assignmentCoverageReady:boolean;notices:string[]
 }
-type Qbo={id:string;qbo:string;account:string|null;company:string|null;
- prospect:string|null;status:string|null;source:string;bookedDate:string|null}
 type AuditEvent={event_id:string;actor_user_id:number;entity_key:string;action:string;reason:string;recorded_at_utc:string}
 type Tab='overview'|'employees'|'clients'|'qbo'|'history'
 type PlanDraft=Record<string,string>
@@ -91,11 +90,6 @@ export function SdrTlControlCenterPage(){
  const [confirm,setConfirm]=useState('')
  const [saving,setSaving]=useState(false)
  const [success,setSuccess]=useState('')
- const [query,setQuery]=useState('')
- const [qbo,setQbo]=useState<Qbo[]>([])
- const [qboMore,setQboMore]=useState(false)
- const [qboOffset,setQboOffset]=useState(0)
- const [qboRecord,setQboRecord]=useState<Record<string,unknown>|null>(null)
  const [events,setEvents]=useState<AuditEvent[]>([])
  const [filter,setFilter]=useState('')
  const load=useCallback(async()=>{
@@ -153,21 +147,6 @@ export function SdrTlControlCenterPage(){
    await load()
   }catch(e){setError(e instanceof Error?e.message:'The change was rejected')}
   finally{setSaving(false);setConfirm('')}
- }
- const loadQbo=async(search:string,offset:number)=>{
-  setError('')
-  try{
-   const result=await api<{records:Qbo[];hasMore:boolean}>(
-    'qbo?query='+encodeURIComponent(search)+'&offset='+offset)
-   setQbo(result.records);setQboMore(result.hasMore);setQboOffset(offset);setQboRecord(null)
-  }catch(e){setError(e instanceof Error?e.message:'QBO search unavailable')}
- }
- useEffect(()=>{if(allowed==='yes'&&tab==='qbo')void loadQbo('',0)},[allowed,tab])
- const showRecord=async(id:string)=>{
-  try{
-   const result=await api<{record:Record<string,unknown>}>('record?id='+encodeURIComponent(id))
-   setQboRecord(result.record)
-  }catch(e){setError(e instanceof Error?e.message:'Record unavailable')}
  }
  if(allowed==='checking')return <main role="status" className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-slate-600">Verifying private SDR leadership access…</main>
  if(allowed!=='yes')return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-rose-800"><div><LockKeyhole className="mx-auto mb-3 size-8"/><strong>Private SDR TL workspace</strong><p className="mt-2 max-w-sm">This workspace requires a verified Slack OTP session and explicit departmental authorization. Access was not granted.</p><Link className="mt-4 inline-block underline" to="/Login">Employee login</Link></div></main>
@@ -272,25 +251,11 @@ export function SdrTlControlCenterPage(){
      </div>
     </section>}
     {tab==='qbo'&&<section className="space-y-4">
-     <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-      <div className="flex gap-2 font-semibold"><LockKeyhole className="size-4"/>QBO corrections, archive and restore are not yet delegated to SDR TL.</div>
-      <p className="mt-2 leading-5">The existing QBO writer remains separately protected by Super Admin policy. This workspace currently provides authenticated record visibility. QBO mutation requires the dedicated audited, scoped writer release.</p>
+     <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-xs leading-5 text-indigo-900">
+      <p className="font-bold">QBO corrections and reversible deletion — verified SDR department scope</p>
+      <p className="mt-1">This is the same audited editor used by Admin Control, with a separate SDR TL permission boundary and release gate. Original Response IDs, source data and approval history remain protected.</p>
      </div>
-     <form className="flex gap-2" onSubmit={e=>{e.preventDefault();void loadQbo(query,0)}}>
-      <input className={input} placeholder="Search Response ID, client or prospect" value={query} onChange={e=>setQuery(e.target.value)} aria-label="Search department QBO records"/>
-      <button className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white">Search</button>
-     </form>
-     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="max-h-[500px] overflow-auto">
-      <table className="w-full min-w-[660px] text-left text-xs"><thead className="sticky top-0 bg-slate-50 text-slate-500"><tr>{['Response ID','Client','Type','Status','Booked','Source'].map(x=><th key={x} className="px-4 py-3">{x}</th>)}</tr></thead>
-       <tbody>{qbo.map(x=><tr key={x.id} className="border-t border-slate-100"><td className="px-4 py-3"><button className="font-semibold text-indigo-700 underline" onClick={()=>void showRecord(x.id)} type="button">{x.id}</button></td>
-        <td className="px-4">{txt(x.account)}</td><td className="px-4">{txt(x.qbo)}</td><td className="px-4">{txt(x.status)}</td>
-        <td className="px-4">{txt(x.bookedDate)}</td><td className="px-4">{x.source}</td></tr>)}</tbody></table>
-     </div><div className="flex items-center justify-end gap-2 border-t border-slate-100 p-3 text-xs"><button type="button" disabled={qboOffset===0} className="rounded-lg border px-3 py-2 disabled:opacity-40" onClick={()=>void loadQbo(query,Math.max(0,qboOffset-25))}>Previous</button>
-       <button type="button" disabled={!qboMore} className="rounded-lg border px-3 py-2 disabled:opacity-40" onClick={()=>void loadQbo(query,qboOffset+25)}>Next</button></div></div>
-     {qboRecord&&<div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-semibold">QBO detail — {String(qboRecord.id)}</h3>
-      <dl className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{Object.entries(qboRecord).map(([k,v])=><div key={k} className="min-w-0 border-b border-slate-100 pb-2 text-xs">
-       <dt className="font-semibold text-slate-500">{k.replaceAll('_',' ')}</dt><dd className="mt-1 break-words text-slate-800">{v===null||v===undefined?'Unknown':String(v)}</dd>
-      </div>)}</dl></div>}
+     <AdminQboRecords apiBase="/api/lynx-auth/sdrtl/qbo"/>
     </section>}
     {tab==='history'&&<section className="overflow-hidden rounded-xl border border-slate-200 bg-white"><div className="border-b p-4"><h2 className="text-sm font-bold">SDRTL administrative history</h2><p className="mt-1 text-xs text-slate-500">Append-only event records, with verified actor identities and reasons.</p></div>
      {events.length===0?<p className="p-5 text-sm text-slate-500">No SDRTL plan changes have been recorded yet.</p>:events.map(x=><article key={x.event_id} className="border-t border-slate-100 px-5 py-3 text-xs">
