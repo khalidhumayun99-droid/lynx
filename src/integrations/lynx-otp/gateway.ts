@@ -54,7 +54,6 @@ const encoder=new TextEncoder()
 // COE/APM/PM employees use management as a STORAGE COMPATIBILITY marker.
 // Their effective role always comes from an ACTIVE CHUCK org_people row;
 // they NEVER inherit the external management viewer's company-wide grant.
-const ORG_NON_SDR_ROLES=Object.freeze(['COE','COE_ATL','COE_TL','APM','PM'])
 const effectiveRoleSql="CASE WHEN i.role='management' AND p.active=1 "+
  "AND p.role IN ('COE','COE_ATL','COE_TL','APM','PM') "+
  "THEN lower(p.role) ELSE i.role END"
@@ -614,8 +613,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    // Zero-mutating administrator visibility: roles and employee statuses.
    // Mapping changes require their own separately audited, step-up gate.
    const entries=await db.prepare(
-    'SELECT display_name,role,active,verified_at_utc FROM lynx_otp_identities '+
-    'ORDER BY display_name,public_id LIMIT 500'
+    'SELECT i.display_name,'+effectiveRoleSql+' AS role,i.active,i.verified_at_utc '+
+    'FROM lynx_otp_identities i LEFT JOIN org_people p ON p.member_id=i.slack_member_id '+
+    'ORDER BY i.display_name,i.public_id LIMIT 500'
    ).all<{display_name:string;role:string;active:number;verified_at_utc:string}>()
    const people=(entries.results||[]).map(x=>({
     name:x.display_name,role:x.role,active:x.active===1,verifiedAt:x.verified_at_utc
