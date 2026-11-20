@@ -772,7 +772,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      db.prepare("SELECT member_id,name,role,manager_member_id,updated_at "+
       "FROM org_people WHERE team='SDR' AND active=1 "+
       "AND role IN ('SDR','ATL','TL') ORDER BY role,name LIMIT 150").all(),
-     db.prepare('SELECT account,sdr_member_id,updated_at FROM account_team_mapping '+
+     db.prepare('SELECT account,sdr_member_id,atl_member_id,updated_at FROM account_team_mapping '+
       'WHERE active=1 ORDER BY account LIMIT 250').all()
     ])
     const cookie=await refresh(found,env,now)
