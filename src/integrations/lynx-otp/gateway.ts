@@ -206,13 +206,16 @@ async function adminBridge(env:OtpEnv,endpoint:'status'|'preview'|'apply',
  }catch{return {status:503,body:{ok:false,error:'CHUCK admin mapping service unavailable'}}}
 }
 async function grantedQboWrite(db:D1Database,publicId:string,permission:'qbo.records.edit'|'qbo.records.delete'):Promise<boolean>{
+ // Admin grants never imply QBO deletion or editing. An explicit, revocable
+ // QBO permission AND the independently verified owner full grant are required.
+ if(!await grantedFullAdmin(db,publicId))return false
  try{
   const row=await db.prepare(
    'SELECT 1 AS permitted FROM lynx_qbo_record_grants '+
    'WHERE public_id=? AND permission=? AND revoked_at_utc IS NULL LIMIT 1'
   ).bind(publicId,permission).first<{permitted:number}>()
-  return row?.permitted===1||await grantedAdmin(db,publicId)
- }catch{return await grantedAdmin(db,publicId)}
+  return row?.permitted===1
+ }catch{return false}
 }
 async function grantedQboRead(db:D1Database,publicId:string):Promise<boolean>{
  try{
