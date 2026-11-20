@@ -506,7 +506,7 @@ export function SdrTlControlCenterPage(){
        <p className="mt-3 text-xs">SDR settings recorded: {summary.counts.employeeSettings} of {summary.counts.activeSdrs}</p>
        <p className="mt-3 text-xs">Client classifications recorded: {summary.counts.clientSettings} of {summary.counts.activeClients}</p>
        <p className="mt-3 text-xs">Canonical SDR mapping ready: {summary.assignmentCoverageReady?'Partial — review gaps':'No — attribution withheld'}</p>
-       <p className="mt-4 text-xs text-slate-500">Risk values are informational only and do not change allocation, achievement or reporting scores. Email Only accounts are excluded from call-expectation logic, not from QBOs.</p>
+       <p className="mt-4 text-xs text-slate-500">Risk values are informational only and do not change allocation, achievement or reporting scores. Email Only classification does not exclude accounts from QBOs; integrating call-expectation exclusions into SAGI is a separate step.</p>
       </div>
      </section>
     </div>:
