@@ -109,12 +109,25 @@ export async function readSdrtlOverview(db:D1Database,monthValue:string){
 
 export async function readSdrtlHistory(db:D1Database){
  try{
-  const r=await db.prepare(
-   "SELECT event_id,actor_user_id,entity_type,entity_key,action,reason,"+
-   "before_json,after_json,recorded_at_utc FROM admin_event_log_v1 "+
-   "WHERE source_system='LYNX_SDRTL' ORDER BY recorded_at_utc DESC LIMIT 60"
-  ).all<Row>()
-  return ok({events:r.results||[]})
+  const [admin,qbo]=await Promise.all([
+   db.prepare(
+    "SELECT event_id,actor_user_id,entity_type,entity_key,action,reason,"+
+    "before_json,after_json,recorded_at_utc FROM admin_event_log_v1 "+
+    "WHERE source_system='LYNX_SDRTL' ORDER BY recorded_at_utc DESC LIMIT 60"
+   ).all<Row>(),
+   db.prepare(
+    "SELECT q.event_id,u.user_id AS actor_user_id,'qbo' AS entity_type,"+
+    "q.record_id AS entity_key,'qbo.'||q.action AS action,q.reason,"+
+    "q.before_json,q.after_json,q.recorded_at AS recorded_at_utc "+
+    "FROM qbo_admin_action_audit q LEFT JOIN user_registry u "+
+    "ON u.slack_member_id=q.actor_member_id "+
+    "ORDER BY q.recorded_at DESC LIMIT 60"
+   ).all<Row>()
+  ])
+  const events=[...(admin.results||[]),...(qbo.results||[])]
+   .sort((a,b)=>String(b.recorded_at_utc||'').localeCompare(String(a.recorded_at_utc||'')))
+   .slice(0,60)
+  return ok({events})
  }catch{return fail('SDR management audit unavailable',503)}
 }
 
