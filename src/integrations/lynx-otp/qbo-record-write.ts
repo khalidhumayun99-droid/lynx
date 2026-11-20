@@ -8,6 +8,7 @@
  * restoration aborts the complete batch, including preceding override rows.
  */
 import {QBO_ADMIN_COLUMNS,validateQboPatch} from '../admin-control/qbo-field-contract.ts'
+import {validateQboReferencePatch} from './qbo-field-options.ts'
 type Row=Record<string,unknown>
 type Actor={publicId:string;slackMemberId:string;otpCreatedMs:number}
 type Result={status:number;body:Record<string,unknown>}
@@ -89,6 +90,8 @@ export async function applyQboEdit(db:D1Database,raw:unknown,actor:Actor,now:num
  if(original.updated_at!==input.expectedUpdatedAt)return err(409,'Stale record. Reload and preview again.')
  const change=validateQboPatch(input.patch,original)
  if(!change.ok)return err(400,change.error)
+ const references=await validateQboReferencePatch(db,change.patch)
+ if(!references.ok)return err(400,references.error)
  if(change.advancedFields.length&&input.advancedConfirmation!=='ACCEPT_REPORTING_IMPACT')
   return err(400,'Confirm the impact on historical QBO reporting.')
  const changes=Object.entries(change.patch)
