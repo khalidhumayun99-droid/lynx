@@ -7,7 +7,8 @@
  * Those APIs must separately enforce role AND row-level authorization.
  */
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
-import {authorizeSdrtl,readSdrtlOverview,readSdrtlHistory,saveSdrtlPlan} from './sdrtl-management.ts'
+import {authorizeSdrtl,readSdrtlHistory} from './sdrtl-management.ts'
+import {readSdrtlDashboardV2,saveSdrtlCellV2,readSdrtlPreferencesV2,saveSdrtlPreferencesV2} from './sdrtl-v2.ts'
 import {handleSdrtlQbo,SDRTL_QBO_SUFFIXES} from './sdrtl-qbo-delegated.ts'
 import {readChampionshipContext} from './championship-context.ts'
 import {readChampionshipDashboardFromChuck} from './championship-dashboard.ts'
@@ -306,7 +307,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    '/api/lynx-auth/admin/qbo/restore','/api/lynx-auth/admin/qbo/restore-preview',
    '/api/lynx-auth/admin/qbo/archived',
    '/api/lynx-auth/sdrtl/access','/api/lynx-auth/sdrtl/overview',
-   '/api/lynx-auth/sdrtl/plan','/api/lynx-auth/sdrtl/qbo',
+   '/api/lynx-auth/sdrtl/cell','/api/lynx-auth/sdrtl/preferences',
+   '/api/lynx-auth/sdrtl/qbo',
    '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history',
   '/api/lynx-auth/sdrtl/org/options','/api/lynx-auth/sdrtl/org/capabilities',
   '/api/lynx-auth/sdrtl/org/preview','/api/lynx-auth/sdrtl/org/apply',
@@ -343,7 +345,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/admin/qbo/archive','/api/lynx-auth/admin/qbo/restore',
   '/api/lynx-auth/admin/qbo/restore-preview','/api/lynx-auth/admin/qbo/archived',
   '/api/lynx-auth/sdrtl/access','/api/lynx-auth/sdrtl/overview',
-  '/api/lynx-auth/sdrtl/plan','/api/lynx-auth/sdrtl/qbo',
+  '/api/lynx-auth/sdrtl/cell','/api/lynx-auth/sdrtl/preferences',
+   '/api/lynx-auth/sdrtl/qbo',
   '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history',
   ...SDRTL_QBO_SUFFIXES.map(s=>'/api/lynx-auth/sdrtl/qbo/'+s)
  ])
@@ -633,12 +636,17 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  // administrative mutation endpoint or grant anyone Super Admin privileges.
  const sdrtlPaths=new Set([
   '/api/lynx-auth/sdrtl/access','/api/lynx-auth/sdrtl/overview',
-  '/api/lynx-auth/sdrtl/plan','/api/lynx-auth/sdrtl/qbo',
+  '/api/lynx-auth/sdrtl/cell','/api/lynx-auth/sdrtl/preferences',
+   '/api/lynx-auth/sdrtl/qbo',
   '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history'
  ])
  if(sdrtlPaths.has(path)){
-  const saving=path.endsWith('/plan')
-  if(request.method!==(saving?'POST':'GET'))return reply({ok:false},405)
+  const saving=path.endsWith('/cell')||
+   (path.endsWith('/preferences')&&request.method==='POST')
+  if(path.endsWith('/cell')&&request.method!=='POST')return reply({ok:false},405)
+  if(path.endsWith('/preferences')&&!['GET','POST'].includes(request.method))return reply({ok:false},405)
+  if(!path.endsWith('/cell')&&!path.endsWith('/preferences')&&request.method!=='GET')
+   return reply({ok:false},405)
   if(saving&&!secureOrigin(request))
    return reply({ok:false,error:'Same-origin confirmation is required'},403)
   try{
@@ -656,11 +664,12 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(keys.some(key=>!allowedKeys.includes(key)))
     return reply({ok:false,error:'Unexpected query fields'},400)
    if(saving){
-    if(env.LYNX_SDRTL_PLAN_WRITES_ENABLED!=='true')
-     return reply({ok:false,error:'SDR TL plan writes await a validated release'},403)
+    if(path.endsWith('/cell')&&env.LYNX_SDRTL_PLAN_WRITES_ENABLED!=='true')
+     return reply({ok:false,error:'Inline management writes are not enabled'},403)
     const fresh=Number.isSafeInteger(found.row.created_ms)&&now>=found.row.created_ms&&
      now-found.row.created_ms<=30*60*1000
-    if(!fresh)return reply({ok:false,error:'Sign in with a fresh Slack OTP before applying changes'},403)
+    if(path.endsWith('/cell')&&!fresh)
+     return reply({ok:false,error:'Reauthenticate with Slack OTP before editing records'},403)
     const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({
      key:'lynx-sdrtl-write:'+(request.headers.get('CF-Connecting-IP')||'unknown').slice(0,90)
     })
@@ -671,7 +680,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     if(raw.length>12500)return reply({ok:false,error:'Plan update too large'},413)
     let input:unknown
     try{input=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
-    const result=await saveSdrtlPlan(db,actor,input)
+    const result=path.endsWith('/cell')?
+     await saveSdrtlCellV2(db,actor,input):
+     await saveSdrtlPreferencesV2(db,actor,input)
     if(result.status!==200)return reply(result.body,result.status)
     const cookie=await refresh(found,env,now)
     if(!cookie)return reply({ok:false,error:'Session expired'},401)
@@ -682,13 +693,14 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     ok:true,allowed:true,readOnly:false,actorUserId:actor.userId,
     canPlan:env.LYNX_SDRTL_PLAN_WRITES_ENABLED==='true',canQboEdit:false,
     canRoleChange:false,canCreateClient:false,
-    reason:'Plan, QBO and organization writers each require separate release authorization.'
+    reason:'Inline management settings require departmental write authorization; QBO and role edits use independent controls.'
    }}
    else if(path.endsWith('/overview')){
     const month=url.searchParams.get('month')||new Date(now).toISOString().slice(0,7)
-    result=await readSdrtlOverview(db,month)
+    result=await readSdrtlDashboardV2(db,month)
    }
    else if(path.endsWith('/history'))result=await readSdrtlHistory(db)
+   else if(path.endsWith('/preferences'))result=await readSdrtlPreferencesV2(db,actor.userId)
    else{
     const schema=await verifiedQboSchema(db)
     if(!schema.ok)return reply({ok:false,error:'QBO schema verification failed'},503)
@@ -760,7 +772,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      db.prepare("SELECT member_id,name,role,manager_member_id,updated_at "+
       "FROM org_people WHERE team='SDR' AND active=1 "+
       "AND role IN ('SDR','ATL','TL') ORDER BY role,name LIMIT 150").all(),
-     db.prepare('SELECT account,sdr_member_id,updated_at FROM account_team_mapping '+
+     db.prepare('SELECT account,sdr_member_id,atl_member_id,updated_at FROM account_team_mapping '+
       'WHERE active=1 ORDER BY account LIMIT 250').all()
     ])
     const cookie=await refresh(found,env,now)

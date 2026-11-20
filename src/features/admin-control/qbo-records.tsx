@@ -36,7 +36,7 @@ function toValue(field:Field,input:string):string|number|null{
  const number=Number(input)
  return Number.isFinite(number)?number:null
 }
-export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/qbo'}:{viewerMode?:boolean;apiBase?:string}){
+export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/qbo',automaticAudit=false}:{viewerMode?:boolean;apiBase?:string;automaticAudit?:boolean}){
  const [action,setAction]=useState<Action>('view')
  const [choiceData,setChoiceData]=useState<OptionList|null>(null)
  const [choiceError,setChoiceError]=useState('')
@@ -49,12 +49,18 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
  const [preview,setPreview]=useState<Preview|null>(null)
  const [archive,setArchive]=useState<{ticket:string;[key:string]:unknown}|null>(null)
  const [reason,setReason]=useState('')
+ const auditReason=automaticAudit?(
+  action==='archive'?'Verified SDRTL recoverable QBO archive through signed review':
+  action==='restore'?'Verified SDRTL QBO restoration through signed review':
+  'Verified SDRTL QBO correction through signed review'):reason
  const [error,setError]=useState('')
  const [busy,setBusy]=useState(false)
  const [loadingList,setLoadingList]=useState(false)
  const [capabilities,setCapabilities]=useState<Capabilities|null>(null)
  const [advancedAcknowledged,setAdvancedAcknowledged]=useState(false)
  const [confirmation,setConfirmation]=useState('')
+ const confirmationCode=automaticAudit?(
+  action==='archive'?'ARCHIVE':action==='restore'?'RESTORE':'APPLY'):confirmation
  const [success,setSuccess]=useState('')
  const [archivedList,setArchivedList]=useState<ArchivedList|null>(null)
  const [archivedOffset,setArchivedOffset]=useState(0)
@@ -125,36 +131,36 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
   setPreview(null);setArchive(null);setConfirmation('');setAdvancedAcknowledged(false)
  }
  async function validateEdits(){
-  if(!detail||keys.length===0||reason.trim().length<12)return
+  if(!detail||keys.length===0||auditReason.trim().length<12)return
   setBusy(true);setError('');setPreview(null);setArchive(null)
   try{
    const v=await call<Preview&{ok:true}>(apiBase+'/preview',{
     id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,
-    patch:changed,reason:reason.trim()
+    patch:changed,reason:auditReason.trim()
    })
    setPreview(v)
   }catch(e){setError(e instanceof Error?e.message:'Edit validation failed')}
   finally{setBusy(false)}
  }
  async function previewArchive(){
-  if(!detail||reason.trim().length<12)return
+  if(!detail||auditReason.trim().length<12)return
   setBusy(true);setError('');setPreview(null);setArchive(null)
   try{
    const v=await call<{ok:true;ticket:string;[key:string]:unknown}>(apiBase+'/archive-preview',{
-    id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,reason:reason.trim()
+    id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,reason:auditReason.trim()
    })
    setArchive(v)
   }catch(e){setError(e instanceof Error?e.message:'Archive validation failed')}
   finally{setBusy(false)}
  }
  async function applyEdits(){
-  if(!detail||!preview||!capabilities?.canEdit||confirmation!=='APPLY'||reason.trim().length<12)return
+  if(!detail||!preview||!capabilities?.canEdit||confirmationCode!=='APPLY'||auditReason.trim().length<12)return
   if(preview.advancedFields.length&&!advancedAcknowledged)return
   setBusy(true);setError('');setSuccess('')
   try{
    const result=await call<{ok:true;applied:boolean}>(apiBase+'/edit',{
     id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,
-    patch:changed,reason:reason.trim(),ticket:preview.ticket,
+    patch:changed,reason:auditReason.trim(),ticket:preview.ticket,
     confirmation:'APPLY',...(preview.advancedFields.length?{advancedConfirmation:'ACCEPT_REPORTING_IMPACT'}:{})
    })
    if(!result.applied)throw Error('Edit was not applied')
@@ -166,12 +172,12 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
   finally{setBusy(false)}
  }
  async function applyArchive(){
-  if(!detail||!archive||!capabilities?.canArchive||confirmation!=='ARCHIVE'||reason.trim().length<12)return
+  if(!detail||!archive||!capabilities?.canArchive||confirmationCode!=='ARCHIVE'||auditReason.trim().length<12)return
   setBusy(true);setError('');setSuccess('')
   try{
    const result=await call<{ok:true;applied:boolean}>(apiBase+'/archive',{
     id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,
-    reason:reason.trim(),ticket:archive.ticket,confirmation:'ARCHIVE'
+    reason:auditReason.trim(),ticket:archive.ticket,confirmation:'ARCHIVE'
    })
    if(!result.applied)throw Error('Archive was not applied')
    setSuccess('Record archived. Original snapshot and audit retained; reimport suppressed.')
@@ -189,24 +195,24 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
   finally{setBusy(false)}
  }
  async function previewRestore(item:Archived){
-  if(!capabilities?.canRestore||reason.trim().length<12)return
+  if(!capabilities?.canRestore||auditReason.trim().length<12)return
   setBusy(true);setError('');setRestoreIntent(null);setSuccess('')
   try{
    const v=await call<{ok:true;ticket:string}>(apiBase+'/restore-preview',{
-    id:item.record_id,archivedAt:item.archived_at,reason:reason.trim()
+    id:item.record_id,archivedAt:item.archived_at,reason:auditReason.trim()
    })
    setRestoreIntent({id:item.record_id,archivedAt:item.archived_at,ticket:v.ticket})
   }catch(e){setError(e instanceof Error?e.message:'Restore preview unavailable')}
   finally{setBusy(false)}
  }
  async function restore(item:Archived){
-  if(!capabilities?.canRestore||confirmation!=='RESTORE'||reason.trim().length<12||
+  if(!capabilities?.canRestore||confirmationCode!=='RESTORE'||auditReason.trim().length<12||
    !restoreIntent||restoreIntent.id!==item.record_id||
    restoreIntent.archivedAt!==item.archived_at)return
   setBusy(true);setError('');setSuccess('')
   try{
    const result=await call<{ok:true;applied:boolean}>(apiBase+'/restore',{
-    id:item.record_id,archivedAt:item.archived_at,reason:reason.trim(),
+    id:item.record_id,archivedAt:item.archived_at,reason:auditReason.trim(),
     ticket:restoreIntent.ticket,confirmation:'RESTORE'
    })
    if(!result.applied)throw Error('Restore was not applied')
@@ -352,7 +358,7 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
     {renderGroup('Advanced: affects ownership, status or reporting','advanced')}
     {renderGroup('System-managed (read only)','system')}
    </>}
-   {!viewerMode&&(action==='edit'||action==='archive')&&<><div className="mt-5 space-y-3 rounded-lg border border-slate-200 bg-white p-4">
+   {!viewerMode&&(action==='edit'||action==='archive')&&<>{!automaticAudit&&<div className="mt-5 space-y-3 rounded-lg border border-slate-200 bg-white p-4">
     <label className="block text-xs font-semibold text-slate-700">Required audit reason (12+ characters)
      <textarea className={input+' mt-2 w-full'} rows={2} maxLength={500}
       value={reason} onChange={e=>{setReason(e.target.value);setConfirmation('');setPreview(null);setArchive(null);setRestoreIntent(null)}}/>
@@ -362,12 +368,12 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
       onChange={e=>setConfirmation(e.target.value.toUpperCase())}
       placeholder="Type the action to confirm"/>
     </label>
-   </div>
+   </div>}
    {action==='edit'&&<><div className="mt-5 flex flex-wrap gap-3">
-    <button type="button" disabled={disabled||!keys.length||reason.trim().length<12} onClick={()=>void validateEdits()}
+    <button type="button" disabled={disabled||!keys.length||auditReason.trim().length<12} onClick={()=>void validateEdits()}
      className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40">Preview {keys.length} field changes</button>
     <button type="button" onClick={()=>void applyEdits()}
-     disabled={disabled||!capabilities?.canEdit||!preview||confirmation!=='APPLY'||reason.trim().length<12||
+     disabled={disabled||!capabilities?.canEdit||!preview||confirmationCode!=='APPLY'||auditReason.trim().length<12||
       (preview.advancedFields.length>0&&!advancedAcknowledged)}
      className="flex items-center gap-2 rounded-lg border border-indigo-200 px-4 py-2 text-xs font-semibold text-indigo-700 disabled:text-slate-400 disabled:opacity-50">
      {capabilities?.canEdit?'Apply & audit correction':'Apply changes (locked)'}
@@ -387,10 +393,10 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
     <h4 className="flex items-center gap-2 text-sm font-bold"><Archive className="h-4 w-4"/>Delete / archive (recoverable)</h4>
     <p className="mt-2 text-xs text-slate-600">Archive is the intended administrator deletion path. The underlying data and audit evidence must remain recoverable and must not be reimported by QFR or CHUCK.</p>
     <div className="mt-2 flex gap-3">
-     <button type="button" disabled={disabled||reason.trim().length<12} onClick={()=>void previewArchive()}
+     <button type="button" disabled={disabled||auditReason.trim().length<12} onClick={()=>void previewArchive()}
       className="rounded-lg border border-indigo-200 bg-white px-4 py-2 text-xs font-semibold text-indigo-700 disabled:opacity-40">Preview archive impact</button>
      <button type="button" onClick={()=>void applyArchive()}
-      disabled={disabled||!capabilities?.canArchive||!archive||confirmation!=='ARCHIVE'||reason.trim().length<12}
+      disabled={disabled||!capabilities?.canArchive||!archive||confirmationCode!=='ARCHIVE'||auditReason.trim().length<12}
       className="rounded-lg border border-rose-200 bg-white px-4 py-2 text-xs font-semibold text-rose-700 disabled:text-slate-400 disabled:opacity-50">
       {capabilities?.canArchive?'Archive & audit record':'Delete / archive (locked)'}
      </button>
@@ -409,9 +415,9 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
      <button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold"
       disabled={busy||!capabilities?.canRestore} onClick={()=>void loadArchived(0)}>Load archived records</button>
     </div>
-    <p className="mt-1 text-xs text-slate-600">Restore uses the original 51-column snapshot and writes an audit event. Enter a reason below and type RESTORE to confirm.</p>
+    <p className="mt-1 text-xs text-slate-600">Restore uses the original 51-column snapshot and automatically records the verified actor and the operation.</p>
     {!capabilities?.canRestore&&<p role="status" className="mt-3 text-xs text-amber-800">Restore is unavailable until the approved QBO archive release is activated.</p>}
-    <label className="mt-4 block text-xs font-semibold">Audit reason (12–500 characters)
+    {!automaticAudit&&<><label className="mt-4 block text-xs font-semibold">Audit reason (12–500 characters)
      <textarea rows={2} maxLength={500} value={reason}
       onChange={e=>{setReason(e.target.value);setRestoreIntent(null);setConfirmation('')}}
       className={input+' mt-2 w-full'}/>
@@ -419,17 +425,17 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
     <label className="mt-3 block text-xs font-semibold">Type RESTORE to confirm
      <input value={confirmation} className={input+' mt-2 w-full'} maxLength={12}
       onChange={e=>setConfirmation(e.target.value.toUpperCase())}/>
-    </label>
+    </label></>}
     {archivedList?.records.map(item=><div key={item.record_id} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
      <div><strong>{item.record_id}</strong>
       <p className="mt-1 text-slate-500">Archived {item.archived_at} · {item.reason}</p>
      </div>
      <div className="flex flex-wrap gap-2">
       <button type="button" onClick={()=>void previewRestore(item)}
-       disabled={busy||!capabilities?.canRestore||reason.trim().length<12}
+       disabled={busy||!capabilities?.canRestore||auditReason.trim().length<12}
        className="rounded-lg border border-indigo-200 px-3 py-2 font-semibold text-indigo-700 disabled:opacity-40">Preview restore</button>
       <button type="button" onClick={()=>void restore(item)}
-       disabled={busy||!capabilities?.canRestore||confirmation!=='RESTORE'||reason.trim().length<12||
+       disabled={busy||!capabilities?.canRestore||confirmationCode!=='RESTORE'||auditReason.trim().length<12||
         restoreIntent?.id!==item.record_id||restoreIntent?.archivedAt!==item.archived_at}
        className="rounded-lg border border-indigo-200 px-3 py-2 font-semibold text-indigo-700 disabled:opacity-40">Restore & audit</button>
      </div>
