@@ -168,6 +168,11 @@ export function SdrTlControlCenterPage(){
    .catch(e=>setError(e instanceof Error?e.message:'Audit history unavailable'))
  },[permission,tab])
  const prefView=atlId!==null?'atl':tab==='employees'?'employees':'clients'
+ useEffect(()=>{
+  const sorted=prefs[prefView]?.sort
+  setSortField(sorted?.field||'')
+  setSortAsc(sorted?.direction!=='desc')
+ },[prefView,prefs])
  const visibleCols=(prefs[prefView]?.columns||
   (prefView==='employees'?EMP_DEFAULT:CLIENT_DEFAULT))
  const columns=prefView==='employees'?EMP_COLS:CLIENT_COLS
