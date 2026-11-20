@@ -229,7 +229,7 @@ export function SdrTlControlCenterPage(){
  },[summary,filter,sortField,sortAsc])
  const clients=useMemo(()=>{
   const raw=(summary?.clients||[]).filter(c=>
-   (c.client_name||c.account_key).toLowerCase().includes(filter.toLowerCase())||
+   filter==='unassigned'||(c.client_name||c.account_key).toLowerCase().includes(filter.toLowerCase())||
    (c.canonical_atl_name||'').toLowerCase().includes(filter.toLowerCase())||
    (c.canonical_sdr_name||'').toLowerCase().includes(filter.toLowerCase()))
   return raw.sort((a,b)=>sortField?sortRows(a,b,sortField,sortAsc):
@@ -291,13 +291,13 @@ export function SdrTlControlCenterPage(){
     version={x.plan_version} canEdit={canEdit} format="number" onSaved={save}/>:
    <span title="ATL capacity is automatically summed from active reporting SDRs">
     {fmt(x.account_capacity,x.role_code==='TL'?'Not applicable':'0')} {x.role_code==='ATL'?'(combined)':''}</span>
-  if(id==='risk_level')return x.role_code==='SDR'?
+  if(id==='risk_level')return ['SDR','ATL'].includes(x.role_code)?
    <InlineCell kind="sdr" id={x.user_id} column="risk_level" value={x.risk_level}
     version={x.plan_version} canEdit={canEdit} options={riskOptions} onSaved={save}/>:'—'
-  if(id==='manager_notes')return x.role_code==='SDR'?
+  if(id==='manager_notes')return ['SDR','ATL'].includes(x.role_code)?
    <InlineCell kind="sdr" id={x.user_id} column="manager_notes" value={x.manager_notes}
     version={x.plan_version} canEdit={canEdit} format="textarea" onSaved={save}/>:'—'
-  if(id==='review_due_date')return x.role_code==='SDR'?
+  if(id==='review_due_date')return ['SDR','ATL'].includes(x.role_code)?
    <InlineCell kind="sdr" id={x.user_id} column="review_due_date" value={x.review_due_date}
     version={x.plan_version} canEdit={canEdit} format="date" onSaved={save}/>:'—'
   return '—'
@@ -344,7 +344,8 @@ export function SdrTlControlCenterPage(){
   else{setSortField(id);setSortAsc(true)}
  }
  function employeeTable(rows:Staff[],byAtl:boolean){
-  const order=visibleCols.filter(k=>EMP_COLS.some(c=>c.id===k))
+  const order=(byAtl?(prefs.employees?.columns||EMP_DEFAULT):visibleCols)
+  .filter(k=>EMP_COLS.some(c=>c.id===k))
   return <div className="max-h-[730px] overflow-auto rounded-xl border border-slate-200 bg-white">
    <table className="w-full min-w-[920px] border-collapse text-left text-xs">
     <thead className="sticky top-0 z-10 bg-slate-100 text-slate-600">
@@ -550,8 +551,8 @@ export function SdrTlControlCenterPage(){
   }catch(e){setError(e instanceof Error?e.message:'Unable to save columns')}
  }
 }
-function sortRows(a:Record<string,unknown>,b:Record<string,unknown>,field:string,asc:boolean){
- const x=a[field],y=b[field]
+function sortRows<T extends object>(a:T,b:T,field:string,asc:boolean){
+ const x=(a as Record<string,unknown>)[field],y=(b as Record<string,unknown>)[field]
  const result=typeof x==='number'&&typeof y==='number'?x-y:
   String(x??'').localeCompare(String(y??''))
  return asc?result:-result
