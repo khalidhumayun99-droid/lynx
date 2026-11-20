@@ -10,7 +10,6 @@ import type {SdrtlActor} from './sdrtl-management.ts'
 
 type Row=Record<string,unknown>
 type Kind='sdr'|'client'|'identity'
-type ColumnDef={kind:Kind;column:string;max?:number;values?:readonly string[]}
 const SDR_COLUMNS=['account_capacity','risk_level','manager_notes','review_due_date'] as const
 const CLIENT_COLUMNS=['priority','risk_level','outreach_mode','review_due_date'] as const
 const MONTH=/^20\d{2}-(0[1-9]|1[0-2])$/
@@ -104,7 +103,7 @@ export async function readSdrtlDashboardV2(db:D1Database,month:string){
   ])
   const clientMonth=new Map((byClient.results||[]).map(x=>[Number(x.client_id),x]))
   const staff=people.results||[]
-  const accounts=(clients.results||[]).map(x=>{
+  const accounts:Row[]=(clients.results||[]).map(x=>{
    const matched=clientMonth.get(Number(x.client_id))
    return {...x,qbo_count:Number(matched?.qbo_count||0),
     approved_count:Number(matched?.approved_count||0),
