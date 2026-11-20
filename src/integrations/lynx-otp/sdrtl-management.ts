@@ -66,7 +66,8 @@ export async function readSdrtlOverview(db:D1Database,monthValue:string){
    const plan=staffPlans.get(Number(x.user_id))
    return {...x,
     latest_plan_period_month:plan?monthValue:null,
-    account_capacity:plan?.account_capacity??null,
+    // Account capacity is a durable derived rule, not a month-specific target.
+    account_capacity:x.account_capacity,
     monthly_qbo_target:plan?.monthly_qbo_target??null,
     monthly_call_target:plan?.monthly_call_target??null,
     attention_level:plan?.attention_level??null,
