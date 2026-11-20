@@ -89,7 +89,7 @@ function mock(){
    }
   })
   return {bind:bound,async all(){
-   if(statement.startsWith('SELECT display_name,role,active,verified_at_utc')){
+   if(statement.startsWith('SELECT i.display_name,')||statement.startsWith('SELECT display_name,role,active,verified_at_utc')){
     return {results:[...identities.values()].map(x=>({
      display_name:x.display_name,role:x.role,active:x.active,
      verified_at_utc:'2026-11-13T00:00:00Z'
