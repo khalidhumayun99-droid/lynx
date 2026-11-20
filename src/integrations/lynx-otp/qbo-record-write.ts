@@ -45,15 +45,21 @@ async function record(db:D1Database,id:string){
  return first(db,'SELECT '+COLS+' FROM qbo_records WHERE id=? LIMIT 1',id)
 }
 export async function qboAdminWriteReady(db:D1Database){
+ // All 12 D1-safe grouped triggers MUST be present. Checking only the old
+ // monolithic trigger names would incorrectly authorize a broken migration.
+ const grouped=Array.from({length:6},(_,i)=>String(i+1).padStart(2,'0'))
+  .flatMap(n=>['insert','update'].map(event=>
+   'trg_qbo_admin_override_'+event+'_grp_'+n))
+ const mandatory=['qbo_admin_field_overrides','qbo_admin_archives',
+  'qbo_admin_action_audit','trg_qbo_admin_prevent_archived_reimport',...grouped]
  const result=await db.prepare("SELECT name FROM sqlite_master WHERE "+
   "(type='table' AND name IN ('qbo_admin_field_overrides','qbo_admin_archives','qbo_admin_action_audit')) "+
-  "OR (type='trigger' AND name IN "+
-  "('trg_qbo_admin_prevent_archived_reimport','trg_qbo_admin_override_on_insert','trg_qbo_admin_override_on_update'))"
+  "OR (type='trigger' AND (name='trg_qbo_admin_prevent_archived_reimport' "+
+  "OR name LIKE 'trg_qbo_admin_override_insert_grp_%' "+
+  "OR name LIKE 'trg_qbo_admin_override_update_grp_%'))"
  ).all<{name:string}>()
  const found=new Set((result.results||[]).map(x=>x.name))
- return ['qbo_admin_field_overrides','qbo_admin_archives','qbo_admin_action_audit',
-  'trg_qbo_admin_prevent_archived_reimport','trg_qbo_admin_override_on_insert',
-  'trg_qbo_admin_override_on_update'].every(x=>found.has(x))
+ return mandatory.every(x=>found.has(x))
 }
 async function check(db:D1Database,input:Row,actor:Actor,now:number,action:string){
  if(!Number.isSafeInteger(actor.otpCreatedMs)||actor.otpCreatedMs>now||
