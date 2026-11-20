@@ -27,9 +27,8 @@ test('signed actor and auto-generated audit are part of one D1 cell transaction'
  const logs=[]
  const db={
   prepare(sql){
-   const q={sql,bind(...args){logs.push({sql,args});return {
-    async first(){return null}
-   }}}
+   const q={sql,bind(...args){logs.push({sql,args});return this},
+    async first(){return null}}
    return q
   },
   async batch(xs){
