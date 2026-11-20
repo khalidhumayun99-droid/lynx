@@ -38,6 +38,7 @@ export type OtpEnv={
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
  LYNX_SDRTL_QBO_WRITES_ENABLED?:string
  LYNX_SDRTL_ORG_WRITES_ENABLED?:string
+ LYNX_SDRTL_PLAN_WRITES_ENABLED?:string
  CHUCK_CANONICAL_OPS_READS_ENABLED?:string
  LYNX_ADMIN_FULL_WRITES_ENABLED?:string
  LYNX_ADMIN_BRIDGE_TOKEN?:string
@@ -654,6 +655,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(keys.some(key=>!allowedKeys.includes(key)))
     return reply({ok:false,error:'Unexpected query fields'},400)
    if(saving){
+    if(env.LYNX_SDRTL_PLAN_WRITES_ENABLED!=='true')
+     return reply({ok:false,error:'SDR TL plan writes await a validated release'},403)
     const fresh=Number.isSafeInteger(found.row.created_ms)&&now>=found.row.created_ms&&
      now-found.row.created_ms<=30*60*1000
     if(!fresh)return reply({ok:false,error:'Sign in with a fresh Slack OTP before applying changes'},403)
@@ -676,8 +679,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    let result:{status:number;body:Record<string,unknown>}
    if(path.endsWith('/access'))result={status:200,body:{
     ok:true,allowed:true,readOnly:false,actorUserId:actor.userId,
-    canPlan:true,canQboEdit:false,canRoleChange:false,canCreateClient:false,
-    reason:'Departmental QBO and organizational writes require separate scoped CHUCK adapters.'
+    canPlan:env.LYNX_SDRTL_PLAN_WRITES_ENABLED==='true',canQboEdit:false,
+    canRoleChange:false,canCreateClient:false,
+    reason:'Plan, QBO and organization writers each require separate release authorization.'
    }}
    else if(path.endsWith('/overview')){
     const month=url.searchParams.get('month')||new Date(now).toISOString().slice(0,7)
