@@ -280,6 +280,29 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
    <p className="flex items-center gap-2 font-bold"><Database className="h-4 w-4"/>Canonical QBO Records · {viewerMode?'management read only':'read and preview'}</p>
    <p className="mt-1">{viewerMode?'Search and inspect QBO records. All edits, approvals, archive and restore actions are disabled.':'Search all 51 QBO fields, preview corrections, and review archive impact. Saving requires a separate current grant, source-sync protection and a recent CHUCK OTP login.'}</p>
   </div>
+  {!viewerMode&&<section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Choose QBO action">
+   <h3 className="text-sm font-bold text-slate-900">What would you like to do?</h3>
+   <p className="mt-1 text-xs text-slate-600">Choose an action first, then select a QBO record below. Delete is a recoverable archive, not an irreversible purge.</p>
+   <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+    {([
+     {key:'view' as const,label:'View record',Icon:Eye},
+     {key:'edit' as const,label:'Edit details',Icon:Pencil},
+     {key:'archive' as const,label:'Delete / Archive',Icon:Trash2},
+     {key:'restore' as const,label:'Restore',Icon:RotateCcw}
+    ]).map(item=><button key={item.key} type="button"
+     aria-pressed={action===item.key} onClick={()=>chooseAction(item.key)}
+     className={'flex items-center justify-center gap-2 rounded-lg border px-3 py-3 text-xs font-semibold transition '+(
+       action===item.key?'border-indigo-600 bg-indigo-600 text-white':
+       'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'
+     )}>
+     <item.Icon className="h-4 w-4" aria-hidden="true"/>{item.label}
+    </button>)}
+   </div>
+   {action==='archive'&&<p className="mt-3 text-xs text-amber-800">Policy A: original data, linked intake references and audit trail must remain recoverable. Archive requires a signed preview and the ARCHIVE confirmation.</p>}
+   {(action==='edit'||action==='archive'||action==='restore')&&!capabilities?.enabled&&
+    <p className="mt-3 text-xs font-medium text-amber-800">Write operations are currently locked by deployment policy. You can inspect or preview permitted changes.</p>}
+   {action==='edit'&&choiceError&&<p role="status" className="mt-2 text-xs text-amber-800">Choice catalog unavailable: {choiceError}. Client and employee reassignment controls are locked until verified options load.</p>}
+  </section>}
   <form onSubmit={submitSearch} className="flex flex-wrap gap-2">
    <input className={input+' min-w-0 flex-1'} value={search} maxLength={40} placeholder="Response ID, account, company or prospect"
     aria-label="Search QBO records" onChange={e=>setSearch(e.target.value)}/>
@@ -324,10 +347,12 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
      <RefreshCw className="h-4 w-4"/>Reload current record
     </button>
    </div>
-   {renderGroup('Standard record fields','standard')}
-   {renderGroup('Advanced: affects ownership, status or reporting','advanced')}
-   {renderGroup('System-managed (read only)','system')}
-   {!viewerMode&&<><div className="mt-5 space-y-3 rounded-lg border border-slate-200 bg-white p-4">
+   {(action==='view'||action==='edit')&&<>
+    {renderGroup('Standard record fields','standard')}
+    {renderGroup('Advanced: affects ownership, status or reporting','advanced')}
+    {renderGroup('System-managed (read only)','system')}
+   </>}
+   {!viewerMode&&(action==='edit'||action==='archive')&&<><div className="mt-5 space-y-3 rounded-lg border border-slate-200 bg-white p-4">
     <label className="block text-xs font-semibold text-slate-700">Required audit reason (12+ characters)
      <textarea className={input+' mt-2 w-full'} rows={2} maxLength={500}
       value={reason} onChange={e=>{setReason(e.target.value);setConfirmation('');setPreview(null);setArchive(null);setRestoreIntent(null)}}/>
@@ -338,7 +363,7 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
       placeholder="Type the action to confirm"/>
     </label>
    </div>
-   <div className="mt-5 flex flex-wrap gap-3">
+   {action==='edit'&&<><div className="mt-5 flex flex-wrap gap-3">
     <button type="button" disabled={disabled||!keys.length||reason.trim().length<12} onClick={()=>void validateEdits()}
      className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40">Preview {keys.length} field changes</button>
     <button type="button" onClick={()=>void applyEdits()}
@@ -357,9 +382,9 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
      <input type="checkbox" checked={advancedAcknowledged} onChange={e=>setAdvancedAcknowledged(e.target.checked)}/>
      I reviewed the changes to QBO attribution, reporting or computed status.
     </label>}
-   </div>}
-   <section className="mt-6 border-t border-slate-200 pt-5">
-    <h4 className="flex items-center gap-2 text-sm font-bold"><Archive className="h-4 w-4"/>Archive or restore</h4>
+   </div>}</>}
+   {action==='archive'&&<section className="mt-6 border-t border-slate-200 pt-5">
+    <h4 className="flex items-center gap-2 text-sm font-bold"><Archive className="h-4 w-4"/>Delete / archive (recoverable)</h4>
     <p className="mt-2 text-xs text-slate-600">Archive is the intended administrator deletion path. The underlying data and audit evidence must remain recoverable and must not be reimported by QFR or CHUCK.</p>
     <div className="mt-2 flex gap-3">
      <button type="button" disabled={disabled||reason.trim().length<12} onClick={()=>void previewArchive()}
@@ -375,21 +400,33 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
      <p className="mt-2">Linked intake submissions: {format(archive.linkedIntakeSubmissions)}</p>
      <p className="mt-2">{format(archive.effect)}</p>
     </div>}
-   </section>
-   {capabilities?.canRestore&&<section className="mt-5 rounded-lg border border-slate-200 bg-white p-4">
+   </section>}
+</>}
+  </div>}
+  {action==='restore'&&!viewerMode&&<section className="mt-5 rounded-lg border border-slate-200 bg-white p-4">
     <div className="flex items-center justify-between gap-3">
-     <h4 className="text-sm font-bold text-slate-800">Archived QBO records</h4>
+     <h4 className="text-sm font-bold text-slate-800">Restore an archived QBO</h4>
      <button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold"
-      disabled={busy} onClick={()=>void loadArchived(0)}>Load archived records</button>
+      disabled={busy||!capabilities?.canRestore} onClick={()=>void loadArchived(0)}>Load archived records</button>
     </div>
-    <p className="mt-1 text-xs text-slate-600">Restore uses the original 51-column snapshot and writes an audit event. Enter a reason above and type RESTORE to confirm.</p>
+    <p className="mt-1 text-xs text-slate-600">Restore uses the original 51-column snapshot and writes an audit event. Enter a reason below and type RESTORE to confirm.</p>
+    {!capabilities?.canRestore&&<p role="status" className="mt-3 text-xs text-amber-800">Restore is unavailable until the approved QBO archive release is activated.</p>}
+    <label className="mt-4 block text-xs font-semibold">Audit reason (12–500 characters)
+     <textarea rows={2} maxLength={500} value={reason}
+      onChange={e=>{setReason(e.target.value);setRestoreIntent(null);setConfirmation('')}}
+      className={input+' mt-2 w-full'}/>
+    </label>
+    <label className="mt-3 block text-xs font-semibold">Type RESTORE to confirm
+     <input value={confirmation} className={input+' mt-2 w-full'} maxLength={12}
+      onChange={e=>setConfirmation(e.target.value.toUpperCase())}/>
+    </label>
     {archivedList?.records.map(item=><div key={item.record_id} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
      <div><strong>{item.record_id}</strong>
       <p className="mt-1 text-slate-500">Archived {item.archived_at} · {item.reason}</p>
      </div>
      <div className="flex flex-wrap gap-2">
       <button type="button" onClick={()=>void previewRestore(item)}
-       disabled={busy||reason.trim().length<12}
+       disabled={busy||!capabilities?.canRestore||reason.trim().length<12}
        className="rounded-lg border border-indigo-200 px-3 py-2 font-semibold text-indigo-700 disabled:opacity-40">Preview restore</button>
       <button type="button" onClick={()=>void restore(item)}
        disabled={busy||confirmation!=='RESTORE'||reason.trim().length<12||
@@ -399,7 +436,6 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
     </div>)}
     {archivedList?.hasMore&&<button type="button" className="mt-3 text-xs text-indigo-700 underline"
      onClick={()=>void loadArchived(archivedOffset+25)} disabled={busy}>More archived records</button>}
-   </section>}</>}
-  </div>}
+   </section>}
  </section>
 }
