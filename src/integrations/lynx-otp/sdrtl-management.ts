@@ -26,7 +26,7 @@ export async function authorizeSdrtl(db:D1Database,publicId:string,memberId:stri
   ).bind(publicId,memberId).first<{
    user_id:number;primary_role_code:string;operational_team:string;operational_active:number
   }>()
-  if(!identity)return null
+  if(!identity||identity.operational_active!==1)return null
   if(ownerGrant)return {userId:identity.user_id,memberId,isOwner:true}
   // The owner delegates SDRTL only to this verified department leader.
   // Ordinary ATL/TL/admin status does not grant access to other employees.
