@@ -72,8 +72,9 @@ export const priorityOptions=[{value:'CRITICAL',label:'Critical'},{value:'HIGH',
  {value:'NORMAL',label:'Normal'},{value:'LOW',label:'Low'}]
 export const outreachOptions=[{value:'EMAIL_ONLY',label:'Email Only'},
  {value:'CALLS_AND_EMAIL',label:'Calls & Email'},{value:'UNSPECIFIED',label:'Unspecified'}]
-export function ColumnsMenu({available,visible,onChange}:{available:{id:string;label:string;locked?:boolean}[];
- visible:string[];onChange:(columns:string[])=>void}){
+export function ColumnsMenu({available,visible,onChange,widths,onResize}:{available:{id:string;label:string;locked?:boolean}[];
+ visible:string[];onChange:(columns:string[])=>void;widths?:Record<string,number>;
+ onResize?:(column:string,delta:number)=>void}){
  const [open,setOpen]=useState(false)
  const shift=(id:string,direction:number)=>{
   const copy=[...visible],at=copy.indexOf(id),other=at+direction
@@ -92,7 +93,10 @@ export function ColumnsMenu({available,visible,onChange}:{available:{id:string;l
      <input type="checkbox" checked={visible.includes(col.id)} disabled={col.locked}
       onChange={e=>onChange(e.target.checked?[...visible,col.id]:visible.filter(x=>x!==col.id))}/>
      {col.label}</label>
-    {visible.includes(col.id)&&<div className="flex gap-1">
+    {visible.includes(col.id)&&<div className="flex items-center gap-1">
+     {onResize&&<><button aria-label={'Narrow '+col.label} type="button" onClick={()=>onResize(col.id,-24)} className="rounded border px-1">−</button>
+      <span className="text-[9px] text-slate-500">{widths?.[col.id]||144}px</span>
+      <button aria-label={'Widen '+col.label} type="button" onClick={()=>onResize(col.id,24)} className="rounded border px-1">+</button></>}
      <button aria-label={'Move '+col.label+' left'} type="button" onClick={()=>shift(col.id,-1)}><ChevronLeft className="size-3"/></button>
      <button aria-label={'Move '+col.label+' right'} type="button" onClick={()=>shift(col.id,1)}><ChevronRight className="size-3"/></button>
     </div>}
