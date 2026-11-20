@@ -18,6 +18,8 @@ import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo,qboAdminWriteReady} f
 import {previewAdminChange} from './admin-control-plan.ts'
 import {issueQboIntent,readQboIntent} from './qbo-intent.ts'
 import {issueFullAdminIntent,readFullAdminIntent,type FullInput} from './admin-full-intent.ts'
+import {SUPER_ADMIN_OWNER_SLACK_ID} from './superadmin-policy.ts'
+export {SUPER_ADMIN_OWNER_SLACK_ID,APPROVED_SUPER_ADMIN_SLACK_IDS} from './superadmin-policy.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
  LYNX_CHAMPIONSHIP_IDENTITY_ENABLED?:string
@@ -46,13 +48,7 @@ type SessionRow=Identity&{
  absolute_expires_ms:number;last_active_ms:number;revoked_ms:number|null
 }
 const encoder=new TextEncoder()
-// Fixed two-person overlay: only these verified Slack identities can acquire Super Admin.
-// It is never an organizational SDR/ATL/TL/COE/PM role.
-export const SUPER_ADMIN_OWNER_SLACK_ID='U0AVDCE4CNB'
-export const SUPER_ADMIN_SECOND_SLACK_ID='U0BGWJ4LFBM'
-export const APPROVED_SUPER_ADMIN_SLACK_IDS=Object.freeze([
- SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID
-])
+// Owner-only administrative overlay. Never an operational HR role.
 const COOKIE='__Host-lynx-otp'
 export const OTP_TTL_MS=5*60*1000
 export const OTP_IDLE_MS=12*60*60*1000
@@ -168,9 +164,10 @@ async function grantedFullAdmin(db:D1Database,publicId:string,canonical=false):P
    'JOIN '+personTable+' p ON p.member_id=i.slack_member_id AND p.active=1 '+
    "JOIN lynx_otp_access_grants a ON a.public_id=g.public_id "+
    "AND a.permission='lynx.admin' AND a.revoked_at_utc IS NULL "+
-   'WHERE g.public_id=? AND i.slack_member_id IN (?,?) AND i.verified_at_utc IS NOT NULL '+
+   'WHERE g.public_id=? AND i.slack_member_id=? AND i.verified_at_utc IS NOT NULL '+
+   'AND length(trim(i.verified_by))>0 '+
    'AND g.revoked_at_utc IS NULL LIMIT 1'
-  ).bind(publicId,SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID).first<{allowed:number}>()
+  ).bind(publicId,SUPER_ADMIN_OWNER_SLACK_ID).first<{allowed:number}>()
   return grant?.allowed===1
  }catch{return false}
 }
@@ -640,7 +637,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    }
    const status=await adminBridge(env,'status',found.row.public_id,found.row.slack_member_id)
    const ready=status.status===200&&status.body.ready===true
-   const canWrite=ready&&status.body.writesEnabled===true&&
+   const canWrite=canManageGrants&&ready&&status.body.writesEnabled===true&&
     env.LYNX_ADMIN_FULL_WRITES_ENABLED==='true'
    if(capabilities){
     const cookie=await refresh(found,env,now)
@@ -680,6 +677,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     return reply({...result.body,ticket,expiresInSeconds:180,
      canApply:canWrite&&fresh,requiresConfirmation:true},200,{'Set-Cookie':cookie})
    }
+   if(!canManageGrants)return reply({ok:false,error:'Only the verified owner may apply administrative changes'},403)
    if(!canWrite)return reply({ok:false,error:'Full-admin changes are disabled'},503)
    if(!fresh)return reply({ok:false,error:'Fresh CHUCK OTP login required within ten minutes'},403)
    if(Object.keys(obj).length!==2||obj.confirmation!=='APPLY'||typeof obj.ticket!=='string')

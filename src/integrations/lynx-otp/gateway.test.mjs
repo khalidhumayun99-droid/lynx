@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS,SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID} from './gateway.ts'
+import {handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS,SUPER_ADMIN_OWNER_SLACK_ID,APPROVED_SUPER_ADMIN_SLACK_IDS} from './gateway.ts'
 
 const origin='https://lynx.test',who='e0000000000000A',slack='U012345678A'
+const UNAPPROVED_SECOND='U0BGWJ4LFBM'
 const clock=Date.parse('2026-11-13T15:00:00.000Z')
 const secret='hash-secret-'.repeat(4),dispatch='private-dispatch-'.repeat(4)
 function mock(){
@@ -26,9 +27,9 @@ function mock(){
     }
     if(statement.startsWith('SELECT 1 AS allowed FROM lynx_admin_full_grants g')){
      return fullGrants.has(values[0])&&
-      [SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID].includes(
+      APPROVED_SUPER_ADMIN_SLACK_IDS.includes(
        identities.get(values[0])?.slack_member_id)&&
-      values.slice(1,3).includes(identities.get(values[0])?.slack_member_id)?{allowed:1}:null
+      values.slice(1).includes(identities.get(values[0])?.slack_member_id)?{allowed:1}:null
     }
     if(statement.startsWith('SELECT 1 AS permitted FROM lynx_otp_access_grants')){
      return grants.has(values[0])?{permitted:1}:null
@@ -343,6 +344,7 @@ test('business admin preview and commit require verified Admin, signed OTP sessi
  response=await handleLynxOtp(get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+2000})
  assert.equal(response.status,200)
  assert.equal((await response.json()).canManageGrants,false)
+ assert.equal((await response.json()).canApply,false)
  m.fullGrants.add(who)
  response=await handleLynxOtp(get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+3000})
  assert.equal(response.status,200)
@@ -390,16 +392,16 @@ test('non-owner Admin may edit business records but cannot manage privilege gran
  // Configure the bridge so the request reaches the explicit no-privilege-grants guard.
  m.env.LYNX_ADMIN_BRIDGE_TOKEN='private-bridge-secret-'.repeat(3)
  m.env.CHUCK_OTP_DELIVERY={fetch:async()=>Response.json({ok:true,ready:true,writesEnabled:false})}
- const access={kind:'person.access',key:SUPER_ADMIN_SECOND_SLACK_ID,
+ const access={kind:'person.access',key:UNAPPROVED_SECOND,
   patch:{access_role:'ADMIN'},expectedUpdatedAt:null,
   reason:'Request to assign administrator privileges'}
  const attempt=await handleLynxOtp(request('/api/lynx-auth/admin/full/preview',access,cookie),m.env,{now:clock+3000})
  assert.equal(attempt.status,403)
 })
 
-test('verified Humayun identity can hold separate Super Admin authorization',async()=>{
+test('previously approved second identity is NOT Super Admin even with forged full-grant row',async()=>{
  const m=mock()
- m.identities.get(who).slack_member_id=SUPER_ADMIN_SECOND_SLACK_ID
+ m.identities.get(who).slack_member_id=UNAPPROVED_SECOND
  m.grants.add(who)
  m.fullGrants.add(who)
  const {data,delivered}=await start(m)
@@ -409,8 +411,8 @@ test('verified Humayun identity can hold separate Super Admin authorization',asy
  assert.equal(status.status,200)
  const identity=(await status.json()).user
  assert.equal(identity.admin,true)
- assert.equal(identity.superAdmin,true)
- assert.equal(identity.appRole,'SUPER_ADMIN')
+ assert.equal(identity.superAdmin,false)
+ assert.equal(identity.appRole,'ADMIN')
  m.fullGrants.delete(who)
  const downgraded=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+2000})
  assert.equal(downgraded.status,200)
