@@ -158,7 +158,8 @@ export async function saveSdrtlCellV2(db:D1Database,actor:SdrtlActor,raw:unknown
  const scope=kind==='client'?
   "EXISTS(SELECT 1 FROM client_registry c WHERE c.client_id=? AND c.operational_active=1)":
   "EXISTS(SELECT 1 FROM user_registry u WHERE u.user_id=? AND u.operational_active=1 "+
-   "AND u.operational_team='SDR' AND u.primary_role_code='SDR')"
+   "AND u.operational_team='SDR' AND u.primary_role_code "+
+   (column==='account_capacity'?"='SDR'":"IN ('SDR','ATL')")+")"
  try{
   const now=new Date().toISOString(),requestId='sdrtl:'+crypto.randomUUID()
   if(kind==='identity'){
