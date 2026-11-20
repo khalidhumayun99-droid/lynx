@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState} from 'react'
 import {LockKeyhole,ShieldCheck,RefreshCw} from 'lucide-react'
+import {isApprovedSuperAdminSlackIdentity} from '../../integrations/lynx-otp/superadmin-policy'
 
 type Kind='person.update'|'person.access'|'account.update'|'account.create'
 type Cell=string|number|null
@@ -29,7 +30,6 @@ const persons:Field[]=[
 const accessFields:Field[]=[
  {key:'access_role',label:'Administrative role (second slot)',type:'app-role'}
 ]
-const approvedSuperAdmins=new Set(['U0AVDCE4CNB','U0BGWJ4LFBM'])
 const accounts:Field[]=[
  {key:'coe_member_id',label:'COE owner',type:'member',ownerRole:'COE'},
  {key:'sdr_member_id',label:'SDR owner',type:'member',ownerRole:'SDR'},
@@ -158,8 +158,8 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
     onChange={e=>setField(field.key,e.target.value)}>
     <option value="NONE">None (operational role only)</option>
     <option value="ADMIN">Admin (read-only Admin Control)</option>
-    <option value="SUPER_ADMIN" disabled={!approvedSuperAdmins.has(id)}>
-     Super Admin (approved identities only)
+    <option value="SUPER_ADMIN" disabled={!isApprovedSuperAdminSlackIdentity(id)}>
+     Super Admin (verified CHUCK owner only)
     </option>
     {value==='UNAVAILABLE'&&<option value="UNAVAILABLE" disabled>Role-grant schema unavailable</option>}
    </select>:field.type==='role'?<select className={input+' mt-2'} value={String(value)}
@@ -188,8 +188,8 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
    </p>
   </label>
  }
- // Business-edit capabilities are available to verified Admin and Super Admin.
- // Privilege-grant changes are visible only to verified Super Admin sessions.
+ // Base Admin may inspect and preview. Only the verified owner Super Admin
+ // can apply privileged business writes or change administrative roles.
  if(capError)return null
  return <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
   aria-label="Full-access granular Admin Control">
@@ -203,7 +203,7 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
   </div>
   <p className="mb-3 text-xs leading-5 text-slate-600">
    Edit operational roles, employee details, reporting managers, account owners and statuses.
-   Only Super Admin may modify administrator privileges; CHUCK validates reporting dependencies.
+   Only the verified owner Super Admin may apply changes or modify administrative privileges; CHUCK validates reporting dependencies.
    Slack IDs, record identities, audit history and system timestamps cannot be overwritten.
   </p>
   {capError&&<p role="alert" className="mb-3 text-xs text-amber-800">{capError}</p>}
