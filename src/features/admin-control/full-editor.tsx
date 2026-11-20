@@ -150,7 +150,9 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
  function field(field:Field){
   const value=draft[field.key]??''
   const selectMembers=people.filter(p=>Number(p.active)===1&&(
-   field.key==='manager_member_id'?p.role===requestedManagerRole:p.role===field.ownerRole
+   field.key==='manager_member_id'?p.role===requestedManagerRole:
+   field.key==='coe_member_id'?(p.role==='COE'||p.role==='COE_ATL'):
+   p.role===field.ownerRole
   ))
   return <label key={field.key} className="block rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs font-semibold text-slate-700">
    <span>{field.label}</span>
