@@ -17,6 +17,7 @@ import {listQboForAdmin,getQboForAdmin,previewQboForAdmin,previewArchiveQboForAd
 import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo,qboAdminWriteReady} from './qbo-record-write.ts'
 import {previewAdminChange} from './admin-control-plan.ts'
 import {issueQboIntent,readQboIntent} from './qbo-intent.ts'
+import {loadQboEditOptions} from './qbo-field-options.ts'
 import {issueFullAdminIntent,readFullAdminIntent,type FullInput} from './admin-full-intent.ts'
 import {SUPER_ADMIN_OWNER_SLACK_ID} from './superadmin-policy.ts'
 export {SUPER_ADMIN_OWNER_SLACK_ID,APPROVED_SUPER_ADMIN_SLACK_IDS} from './superadmin-policy.ts'
@@ -318,7 +319,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/admin/full/capabilities','/api/lynx-auth/admin/full/preview',
   '/api/lynx-auth/admin/full/apply',
   '/api/lynx-auth/admin/qbo/search','/api/lynx-auth/admin/qbo/record',
-  '/api/lynx-auth/admin/qbo/capabilities','/api/lynx-auth/admin/qbo/preview',
+  '/api/lynx-auth/admin/qbo/capabilities','/api/lynx-auth/admin/qbo/options',
+  '/api/lynx-auth/admin/qbo/preview',
   '/api/lynx-auth/admin/qbo/archive-preview','/api/lynx-auth/admin/qbo/edit',
   '/api/lynx-auth/admin/qbo/archive','/api/lynx-auth/admin/qbo/restore',
   '/api/lynx-auth/admin/qbo/restore-preview','/api/lynx-auth/admin/qbo/archived'
@@ -835,7 +837,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  }
  const qboPaths=new Set(['/api/lynx-auth/admin/qbo/search',
   '/api/lynx-auth/admin/qbo/record','/api/lynx-auth/admin/qbo/preview',
-  '/api/lynx-auth/admin/qbo/archive-preview','/api/lynx-auth/admin/qbo/capabilities'])
+  '/api/lynx-auth/admin/qbo/archive-preview','/api/lynx-auth/admin/qbo/capabilities',
+  '/api/lynx-auth/admin/qbo/options'])
  if(qboPaths.has(path)){
   const isPreview=path.endsWith('/preview')
   if(request.method!==(isPreview?'POST':'GET'))return reply({ok:false},405)
@@ -867,6 +870,10 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
       !schemaReady?'QBO source protection is not installed':
       !fresh?'Sign in again with a fresh CHUCK OTP to make changes':
       'Permissions are checked server-side'}}
+   }
+   else if(path.endsWith('/options')){
+    if(managementRead)return reply({ok:false,error:'Only verified QBO administrators can view edit choices'},403)
+    result={status:200,body:await loadQboEditOptions(db)}
    }
    else if(path.endsWith('/search'))result=await listQboForAdmin(db,{
     query:query.get('query')||'',offset:query.get('offset')||'0',limit:'25'})
