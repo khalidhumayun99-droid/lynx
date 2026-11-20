@@ -21,7 +21,7 @@
     // Dedicated Pranil-only onboarding permission; existing high-risk
     // SDRTL mutation gates remain independent and disabled.
     "LYNX_SDRTL_ONBOARD_SDR_ENABLED": "true",
-    "LYNX_SDRTL_PLAN_WRITES_ENABLED": "false",
+    "LYNX_SDRTL_PLAN_WRITES_ENABLED": "true",
     "LYNX_SDRTL_QBO_WRITES_ENABLED": "false",
     "LYNX_SDRTL_ORG_WRITES_ENABLED": "false",
     "LYNX_CHAMPIONSHIP_IDENTITY_ENABLED": "false",
