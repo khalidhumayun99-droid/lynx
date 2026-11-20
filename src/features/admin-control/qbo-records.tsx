@@ -158,9 +158,9 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
     confirmation:'APPLY',...(preview.advancedFields.length?{advancedConfirmation:'ACCEPT_REPORTING_IMPACT'}:{})
    })
    if(!result.applied)throw Error('Edit was not applied')
-   setSuccess('Changes saved and audited. Source-sync protection keeps the correction.')
    setConfirmation('');setReason('');setPreview(null);setDraft({})
    await select(detail.record.id)
+   setSuccess('Changes saved and audited. Source-sync protection keeps the correction.')
    void load(actualSearch,offset)
   }catch(e){setError(e instanceof Error?e.message:'Unable to apply edit')}
   finally{setBusy(false)}
@@ -277,7 +277,7 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
  }
  return <section aria-label="QBO Records administrator" className="space-y-5">
   <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4 text-xs leading-5 text-indigo-900">
-   <p className="flex items-center gap-2 font-bold"><Database className="h-4 w-4"/>Canonical QBO Records · {viewerMode?'management read only':'read and preview'}</p>
+   <p className="flex items-center gap-2 font-bold"><Database className="h-4 w-4"/>Canonical QBO Records · {viewerMode?'management read only':'action-first editor'}</p>
    <p className="mt-1">{viewerMode?'Search and inspect QBO records. All edits, approvals, archive and restore actions are disabled.':'Search all 51 QBO fields, preview corrections, and review archive impact. Saving requires a separate current grant, source-sync protection and a recent CHUCK OTP login.'}</p>
   </div>
   {!viewerMode&&<section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Choose QBO action">
@@ -429,7 +429,7 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
        disabled={busy||!capabilities?.canRestore||reason.trim().length<12}
        className="rounded-lg border border-indigo-200 px-3 py-2 font-semibold text-indigo-700 disabled:opacity-40">Preview restore</button>
       <button type="button" onClick={()=>void restore(item)}
-       disabled={busy||confirmation!=='RESTORE'||reason.trim().length<12||
+       disabled={busy||!capabilities?.canRestore||confirmation!=='RESTORE'||reason.trim().length<12||
         restoreIntent?.id!==item.record_id||restoreIntent?.archivedAt!==item.archived_at}
        className="rounded-lg border border-indigo-200 px-3 py-2 font-semibold text-indigo-700 disabled:opacity-40">Restore & audit</button>
      </div>
