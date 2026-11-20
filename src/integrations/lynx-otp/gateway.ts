@@ -7,6 +7,7 @@
  * Those APIs must separately enforce role AND row-level authorization.
  */
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
+import {authorizeSdrtl,readSdrtlOverview,readSdrtlHistory,saveSdrtlPlan} from './sdrtl-management.ts'
 import {readChampionshipContext} from './championship-context.ts'
 import {readChampionshipDashboardFromChuck} from './championship-dashboard.ts'
 import {readPerformanceFromChuck} from './championship-performance.ts'
@@ -298,7 +299,10 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    '/api/lynx-auth/admin/qbo/options',
    '/api/lynx-auth/admin/qbo/edit','/api/lynx-auth/admin/qbo/archive',
    '/api/lynx-auth/admin/qbo/restore','/api/lynx-auth/admin/qbo/restore-preview',
-   '/api/lynx-auth/admin/qbo/archived'])
+   '/api/lynx-auth/admin/qbo/archived',
+   '/api/lynx-auth/sdrtl/access','/api/lynx-auth/sdrtl/overview',
+   '/api/lynx-auth/sdrtl/plan','/api/lynx-auth/sdrtl/qbo',
+   '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history'])
  if(!valid.has(path))return reply({ok:false},404)
  if(path==='/api/lynx-auth/status'){
   return reply({ok:true,enabled:env.LYNX_SLACK_OTP_ENABLED==='true'&&configReady(env),
@@ -327,7 +331,10 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/admin/qbo/preview',
   '/api/lynx-auth/admin/qbo/archive-preview','/api/lynx-auth/admin/qbo/edit',
   '/api/lynx-auth/admin/qbo/archive','/api/lynx-auth/admin/qbo/restore',
-  '/api/lynx-auth/admin/qbo/restore-preview','/api/lynx-auth/admin/qbo/archived'
+  '/api/lynx-auth/admin/qbo/restore-preview','/api/lynx-auth/admin/qbo/archived',
+  '/api/lynx-auth/sdrtl/access','/api/lynx-auth/sdrtl/overview',
+  '/api/lynx-auth/sdrtl/plan','/api/lynx-auth/sdrtl/qbo',
+  '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history'
  ])
  if(!['/api/lynx-auth/directory','/api/lynx-auth/start','/api/lynx-auth/verify'].includes(path)){
   const visitor=await session(request,env,now).catch(()=>null)
@@ -610,6 +617,79 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    return reply(result.body,200,{'Set-Cookie':cookie})
   }catch{return reply({ok:false,error:'Race Control action unavailable'},503)}
  }
+
+ // SDR TL private department workspace. This does not reuse the owner-only
+ // administrative mutation endpoint or grant anyone Super Admin privileges.
+ const sdrtlPaths=new Set([
+  '/api/lynx-auth/sdrtl/access','/api/lynx-auth/sdrtl/overview',
+  '/api/lynx-auth/sdrtl/plan','/api/lynx-auth/sdrtl/qbo',
+  '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history'
+ ])
+ if(sdrtlPaths.has(path)){
+  const saving=path.endsWith('/plan')
+  if(request.method!==(saving?'POST':'GET'))return reply({ok:false},405)
+  if(saving&&!secureOrigin(request))
+   return reply({ok:false,error:'Same-origin confirmation is required'},403)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Sign in through Slack OTP'},401)
+   const ownerGrant=await grantedFullAdmin(db,found.row.public_id,
+    env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+   const actor=await authorizeSdrtl(db,found.row.public_id,found.row.slack_member_id,ownerGrant)
+   if(!actor)return reply({ok:false,error:'SDR TL permission required'},403)
+   const url=new URL(request.url)
+   const keys=[...url.searchParams.keys()]
+   const allowedKeys=path.endsWith('/overview')?['month']:
+    path.endsWith('/qbo')?['query','offset']:
+    path.endsWith('/record')?['id']:[]
+   if(keys.some(key=>!allowedKeys.includes(key)))
+    return reply({ok:false,error:'Unexpected query fields'},400)
+   if(saving){
+    const fresh=Number.isSafeInteger(found.row.created_ms)&&now>=found.row.created_ms&&
+     now-found.row.created_ms<=30*60*1000
+    if(!fresh)return reply({ok:false,error:'Sign in with a fresh Slack OTP before applying changes'},403)
+    const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({
+     key:'lynx-sdrtl-write:'+(request.headers.get('CF-Connecting-IP')||'unknown').slice(0,90)
+    })
+    if(!limited.success)return reply({ok:false,error:'Too many changes'},429)
+    if(!(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+     return reply({ok:false,error:'JSON required'},415)
+    const raw=await request.text()
+    if(raw.length>12500)return reply({ok:false,error:'Plan update too large'},413)
+    let input:unknown
+    try{input=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
+    const result=await saveSdrtlPlan(db,actor,input)
+    if(result.status!==200)return reply(result.body,result.status)
+    const cookie=await refresh(found,env,now)
+    if(!cookie)return reply({ok:false,error:'Session expired'},401)
+    return reply(result.body,200,{'Set-Cookie':cookie})
+   }
+   let result:{status:number;body:Record<string,unknown>}
+   if(path.endsWith('/access'))result={status:200,body:{
+    ok:true,allowed:true,readOnly:false,actorUserId:actor.userId,
+    canPlan:true,canQboEdit:false,canRoleChange:false,canCreateClient:false,
+    reason:'Departmental QBO and organizational writes require separate scoped CHUCK adapters.'
+   }}
+   else if(path.endsWith('/overview')){
+    const month=url.searchParams.get('month')||new Date(now).toISOString().slice(0,7)
+    result=await readSdrtlOverview(db,month)
+   }
+   else if(path.endsWith('/history'))result=await readSdrtlHistory(db)
+   else{
+    const schema=await verifiedQboSchema(db)
+    if(!schema.ok)return reply({ok:false,error:'QBO schema verification failed'},503)
+    result=path.endsWith('/record')?
+     await getQboForAdmin(db,url.searchParams.get('id')):
+     await listQboForAdmin(db,{query:url.searchParams.get('query')||'',
+      offset:url.searchParams.get('offset')||'0',limit:'25'})
+   }
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'SDR department service unavailable'},503)}
+ }
+
  if(path==='/api/lynx-auth/admin/roster'){
   if(request.method!=='GET')return reply({ok:false},405)
   try{
