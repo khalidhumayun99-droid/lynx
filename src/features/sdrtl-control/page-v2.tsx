@@ -172,19 +172,28 @@ export function SdrTlControlCenterPage(){
  const visibleCols=(prefs[prefView]?.columns||
   (prefView==='employees'?EMP_DEFAULT:CLIENT_DEFAULT))
  const columns=prefView==='employees'?EMP_COLS:CLIENT_COLS
- async function setColumns(values:string[]){
-  const existing=prefs[prefView]||{version:0,sort:{},groupBy:'ATL',columns:visibleCols}
-  const incoming={...existing,columns:values}
-  setPrefs(p=>({...p,[prefView]:incoming}))
-  setPrefMessage('Saving column layout…')
+ async function persistLayout(view:'employees'|'clients'|'atl',
+  columns:string[],sort?:Pref['sort']){
+  const current=prefs[view]||{version:0,sort:{},groupBy:'ATL',columns:view==='employees'?EMP_DEFAULT:CLIENT_DEFAULT}
+  const next:Pref={...current,columns,sort:sort||current.sort}
+  setPrefs(p=>({...p,[view]:next}))
+  setPrefMessage('Saving layout…')
   try{
-   const result=await api<{version:number}>('preferences',{method:'POST',
+   const response=await api<{version:number}>('preferences',{method:'POST',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({view:prefView,columns:values,sort:existing.sort||{},
-     groupBy:existing.groupBy||'ATL',expectedVersion:existing.version})})
-   setPrefs(p=>({...p,[prefView]:{...incoming,version:result.version}}))
+    body:JSON.stringify({view,columns,sort:next.sort,
+     groupBy:next.groupBy||'ATL',expectedVersion:current.version})})
+   setPrefs(p=>({...p,[view]:{...next,version:response.version}}))
    setPrefMessage('Layout saved')
-  }catch(e){setPrefMessage(e instanceof Error?e.message:'Unable to save column layout')}
+  }catch(e){setPrefMessage(e instanceof Error?e.message:'Layout not saved; refresh and retry')}
+ }
+ async function setColumns(values:string[]){await persistLayout(prefView,values)}
+ async function setColumnWidth(view:'employees'|'clients'|'atl',id:string,delta:number){
+  const p=prefs[view]
+  const widths={...(p?.sort?.widths||{})}
+  widths[id]=Math.max(90,Math.min(600,(widths[id]||144)+delta))
+  await persistLayout(view,p?.columns||(view==='employees'?EMP_DEFAULT:CLIENT_DEFAULT),
+   {...(p?.sort||{}),widths})
  }
  const orgPerson=(memberId:string)=>org?.people.find(p=>p.member_id===memberId)
  const orgAccount=(accountKey:string)=>org?.accounts.find(a=>a.account===accountKey)
@@ -340,8 +349,10 @@ export function SdrTlControlCenterPage(){
   return '—'
  }
  const chooseSort=(id:string)=>{
-  if(sortField===id)setSortAsc(v=>!v)
-  else{setSortField(id);setSortAsc(true)}
+  const ascending=sortField===id?!sortAsc:true
+  setSortField(id);setSortAsc(ascending)
+  void persistLayout(prefView,visibleCols,{...(prefs[prefView]?.sort||{}),
+   field:id,direction:ascending?'asc':'desc'})
  }
  function employeeTable(rows:Staff[],byAtl:boolean){
   const order=(byAtl?(prefs.employees?.columns||EMP_DEFAULT):visibleCols)
@@ -349,7 +360,7 @@ export function SdrTlControlCenterPage(){
   return <div className="max-h-[730px] overflow-auto rounded-xl border border-slate-200 bg-white">
    <table className="w-full min-w-[920px] border-collapse text-left text-xs">
     <thead className="sticky top-0 z-10 bg-slate-100 text-slate-600">
-     <tr>{order.map(id=><th key={id} className="whitespace-nowrap border-b px-3 py-3">
+     <tr>{order.map(id=><th key={id} style={{minWidth:(prefs.employees?.sort?.widths?.[id]||144)}} className="whitespace-nowrap border-b px-3 py-3">
       <button type="button" className="font-semibold" onClick={()=>chooseSort(id)}>{labels[id as keyof typeof labels]||id}</button>
      </th>)}</tr>
     </thead>
@@ -377,7 +388,7 @@ export function SdrTlControlCenterPage(){
   return <div className="max-h-[730px] overflow-auto rounded-xl border border-slate-200 bg-white">
    <table className="w-full min-w-[930px] border-collapse text-left text-xs">
     <thead className="sticky top-0 z-10 bg-slate-100 text-slate-600">
-     <tr>{order.map(id=><th key={id} className="whitespace-nowrap border-b px-3 py-3">
+     <tr>{order.map(id=><th key={id} style={{minWidth:(prefs[prefView]?.sort?.widths?.[id]||144)}} className="whitespace-nowrap border-b px-3 py-3">
       <button type="button" onClick={()=>chooseSort(id)} className="font-semibold">
        {labels[id as keyof typeof labels]||id}</button></th>)}</tr>
     </thead>
@@ -440,12 +451,15 @@ export function SdrTlControlCenterPage(){
      <div className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="mb-3 flex flex-wrap justify-between gap-2"><h3 className="text-base font-bold">Reporting SDRs</h3>
        <ColumnsMenu available={EMP_COLS} visible={(prefs.employees?.columns||EMP_DEFAULT)}
+        widths={prefs.employees?.sort?.widths}
+        onResize={(id,diff)=>{void setColumnWidth('employees',id,diff)}}
         onChange={values=>{void setColumnsFor('employees',values)}}/></div>
       {employeeTable(directTeam,true)}
      </div>
      <div className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="mb-3 flex flex-wrap justify-between gap-2"><h3 className="text-base font-bold">Client account assignments</h3>
-       <ColumnsMenu available={CLIENT_COLS} visible={visibleCols} onChange={values=>void setColumns(values)}/></div>
+       <ColumnsMenu available={CLIENT_COLS} visible={visibleCols} onChange={values=>void setColumns(values)}
+        widths={prefs[prefView]?.sort?.widths} onResize={(id,diff)=>{void setColumnWidth(prefView,id,diff)}}/></div>
       <p className="mb-3 text-xs text-slate-500">Verified SDR assignments: {currentAtl.verified_sdr_mappings} of {currentAtl.mapped_client_count}. A blank SDR is unresolved, not a fabricated allocation.</p>
       {clientsTable(atlAccounts)}
      </div>
@@ -499,7 +513,8 @@ export function SdrTlControlCenterPage(){
       <div className="flex flex-wrap items-center gap-2">
        <input aria-label="Filter rows" value={filter} onChange={e=>setFilter(e.target.value)}
         placeholder="Filter employees, ATL, clients…" className={control+' min-w-[220px]'}/>
-       <ColumnsMenu available={columns} visible={visibleCols} onChange={values=>void setColumns(values)}/>
+       <ColumnsMenu available={columns} visible={visibleCols} onChange={values=>void setColumns(values)}
+        widths={prefs[prefView]?.sort?.widths} onResize={(id,diff)=>{void setColumnWidth(prefView,id,diff)}}/>
        <span role="status" className="text-[11px] text-slate-500">{prefMessage}</span>
       </div>
      </div>
@@ -538,17 +553,7 @@ export function SdrTlControlCenterPage(){
   </div>
  </main>
  async function setColumnsFor(view:'employees'|'clients'|'atl',values:string[]){
-  const cur=prefs[view]||{version:0,columns:view==='employees'?EMP_DEFAULT:CLIENT_DEFAULT,
-   sort:{},groupBy:'ATL'}
-  const next={...cur,columns:values}
-  setPrefs(old=>({...old,[view]:next}))
-  try{
-   const res=await api<{version:number}>('preferences',{method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({view,columns:values,sort:cur.sort||{},
-     groupBy:cur.groupBy||'ATL',expectedVersion:cur.version})})
-   setPrefs(old=>({...old,[view]:{...next,version:res.version}}))
-  }catch(e){setError(e instanceof Error?e.message:'Unable to save columns')}
+  await persistLayout(view,values)
  }
 }
 function sortRows<T extends object>(a:T,b:T,field:string,asc:boolean){
