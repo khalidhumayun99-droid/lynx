@@ -10,12 +10,16 @@ function mock(){
  const identities=new Map([[who,{public_id:who,slack_member_id:slack,
   display_name:'Example SDR',role:'sdr',active:1}]])
  const challenges=new Map(),sessions=new Map(),sql=[],grants=new Set(),fullGrants=new Set()
+ const canonicalRoles=new Map()
+ const effective=row=>row&&row.role==='management'&&
+  ['COE','COE_ATL','COE_TL','APM','PM'].includes(canonicalRoles.get(row.slack_member_id))
+  ?{...row,role:canonicalRoles.get(row.slack_member_id).toLowerCase()}:row
  const db={prepare(statement){
   sql.push(statement)
   const bound=(...values)=>({
    async first(){
-    if(statement.startsWith('SELECT public_id,slack_member_id')){
-     const row=identities.get(values[0]);return row?.active?{...row}:null
+    if(statement.startsWith('SELECT i.public_id,i.slack_member_id')){
+     const row=identities.get(values[0]);return row?.active?effective({...row}):null
     }
     if(statement.startsWith('SELECT COUNT(*) AS n')){
      const cs=[...challenges.values()].filter(c=>c.public_id===values[0]&&c.issued_ms>values[1])
@@ -23,7 +27,7 @@ function mock(){
     }
     if(statement.startsWith('SELECT c.challenge_id')){
      const c=challenges.get(values[0])
-     return !c||c.consumed_ms!==null?null:{...c,...identities.get(c.public_id)}
+     return !c||c.consumed_ms!==null?null:{...c,...effective(identities.get(c.public_id))}
     }
     if(statement.startsWith('SELECT 1 AS allowed FROM lynx_admin_full_grants g')){
      return fullGrants.has(values[0])&&
@@ -37,7 +41,7 @@ function mock(){
     if(statement.startsWith('SELECT s.*,i.slack_member_id')){
      const s=sessions.get(values[0])
      const i=s&&identities.get(s.public_id)
-     return !s||s.revoked_ms!==null||!i?.active?null:{...s,...i}
+     return !s||s.revoked_ms!==null||!i?.active?null:{...s,...effective(i)}
     }
     throw Error('unexpected first SQL: '+statement)
    },
@@ -104,7 +108,7 @@ function mock(){
   CHUCK_OTP_DELIVERY:{fetch:async()=>new Response(null,{status:200})},
   injcoedb:db
  }
- return {env,db,identities,challenges,sessions,grants,fullGrants,sql}
+ return {env,db,identities,challenges,sessions,grants,fullGrants,canonicalRoles,sql}
 }
 function request(path,body,cookie,method='POST',other={}){
  const headers={
@@ -469,3 +473,35 @@ test('Championship context rejects upstream impersonation and missing internal s
  assert.equal(forged.status,503);
  assert.equal((await forged.json()).ok,false);
 });
+
+
+test('verified COE organizational role can complete Slack OTP without SDR or management viewer privilege',async()=>{
+ const m=mock()
+ m.identities.get(who).role='management' // legacy OTP storage marker only
+ m.canonicalRoles.set(slack,'COE')
+ const {data,delivered}=await start(m)
+ assert.equal(delivered.length,1)
+ assert.equal(delivered[0].user,slack)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ assert.equal(login.status,200)
+ const logged=await login.json()
+ assert.equal(logged.user.role,'coe')
+ assert.equal(logged.user.readOnly,false)
+ assert.equal(logged.user.admin,false)
+ assert.equal(logged.user.superAdmin,false)
+ const cookie=login.headers.get('Set-Cookie')
+ const session=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+1500})
+ assert.equal(session.status,200)
+ assert.equal((await session.json()).user.role,'coe')
+ const denied=await handleLynxOtp(get('/api/lynx-auth/championship/context',cookie),m.env,{now:clock+2000})
+ assert.equal(denied.status,403)
+ const blockedAdmin=await handleLynxOtp(get('/api/lynx-auth/admin/control/snapshot',cookie),m.env,{now:clock+2100})
+ assert.equal(blockedAdmin.status,403)
+})
+test('unmapped external management persona with no explicit read grant never receives an OTP',async()=>{
+ const m=mock()
+ m.identities.get(who).role='management'
+ const {res,delivered}=await start(m)
+ assert.equal(res.status,200) // uniform response avoids identity enumeration
+ assert.equal(delivered.length,0)
+})
