@@ -122,6 +122,8 @@ export function SdrTlControlCenterPage(){
  const [prefMessage,setPrefMessage]=useState('')
  const [sortField,setSortField]=useState('')
  const [sortAsc,setSortAsc]=useState(true)
+ const [teamSortField,setTeamSortField]=useState('employee_name')
+ const [teamSortAsc,setTeamSortAsc]=useState(true)
  const fetchDashboard=useCallback(async()=>{
   setBusy(true);setError('')
   try{setSummary(await api<Summary>('overview?month='+encodeURIComponent(month)))}
@@ -173,6 +175,11 @@ export function SdrTlControlCenterPage(){
   setSortField(sorted?.field||'')
   setSortAsc(sorted?.direction!=='desc')
  },[prefView,prefs])
+ useEffect(()=>{
+  const saved=prefs.employees?.sort
+  setTeamSortField(saved?.field||'employee_name')
+  setTeamSortAsc(saved?.direction!=='desc')
+ },[prefs.employees])
  const visibleCols=(prefs[prefView]?.columns||
   (prefView==='employees'?EMP_DEFAULT:CLIENT_DEFAULT))
  const columns=prefView==='employees'?EMP_COLS:CLIENT_COLS
@@ -352,23 +359,31 @@ export function SdrTlControlCenterPage(){
   if(id==='source_updated_at')return fmt(x.source_updated_at)
   return '—'
  }
- const chooseSort=(id:string)=>{
+ const chooseSort=(id:string,atlTeam=false)=>{
+  if(atlTeam){
+   const ascending=teamSortField===id?!teamSortAsc:true
+   setTeamSortField(id);setTeamSortAsc(ascending)
+   void persistLayout('employees',prefs.employees?.columns||EMP_DEFAULT,{
+    ...(prefs.employees?.sort||{}),field:id,direction:ascending?'asc':'desc'})
+   return
+  }
   const ascending=sortField===id?!sortAsc:true
   setSortField(id);setSortAsc(ascending)
   void persistLayout(prefView,visibleCols,{...(prefs[prefView]?.sort||{}),
    field:id,direction:ascending?'asc':'desc'})
  }
  function employeeTable(rows:Staff[],byAtl:boolean){
+  const sortedTeam=byAtl?[...rows].sort((a,b)=>sortRows(a,b,teamSortField,teamSortAsc)):rows
   const order=(byAtl?(prefs.employees?.columns||EMP_DEFAULT):visibleCols)
   .filter(k=>EMP_COLS.some(c=>c.id===k))
   return <div className="max-h-[730px] overflow-auto rounded-xl border border-slate-200 bg-white">
    <table className="w-full min-w-[920px] border-collapse text-left text-xs">
     <thead className="sticky top-0 z-10 bg-slate-100 text-slate-600">
      <tr>{order.map(id=><th key={id} style={{minWidth:(prefs.employees?.sort?.widths?.[id]||144)}} className="whitespace-nowrap border-b px-3 py-3">
-      <button type="button" className="font-semibold" onClick={()=>chooseSort(id)}>{labels[id as keyof typeof labels]||id}</button>
+      <button type="button" className="font-semibold" onClick={()=>chooseSort(id,byAtl)}>{labels[id as keyof typeof labels]||id}</button>
      </th>)}</tr>
     </thead>
-    <tbody>{byAtl?rows.map(x=><tr key={x.user_id} className="border-b hover:bg-slate-50">
+    <tbody>{byAtl?sortedTeam.map(x=><tr key={x.user_id} className="border-b hover:bg-slate-50">
      {order.map(k=><td key={k} className="min-w-[105px] px-3 py-2">{employeeCol(x,k)}</td>)}</tr>):
      groups.flatMap(([group,people])=>[
       <tr key={'heading:'+group} className="bg-indigo-50">
