@@ -16,7 +16,7 @@
     "test:championship:race": "node --experimental-strip-types --test tests/championship-race-control-bridge.test.mjs",
     "test:stage3-admin": "node --experimental-strip-types --test src/integrations/lynx-otp/admin-control-read.test.mjs src/integrations/lynx-otp/gateway.test.mjs src/integrations/lynx-otp/superadmin-policy.test.mjs",
     "test:sdrtl": "node --experimental-strip-types --test src/integrations/lynx-otp/sdrtl-management.test.mjs",
-    "test:sdrtl-v2": "node --experimental-strip-types --test src/integrations/lynx-otp/sdrtl-v2.test.mjs"
+    "test:sdrtl-v2": "node --experimental-strip-types --test src/integrations/lynx-otp/sdrtl-v2.test.mjs src/features/sdrtl-control/org-access.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

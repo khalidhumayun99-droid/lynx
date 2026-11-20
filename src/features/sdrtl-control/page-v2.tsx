@@ -6,6 +6,7 @@ import {AdminQboRecords} from '@/features/admin-control/qbo-records'
 import {SdrtlOrganizationEditor} from './org-editor'
 import {SdrOnboardingPanel} from './sdr-onboarding'
 import {InlineCell,ColumnsMenu,riskOptions,priorityOptions,outreachOptions} from './inline-cell'
+import {organizationWriteMessage,type OrgWriteCapabilities} from './org-access'
 
 type Staff={
  user_id:number;slack_member_id:string;employee_name:string|null;
@@ -109,6 +110,8 @@ export function SdrTlControlCenterPage(){
  const [permission,setPermission]=useState<'checking'|'allowed'|'denied'>('checking')
  const [canEdit,setCanEdit]=useState(false)
  const [orgCanEdit,setOrgCanEdit]=useState(false)
+ const [orgCaps,setOrgCaps]=useState<OrgWriteCapabilities|null>(null)
+ const [orgLoadError,setOrgLoadError]=useState('')
  const [month,setMonth]=useState(monthNow())
  const [summary,setSummary]=useState<Summary|null>(null)
  const [tab,setTab]=useState<Tab>('overview')
@@ -134,10 +137,13 @@ export function SdrTlControlCenterPage(){
   try{
    const [options,caps]=await Promise.all([
     api<OrgOptions>('org/options'),
-    api<{canApply:boolean}>('org/capabilities')
+    api<OrgWriteCapabilities>('org/capabilities')
    ])
-   setOrg(options);setOrgCanEdit(caps.canApply)
-  }catch{setOrgCanEdit(false)}
+   setOrg(options);setOrgCaps(caps);setOrgLoadError('');setOrgCanEdit(caps.canApply)
+  }catch(e){
+   setOrg(null);setOrgCaps(null);setOrgCanEdit(false)
+   setOrgLoadError(e instanceof Error?e.message:'Organization access unavailable')
+  }
  },[])
  useEffect(()=>{
   let mounted=true
@@ -211,7 +217,7 @@ export function SdrTlControlCenterPage(){
  async function applyOrgChange(
   kind:'person.update'|'account.update',key:string,patch:Record<string,string|null>,
   expectedUpdatedAt:string|null){
-  if(!orgCanEdit)throw Error('Organizational edits require a fresh OTP and delegated authorization')
+  if(!orgCanEdit)throw Error(organizationWriteMessage(orgCaps,orgLoadError)||'Organizational edits require a fresh OTP and delegated authorization')
   const operation=Object.keys(patch)[0]||'assignment'
   const input={kind,key,patch,expectedUpdatedAt,
    reason:'Verified SDRTL inline update of '+operation.replaceAll('_',' ')}
@@ -448,6 +454,7 @@ export function SdrTlControlCenterPage(){
      <item.Icon className="size-4"/>{item.title}</button>)}
    </nav>
    {error&&<p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
+   {organizationWriteMessage(orgCaps,orgLoadError)&&<div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"><p>{organizationWriteMessage(orgCaps,orgLoadError)}</p><div className="flex gap-2"><Link to="/Login" className="rounded-lg border border-amber-500 px-3 py-1.5 font-semibold hover:bg-amber-100">Sign in with Slack OTP</Link><button type="button" className="rounded-lg border border-amber-500 px-3 py-1.5 font-semibold hover:bg-amber-100" onClick={()=>void reloadOrg()}>Recheck access</button></div></div>}
    {busy&&!summary&&<p role="status" className="p-4 text-sm">Loading department records…</p>}
    {summary&&<>
     {summary.warnings.map(w=><p key={w} className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">{w}</p>)}
