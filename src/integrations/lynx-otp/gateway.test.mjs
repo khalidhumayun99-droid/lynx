@@ -317,7 +317,7 @@ test('QBO edit/archive/restore APIs are invisible unless the production write fl
  // QBO action grant; malformed source-migration requests still fail closed.
  for(const path of paths){
   assert.equal((await handleLynxOtp(request(path,{id:'A123'},cookie),
-   m.env,{now:clock+2000})).status,503)
+   m.env,{now:clock+2000})).status,403)
  }
 })
 
