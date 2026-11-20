@@ -8,6 +8,7 @@
  */
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 import {authorizeSdrtl,readSdrtlOverview,readSdrtlHistory,saveSdrtlPlan} from './sdrtl-management.ts'
+import {handleSdrtlQbo,SDRTL_QBO_SUFFIXES} from './sdrtl-qbo-delegated.ts'
 import {readChampionshipContext} from './championship-context.ts'
 import {readChampionshipDashboardFromChuck} from './championship-dashboard.ts'
 import {readPerformanceFromChuck} from './championship-performance.ts'
@@ -35,6 +36,7 @@ export type OtpEnv={
  CHUCK_DATA_ENGINE?:Fetcher
  CHUCK_INSIGHTS_INTERNAL_TOKEN?:string
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
+ LYNX_SDRTL_QBO_WRITES_ENABLED?:string
  CHUCK_CANONICAL_OPS_READS_ENABLED?:string
  LYNX_ADMIN_FULL_WRITES_ENABLED?:string
  LYNX_ADMIN_BRIDGE_TOKEN?:string
@@ -302,7 +304,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    '/api/lynx-auth/admin/qbo/archived',
    '/api/lynx-auth/sdrtl/access','/api/lynx-auth/sdrtl/overview',
    '/api/lynx-auth/sdrtl/plan','/api/lynx-auth/sdrtl/qbo',
-   '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history'])
+   '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history',
+    ...SDRTL_QBO_SUFFIXES.map(s=>'/api/lynx-auth/sdrtl/qbo/'+s)])
  if(!valid.has(path))return reply({ok:false},404)
  if(path==='/api/lynx-auth/status'){
   return reply({ok:true,enabled:env.LYNX_SLACK_OTP_ENABLED==='true'&&configReady(env),
@@ -334,7 +337,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/admin/qbo/restore-preview','/api/lynx-auth/admin/qbo/archived',
   '/api/lynx-auth/sdrtl/access','/api/lynx-auth/sdrtl/overview',
   '/api/lynx-auth/sdrtl/plan','/api/lynx-auth/sdrtl/qbo',
-  '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history'
+  '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history',
+  ...SDRTL_QBO_SUFFIXES.map(s=>'/api/lynx-auth/sdrtl/qbo/'+s)
  ])
  if(!['/api/lynx-auth/directory','/api/lynx-auth/start','/api/lynx-auth/verify'].includes(path)){
   const visitor=await session(request,env,now).catch(()=>null)
@@ -688,6 +692,35 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(!cookie)return reply({ok:false,error:'Session expired'},401)
    return reply(result.body,200,{'Set-Cookie':cookie})
   }catch{return reply({ok:false,error:'SDR department service unavailable'},503)}
+ }
+
+
+ // SDR TL QBO delegation is independent of the owner-only Admin Control
+ // routes. Source-safe QBO writers and their signed audit are reused.
+ if(path.startsWith('/api/lynx-auth/sdrtl/qbo/')){
+  if(!SDRTL_QBO_SUFFIXES.includes(path.slice('/api/lynx-auth/sdrtl/qbo/'.length)))
+   return reply({ok:false},404)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Slack OTP sign-in required'},401)
+   const ownerGrant=await grantedFullAdmin(db,found.row.public_id,
+    env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+   const actor=await authorizeSdrtl(db,found.row.public_id,found.row.slack_member_id,ownerGrant)
+   if(!actor)return reply({ok:false,error:'SDR TL access required'},403)
+   if(request.method==='POST'){
+    const ip=(request.headers.get('CF-Connecting-IP')||'unknown').slice(0,90)
+    const limit=await env.LYNX_OTP_RATE_LIMITER!.limit({key:'lynx-sdrtl-qbo:'+ip})
+    if(!limit.success)return reply({ok:false,error:'Too many QBO requests'},429)
+   }
+   const result=await handleSdrtlQbo(db,request,{
+    publicId:found.row.public_id,sessionHash:found.hash,
+    slackMemberId:found.row.slack_member_id,createdMs:found.row.created_ms
+   },env.LYNX_OTP_HASH_SECRET!,env.LYNX_SDRTL_QBO_WRITES_ENABLED==='true',now)
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch{return reply({ok:false,error:'SDR TL QBO action unavailable'},503)}
  }
 
  if(path==='/api/lynx-auth/admin/roster'){
