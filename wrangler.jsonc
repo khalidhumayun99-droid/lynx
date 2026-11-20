@@ -14,7 +14,10 @@
     "LYNX_ADMIN_CONTROL_ENABLED": "false",
     "LYNX_SLACK_OTP_ENABLED": "true",
     "LYNX_QBO_ADMIN_WRITES_ENABLED": "false",
-    "LYNX_ADMIN_FULL_WRITES_ENABLED": "false",
+    // Policy A: only owner-only Super Admin with fresh Slack OTP,
+    // signed before/after intent and typed APPLY may commit a change.
+    // CHUCK still enforces actor, optimistic lock, audit and immutability.
+    "LYNX_ADMIN_FULL_WRITES_ENABLED": "true",
     "LYNX_CHAMPIONSHIP_IDENTITY_ENABLED": "false",
     "LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED": "false",
     "LYNX_CHAMPIONSHIP_PERFORMANCE_ENABLED": "false",
