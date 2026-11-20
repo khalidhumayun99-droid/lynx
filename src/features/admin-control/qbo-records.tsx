@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react'
-import {Archive,ChevronLeft,ChevronRight,Database,FileSearch,LockKeyhole,RefreshCw,ShieldAlert} from 'lucide-react'
+import {Archive,ChevronLeft,ChevronRight,Database,Eye,FileSearch,LockKeyhole,Pencil,RefreshCw,RotateCcw,ShieldAlert,Trash2} from 'lucide-react'
 type Field={name:string;type:'text'|'integer'|'real';mode:'standard'|'advanced'|'system';nullable:boolean;description:string}
 type RecordRow={id:string;[name:string]:unknown}
 type Listing={ok:true;readOnly:true;records:Array<{id:string;account:string|null;qbo:string;recordType:string;status:string|null;achievementDate:string|null;source:string;updatedAt:string}>;hasMore:boolean;offset:number;limit:number}
@@ -8,6 +8,12 @@ type Preview={before:Record<string,unknown>;after:Record<string,unknown>;warning
 type Capabilities={ok:true;canEdit:boolean;canArchive:boolean;canRestore:boolean;enabled:boolean;requiresFreshOtp:boolean;reason:string}
 type Archived={record_id:string;archived_at:string;reason:string}
 type ArchivedList={ok:true;records:Archived[];hasMore:boolean;offset:number}
+type Action='view'|'edit'|'archive'|'restore'
+type Choice={value:string;label:string}
+type OptionList={ok:true;readOnly:true;options:Record<string,Choice[]>;authority:Record<string,string>}
+const suggestionFields=new Set(['urgency','volume','material','commodity_offered','slot_ct'])
+const staffOrClient=new Set(['account','atl','team_lead'])
+const friendlyNames:Record<string,string>={account:'Client',qbo:'QBO type',record_type:'Record classification',atl:'ATL owner',team_lead:'Team lead',time_zone:'Time zone',source:'Source',canonical_status:'Meeting / QBO status'}
 const input='rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-indigo-500'
 async function call<T extends {ok:boolean}>(url:string,body?:Record<string,unknown>):Promise<T>{
  const response=await fetch(url,{credentials:'same-origin',cache:'no-store',
@@ -31,6 +37,9 @@ function toValue(field:Field,input:string):string|number|null{
  return Number.isFinite(number)?number:null
 }
 export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
+ const [action,setAction]=useState<Action>('view')
+ const [choiceData,setChoiceData]=useState<OptionList|null>(null)
+ const [choiceError,setChoiceError]=useState('')
  const [search,setSearch]=useState('')
  const [actualSearch,setActualSearch]=useState('')
  const [offset,setOffset]=useState(0)
@@ -62,6 +71,21 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
  },[])
  useEffect(()=>{void load('',0)},[load])
  useEffect(()=>{
+  if(viewerMode)return
+  let alive=true
+  void call<OptionList>('/api/lynx-auth/admin/qbo/options')
+   .then(v=>{if(alive){setChoiceData(v);setChoiceError('')}})
+   .catch(e=>{if(alive)setChoiceError(e instanceof Error?e.message:'Verified choices unavailable')})
+  return()=>{alive=false}
+ },[viewerMode])
+ function chooseAction(next:Action){
+  if(viewerMode&&next!=='view')return
+  setAction(next);setDraft({});setPreview(null);setArchive(null)
+  setConfirmation('');setReason('');setRestoreIntent(null);setAdvancedAcknowledged(false)
+  setError('');setSuccess('')
+  if(next==='restore'&&capabilities?.canRestore)void loadArchived(0)
+ }
+ useEffect(()=>{
   let active=true
   void call<Capabilities>('/api/lynx-auth/admin/qbo/capabilities')
    .then(v=>{if(active)setCapabilities(v)})
@@ -87,7 +111,19 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
   return Object.fromEntries(Object.entries(draft).filter(([key,v])=>detail.record[key]!==v))
  },[detail,draft])
  const keys=Object.keys(changed)
- function inputChange(name:string,value:string|number|null){setDraft(current=>({...current,[name]:value}));setPreview(null);setArchive(null);setConfirmation('')}
+ function inputChange(name:string,value:string|number|null){
+  setDraft(current=>{
+   const update={...current,[name]:value}
+   if(name==='qbo'&&typeof value==='string')update.record_type=value==='Meeting'?'Meeting':'NonMeeting'
+   if(name==='record_type'&&value==='Meeting')update.qbo='Meeting'
+   if(name==='record_type'&&value==='NonMeeting'){
+    const currentQbo=String(current.qbo??detail?.record.qbo??'')
+    update.qbo=currentQbo==='NDA'||currentQbo==='RFQ'?currentQbo:'NDA'
+   }
+   return update
+  })
+  setPreview(null);setArchive(null);setConfirmation('');setAdvancedAcknowledged(false)
+ }
  async function validateEdits(){
   if(!detail||keys.length===0||reason.trim().length<12)return
   setBusy(true);setError('');setPreview(null);setArchive(null)
