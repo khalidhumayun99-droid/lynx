@@ -18,6 +18,12 @@
     // signed before/after intent and typed APPLY may commit a change.
     // CHUCK still enforces actor, optimistic lock, audit and immutability.
     "LYNX_ADMIN_FULL_WRITES_ENABLED": "true",
+    // Dedicated Pranil-only onboarding permission; existing high-risk
+    // SDRTL mutation gates remain independent and disabled.
+    "LYNX_SDRTL_ONBOARD_SDR_ENABLED": "true",
+    "LYNX_SDRTL_PLAN_WRITES_ENABLED": "false",
+    "LYNX_SDRTL_QBO_WRITES_ENABLED": "false",
+    "LYNX_SDRTL_ORG_WRITES_ENABLED": "false",
     "LYNX_CHAMPIONSHIP_IDENTITY_ENABLED": "false",
     "LYNX_CHAMPIONSHIP_DASHBOARD_ENABLED": "false",
     "LYNX_CHAMPIONSHIP_PERFORMANCE_ENABLED": "false",
