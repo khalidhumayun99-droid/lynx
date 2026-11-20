@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {AdminQboRecords} from '@/features/admin-control/qbo-records'
+import {SdrtlOrganizationEditor} from './org-editor'
 import {Activity,ArrowLeft,BarChart3,BriefcaseBusiness,CheckCircle2,ClipboardList,FileSearch,History,LockKeyhole,RefreshCw,ShieldCheck,UsersRound} from 'lucide-react'
 
 type Staff={
@@ -23,7 +24,7 @@ type Summary={
  qboKinds:{qbo:string;count:number}[];assignmentCoverageReady:boolean;notices:string[]
 }
 type AuditEvent={event_id:string;actor_user_id:number;entity_key:string;action:string;reason:string;recorded_at_utc:string}
-type Tab='overview'|'employees'|'clients'|'qbo'|'history'
+type Tab='overview'|'employees'|'clients'|'organization'|'qbo'|'history'
 type PlanDraft=Record<string,string>
 type Selection={kind:'sdr'|'client';id:number;version:number;label:string}
 
@@ -31,6 +32,7 @@ const tabs:{key:Tab;label:string;Icon:typeof Activity}[]=[
  {key:'overview',label:'Department',Icon:BarChart3},
  {key:'employees',label:'People & targets',Icon:UsersRound},
  {key:'clients',label:'Clients & plans',Icon:BriefcaseBusiness},
+ {key:'organization',label:'Roles & account setup',Icon:ShieldCheck},
  {key:'qbo',label:'QBO records',Icon:FileSearch},
  {key:'history',label:'Change history',Icon:History}
 ]
@@ -250,6 +252,7 @@ export function SdrTlControlCenterPage(){
        </div></>}
      </div>
     </section>}
+    {tab==='organization'&&<SdrtlOrganizationEditor onCommitted={load}/>}
     {tab==='qbo'&&<section className="space-y-4">
      <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-xs leading-5 text-indigo-900">
       <p className="font-bold">QBO corrections and reversible deletion — verified SDR department scope</p>
@@ -262,7 +265,7 @@ export function SdrTlControlCenterPage(){
       <div className="flex flex-wrap justify-between gap-2"><strong>{x.action} · {x.entity_key}</strong><span>{x.recorded_at_utc}</span></div><p className="mt-1 text-slate-600">{x.reason}</p><p className="mt-1 text-slate-400">Verified actor #{x.actor_user_id}</p>
      </article>)}
     </section>}
-    <footer className="flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500"><CheckCircle2 className="size-4 shrink-0 text-indigo-600"/><p>The department view is private and server-authorized. Missing workforce targets are unknown, not zero. QBO identifiers are immutable. Organizational and QBO writes are not exposed through this release.</p></footer>
+    <footer className="flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500"><CheckCircle2 className="size-4 shrink-0 text-indigo-600"/><p>The department view is private and server-authorized. Missing workforce targets are unknown, not zero. QBO identifiers are immutable. High-risk QBO and organizational changes require a separate signed preview, fresh OTP, the applicable department write gate and an immutable audit.</p></footer>
    </>}
   </div>
  </main>
