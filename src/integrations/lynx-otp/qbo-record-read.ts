@@ -7,6 +7,7 @@ import {
  QBO_ADMIN_COLUMNS,QBO_FIELD_SPECS,validateQboPatch,validateQboSchemaColumns,
  type QboRecord
 } from '../admin-control/qbo-field-contract.ts'
+import {validateQboReferencePatch} from './qbo-field-options.ts'
 
 const SELECT_FIELDS=QBO_ADMIN_COLUMNS.join(',')
 const MAX_LIMIT=25
@@ -81,6 +82,8 @@ export async function previewQboForAdmin(db:D1Database,input:unknown){
   return fail('The record changed. Reload and preview again.',409)
  const validated=validateQboPatch(v.patch,row)
  if(!validated.ok)return fail(validated.error,400)
+ const references=await validateQboReferencePatch(db,validated.patch)
+ if(!references.ok)return fail(references.error,400)
  return ok({id:v.id,source:source(row),expectedUpdatedAt:row.updated_at,
   before:validated.before,after:validated.after,advancedFields:validated.advancedFields,
   warnings:validated.warnings,requiresStepUp:true,
@@ -108,7 +111,7 @@ export async function previewArchiveQboForAdmin(db:D1Database,input:unknown){
   linkedIntakeSubmissions:Number(inputLinks?.n||0),
   action:'archive',reversible:true,
   effect:'Record must be excluded from ALL QBO reporting, and remain suppressed on future source refreshes.',
-  warnings:['No change has been made. The archive/purge write endpoint is not enabled.',
+  warnings:['No change has been made. Archiving requires a separately authorized, signed confirmation.',
    'CHUCK intake approvals, recording references and source history must remain auditable.'],
   applied:false,commitAvailable:false})
 }

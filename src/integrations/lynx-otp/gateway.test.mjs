@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS,SUPER_ADMIN_OWNER_SLACK_ID,APPROVED_SUPER_ADMIN_SLACK_IDS} from './gateway.ts'
+import {QBO_ADMIN_COLUMNS} from '../admin-control/qbo-field-contract.ts'
 
 const origin='https://lynx.test',who='e0000000000000A',slack='U012345678A'
 const UNAPPROVED_SECOND='U0BGWJ4LFBM'
@@ -312,11 +313,11 @@ test('QBO edit/archive/restore APIs are invisible unless the production write fl
  assert.equal((await handleLynxOtp(get('/api/lynx-auth/admin/qbo/archived',cookie),
   m.env,{now:clock+1000})).status,404)
  m.env.LYNX_QBO_ADMIN_WRITES_ENABLED='true'
- // QBO writes use the verified Admin grant, but malformed requests remain rejected.
- // The source protection schema and signed preview are checked separately.
+ // QBO writes require the OWNER'S verified full grant and an independent
+ // QBO action grant; malformed source-migration requests still fail closed.
  for(const path of paths){
   assert.equal((await handleLynxOtp(request(path,{id:'A123'},cookie),
-   m.env,{now:clock+2000})).status,503)
+   m.env,{now:clock+2000})).status,403)
  }
 })
 
@@ -531,4 +532,58 @@ test('deactivating an organizational employee blocks new OTPs and existing sessi
  assert.equal(attempt.res.status,200)
  assert.equal(attempt.delivered.length,0)
  assert(m.sql.some(x=>x.includes('(p.member_id IS NULL OR p.active=1)')))
+})
+
+
+test('QBO admin options require an authenticated administrator and do not mutate data',async()=>{
+ const m=mock(),{data,delivered}=await start(m)
+ const verified=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=verified.headers.get('Set-Cookie')
+ const path='/api/lynx-auth/admin/qbo/options'
+ assert.equal((await handleLynxOtp(get(path),m.env,{now:clock})).status,401)
+ assert.equal((await handleLynxOtp(get(path,cookie),m.env,{now:clock+1000})).status,403)
+ m.grants.add(who)
+ // In the absence of a verified canonical QBO schema, no client/employee
+ // choices may be disclosed, even to someone with the base admin grant.
+ assert.equal((await handleLynxOtp(get(path,cookie),m.env,{now:clock+2000})).status,503)
+})
+test('read-only Admin alone never has QBO write capability, even when write flag is on',async()=>{
+ const m=mock(),{data,delivered}=await start(m)
+ const verified=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=verified.headers.get('Set-Cookie')
+ m.grants.add(who)
+ m.env.LYNX_QBO_ADMIN_WRITES_ENABLED='true'
+ const originalPrepare=m.db.prepare
+ const complete=new Set([
+  'qbo_admin_field_overrides','qbo_admin_archives','qbo_admin_action_audit',
+  'trg_qbo_admin_prevent_archived_reimport',
+  'trg_qbo_admin_override_on_insert','trg_qbo_admin_override_on_update'
+ ])
+ m.db.prepare=(sql)=>{
+  if(sql.startsWith('PRAGMA table_info'))return {all:async()=>({
+   results:QBO_ADMIN_COLUMNS.map(name=>({name}))
+  })}
+  if(sql.includes('FROM sqlite_master'))return {all:async()=>({
+   results:[...complete].map(name=>({name}))
+  })}
+  if(sql.includes('FROM lynx_qbo_record_grants'))return {bind:()=>({
+   first:async()=>({permitted:1})
+  })}
+  return originalPrepare(sql)
+ }
+ const path='/api/lynx-auth/admin/qbo/capabilities'
+ const res=await handleLynxOtp(get(path,cookie),m.env,{now:clock+2000})
+ assert.equal(res.status,200)
+ const caps=await res.json()
+ assert.equal(caps.enabled,true)
+ assert.equal(caps.sourceGuardsReady,true)
+ assert.equal(caps.canEdit,false)
+ assert.equal(caps.canArchive,false)
+ m.identities.get(who).slack_member_id=SUPER_ADMIN_OWNER_SLACK_ID
+ m.fullGrants.add(who)
+ const owner=await handleLynxOtp(get(path,cookie),m.env,{now:clock+3000})
+ assert.equal(owner.status,200)
+ const ownerCaps=await owner.json()
+ assert.equal(ownerCaps.canEdit,true)
+ assert.equal(ownerCaps.canArchive,true)
 })
