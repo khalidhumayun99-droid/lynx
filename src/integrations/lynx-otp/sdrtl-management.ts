@@ -39,7 +39,7 @@ export async function authorizeSdrtl(db:D1Database,publicId:string,memberId:stri
 export async function readSdrtlOverview(db:D1Database,monthValue:string){
  if(!MONTH.test(monthValue))return fail('Invalid planning month')
  try{
-  const [members,clients,metrics,coverage]=await Promise.all([
+  const [members,clients,metrics,coverage,employeePlans,accountPlans]=await Promise.all([
    db.prepare('SELECT * FROM "SDRTL-Team-Management" ORDER BY role_code,employee_name LIMIT 250')
     .all<Row>(),
    db.prepare('SELECT * FROM "SDRTL-Client-Overview" ORDER BY client_name,account_key LIMIT 500')
@@ -52,23 +52,43 @@ export async function readSdrtlOverview(db:D1Database,monthValue:string){
    db.prepare(
     "SELECT COUNT(*) AS count FROM client_team_assignments "+
     "WHERE responsibility='SDR' AND effective_to_utc IS NULL"
-   ).first<{count:number}>()
+   ).first<{count:number}>(),
+   db.prepare('SELECT * FROM "SDRTL-SDR-Settings" WHERE period_month=?')
+    .bind(monthValue).all<Row>(),
+   db.prepare('SELECT * FROM "SDRTL-Client-Management" WHERE period_month=?')
+    .bind(monthValue).all<Row>()
   ])
-  // The latest-plan view remains useful for navigation, but never substitute
-  // an old month's plan for the selected reporting month.
-  const staff=(members.results||[]).map(x=>({
-   ...x,...(x.latest_plan_period_month===monthValue?{}:{
-    account_capacity:null,monthly_qbo_target:null,monthly_call_target:null,
-    attention_level:null,attention_reason:null,review_due_date:null,
-    plan_version:null,latest_plan_period_month:null
-   })
-  }))
-  const accounts=(clients.results||[]).map(x=>({
-   ...x,...(x.latest_plan_period_month===monthValue?{}:{
-    monthly_qbo_target:null,criticality:null,strategy:null,next_action:null,
-    review_due_date:null,plan_version:null,latest_plan_period_month:null
-   })
-  }))
+  // Read the exact requested month, never just the latest historical plan.
+  // Missing plans remain NULL; zero means an explicitly configured zero target.
+  const staffPlans=new Map((employeePlans.results||[]).map(x=>[Number(x.user_id),x]))
+  const clientPlans=new Map((accountPlans.results||[]).map(x=>[Number(x.client_id),x]))
+  const staff=(members.results||[]).map(x=>{
+   const plan=staffPlans.get(Number(x.user_id))
+   return {...x,
+    latest_plan_period_month:plan?monthValue:null,
+    account_capacity:plan?.account_capacity??null,
+    monthly_qbo_target:plan?.monthly_qbo_target??null,
+    monthly_call_target:plan?.monthly_call_target??null,
+    attention_level:plan?.attention_level??null,
+    attention_reason:plan?.attention_reason??null,
+    review_due_date:plan?.review_due_date??null,
+    plan_updated_by_user_id:plan?.updated_by_user_id??null,
+    plan_updated_at_utc:plan?.updated_at_utc??null,
+    plan_version:plan?.version??null}
+  })
+  const accounts=(clients.results||[]).map(x=>{
+   const plan=clientPlans.get(Number(x.client_id))
+   return {...x,
+    latest_plan_period_month:plan?monthValue:null,
+    monthly_qbo_target:plan?.monthly_qbo_target??null,
+    criticality:plan?.criticality??null,
+    strategy:plan?.strategy??null,
+    next_action:plan?.next_action??null,
+    review_due_date:plan?.review_due_date??null,
+    plan_updated_by_user_id:plan?.updated_by_user_id??null,
+    plan_updated_at_utc:plan?.updated_at_utc??null,
+    plan_version:plan?.version??null}
+  })
   const active=staff.filter(x=>x.active===1)
   const counts={activeSdrs:active.filter(x=>x.role_code==='SDR').length,
    activeAtls:active.filter(x=>x.role_code==='ATL').length,
