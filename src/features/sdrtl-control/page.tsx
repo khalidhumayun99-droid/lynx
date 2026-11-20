@@ -31,8 +31,8 @@ type Selection={kind:'sdr'|'client';id:number;version:number;label:string}
 
 const tabs:{key:Tab;label:string;Icon:typeof Activity}[]=[
  {key:'overview',label:'Department',Icon:BarChart3},
- {key:'employees',label:'People & targets',Icon:UsersRound},
- {key:'clients',label:'Clients & plans',Icon:BriefcaseBusiness},
+ {key:'employees',label:'SDR teams',Icon:UsersRound},
+ {key:'clients',label:'Client management',Icon:BriefcaseBusiness},
  {key:'organization',label:'Roles & account setup',Icon:ShieldCheck},
  {key:'qbo',label:'QBO records',Icon:FileSearch},
  {key:'history',label:'Change history',Icon:History}
@@ -214,13 +214,13 @@ export function SdrTlControlCenterPage(){
       </div>
       <div className="max-h-[640px] overflow-auto">
        {tab==='employees'?<table className="w-full min-w-[520px] text-left text-xs">
-        <thead className="sticky top-0 bg-slate-50 text-slate-500"><tr>{['Employee','Role','Manager','Capacity','Monthly QBO target','Action'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}</tr></thead>
+        <thead className="sticky top-0 bg-slate-50 text-slate-500"><tr>{['Employee','Role','Reporting ATL / TL','Joining date','Capacity','Action'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}</tr></thead>
         <tbody>{people.map(x=><tr key={x.user_id} className="border-t border-slate-100">
          <td className="px-3 py-3 font-semibold">{txt(x.employee_name)}</td><td className="px-3">{x.role_code}</td>
          <td className="px-3">{txt(x.manager_name)}</td>
+         <td className="px-3">{x.joining_date||'Unknown'}</td>
          <td className="px-3">{numberLabel(x.account_capacity)}</td>
-         <td className="px-3">{numberLabel(x.monthly_qbo_target)}</td>
-         <td className="px-3"><button type="button" onClick={()=>selectStaff(x)} disabled={x.role_code==='TL'} className="font-semibold text-indigo-700 underline disabled:text-slate-400 disabled:no-underline">{x.role_code==='TL'?'Managed by owner':'Manage plan'}</button></td>
+         <td className="px-3"><button type="button" onClick={()=>selectStaff(x)} disabled={x.role_code!=='SDR'} className="font-semibold text-indigo-700 underline disabled:text-slate-400 disabled:no-underline">{x.role_code!=='SDR'?'Aggregated / read-only':'Manage settings'}</button></td>
         </tr>)}</tbody></table>:
         <table className="w-full min-w-[520px] text-left text-xs"><thead className="sticky top-0 bg-slate-50 text-slate-500"><tr>{['Client','ATL','SDR owner','Priority','QBO target','Action'].map(x=><th key={x} className="px-3 py-3">{x}</th>)}</tr></thead>
          <tbody>{accounts.map(x=><tr key={x.client_id} className="border-t border-slate-100"><td className="px-3 py-3 font-semibold">{txt(x.client_name||x.account_key)}</td>
