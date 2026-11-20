@@ -1,12 +1,11 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
-import {Activity,ArrowLeft,BarChart3,BriefcaseBusiness,ClipboardList,FileSearch,
+import {Activity,ArrowLeft,BarChart3,BriefcaseBusiness,FileSearch,
  History,LockKeyhole,RefreshCw,ShieldCheck,UsersRound} from 'lucide-react'
 import {AdminQboRecords} from '@/features/admin-control/qbo-records'
 import {SdrtlOrganizationEditor} from './org-editor'
 import {SdrOnboardingPanel} from './sdr-onboarding'
-import {InlineCell,ColumnsMenu,riskOptions,priorityOptions,outreachOptions,
- type ColumnsPreference} from './inline-cell'
+import {InlineCell,ColumnsMenu,riskOptions,priorityOptions,outreachOptions} from './inline-cell'
 
 type Staff={
  user_id:number;slack_member_id:string;employee_name:string|null;
