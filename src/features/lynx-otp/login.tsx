@@ -95,8 +95,11 @@ export function SlackOtpGate({children}:{children:ReactNode}){
   }
  },[self,check])
  useEffect(()=>{
-  if(self&&location.pathname==='/' )navigate(self.readOnly?'/AdminControl':
-   ['coe','coe_atl','coe_tl','apm','pm'].includes(self.role)?'/COEOps':'/SDR',{replace:true})
+  if(self&&location.pathname.toLowerCase()==='/login')
+   navigate('/MyWorkspace',{replace:true})
+  // Existing deep links preserve their permission-scoped destinations.
+  if(self&&location.pathname==='/' )
+   navigate('/MyWorkspace',{replace:true})
  },[self,location.pathname,navigate])
  async function start(e:FormEvent){
   e.preventDefault()
