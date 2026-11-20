@@ -25,7 +25,8 @@ function fixture(){
     if(sql.includes('sqlite_master'))return {results:[
      'qbo_admin_field_overrides','qbo_admin_archives','qbo_admin_action_audit',
      'trg_qbo_admin_prevent_archived_reimport',
-     'trg_qbo_admin_override_on_insert','trg_qbo_admin_override_on_update'
+     ...Array.from({length:6},(_,i)=>String(i+1).padStart(2,'0'))
+       .flatMap(n=>['insert','update'].map(ev=>'trg_qbo_admin_override_'+ev+'_grp_'+n))
     ].map(name=>({name}))}
     if(sql.includes('FROM qbo_admin_archives WHERE restored_at IS NULL'))return {results:[]}
     throw Error('Unsupported all SQL: '+sql)
