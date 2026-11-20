@@ -3,7 +3,7 @@ import {useLocation,useNavigate} from 'react-router-dom'
 import {LockKeyhole,ShieldCheck} from 'lucide-react'
 
 type Person={id:string;name:string}
-type Self={id:string;name:string;role:'sdr'|'atl'|'tl'|'management';admin:boolean;readOnly:boolean}
+type Self={id:string;name:string;role:'sdr'|'atl'|'tl'|'coe'|'coe_atl'|'coe_tl'|'apm'|'pm'|'management';admin:boolean;readOnly:boolean}
 type Mode='idle'|'loading'|'error'|'ready'
 const button='w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50'
 const control='w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100'
@@ -34,7 +34,7 @@ export function SlackOtpGate({children}:{children:ReactNode}){
   if(!u||typeof u!=='object'||Array.isArray(u))return null
   const user=u as Record<string,unknown>
   if(typeof user.id!=='string'||typeof user.name!=='string'||
-    !['sdr','atl','tl','management'].includes(String(user.role)))return null
+    !['sdr','atl','tl','coe','coe_atl','coe_tl','apm','pm','management'].includes(String(user.role)))return null
   return {id:user.id,name:user.name,role:user.role,admin:user.admin===true,readOnly:user.readOnly===true} as Self
  },[])
  useEffect(()=>{
@@ -95,7 +95,8 @@ export function SlackOtpGate({children}:{children:ReactNode}){
   }
  },[self,check])
  useEffect(()=>{
-  if(self&&location.pathname==='/' )navigate(self.readOnly?'/AdminControl':'/SDR',{replace:true})
+  if(self&&location.pathname==='/' )navigate(self.readOnly?'/AdminControl':
+   ['coe','coe_atl','coe_tl','apm','pm'].includes(self.role)?'/COEOps':'/SDR',{replace:true})
  },[self,location.pathname,navigate])
  async function start(e:FormEvent){
   e.preventDefault()
