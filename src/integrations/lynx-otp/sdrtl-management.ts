@@ -62,7 +62,7 @@ export async function readSdrtlOverview(db:D1Database,monthValue:string){
   // Missing plans remain NULL; zero means an explicitly configured zero target.
   const staffPlans=new Map((employeePlans.results||[]).map(x=>[Number(x.user_id),x]))
   const clientPlans=new Map((accountPlans.results||[]).map(x=>[Number(x.client_id),x]))
-  const staff=(members.results||[]).map(x=>{
+  const staff:Row[]=(members.results||[]).map(x=>{
    const plan=staffPlans.get(Number(x.user_id))
    return {...x,
     latest_plan_period_month:plan?monthValue:null,
@@ -76,7 +76,7 @@ export async function readSdrtlOverview(db:D1Database,monthValue:string){
     plan_updated_at_utc:plan?.updated_at_utc??null,
     plan_version:plan?.version??null}
   })
-  const accounts=(clients.results||[]).map(x=>{
+  const accounts:Row[]=(clients.results||[]).map(x=>{
    const plan=clientPlans.get(Number(x.client_id))
    return {...x,
     latest_plan_period_month:plan?monthValue:null,
