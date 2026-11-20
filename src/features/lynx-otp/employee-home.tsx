@@ -23,8 +23,12 @@ const roleLabels:Record<string,string>={
 export function EmployeeHomePage(){
  const [person,setPerson]=useState<Employee|null>(null)
  const [state,setState]=useState<'loading'|'ready'|'error'>('loading')
+ const [sdrtlAccess,setSdrtlAccess]=useState(false)
  useEffect(()=>{
   let alive=true
+  void fetch('/api/lynx-auth/sdrtl/access',{credentials:'same-origin',cache:'no-store'})
+   .then(r=>{if(alive)setSdrtlAccess(r.ok)})
+   .catch(()=>{if(alive)setSdrtlAccess(false)})
   void fetch('/api/lynx-auth/session',{credentials:'same-origin',cache:'no-store'})
    .then(async r=>{
     if(!r.ok)throw Error('Session expired')
@@ -50,6 +54,8 @@ export function EmployeeHomePage(){
  const links:{href:string;title:string;description:string}[]=[]
  if(person.role==='sdr')links.push({href:'/SDR/Workspaces',title:'SDR workspace',description:'Open existing SDR tools and insights.'})
  if(person.role==='atl'||person.role==='tl')links.push({href:'/Insights',title:'Team insights',description:'Open the existing authenticated team dashboards.'})
+ if(sdrtlAccess)links.push({href:'/SDRTL',title:'SDR TL Control Center',
+   description:'Private SDR management: targets, client plans, QBO inspection and change history.'})
  if(person.admin||person.readOnly)links.push({href:'/AdminControl',title:person.readOnly?'Management view':'Admin Control',
    description:person.readOnly?'Read-only operational oversight.':'Open permission-controlled administrative views.'})
  return <main className="min-h-[75vh] bg-slate-50 px-5 py-12 text-slate-900">

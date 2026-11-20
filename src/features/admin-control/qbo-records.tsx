@@ -36,7 +36,7 @@ function toValue(field:Field,input:string):string|number|null{
  const number=Number(input)
  return Number.isFinite(number)?number:null
 }
-export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
+export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/qbo'}:{viewerMode?:boolean;apiBase?:string}){
  const [action,setAction]=useState<Action>('view')
  const [choiceData,setChoiceData]=useState<OptionList|null>(null)
  const [choiceError,setChoiceError]=useState('')
@@ -62,22 +62,22 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
  const load=useCallback(async(query:string,at:number)=>{
   setLoadingList(true);setError('')
   try{
-   const result=await call<Listing>('/api/lynx-auth/admin/qbo/search?'+new URLSearchParams({
+   const result=await call<Listing>(apiBase+'/search?'+new URLSearchParams({
     query,offset:String(at)
    }))
    setList(result)
   }catch(e){setError(e instanceof Error?e.message:'Record search failed')}
   finally{setLoadingList(false)}
- },[])
+ },[apiBase])
  useEffect(()=>{void load('',0)},[load])
  useEffect(()=>{
   if(viewerMode)return
   let alive=true
-  void call<OptionList>('/api/lynx-auth/admin/qbo/options')
+  void call<OptionList>(apiBase+'/options')
    .then(v=>{if(alive){setChoiceData(v);setChoiceError('')}})
    .catch(e=>{if(alive)setChoiceError(e instanceof Error?e.message:'Verified choices unavailable')})
   return()=>{alive=false}
- },[viewerMode])
+ },[viewerMode,apiBase])
  function chooseAction(next:Action){
   if(viewerMode&&next!=='view')return
   setAction(next);setDraft({});setPreview(null);setArchive(null)
@@ -87,11 +87,11 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
  }
  useEffect(()=>{
   let active=true
-  void call<Capabilities>('/api/lynx-auth/admin/qbo/capabilities')
+  void call<Capabilities>(apiBase+'/capabilities')
    .then(v=>{if(active)setCapabilities(v)})
    .catch(()=>{if(active)setCapabilities(null)})
   return()=>{active=false}
- },[])
+ },[apiBase])
  function submitSearch(event:FormEvent){
   event.preventDefault()
   setOffset(0);setActualSearch(search.trim());setDetail(null)
@@ -101,7 +101,7 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
  async function select(id:string){
   setBusy(true);setError('');setSuccess('');setDetail(null);setPreview(null);setArchive(null);setRestoreIntent(null);setDraft({});setConfirmation('');setAdvancedAcknowledged(false)
   try{
-   const d=await call<Detail>('/api/lynx-auth/admin/qbo/record?'+new URLSearchParams({id}))
+   const d=await call<Detail>(apiBase+'/record?'+new URLSearchParams({id}))
    setDetail(d)
   }catch(e){setError(e instanceof Error?e.message:'Record unavailable')}
   finally{setBusy(false)}
@@ -128,7 +128,7 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
   if(!detail||keys.length===0||reason.trim().length<12)return
   setBusy(true);setError('');setPreview(null);setArchive(null)
   try{
-   const v=await call<Preview&{ok:true}>('/api/lynx-auth/admin/qbo/preview',{
+   const v=await call<Preview&{ok:true}>(apiBase+'/preview',{
     id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,
     patch:changed,reason:reason.trim()
    })
@@ -140,7 +140,7 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
   if(!detail||reason.trim().length<12)return
   setBusy(true);setError('');setPreview(null);setArchive(null)
   try{
-   const v=await call<{ok:true;ticket:string;[key:string]:unknown}>('/api/lynx-auth/admin/qbo/archive-preview',{
+   const v=await call<{ok:true;ticket:string;[key:string]:unknown}>(apiBase+'/archive-preview',{
     id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,reason:reason.trim()
    })
    setArchive(v)
@@ -152,7 +152,7 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
   if(preview.advancedFields.length&&!advancedAcknowledged)return
   setBusy(true);setError('');setSuccess('')
   try{
-   const result=await call<{ok:true;applied:boolean}>('/api/lynx-auth/admin/qbo/edit',{
+   const result=await call<{ok:true;applied:boolean}>(apiBase+'/edit',{
     id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,
     patch:changed,reason:reason.trim(),ticket:preview.ticket,
     confirmation:'APPLY',...(preview.advancedFields.length?{advancedConfirmation:'ACCEPT_REPORTING_IMPACT'}:{})
@@ -169,7 +169,7 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
   if(!detail||!archive||!capabilities?.canArchive||confirmation!=='ARCHIVE'||reason.trim().length<12)return
   setBusy(true);setError('');setSuccess('')
   try{
-   const result=await call<{ok:true;applied:boolean}>('/api/lynx-auth/admin/qbo/archive',{
+   const result=await call<{ok:true;applied:boolean}>(apiBase+'/archive',{
     id:detail.record.id,expectedUpdatedAt:detail.record.updated_at??null,
     reason:reason.trim(),ticket:archive.ticket,confirmation:'ARCHIVE'
    })
@@ -183,7 +183,7 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
  async function loadArchived(at=0){
   setBusy(true);setError('')
   try{
-   const result=await call<ArchivedList>('/api/lynx-auth/admin/qbo/archived?'+new URLSearchParams({offset:String(at)}))
+   const result=await call<ArchivedList>(apiBase+'/archived?'+new URLSearchParams({offset:String(at)}))
    setArchivedList(result);setArchivedOffset(at)
   }catch(e){setError(e instanceof Error?e.message:'Archived records unavailable')}
   finally{setBusy(false)}
@@ -192,7 +192,7 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
   if(!capabilities?.canRestore||reason.trim().length<12)return
   setBusy(true);setError('');setRestoreIntent(null);setSuccess('')
   try{
-   const v=await call<{ok:true;ticket:string}>('/api/lynx-auth/admin/qbo/restore-preview',{
+   const v=await call<{ok:true;ticket:string}>(apiBase+'/restore-preview',{
     id:item.record_id,archivedAt:item.archived_at,reason:reason.trim()
    })
    setRestoreIntent({id:item.record_id,archivedAt:item.archived_at,ticket:v.ticket})
@@ -205,7 +205,7 @@ export function AdminQboRecords({viewerMode=false}:{viewerMode?:boolean}){
    restoreIntent.archivedAt!==item.archived_at)return
   setBusy(true);setError('');setSuccess('')
   try{
-   const result=await call<{ok:true;applied:boolean}>('/api/lynx-auth/admin/qbo/restore',{
+   const result=await call<{ok:true;applied:boolean}>(apiBase+'/restore',{
     id:item.record_id,archivedAt:item.archived_at,reason:reason.trim(),
     ticket:restoreIntent.ticket,confirmation:'RESTORE'
    })
