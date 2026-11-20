@@ -2,10 +2,11 @@ import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {AdminQboRecords} from '@/features/admin-control/qbo-records'
 import {SdrtlOrganizationEditor} from './org-editor'
+import {SdrOnboardingPanel} from './sdr-onboarding'
 import {Activity,ArrowLeft,BarChart3,BriefcaseBusiness,CheckCircle2,ClipboardList,FileSearch,History,LockKeyhole,RefreshCw,ShieldCheck,UsersRound} from 'lucide-react'
 
 type Staff={
- user_id:number;employee_name:string|null;role_code:string;active:number;
+ user_id:number;slack_member_id:string;joining_date:string|null;employee_name:string|null;role_code:string;active:number;
  manager_name:string|null;tl_name:string|null;account_capacity:number|null;
  monthly_qbo_target:number|null;monthly_call_target:number|null;
  attention_level:string|null;attention_reason:string|null;review_due_date:string|null;
@@ -254,7 +255,12 @@ export function SdrTlControlCenterPage(){
        </div></>}
      </div>
     </section>}
-    {tab==='organization'&&<SdrtlOrganizationEditor onCommitted={load}/>}
+    {tab==='organization'&&<div className="space-y-4">
+     <SdrOnboardingPanel mode="sdrtl" onCommitted={load}
+      atls={summary.staff.filter(x=>x.role_code==='ATL'&&x.active===1)
+       .map(x=>({memberId:x.slack_member_id,name:x.employee_name||'ATL'}))}/>
+     <SdrtlOrganizationEditor onCommitted={load}/>
+    </div>}
     {tab==='qbo'&&<section className="space-y-4">
      <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-xs leading-5 text-indigo-900">
       <p className="font-bold">QBO corrections and reversible deletion — verified SDR department scope</p>
