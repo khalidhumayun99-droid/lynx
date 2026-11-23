@@ -258,5 +258,5 @@ export function App(){
  if(!needsOtp)return <LegacyApp/>
  if(otpMode==='loading')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-slate-600">Checking LYNX access…</main>
  if(otpMode==='error')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-rose-700">LYNX identity service is temporarily unavailable.</main>
- return otpMode==='enabled'?<SlackOtpGate><LegacyApp/></SlackOtpGate>:<LegacyApp/>
+ return otpMode==='enabled'?<SlackOtpGate allowedRoles={route==='/operations'||route==='/coeops'?['coe_atl','coe_tl','atl','tl']:undefined}><LegacyApp/></SlackOtpGate>:<LegacyApp/>
 }
