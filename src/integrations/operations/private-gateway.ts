@@ -2,6 +2,7 @@
 import {currentLynxOrgRole,type OtpEnv} from '../lynx-otp/gateway.ts'
 export interface OperationsPilotEnv extends OtpEnv {OPERATIONS_API?:Fetcher; OPS_ROLE_ACCESS_ENABLED?:string; OPS_PILOT_ENABLED?:string; OPS_PILOT_ALLOWED_IPS?:string; OPS_PILOT_SHARED_SECRET?:string; OPS_TEMP_OPEN_MODE?:string}
 const permittedRoles=new Set(['coe_atl','coe_tl','atl','tl'])
+export const isAuthorizedOperationsRole=(role:string|null):boolean=>role!==null&&permittedRoles.has(role)
 const sheet=/^\/api\/operations\/sheets\/[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
 const account=/^\/api\/operations\/accounts\/acct_[a-z0-9_]+$/i;
 const reads=new Set(['/api/operations/sheets','/api/operations/accounts','/api/operations/summary']);
@@ -23,7 +24,7 @@ export async function handleOperationsRequest(request:Request,env:OperationsPilo
  if(env.OPS_ROLE_ACCESS_ENABLED==='true'){
   const role=await currentLynxOrgRole(request,env)
   if(!role)return denied('LYNX login required',401)
-  if(!permittedRoles.has(role))return denied('Operations role not authorized',403)
+  if(!isAuthorizedOperationsRole(role))return denied('Operations role not authorized',403)
   // Roles named for visibility only. Keep updates denied until a separately
   // approved role-and-row write policy is implemented in both Workers.
   if(write)return denied('Operations Hub is view-only',403)
