@@ -403,7 +403,7 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
     </div>
     {archive&&<div className="mt-3 rounded-lg bg-white p-4 text-xs text-slate-700">
      <strong>Archive preview: no changes made</strong>
-     <p className="mt-2">Linked intake submissions: {format(archive.linkedIntakeSubmissions)}</p>
+     <p className="mt-2">Canonical CHUCK submission linked: {format(archive.linkedSubmissionEvidence)}</p>
      <p className="mt-2">{format(archive.effect)}</p>
     </div>}
    </section>}
