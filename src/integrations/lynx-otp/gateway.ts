@@ -269,6 +269,14 @@ function exposed(row:Identity,admin=false,superAdmin=false,managementRead=false)
   admin:admin&&!viewer,superAdmin:superAdmin&&!viewer,readOnly:viewer,
   appRole:viewer?'SUPER_ADMIN_LITE':superAdmin?'SUPER_ADMIN':admin?'ADMIN':'EMPLOYEE'}
 }
+/** Server-only role lookup for other LYNX gateways. Validates the existing
+ * revocable OTP session against D1 without extending its idle lifetime.
+ * Browser-selected workspace or employee names never grant access. */
+export async function currentLynxOrgRole(request:Request,env:OtpEnv):Promise<Identity['role']|null>{
+ if(env.LYNX_SLACK_OTP_ENABLED!=='true'||!configReady(env))return null
+ try{return (await session(request,env,Date.now()))?.row.role??null}
+ catch{return null}
+}
 export async function handleLynxOtp(request:Request,env:OtpEnv,{
  now=Date.now(),
  send=async (memberId:string,otp:string)=>{

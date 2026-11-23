@@ -10,6 +10,7 @@
     "MI_PRIVATE_ENABLED": "false",
     "MI_WORKSPACE_WRITE_ENABLED": "false",
     "OPS_TEMP_OPEN_MODE": "false",
+    "OPS_ROLE_ACCESS_ENABLED": "true",
     "CHUCK_INSIGHTS_ENABLED": "true",
     "LYNX_ADMIN_CONTROL_ENABLED": "false",
     "LYNX_SLACK_OTP_ENABLED": "true",

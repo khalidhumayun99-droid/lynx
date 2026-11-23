@@ -15,7 +15,7 @@ async function json(res:Response):Promise<Record<string,unknown>>{
 }
 
 /** Real session gate; employee selection is never treated as authorization. */
-export function SlackOtpGate({children}:{children:ReactNode}){
+export function SlackOtpGate({children,allowedRoles}:{children:ReactNode;allowedRoles?:readonly Self['role'][]}){
  const navigate=useNavigate(),location=useLocation()
  const [self,setSelf]=useState<Self|null>(null)
  const [mode,setMode]=useState<Mode>('loading')
@@ -149,6 +149,7 @@ export function SlackOtpGate({children}:{children:ReactNode}){
  }
  if(mode==='loading')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-slate-600">Checking your LYNX session…</main>
  if(mode==='error')return <main className="grid min-h-dvh place-items-center bg-slate-50 px-6 text-sm text-rose-700">{error}</main>
+ if(self && allowedRoles && !allowedRoles.includes(self.role))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">Operations Hub access restricted</h1><p className="mt-2">Only COE ATL, COE TL, SDR ATL and SDR TL can view this workspace.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate('/MyWorkspace')}>Back to my workspace</button></section></main>
  if(self)return <>
   <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-2 text-xs text-slate-700">
    <span>Signed in as <strong>{self.name}</strong> · {self.readOnly?'MANAGEMENT VIEWER':self.role.toUpperCase()}{self.admin?' · LYNX ADMINISTRATOR':''}</span>

@@ -223,7 +223,7 @@ export function App(){
  const route=pathname.toLowerCase()
  // Keep existing SIR / Operations workspaces reachable until their own employee
  // directory and authorization policy is implemented. OTP gates SDR workspace.
- const needsOtp=route==='/sdr'||route.startsWith('/sdr/')||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'||route==='/sdrtl'||route==='/championship'||route==='/racecontrol'||route==='/performance'||route==='/client360'||route==='/teamprincipal'||route==='/coocontrol'
+ const needsOtp=route==='/sdr'||route.startsWith('/sdr/')||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'||route==='/sdrtl'||route==='/championship'||route==='/racecontrol'||route==='/performance'||route==='/client360'||route==='/teamprincipal'||route==='/coocontrol'||route==='/operations'||route==='/coeops'
  const [otpMode,setOtpMode]=useState<'loading'|'disabled'|'enabled'|'error'>('loading')
  useEffect(()=>{
   let current=true
@@ -258,5 +258,7 @@ export function App(){
  if(!needsOtp)return <LegacyApp/>
  if(otpMode==='loading')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-slate-600">Checking LYNX access…</main>
  if(otpMode==='error')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-rose-700">LYNX identity service is temporarily unavailable.</main>
- return otpMode==='enabled'?<SlackOtpGate><LegacyApp/></SlackOtpGate>:<LegacyApp/>
+ if((route==='/operations'||route==='/coeops')&&otpMode!=='enabled')
+  return <main className="grid min-h-dvh place-items-center bg-slate-50 px-6 text-sm text-rose-700">Operations Hub requires secure LYNX employee sign-in.</main>
+ return otpMode==='enabled'?<SlackOtpGate allowedRoles={route==='/operations'||route==='/coeops'?['coe_atl','coe_tl','atl','tl']:undefined}><LegacyApp/></SlackOtpGate>:<LegacyApp/>
 }

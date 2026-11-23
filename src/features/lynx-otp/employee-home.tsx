@@ -54,6 +54,9 @@ export function EmployeeHomePage(){
  const links:{href:string;title:string;description:string}[]=[]
  if(person.role==='sdr')links.push({href:'/SDR/Workspaces',title:'SDR workspace',description:'Open existing SDR tools and insights.'})
  if(person.role==='atl'||person.role==='tl')links.push({href:'/Insights',title:'Team insights',description:'Open the existing authenticated team dashboards.'})
+ if(['coe_atl','coe_tl','atl','tl'].includes(person.role))
+  links.push({href:'/COEOps',title:'Operations Hub',
+   description:'View COE workbook activity, handoffs and delivery schedules.'})
  if(sdrtlAccess)links.push({href:'/SDRTL',title:'SDR TL Control Center',
    description:'Private SDR management: targets, client plans, QBO inspection and change history.'})
  if(person.admin||person.readOnly)links.push({href:'/AdminControl',title:person.readOnly?'Management view':'Admin Control',

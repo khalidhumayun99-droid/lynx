@@ -1,9 +1,12 @@
-/** IP allowlisted no-login pilot. Internal service binding only. */
-export interface OperationsPilotEnv {OPERATIONS_API?:Fetcher; OPS_PILOT_ENABLED?:string; OPS_PILOT_ALLOWED_IPS?:string; OPS_PILOT_SHARED_SECRET?:string; OPS_TEMP_OPEN_MODE?:string}
+/** Operations API proxy: verified LYNX roles in production, isolated IP pilot in preview. */
+import {currentLynxOrgRole,type OtpEnv} from '../lynx-otp/gateway.ts'
+export interface OperationsPilotEnv extends OtpEnv {OPERATIONS_API?:Fetcher; OPS_ROLE_ACCESS_ENABLED?:string; OPS_PILOT_ENABLED?:string; OPS_PILOT_ALLOWED_IPS?:string; OPS_PILOT_SHARED_SECRET?:string; OPS_TEMP_OPEN_MODE?:string}
+const permittedRoles=new Set(['coe_atl','coe_tl','atl','tl'])
+export const isAuthorizedOperationsRole=(role:string|null):boolean=>role!==null&&permittedRoles.has(role)
 const sheet=/^\/api\/operations\/sheets\/[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
 const account=/^\/api\/operations\/accounts\/acct_[a-z0-9_]+$/i;
 const reads=new Set(['/api/operations/sheets','/api/operations/accounts','/api/operations/summary']);
-const denied=(error:string,status:number)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'no-store'}});
+const denied=(error:string,status:number)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie'}});
 export const isOperationsPath=(p:string)=>p==='/api/operations'||p.startsWith('/api/operations/');
 export function operationsPilotAllowed(request:Request,env:OperationsPilotEnv):boolean{
  // Legacy public-open configuration is deliberately ignored.
@@ -18,7 +21,14 @@ export async function handleOperationsRequest(request:Request,env:OperationsPilo
  const read=request.method==='GET'&&reads.has(path);
  const write=request.method==='PATCH'&&(sheet.test(path)||account.test(path));
  if(!read&&!write)return denied('Operations endpoint not found',404);
- if(!operationsPilotAllowed(request,env))return denied('Operations pilot unavailable on this network',403);
+ if(env.OPS_ROLE_ACCESS_ENABLED==='true'){
+  const role=await currentLynxOrgRole(request,env)
+  if(!role)return denied('LYNX login required',401)
+  if(!isAuthorizedOperationsRole(role))return denied('Operations role not authorized',403)
+  // Roles named for visibility only. Keep updates denied until a separately
+  // approved role-and-row write policy is implemented in both Workers.
+  if(write)return denied('Operations Hub is view-only',403)
+ }else if(!operationsPilotAllowed(request,env))return denied('Operations pilot unavailable on this network',403);
  if(!env.OPERATIONS_API||!env.OPS_PILOT_SHARED_SECRET||env.OPS_PILOT_SHARED_SECRET.length<32)return denied('Operations backend not configured',503);
  if(write&&request.headers.get('Origin')!==u.origin)return denied('Invalid request origin',403);
  if(write&&request.headers.get('Content-Type')?.split(';')[0]!=='application/json')return denied('Expected JSON',415);
@@ -34,7 +44,7 @@ export async function handleOperationsRequest(request:Request,env:OperationsPilo
   const response=await env.OPERATIONS_API.fetch(upstream);
   return new Response(response.body,{status:response.status,headers:{
    'Content-Type':response.headers.get('Content-Type')||'application/json',
-   'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+   'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Vary':'Cookie',
   }});
  }catch{return denied('Operations backend unavailable',503)}
 }
