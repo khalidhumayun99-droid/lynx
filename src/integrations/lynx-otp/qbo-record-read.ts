@@ -102,13 +102,18 @@ export async function previewArchiveQboForAdmin(db:D1Database,input:unknown){
  if(row.updated_at!==v.expectedUpdatedAt)
   return fail('The record changed. Reload and preview again.',409)
  // Do not expose the linked approval or recording details in a preview.
- const inputLinks=await db.prepare(
-  'SELECT COUNT(*) AS n FROM qbo_intake_submissions WHERE response_id=?'
+ // A-series and YYMMDD-N records share the canonical master. Never query
+ // legacy intake tables: strict-mode submissions deliberately skip them.
+ const submissionEvidence=await db.prepare(
+  "SELECT CASE WHEN workflow_submission_id IS NOT NULL "+
+  "AND TRIM(workflow_submission_id)<>'' THEN 1 ELSE 0 END AS n "+
+  "FROM qbo_records WHERE id=?"
  ).bind(v.id).first<{n:number}>()
  return ok({id:v.id,source:source(row),reason:v.reason.trim(),
   current:{recordType:row.record_type,qbo:row.qbo,account:row.account,
    achievementDate:row.achievement_date,refreshRunId:row.refresh_run_id},
-  linkedIntakeSubmissions:Number(inputLinks?.n||0),
+  linkedIntakeSubmissions:Number(submissionEvidence?.n||0),
+  linkedSubmissionEvidence:Number(submissionEvidence?.n||0),
   action:'archive',reversible:true,
   effect:'Record must be excluded from ALL QBO reporting, and remain suppressed on future source refreshes.',
   warnings:['No change has been made. Archiving requires a separately authorized, signed confirmation.',
