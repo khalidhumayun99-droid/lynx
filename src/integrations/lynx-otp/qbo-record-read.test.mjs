@@ -22,7 +22,7 @@ function dbMock(){
   queries.push(sql)
   return {bind(...args){return {
     async first(){
-     if(sql.includes('FROM qbo_intake_submissions'))return {n:1}
+     if(sql.includes('SELECT CASE WHEN workflow_submission_id'))return {n:1}
      if(sql.includes('FROM qbo_records WHERE id='))return args[0]==='A123'?record:null
      throw Error('unexpected query '+sql)
     },
@@ -71,13 +71,13 @@ test('edits validate field values and exact current record version',async()=>{
  assert.equal((await previewQboForAdmin(db,{...body,patch:{id:'A222'}})).status,400)
  assert(queries.every(x=>/^\s*SELECT /i.test(x)))
 })
-test('archive impact only reveals count of linked intake submissions; no deletion',async()=>{
+test('archive impact resolves only canonical submission evidence; no deletion',async()=>{
  const {db,queries}=dbMock()
  const v=await previewArchiveQboForAdmin(db,{
   id:'A123',expectedUpdatedAt:record.updated_at,reason:'Correcting duplicate meeting record'
  })
  assert.equal(v.status,200)
- assert.equal(v.body.linkedIntakeSubmissions,1)
+ assert.equal(v.body.linkedIntakeSubmissions,1)\n assert.equal(v.body.linkedSubmissionEvidence,1)
  assert.equal(v.body.reversible,true)
  assert.equal(v.body.applied,false)
  assert.equal((await previewArchiveQboForAdmin(db,{
