@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {handleOperationsRequest,operationsPilotAllowed,isOperationsPath} from './private-gateway.ts'
+import {handleOperationsRequest,operationsPilotAllowed,isOperationsPath,isAuthorizedOperationsRole} from './private-gateway.ts'
 const secret='1234567890123456789012345678901234567890'
 const env={OPS_PILOT_ENABLED:'true',OPS_PILOT_ALLOWED_IPS:'203.0.113.10,2001:db8::1',OPS_PILOT_SHARED_SECRET:secret,OPERATIONS_API:{fetch:async r=>{assert.equal(r.headers.get('X-Lynx-Ops-Internal'),secret);assert.equal(r.headers.get('Cookie'),null);return Response.json({ok:true})}}}
 const req=(p,ip='203.0.113.10')=>new Request('https://lynx.example'+p,{headers:{'CF-Connecting-IP':ip}})
@@ -41,4 +41,11 @@ test('role-based mode fails closed without a verified LYNX session',async()=>{
  })
  const result=await handleOperationsRequest(edit,roleEnv)
  assert.equal(result.status,401)
+})
+
+test('Operations visibility is restricted to precisely four verified org roles',()=>{
+ for(const role of ['coe_atl','coe_tl','atl','tl'])
+  assert.equal(isAuthorizedOperationsRole(role),true,role)
+ for(const role of [null,'sdr','coe','apm','pm','management','admin','super_admin',''])
+  assert.equal(isAuthorizedOperationsRole(role),false,String(role))
 })
