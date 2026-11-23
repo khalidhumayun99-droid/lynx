@@ -27,3 +27,18 @@ test('cross origin edits and non-json edits are rejected',async()=>{
  assert.equal((await handleOperationsRequest(new Request(u,{method:'PATCH',headers:{'CF-Connecting-IP':'203.0.113.10',Origin:'https://other.example','Content-Type':'application/json'}}),env)).status,403)
  assert.equal((await handleOperationsRequest(new Request(u,{method:'PATCH',headers:{'CF-Connecting-IP':'203.0.113.10',Origin:'https://lynx.example'}}),env)).status,415)
 })
+
+test('role-based mode fails closed without a verified LYNX session',async()=>{
+ const roleEnv={...env,OPS_ROLE_ACCESS_ENABLED:'true'}
+ for(const path of ['/api/operations/accounts','/api/operations/summary','/api/operations/sheets']){
+  const result=await handleOperationsRequest(req(path),roleEnv)
+  assert.equal(result.status,401)
+  assert.equal((await result.json()).error,'LYNX login required')
+ }
+ const edit=new Request('https://lynx.example/api/operations/accounts/acct_acro',{
+  method:'PATCH',headers:{'CF-Connecting-IP':'203.0.113.10',Origin:'https://lynx.example','Content-Type':'application/json'},
+  body:JSON.stringify({expectedVersion:0,next_delivery_due_date:null}),
+ })
+ const result=await handleOperationsRequest(edit,roleEnv)
+ assert.equal(result.status,401)
+})
