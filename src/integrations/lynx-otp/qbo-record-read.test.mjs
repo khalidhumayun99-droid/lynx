@@ -77,13 +77,15 @@ test('archive impact resolves only canonical submission evidence; no deletion',a
   id:'A123',expectedUpdatedAt:record.updated_at,reason:'Correcting duplicate meeting record'
  })
  assert.equal(v.status,200)
- assert.equal(v.body.linkedIntakeSubmissions,1)\n assert.equal(v.body.linkedSubmissionEvidence,1)
+ assert.equal(v.body.linkedIntakeSubmissions,1)
+ assert.equal(v.body.linkedSubmissionEvidence,1)
  assert.equal(v.body.reversible,true)
  assert.equal(v.body.applied,false)
  assert.equal((await previewArchiveQboForAdmin(db,{
   id:'A123',expectedUpdatedAt:record.updated_at,reason:'short'
  })).status,400)
  assert(queries.every(x=>/^\s*SELECT /i.test(x)))
+ assert(!queries.some(x=>x.includes('qbo_intake_submissions')))
 })
 test('full field registry is checked against live D1 before returning record details',async()=>{
  const {db}=dbMock()
