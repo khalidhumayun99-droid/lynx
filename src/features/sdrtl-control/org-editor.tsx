@@ -1,3 +1,4 @@
+import {OgSectionTitle,OgFocusLine} from '@/features/lynx-og/core-work'
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Building2,CheckCircle2,LockKeyhole,RefreshCw,ShieldCheck,UsersRound} from 'lucide-react'
 
@@ -102,14 +103,11 @@ export function SdrtlOrganizationEditor({onCommitted}:{onCommitted:()=>Promise<v
  }
  const canPreview=key.trim().length>=2&&
   (kind==='person.update'?Boolean(manager):true)
- return <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.9fr)]" aria-label="SDR organizational administration">
+ return <section className="og-org-editor grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.9fr)]" aria-label="SDR organizational administration">
   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-   <div className="flex items-center justify-between gap-3"><div>
-    <p className="text-[11px] font-bold uppercase tracking-wide text-indigo-700">Verified departmental administration</p>
-    <h2 className="mt-1 text-xl font-bold">People, clients and assignments</h2>
-   </div><button type="button" onClick={()=>void reload()} className="rounded-xl border border-slate-200 p-2" aria-label="Refresh organization options"><RefreshCw className="size-4"/></button></div>
+   <OgSectionTitle number="01" title="People, clients and assignments" description="Verified departmental administration" actions={<button type="button" onClick={()=>void reload()} className="rounded-xl border border-slate-200 p-2" aria-label="Refresh organization options"><RefreshCw className="size-4"/></button>}/>
    <p className="mt-3 text-sm leading-6 text-slate-600">Create accounts, assign an SDR, or move employees between SDR and ATL roles within your authorized reporting hierarchy. Promotions to TL, employee deactivation and unrelated department changes remain restricted.</p>
-   <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+   <OgFocusLine>Choose an operation</OgFocusLine><div className="og-action-grid mt-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
     {([{kind:'account.create' as const,title:'Create account',Icon:Building2},
       {kind:'account.update' as const,title:'SDR ownership',Icon:ShieldCheck},
       {kind:'person.update' as const,title:'SDR / ATL roles',Icon:UsersRound}
@@ -150,8 +148,8 @@ export function SdrtlOrganizationEditor({onCommitted}:{onCommitted:()=>Promise<v
      {busy?'Validating…':'Preview with CHUCK — no changes yet'}</button>
    </div>
   </div>
-  <aside className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-   <div className="flex items-center gap-2"><LockKeyhole className="size-4 text-indigo-700"/><h3 className="text-sm font-bold">Permission and audit controls</h3></div>
+  <aside className="og-control-review rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+   <OgSectionTitle number="02" title="Permission & audit review" actions={<LockKeyhole className="size-4 text-indigo-700"/>}/>
    <p className="mt-2 text-xs leading-5 text-slate-600">{caps?.reason||'Checking department writer…'}</p>
    {caps?.requiresFreshOtp&&<p className="mt-2 text-xs font-semibold text-amber-800">Sign out and sign in again for a new ten-minute edit window.</p>}
    {error&&<p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}
