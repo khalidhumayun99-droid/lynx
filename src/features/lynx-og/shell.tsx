@@ -2,6 +2,7 @@ import {createContext,useContext,useEffect,useId,useMemo,useRef,useState,type Re
 import {Link,useLocation,useNavigate} from 'react-router-dom'
 import {ArrowRight,Clock3,Compass,LayoutGrid,LogOut,Search,Star,X} from 'lucide-react'
 import {OgAppearanceStudio,OgSurface} from './appearance'
+import {LynxLogo} from '@/components/lynx-logo'
 import {CATEGORIES,employeeDestinations,legacyDestinations,isDestination,visibleSavedPaths,searchDestinations,type Destination,type Identity,type Category} from './navigation'
 
 type Saved={favorites:string[];recent:string[]}
@@ -92,7 +93,7 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
  },[profile])
  return <Shell.Provider value={{destinations}}><OgSurface className="og-shell">
   <header className="og-shell-header"><div className="og-shell-header-inner">
-   <Link to={identity?'/MyWorkspace':'/Workspaces'} className="og-brand"><span className="og-brand-mark">L</span><span><strong>LYNX</strong><small>INSIDEJOB · WORKSPACE</small></span></Link>
+   <Link to={identity?'/MyWorkspace':'/Workspaces'} className="og-brand"><LynxLogo className="og-header-logo"/></Link>
    <span className="og-breadcrumb"><span>Workspace</span><i>/</i><strong>{current?.title||pathname.split('/').filter(Boolean)[0]||'Home'}</strong></span>
    <div className="og-shell-actions"><OgAppearanceStudio/>
     <div className="og-profile-wrap" ref={profileRef}><button type="button" ref={profileButton} className="og-profile" aria-expanded={profile} aria-label="Workspace profile" onClick={()=>setProfile(v=>!v)}><span className="og-profile-initial">{identity?identity.name.split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase():'LX'}</span><span><strong>{identity?identity.name:'Legacy workspace'}</strong><small>{identity?(identity.readOnly?'Management viewer':identity.role.toUpperCase()):'Existing access rules'}</small></span></button>

@@ -179,3 +179,13 @@
 .og-module-header-actions{display:flex;align-items:center;gap:9px;margin-left:auto;flex-wrap:wrap}
 .og-scope[data-motion=balanced] .og-destination{animation-duration:.18s;animation-delay:0ms!important}
 @media(max-width:760px){.og-shell-header-inner{padding:0 16px;gap:12px}.og-breadcrumb{display:none}.og-shell-header{height:69px}.og-shell-actions{gap:6px}.og-profile>span:last-child{display:none}.og-profile{padding:5px}.og-shell .og-studio-panel{top:74px}.og-hub-body{grid-template-columns:1fr;max-height:56dvh}.og-hub-categories{flex-direction:row;overflow:auto;border-right:0;border-bottom:1px solid var(--og-line);padding:8px}.og-hub-categories button{flex:none;white-space:nowrap;min-height:36px}.og-hub-categories button small{display:none}.og-hub-head{padding:19px 16px 13px}.og-hub-search{margin:0 16px 13px}.og-hub-results{padding:13px 12px}.og-hub-foot{padding:11px 16px}.og-home{padding:34px 18px}.og-home-grid{grid-template-columns:1fr}.og-nav-launch{bottom:max(16px,env(safe-area-inset-bottom))}.og-nav-launch kbd{display:none}}
+
+/* Stage 4: one traced brand mark, permanently luminous in every motion mode. */
+.og-luminous-logo{display:block;flex-shrink:0;overflow:visible}
+.og-luminous-logo stop{transition:stop-color .25s ease}
+.og-luminous-logo path{transition:fill .25s ease,stroke .25s ease}
+.og-luminous-logo[data-motion=quiet] stop,.og-luminous-logo[data-motion=quiet] path{transition:none}
+.og-login-logo{width:180px;height:auto;max-height:61px}
+.og-header-logo{width:122px;height:auto;max-height:40px}
+@media(max-width:600px){.og-login-logo{width:143px;max-height:49px}.og-header-logo{width:105px;max-height:35px}}
+@media(prefers-reduced-motion:reduce){.og-luminous-logo stop,.og-luminous-logo path{transition:none!important}}

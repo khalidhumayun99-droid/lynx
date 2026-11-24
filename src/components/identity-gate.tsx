@@ -67,7 +67,7 @@ export function IdentityGate({
       <section className="relative z-10 w-full max-w-3xl">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex justify-center text-foreground">
-            <LynxLogo className="h-8 w-auto sm:h-9" />
+            <LynxLogo full className="h-14 w-auto sm:h-16" />
           </div>
 
           <div className="mx-auto mb-7 max-w-lg rounded-2xl border border-indigo-200 bg-white p-5 text-center shadow-[0_12px_38px_rgba(15,23,42,0.08)]">

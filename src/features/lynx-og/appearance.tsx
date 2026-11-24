@@ -16,6 +16,8 @@ export function OgAppearanceProvider({children}:{children:ReactNode}){
  const ctx=useMemo(()=>({prefs,update:(patch:Partial<Appearance>)=>setPrefs(p=>normalizeAppearance({...p,...patch})),reset:()=>setPrefs({...DEFAULT_APPEARANCE})}),[prefs])
  return <AppearanceContext.Provider value={ctx}>{children}</AppearanceContext.Provider>
 }
+/** The logo also renders in isolated previews, with a safe default if no provider is mounted. */
+export function useOgLogoAppearance(){return useContext(AppearanceContext)?.prefs??DEFAULT_APPEARANCE}
 export function useOgAppearance(){
  const value=useContext(AppearanceContext)
  if(!value)throw Error('OG appearance provider missing')

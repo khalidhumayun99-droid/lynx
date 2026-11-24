@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState,type CSSProperties,type FormEvent} from 'react'
 import {ArrowLeft,ArrowRight,Check,LockKeyhole,Search,ShieldCheck,X} from 'lucide-react'
 import {OgAppearanceStudio,OgSurface} from './appearance'
+import {LynxLogo} from '@/components/lynx-logo'
 
 type Person={id:string;name:string}
 type Props={
@@ -31,7 +32,7 @@ export function OgLoginView(p:Props){
  const showCloud=!p.challenge&&!chosen
  const slots=matches.slice(0,6)
  return <OgSurface className="og-login-scene">
-  <header className="og-login-header"><div className="og-brand"><span className="og-brand-mark">L</span><span><strong>LYNX</strong><small>INSIDEJOB · WORKSPACE</small></span></div><div className="og-header-right"><span className="og-secure-tag"><i/> Secure employee access</span><OgAppearanceStudio/></div></header>
+  <header className="og-login-header"><div className="og-brand"><LynxLogo full className="og-login-logo"/></div><div className="og-header-right"><span className="og-secure-tag"><i/> Secure employee access</span><OgAppearanceStudio/></div></header>
   <div className="og-identity-halo" aria-hidden="true"/>
   <div className="og-name-world" aria-hidden="true">
    {DECORATIVE.map((name,i)=>{
@@ -92,5 +93,5 @@ export function OgLoginView(p:Props){
  </OgSurface>
 }
 export function OgLoginStatus({message,error=false}:{message:string;error?:boolean}){
- return <OgSurface className="og-login-scene"><header className="og-login-header"><div className="og-brand"><span className="og-brand-mark">L</span><span><strong>LYNX</strong><small>INSIDEJOB · WORKSPACE</small></span></div><OgAppearanceStudio/></header><div className="og-login-wrap"><section className="og-login-card" role={error?'alert':'status'}><div className="og-card-icon"><LockKeyhole size={22}/></div><h1>{error?'Secure access unavailable':'Preparing your workspace'}</h1><p className="og-lede">{message}</p>{error&&<button type="button" className="og-secondary" onClick={()=>window.location.reload()}>Try again</button>}</section></div></OgSurface>
+ return <OgSurface className="og-login-scene"><header className="og-login-header"><div className="og-brand"><LynxLogo full className="og-login-logo"/></div><OgAppearanceStudio/></header><div className="og-login-wrap"><section className="og-login-card" role={error?'alert':'status'}><div className="og-card-icon"><LockKeyhole size={22}/></div><h1>{error?'Secure access unavailable':'Preparing your workspace'}</h1><p className="og-lede">{message}</p>{error&&<button type="button" className="og-secondary" onClick={()=>window.location.reload()}>Try again</button>}</section></div></OgSurface>
 }
