@@ -1,3 +1,4 @@
+import {OgMetricStrip,OgMetric,OgFocusLine} from '@/features/lynx-og/core-work'
 import {useEffect,useState} from 'react'
 import {Link,useSearchParams} from 'react-router-dom'
 import {ArrowRight,BarChart3,CalendarDays,RefreshCw,TrendingUp,Users,ShieldCheck,Trophy,type LucideIcon} from 'lucide-react'
@@ -19,12 +20,7 @@ type Leaderboard={
  atl:AtlRank[];sdr:SdrRank[];daily:{date:string;qbos:number}[]
 }
 function metric(label:string,value:string,subtitle:string,Icon:LucideIcon){
- return <article className={card+' min-w-0 p-5'}>
-  <div className="flex items-start justify-between gap-3"><span className="text-xs font-medium text-slate-500">{label}</span>
-   <Icon className="h-5 w-5 text-indigo-500"/></div>
-  <p className="mt-2 text-[30px] font-bold tracking-tight text-slate-900">{value}</p>
-  <p className="mt-1 text-[11px] leading-5 text-slate-500">{subtitle}</p>
- </article>
+ return <OgMetric key={label} label={label} value={value} detail={subtitle} icon={<Icon className="h-4 w-4"/>}/>
 }
 function formatDate(s:string){const d=new Date(s+'T00:00:00Z');return d.toLocaleDateString('en-IN',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'})}
 const change=(recent:number,previous:number)=>{
@@ -122,8 +118,8 @@ function PublicLeaderboard(){
   label:'Unmapped ATL QBOs',val:fmt(data.mapping.unattributedAtlQbos),sub:'Shown in total, never assigned to an ATL',icon:Users
  }]:[]
  return <InsightsShell title="General Insights & Leaderboard" eyebrow="LIVE QBO PERFORMANCE">
-  <div className="flex flex-wrap items-start justify-between gap-4">
-   <div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-indigo-600">OPEN TO THE TEAM · READ ONLY</p>
+  <div className="og-report-intro flex flex-wrap items-start justify-between gap-4">
+   <div><p className="og-core-kicker">OPEN TO THE TEAM · READ ONLY</p>
     <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">Our QBO scoreboard</h2>
     <p className="mt-2 max-w-[760px] text-sm leading-6 text-slate-600">Live production, fair comparisons and momentum. Public counts remain client-free; signed-in users can view private scoped client rankings below.</p>
    </div>
@@ -138,17 +134,19 @@ function PublicLeaderboard(){
    <span className="rounded-xl border border-slate-200 bg-white px-3 py-2">Through <strong>{formatDate(data.asOf)}</strong></span>
    <span className="rounded-xl border border-slate-200 bg-white px-3 py-2">Last successful QFR: <strong>{data.refresh.lastSuccessfulRefreshAt||'Unverified'}</strong></span>
   </div>
-  <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{cards.map(m=><div key={m.label}>{metric(m.label,m.val,m.sub,m.icon)}</div>)}</div>
-  <div className="mt-5 grid gap-4 md:grid-cols-3">
-   <div className={card+' p-5'}><p className="text-xs text-slate-500">Last 7 days</p><p className="mt-2 text-2xl font-bold text-slate-900">{fmt(data.last7.total)}</p><p className="mt-1 text-xs text-slate-500">{change(data.last7.total,data.preceding7.total)} vs prior 7 days</p></div>
-   <div className={card+' p-5'}><p className="text-xs text-slate-500">Previous month</p><p className="mt-2 text-2xl font-bold text-slate-900">{fmt(data.previousMonth.total)}</p><p className="mt-1 text-xs text-slate-500">{data.previousMonth.month} · full month; current is MTD</p></div>
-   <div className={card+' p-5'}><p className="text-xs text-slate-500">Unmapped SDR credit</p><p className="mt-2 text-2xl font-bold text-slate-900">{fmt(data.mapping.unmappedSdrQbos)}</p><p className="mt-1 text-xs text-slate-500">Included in total; no invented SDR identity</p></div>
-  </div>
-  <div className="mt-6 grid gap-5 2xl:grid-cols-2">
+  <OgFocusLine aside={data.month}>Production overview</OgFocusLine><OgMetricStrip label="Live QBO production">{cards.map(m=>metric(m.label,m.val,m.sub,m.icon))}</OgMetricStrip>
+  <OgFocusLine>Momentum & source coverage</OgFocusLine>
+  <OgMetricStrip label="Momentum and source coverage">
+   <OgMetric label="Last 7 days" value={fmt(data.last7.total)} detail={change(data.last7.total,data.preceding7.total)+' vs prior 7 days'}/>
+   <OgMetric label="Previous month" value={fmt(data.previousMonth.total)} detail={data.previousMonth.month+' · full month; current is MTD'}/>
+   <OgMetric label="Unmapped SDR credit" value={fmt(data.mapping.unmappedSdrQbos)} detail="Included in total; no invented SDR identity"/>
+  </OgMetricStrip>
+  <OgFocusLine>SDR & ATL leaderboards</OgFocusLine>
+  <div className="og-standings-grid grid gap-4 2xl:grid-cols-2">
    <LeaderboardTable rows={data.sdr} kind="sdr" pace={data.pace}/>
    <LeaderboardTable rows={data.atl} kind="atl" pace={data.pace}/>
   </div>
-  <div className="mt-6 grid gap-5 xl:grid-cols-2">
+  <OgFocusLine>Production distribution</OgFocusLine><div className="og-performance-grid grid gap-4 xl:grid-cols-2">
    <section className={card+' p-5 sm:p-6'}>
     <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="font-bold text-slate-800">Top SDRs · production</h3><span className="text-xs text-slate-500">Month to date · approved QBOs</span></div>
     <div className="mt-5 space-y-3">{data.sdr.slice(0,10).map(r=>{
@@ -182,7 +180,7 @@ function PublicLeaderboard(){
     </div>
    })}</div>
   </section>}
-  <PrivateClientLeaderboard/>
+  <OgFocusLine>Authorized client reporting</OgFocusLine><PrivateClientLeaderboard/>
   <p className="mt-5 flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-4 text-[11px] leading-5 text-slate-500"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500"/>Older unassigned records stay unmapped. ATL rankings use the ATL saved on each QBO—not the SDR’s current manager. QBOs count approved Meetings, NDAs and RFQs only. ATL normalization uses today’s active SDR roster, not historical staffing. Forecasts are disabled when QFR data is stale; weekday pace excludes holidays and leave.</p>
   </>}
  </InsightsShell>
