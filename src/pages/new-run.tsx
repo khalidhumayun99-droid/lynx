@@ -1,28 +1,13 @@
-import { History } from 'lucide-react'
+import { History, ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { PageHeader } from '@/components/page-header'
+import { OgPageLead } from '@/features/lynx-og/core-work'
 import { ProspectingRun } from '@/components/run/prospecting-run'
 import { CAMPAIGNS, CLIENTS, SAMPLE_INPUT } from '@/lib/data'
 
 export function NewRunPage() {
-  return (
-    <>
-      <PageHeader section="Prospecting" title="New Run">
-        <span className="hidden items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 text-[11px] text-muted-foreground sm:inline-flex">
-          <span className="size-1.5 rounded-full bg-status-new" aria-hidden="true" />
-          All sources synced
-        </span>
-        <Link
-          to="/history"
-          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-input bg-card px-2.5 text-[12px] font-medium transition-colors hover:bg-accent"
-        >
-          <History className="size-3.5 text-muted-foreground" aria-hidden="true" />
-          Run history
-        </Link>
-      </PageHeader>
-      <main>
-        <ProspectingRun clients={CLIENTS} campaigns={CAMPAIGNS} initialInput={SAMPLE_INPUT} />
-      </main>
-    </>
-  )
+  return <main className="og-utility-main">
+    <OgPageLead eyebrow="Core work / Prospecting preview" title="Prospecting Run" description="Explore the existing prospecting classification workflow using its preconfigured example inputs." actions={<div className="flex flex-wrap gap-2"><Link to="/history" className="inline-flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs font-semibold"><History size={15}/>Run history</Link><Link to="/DomainEngine" className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground">Live Domain Engine <ArrowRight size={15}/></Link></div>}/>
+    <p className="og-core-card p-4 text-xs text-muted-foreground">Prospecting preview uses the existing example client and campaign catalog. Do not treat its preview classifications as verified live company intelligence.</p>
+    <ProspectingRun clients={CLIENTS} campaigns={CAMPAIGNS} initialInput={SAMPLE_INPUT} />
+  </main>
 }
