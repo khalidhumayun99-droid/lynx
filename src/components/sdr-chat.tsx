@@ -265,7 +265,7 @@ export function SdrChat({
   }
 
   return (
-    <div className="flex min-h-dvh bg-background text-foreground">
+    <div className="og-chat-root flex min-h-dvh bg-background text-foreground">
       <aside className="hidden w-[270px] shrink-0 border-r bg-card/70 lg:flex lg:flex-col">
         <div className="border-b p-4">
           <button
@@ -351,7 +351,7 @@ export function SdrChat({
               {publicPilot.enabled ? 'PUBLIC answers only · 15-min reset' :
                 liveClientChatEnabled ? 'Client review enabled' : 'Local drafts only'}
             </span>
-            <ThemeToggle />
+            <button type="button" onClick={startNewChat} className="og-chat-new hidden items-center gap-2 rounded-lg border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-accent"><Plus className="size-3.5" aria-hidden="true"/> New chat</button><span className="og-chat-legacy-theme"><ThemeToggle /></span>
           </div>
         </header>
 
