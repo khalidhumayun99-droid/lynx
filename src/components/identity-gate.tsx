@@ -149,7 +149,7 @@ export function IdentityGate({
             <div className="min-w-0 flex-1">
               <div className="text-sm font-semibold tracking-tight">OPERATIONS HUB</div>
               <p className="mt-1 text-[12px] leading-5 text-muted-foreground">Shared SIR and ATL workspace for cleaned sheets, approvals and delivery dates.</p>
-              <p className="mt-2 text-[10px] font-medium text-muted-foreground">No employee login during the network-restricted pilot.</p>
+              <p className="mt-2 text-[10px] font-medium text-muted-foreground">Verified employee access and existing role checks apply.</p>
             </div>
             <ChevronRight className="mt-2 size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-1"/>
           </button>
@@ -160,7 +160,7 @@ export function IdentityGate({
             <div className="min-w-0 flex-1">
               <div className="text-sm font-semibold tracking-tight">ADMIN CONTROL</div>
               <p className="mt-1 text-[12px] leading-5 text-muted-foreground">Manage accounts, SDR assignments and ATL ownership with a complete change history.</p>
-              <p className="mt-2 text-[10px] font-medium text-indigo-600">Private operator password required · Changes audited</p>
+              <p className="mt-2 text-[10px] font-medium text-indigo-600">Verified administrator access · Changes audited</p>
             </div>
             <ChevronRight className="mt-2 size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-1"/>
           </Link>
@@ -275,9 +275,9 @@ export function SdrWorkspaceHub({onBack}:{onBack:()=>void}) {
               </button>
             </div>
             <div>
-              <a href={overview} className="inline-flex items-center gap-2 text-lg font-semibold tracking-tight hover:text-indigo-700 focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to={overview} className="inline-flex items-center gap-2 text-lg font-semibold tracking-tight hover:text-indigo-700 focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 Insights <ChevronRight className="size-4" aria-hidden="true"/>
-              </a>
+              </Link>
               <p className="mt-1 text-xs text-muted-foreground">
                 CHUCK QBO performance, comparisons, clients and people.
               </p>
