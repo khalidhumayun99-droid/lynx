@@ -25,6 +25,20 @@
     "src/features/sdr-insights/overview.tsx",
     "src/features/sdr-insights/profile.tsx",
     "src/features/sdr-insights/other-pages.tsx",
-    "src/features/sdr-insights/general-leaderboard-detail.tsx"
+    "src/features/sdr-insights/general-leaderboard-detail.tsx",
+    "src/features/admin-control/page.tsx",
+    "src/features/admin-control/full-editor.tsx",
+    "src/features/admin-control/change-preview.tsx",
+    "src/features/admin-control/qbo-records.tsx",
+    "src/features/sdrtl-control/page-v2.tsx",
+    "src/features/sdrtl-control/org-editor.tsx",
+    "src/features/sdrtl-control/sdr-onboarding.tsx",
+    "src/features/lynx-otp/admin-roster.tsx",
+    "src/features/championship/ops-control-page.tsx",
+    "src/features/championship/race-control-page.tsx",
+    "src/pages/new-run.tsx",
+    "src/pages/section-page.tsx",
+    "src/pages/not-found.tsx",
+    "src/components/run/prospecting-run.tsx"
   ]
 }
