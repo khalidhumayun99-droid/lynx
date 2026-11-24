@@ -91,3 +91,64 @@
 @media(max-width:450px){.og-shell .og-core-value{font-size:28px}.og-shell .og-core-steps{grid-template-columns:1fr}.og-shell .og-core-metric{padding:13px}.og-shell .og-mi-main .og-mi-stage-nav{grid-template-columns:1fr}}
 .og-shell[data-motion=quiet] :is(.og-core-step,.og-mi-stage-link){transition:none}
 @media(prefers-reduced-motion:reduce){.og-shell :is(.og-core-step,.og-mi-stage-link){transition:none}}
+
+/* Batch 2.2: native performance surfaces. All values inherit accepted OG
+ * palette; only genuine source/outcome distinctions retain semantic colors. */
+.og-shell [data-og-workspace=championship] .og-stage2-body>main.og-performance-main>div>header.og-core-lead{padding:0 0 8px;background:transparent;border:0;box-shadow:none;overflow:visible;border-radius:0}
+.og-shell [data-og-workspace=championship] .og-stage2-body>main.og-performance-main>div>header.og-core-lead:before{content:none}
+.og-shell .og-performance-main .og-core-actions label{color:var(--og-muted);font-size:11px;font-weight:700}
+.og-shell .og-performance-main .og-core-actions>div{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.og-shell .og-performance-main .og-core-actions :is(select,button){background:var(--og-paper);color:var(--og-text);border:1px solid var(--og-line)}
+.og-shell .og-performance-main .og-core-actions :is(select,button):hover{border-color:var(--og-accent-read)}
+.og-shell .og-performance-card{min-width:0;border-radius:16px;border-color:var(--og-line);background:var(--og-paper);box-shadow:0 3px 14px rgba(18,24,29,.025)}
+.og-shell .og-performance-grid,.og-shell .og-standings-grid{min-width:0;gap:16px}
+.og-shell .og-performance-grid>*,.og-shell .og-standings-grid>*{min-width:0}
+.og-shell .og-core-metrics:has(> .og-core-metric:nth-child(6):last-child){grid-template-columns:repeat(3,minmax(0,1fr));padding:0}
+.og-shell .og-core-metrics:has(> .og-core-metric:nth-child(6):last-child)>.og-core-metric:nth-child(-n+3){border-bottom:1px solid var(--og-line2)}
+.og-shell .og-core-metrics:has(> .og-core-metric:nth-child(6):last-child)>.og-core-metric:nth-child(3n){border-right:0}
+.og-shell .og-race-selector{padding:20px 23px}
+.og-shell .og-race-rail{display:flex;gap:8px;overflow-x:auto;scrollbar-width:thin;scroll-snap-type:x proximity;padding:3px 2px 9px}
+.og-shell .og-race-rail button{flex:1 0 118px;min-width:118px;min-height:64px;padding:12px 15px;border-radius:10px;border:1px solid var(--og-line);background:var(--og-paper2);color:var(--og-text);scroll-snap-align:start;transition:background .18s,border-color .18s}
+.og-shell .og-race-rail button[aria-pressed=true]{background:var(--og-soft);border-color:var(--og-accent-read);color:var(--og-accent-read)}
+.og-shell .og-race-rail button:hover{border-color:var(--og-accent-read)}
+.og-shell .og-rank-marker{display:inline-grid;place-items:center;min-width:34px;min-height:32px;padding:4px 6px;border-radius:8px;color:var(--og-muted);font-variant-numeric:tabular-nums;font-weight:750}
+.og-shell .og-rank-marker:is([data-rank="1"],[data-rank="2"],[data-rank="3"]){background:var(--og-soft);color:var(--og-accent-read)}
+.og-shell .og-rank-points{font-size:16px;font-weight:760;color:var(--og-accent-read);font-variant-numeric:tabular-nums}
+.og-shell .og-standings-grid tbody td{vertical-align:middle}
+.og-shell .og-standings-grid tbody tr:hover{background:var(--og-soft)}
+.og-shell .og-performance-card :is(h2,h3).og-report-panel-heading{display:flex;align-items:center;gap:9px;font-size:17px;letter-spacing:-.025em;font-weight:750;line-height:1.4;color:var(--og-text)}
+.og-shell .og-report-panel-heading:before{content:"";width:4px;height:16px;flex:none;border-radius:4px;background:var(--og-accent);opacity:.62}
+.og-shell [data-og-workspace=insights] .og-insights-root .og-report-nav{gap:6px;padding:7px;border:1px solid var(--og-line);border-radius:12px;background:var(--og-paper);scrollbar-width:thin}
+.og-shell .og-report-nav-link{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;min-height:38px;padding:8px 12px;border:1px solid transparent;border-radius:9px;font-size:12px;font-weight:700;color:var(--og-muted);text-decoration:none;white-space:nowrap}
+.og-shell .og-report-nav-link[aria-current=page]{background:var(--og-soft);border-color:var(--og-line);color:var(--og-accent-read)}
+.og-shell .og-report-nav-link:hover{background:var(--og-paper2);color:var(--og-text)}
+.og-shell .og-insights-heading>div:first-child{min-width:0}
+.og-shell .og-insights-heading .og-insights-main-title{margin-top:13px;overflow-wrap:anywhere}
+.og-shell .og-insights-heading :is(button,label){min-height:38px;border-radius:10px}
+.og-shell .og-report-intro{padding-bottom:8px}
+.og-shell .og-report-intro h2{font-size:clamp(23px,2.3vw,32px);letter-spacing:-.04em;line-height:1.2;font-weight:760;color:var(--og-text)}
+.og-shell .og-report-intro :is(button,a){min-height:38px;border-radius:10px}
+.og-shell .og-report-toolbar{border-radius:16px}
+.og-shell .og-report-toolbar :is(button,input,select){min-height:38px;border-radius:10px}
+.og-shell .og-report-toolbar-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.og-shell .og-person-band{height:56px;background:linear-gradient(105deg,var(--og-paper2),var(--og-soft));border-bottom:1px solid var(--og-line2)}
+.og-shell .og-person-summary [aria-label^="Avatar for "]{background:var(--og-soft)!important;color:var(--og-accent-read);box-shadow:none}
+.og-shell .og-cluster-choice{min-height:158px;padding:18px 21px;border-radius:16px;border-color:var(--og-line);background:var(--og-paper);box-shadow:none;transform:none}
+.og-shell .og-cluster-choice[aria-pressed=true]{border-color:var(--og-accent-read);background:var(--og-soft)}
+.og-shell .og-cluster-choice:hover{border-color:var(--og-accent-read)}
+.og-shell .og-client-rank-option{padding:8px;border-radius:9px;border:1px solid transparent;transition:background .18s,border-color .18s}
+.og-shell .og-client-rank-option[aria-pressed=true]{background:var(--og-soft);border-color:var(--og-line)}
+.og-shell .og-client-rank-option:hover{border-color:var(--og-accent-read)}
+.og-shell [data-og-workspace=insights] .og-stage2-body .og-sagi-frame{background:transparent;border:0;box-shadow:none;border-radius:0}
+.og-shell .og-sagi-frame iframe{background:transparent}
+@media(max-width:760px){
+ .og-shell .og-core-metrics:has(> .og-core-metric:nth-child(6):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .og-shell .og-core-metrics:has(> .og-core-metric:nth-child(6):last-child)>.og-core-metric:nth-child(3n){border-right:1px solid var(--og-line2)}
+ .og-shell .og-core-metrics:has(> .og-core-metric:nth-child(6):last-child)>.og-core-metric:nth-child(2n){border-right:0}
+ .og-shell .og-race-selector,.og-shell .og-cluster-choice{padding:16px}
+ .og-shell .og-race-rail button{min-height:58px;flex-basis:108px;min-width:108px}
+ .og-shell .og-report-nav-link{padding:7px 10px}
+ .og-shell .og-person-band{height:46px}
+}
+.og-shell[data-motion=quiet] :is(.og-race-rail button,.og-client-rank-option,.og-cluster-choice){transition:none}
+@media(prefers-reduced-motion:reduce){.og-shell :is(.og-race-rail button,.og-client-rank-option,.og-cluster-choice){transition:none}}
