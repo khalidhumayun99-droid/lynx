@@ -1,3 +1,4 @@
+import {OgSectionTitle,OgFocusLine} from '@/features/lynx-og/core-work'
 import {useEffect,useState} from 'react'
 import {CheckCircle2,UserRoundPlus,ShieldCheck} from 'lucide-react'
 
@@ -67,18 +68,15 @@ export function SdrOnboardingPanel({mode,atls,onCommitted}:{
   }catch(e){setError(e instanceof Error?e.message:'Unable to complete SDR onboarding')}
   finally{setBusy(false)}
  }
- return <section className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm" aria-label="Add new SDR">
-  <div className="mb-3 flex items-center gap-2">
-   <UserRoundPlus className="size-5 text-indigo-600"/>
-   <h2 className="text-lg font-bold text-slate-900">Add SDR</h2>
-  </div>
+ return <section className="og-control-editor og-performance-card rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm" aria-label="Add new SDR">
+  <OgSectionTitle title="Add SDR" description="Create a verified identity and reporting assignment." actions={<UserRoundPlus className="size-5 text-indigo-600"/>}/>
   <p className="mb-4 text-xs leading-5 text-slate-600">
    Register a new SDR with a unique Slack identity, work email and joining date.
    Choose their reporting ATL so the employee enters the correct department team.
    <strong> Account assignment is optional</strong> and can be completed separately.
    New SDRs start with capacity 2; ATL capacity is calculated from their reporting SDRs.
   </p>
-  <div className="grid gap-3 sm:grid-cols-2">
+  <OgFocusLine>Employee identity & team</OgFocusLine><div className="grid gap-3 sm:grid-cols-2">
    <label className="text-xs font-semibold text-slate-700">Full name
     <input className={fieldStyle} type="text" maxLength={120} autoComplete="off"
      value={draft.name} onChange={e=>update('name',e.target.value)} placeholder="Employee full name"/>
@@ -106,7 +104,7 @@ export function SdrOnboardingPanel({mode,atls,onCommitted}:{
   </div>
   {error&&<p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}
   {success&&<p role="status" className="mt-3 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">{success}</p>}
-  {preview?<div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
+  {preview?<div className="og-control-signed-preview mt-4 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
    <h3 className="text-sm font-bold text-indigo-900">Review the new SDR</h3>
    <dl className="mt-2 grid gap-1 text-xs text-indigo-900">
     <div>Employee: <strong>{draft.name}</strong></div>
