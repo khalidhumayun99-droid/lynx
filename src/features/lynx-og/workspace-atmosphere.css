@@ -132,3 +132,26 @@
  .og-shell.og-atmosphere .og-stage2-body :is(.og-core-lead-copy,.og-insights-heading){animation:none}
  .og-shell.og-atmosphere .og-stage2-body :is(.og-core-step,.og-mi-stage-link,.og-cluster-choice,.og-control-team,.og-collection-card,.og-chat-prompts button){transform:none}
 }
+
+/* Stage 3B: loading/failure surfaces remain in the same OG canvas. */
+.og-shell .og-route-status{display:flex;min-height:280px;max-width:520px;margin:44px auto;align-items:flex-start;justify-content:center;flex-direction:column;padding:32px;gap:13px;background:var(--og-paper);border:1px solid var(--og-line);border-radius:16px;box-shadow:var(--og-elevated-shadow);color:var(--og-text)}
+.og-shell .og-route-status-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:11px;background:var(--og-soft);color:var(--og-accent-read)}
+.og-shell .og-route-status h2{font-size:27px;letter-spacing:-.052em;line-height:1.15;font-weight:780;margin:0;color:var(--og-text)}
+.og-shell .og-route-status p{font-size:13px;color:var(--og-muted);line-height:1.6;margin:0}
+.og-shell .og-route-status .og-route-status-kicker{font-size:10px;font-weight:830;color:var(--og-accent-read);letter-spacing:.105em}
+.og-shell .og-route-status-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+.og-shell .og-route-status-actions :is(button,a){min-height:39px;display:inline-flex;align-items:center;padding:8px 13px;border-radius:10px;border:1px solid var(--og-line);background:var(--og-paper2);color:var(--og-text);font-size:12px;font-weight:720;text-decoration:none}
+.og-shell .og-route-status-actions button{background:var(--og-accent);color:var(--og-on-accent);border-color:var(--og-accent)}
+.og-shell .og-route-spinner{animation:og-route-spin 1s linear infinite}
+@keyframes og-route-spin{to{transform:rotate(360deg)}}
+@media(max-width:760px){.og-shell .og-route-status{margin:24px auto;padding:23px;min-height:240px}}
+@media(prefers-reduced-motion:reduce){.og-shell .og-route-spinner{animation:none}}
+.og-shell[data-motion=quiet] .og-route-spinner{animation:none}
+/* Keep the logo and all reachable header controls inside narrow tablets. */
+@media(min-width:761px) and (max-width:1050px){
+ .og-shell.og-atmosphere>.og-shell-header .crumb{flex:1;min-width:0;overflow:hidden}
+ .og-shell.og-atmosphere>.og-shell-header .crumb>span,
+ .og-shell.og-atmosphere>.og-shell-header .crumb>i{display:none}
+ .og-shell.og-atmosphere>.og-shell-header .search-btn{min-width:39px;width:39px;padding:0;justify-content:center}
+ .og-shell.og-atmosphere>.og-shell-header .search-btn>span{display:none}
+}
