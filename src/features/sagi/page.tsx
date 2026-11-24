@@ -1,4 +1,6 @@
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useMemo,useRef,useState} from 'react'
+import {useOgAppearance} from '../lynx-og/appearance'
+import {sagiAppearanceMessage} from '../lynx-og/workspace-palette'
 import {InsightsShell} from '../sdr-insights/shell'
 
 type Bucket={d:string;h:number;w:string;s:string;p:string;cl:string;n:number}
@@ -9,6 +11,8 @@ const stamp=(d:Date)=>d.toISOString().slice(0,10)
 /** SAGI is separate from QBO. The sandbox receives aggregate-only data by postMessage. */
 export function SagiCallingInsightsPage(){
  const iframeRef=useRef<HTMLIFrameElement>(null)
+ const {prefs}=useOgAppearance()
+ const theme=useMemo(()=>sagiAppearanceMessage(prefs),[prefs])
  const [frameHeight,setFrameHeight]=useState(1700)
  const [feed,setFeed]=useState<Feed>(empty)
  useEffect(()=>{
@@ -37,24 +41,26 @@ export function SagiCallingInsightsPage(){
  const sendFeed=(current:Feed)=>{
   iframeRef.current?.contentWindow?.postMessage({kind:'SAGI_FEED',...current},'*')
  }
+ const sendTheme=()=>iframeRef.current?.contentWindow?.postMessage(theme,'*')
  useEffect(()=>{sendFeed(feed)},[feed])
+ useEffect(()=>{sendTheme()},[theme])
  useEffect(()=>{
   const onMessage=(event:MessageEvent)=>{
    if(event.source!==iframeRef.current?.contentWindow)return
-   if(event.data?.kind==='SAGI_FRAME_READY'){sendFeed(feed);return}
+   if(event.data?.kind==='SAGI_FRAME_READY'){sendFeed(feed);sendTheme();return}
    if(event.data?.kind!=='SAGI_EMBED_HEIGHT')return
    const h=Number(event.data?.height)
    if(Number.isFinite(h)&&h>=400&&h<=12000)setFrameHeight(Math.ceil(h)+4)
   }
   window.addEventListener('message',onMessage)
   return ()=>window.removeEventListener('message',onMessage)
- },[feed])
+ },[feed,theme])
  return <InsightsShell title="SAGI · Calling Insights" eyebrow="SDR WORKSPACE · CALL ANALYTICS">
   <div className="overflow-hidden rounded-2xl border border-[#e3e9f2] bg-white shadow-[0_5px_21px_rgba(19,38,68,0.045)]">
    <iframe ref={iframeRef} title="SAGI hourly outbound calls and dispositions dashboard"
     src="/sagi-hourly.html" sandbox="allow-scripts allow-downloads"
     referrerPolicy="no-referrer" loading="eager" className="block w-full border-0"
-    style={{height:frameHeight}} onLoad={()=>sendFeed(feed)} />
+    style={{height:frameHeight}} onLoad={()=>{sendFeed(feed);sendTheme()}} />
   </div>
  </InsightsShell>
 }

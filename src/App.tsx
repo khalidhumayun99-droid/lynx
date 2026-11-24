@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import {OgAppearanceProvider} from '@/features/lynx-og/appearance'
+import {OgAppearanceProvider,OgSurface,OgAppearanceStudio} from '@/features/lynx-og/appearance'
 import {OgLegacyShell} from '@/features/lynx-og/shell'
 import {OgLoginStatus} from '@/features/lynx-og/magnetic-login'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
@@ -149,20 +149,20 @@ function LegacyApp() {
 
   if (pathname.toLowerCase()==='/workspaces' || (!role && !isDomainRoute && !isDirectSdrChat && !isSdrHub && !isAdminControl && !isSdrtlControl && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute && !isChampionshipRoute && !isPerformanceRoute && !isClient360Route && !isOpsControlRoute && !isRaceControlRoute)) {
     return (
-      <IdentityGate
+      <OgSurface className="og-workspace og-chooser"><div className="og-chooser-appearance"><OgAppearanceStudio/></div><IdentityGate
         onSelect={selectWorkspace}
         onSelectSirDestination={selectSirDestination}
-      />
+      /></OgSurface>
     )
   }
 
   // Browser Back from /SDRChat must not leave an SDR-only view at '/'.
   if (role === 'sdr' && !isDomainRoute && !isDirectSdrChat && !isSdrHub && !isAdminControl && !isSdrtlControl && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute && !isChampionshipRoute && !isPerformanceRoute && !isClient360Route && !isOpsControlRoute && !isRaceControlRoute) {
     return (
-      <IdentityGate
+      <OgSurface className="og-workspace og-chooser"><div className="og-chooser-appearance"><OgAppearanceStudio/></div><IdentityGate
         onSelect={selectWorkspace}
         onSelectSirDestination={selectSirDestination}
-      />
+      /></OgSurface>
     )
   }
 

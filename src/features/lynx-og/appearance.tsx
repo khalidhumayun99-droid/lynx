@@ -1,7 +1,9 @@
 import {createContext,useContext,useEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from 'react'
 import {Settings2,X} from 'lucide-react'
 import {ACCENTS,DEFAULT_APPEARANCE,LEVEL_NAMES,appearancePalette,normalizeAppearance,type Appearance,type Motion} from './theme'
+import {workspaceVariables} from './workspace-palette'
 import './og.css'
+import './workspace-theme.css'
 
 const KEY='lynx-og-appearance-v1'
 const AppearanceContext=createContext<{prefs:Appearance;update:(patch:Partial<Appearance>)=>void;reset:()=>void}|null>(null)
@@ -42,6 +44,7 @@ export function OgSurface({children,className=''}:{children:ReactNode;className?
   return ()=>{hide();element.removeEventListener('pointermove',move);element.removeEventListener('pointerleave',hide);window.removeEventListener('blur',hide)}
  },[prefs.glow,prefs.glowOpacity,prefs.glowSize])
  const vars={
+  ...workspaceVariables(p),
   '--og-bg':p.bg,'--og-paper':p.paper,'--og-paper2':p.paper2,'--og-text':p.text,
   '--og-muted':p.muted,'--og-faint':p.faint,'--og-line':p.line,'--og-line2':p.line2,
   '--og-accent':p.accent,'--og-accent-read':p.accentRead,'--og-on-accent':p.onAccent,'--og-soft':p.soft,

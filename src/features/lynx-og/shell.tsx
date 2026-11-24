@@ -99,7 +99,7 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
     {profile&&<div className="og-profile-menu"><strong>{identity?.name||'Existing workspace'}</strong><p>{identity?'Verified employee session':'Legacy workspace selection is not authentication.'}</p><Link to="/MyWorkspace">My Workspace<ArrowRight size={14}/></Link>{onSwitch?<button type="button" onClick={()=>{setProfile(false);onSwitch()}}>Switch workspace<ArrowRight size={14}/></button>:<Link to="/Workspaces">Existing workspace selector<ArrowRight size={14}/></Link>}{onLogout&&<button type="button" onClick={onLogout}>Log out<LogOut size={14}/></button>}</div>}</div>
    </div>
   </div></header>
-  <div className="og-shell-content">{children}</div>
+  <div className="og-shell-content og-workspace">{children}</div>
   <MotionHub key={storageScope} destinations={destinations} storageScope={storageScope}/>
  </OgSurface></Shell.Provider>
 }
