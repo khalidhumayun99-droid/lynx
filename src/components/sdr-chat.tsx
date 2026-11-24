@@ -3,15 +3,12 @@ import {
   ArrowLeft,
   ArrowUp,
   Bot,
-  MessageSquare,
   Paperclip,
   Plus,
-  Search,
   Sparkles,
   User,
 } from 'lucide-react'
 import { ThemeToggle } from '@/components/theme-toggle'
-import { LynxLogo } from '@/components/lynx-logo'
 import { cqiBrowserEnabled, previewClientQuestion, submitClientQuestion, type CqiResult } from '@/integrations/cqi/chat'
 import { publicPilotStatus, askPublicClientQuestion, type PublicPilotStatus } from '@/integrations/cqi/public-chat'
 import { startEphemeralChat } from '@/integrations/cqi/ephemeral-chat'
@@ -266,74 +263,13 @@ export function SdrChat({
 
   return (
     <div className="og-chat-root flex min-h-dvh bg-background text-foreground">
-      <aside className="hidden w-[270px] shrink-0 border-r bg-card/70 lg:flex lg:flex-col">
-        <div className="border-b p-4">
-          <button
-            type="button"
-            onClick={onBack}
-            className="mb-4 flex w-full items-center rounded-lg p-1 text-left text-foreground transition-all hover:opacity-70"
-            aria-label="Switch workspace"
-            title="Switch workspace"
-          >
-            <LynxLogo className="h-7 w-auto" />
-          </button>
-
-          <button
-            type="button"
-            onClick={startNewChat}
-            className="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
-          >
-            <Plus className="size-3.5" aria-hidden="true" />
-            New chat
-          </button>
-        </div>
-
-        <div className="p-3">
-          <div className="flex h-8 items-center gap-2 rounded-lg border bg-background px-2.5 text-muted-foreground">
-            <Search className="size-3.5" aria-hidden="true" />
-            <span className="text-[11px]">History not saved</span>
-          </div>
-        </div>
-
-        <div className="flex-1 px-3">
-          <p className="px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            Conversations
-          </p>
-
-          {messages.length > 0 ? (
-            <button
-              type="button"
-              className="flex w-full items-center gap-2 rounded-lg bg-accent px-2.5 py-2 text-left"
-            >
-              <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="truncate text-[11px] font-medium">{conversationTitle}</span>
-            </button>
-          ) : (
-            <p className="px-2 py-3 text-[11px] leading-5 text-muted-foreground">
-              Your SDR conversations will appear here.
-            </p>
-          )}
-        </div>
-
-        <div className="border-t p-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <ArrowLeft className="size-3.5" aria-hidden="true" />
-            Switch workspace
-          </button>
-        </div>
-      </aside>
-
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b bg-background/90 px-4 backdrop-blur-xl sm:px-6">
+      <main className="og-chat-main flex min-w-0 flex-1 flex-col">
+        <header className="og-chat-toolbar flex h-14 shrink-0 items-center justify-between border-b bg-background/90 px-4 backdrop-blur-xl sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={onBack}
-              className="flex size-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:hidden"
+              className="flex size-8 items-center justify-center rounded-lg border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               aria-label="Switch workspace"
             >
               <ArrowLeft className="size-3.5" aria-hidden="true" />
@@ -341,7 +277,7 @@ export function SdrChat({
 
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold tracking-[-0.02em]">SDR Assistant</div>
-              <div className="text-[10px] text-muted-foreground">Sales development workspace</div>
+              <div className="truncate text-[11px] text-muted-foreground">{messages.length?conversationTitle:"Sales development workspace · Session only"}</div>
             </div>
           </div>
 
@@ -358,7 +294,7 @@ export function SdrChat({
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="flex-1 overflow-y-auto">
             {messages.length === 0 ? (
-              <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col items-center justify-center px-5 py-12 text-center">
+              <div className="og-chat-welcome mx-auto flex min-h-full w-full max-w-3xl flex-col items-center justify-center px-5 py-12 text-center">
                 <div className="mb-5 flex size-12 items-center justify-center rounded-2xl border bg-card shadow-sm">
                   <Sparkles className="size-5" strokeWidth={1.7} aria-hidden="true" />
                 </div>
@@ -378,7 +314,7 @@ export function SdrChat({
                     {sessionNotice}
                   </p>
                 )}
-                <div className="mt-8 grid w-full gap-2 sm:grid-cols-3">
+                <div className="og-chat-prompts mt-8 grid w-full gap-2 sm:grid-cols-3">
                   {(publicPilot.enabled ? DPI_PUBLIC_PROMPTS : QUICK_PROMPTS).map((prompt) => (
                     <button
                       key={prompt}
@@ -411,7 +347,7 @@ export function SdrChat({
 
                       <div
                         className={[
-                          'max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-6',
+                          'og-chat-message max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-6',
                           message.role === 'user'
                             ? 'bg-primary text-primary-foreground'
                             : 'border bg-card',
@@ -431,7 +367,7 @@ export function SdrChat({
                     <div
                       role="region"
                       aria-label="Unanswered question review preview"
-                      className="rounded-2xl border bg-card p-4 shadow-sm"
+                      className="og-chat-review rounded-2xl border bg-card p-4 shadow-sm"
                     >
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         Question preview — not submitted
@@ -485,7 +421,7 @@ export function SdrChat({
             )}
           </div>
 
-          <div className="shrink-0 border-t bg-background/95 px-4 py-4 backdrop-blur-xl sm:px-6">
+          <div className="og-chat-composer shrink-0 border-t bg-background/95 px-4 py-4 backdrop-blur-xl sm:px-6">
             <div className="mx-auto w-full max-w-3xl">
               <label className="mb-2 flex items-center gap-3 text-xs text-muted-foreground">
                 <span className="shrink-0 font-medium">Client ID</span>
@@ -499,7 +435,7 @@ export function SdrChat({
                   className="h-9 min-w-0 flex-1 rounded-lg border bg-card px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                 />
               </label>
-              <div className="rounded-2xl border bg-card shadow-[0_8px_30px_rgba(28,25,23,0.08)]">
+              <div className="og-chat-input rounded-2xl border bg-card shadow-[0_8px_30px_rgba(28,25,23,0.08)]">
                 <textarea
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
@@ -540,7 +476,7 @@ export function SdrChat({
               </div>
 
               <p className="mt-2 text-center text-[10px] text-muted-foreground">
-                No login or saved history. Each tab keeps chat in memory only; it clears when closed or after 15 minutes.
+                No saved chat history. Each tab keeps chat in memory only; it clears when closed or after 15 minutes.
                 {publicPilot.enabled ? ' Only approved PUBLIC company answers are available; tickets are disabled.' :
                   ' Review drafts remain local to this browser.'}
               </p>
