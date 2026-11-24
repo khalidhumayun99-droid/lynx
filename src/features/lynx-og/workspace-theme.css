@@ -2080,3 +2080,142 @@
 .og-scope .og-workspace .lynx-mi .lynx-mi-action.lynx-mi-action-primary{background:var(--og-accent);color:var(--og-on-accent);border-color:var(--og-accent);box-shadow:var(--mi-raised-small)}
 .og-scope .og-workspace .lynx-mi .lynx-mi-tab:hover{background:var(--og-soft)}
 .og-scope .og-workspace .lynx-mi .lynx-mi-action:not(:disabled):hover{box-shadow:var(--mi-raised-small)}
+
+/* OG takeover Stage 2. Reference: LYNX_MONO_Stepped_Darkness.html.
+ * Keep the approved Stage 1 palette/login frozen. The frame below belongs to
+ * OG only; legacy-ui's independently built root is not styled by it.
+ * Existing workspace data, controls, drawers and feature gates are retained.
+ */
+.og-shell .og-stage2-body{min-width:0}
+.og-shell .og-shell-content[data-og-workspace=home]{padding-bottom:0}
+.og-shell .og-shell-content:not([data-og-workspace=home]){padding-bottom:0}
+.og-shell [data-og-workspace]:not([data-og-workspace=home])>.og-stage2-body{
+ width:100%;max-width:1360px;margin:auto;padding:48px 36px 160px;min-height:calc(100dvh - 76px)
+}
+.og-shell .og-stage2-body>main,
+.og-shell .og-stage2-body>div:not(.og-command-center),
+.og-shell .og-stage2-body>.min-w-0>main,
+.og-shell .og-stage2-body>.min-w-0>div,
+.og-shell .og-stage2-body>.min-w-0>div>main{
+ background-color:transparent;min-width:0
+}
+.og-shell [data-og-workspace=domain] .og-stage2-body>.min-w-0>main,
+.og-shell [data-og-workspace=domain] .og-stage2-body>.min-w-0>div>main,
+.og-shell [data-og-workspace=operations] .og-stage2-body>.min-w-0>div>main,
+.og-shell [data-og-workspace=market] .og-stage2-body .lynx-mi-canvas{
+ max-width:none;width:100%;padding:18px 0 0;min-height:0;margin:0;background:transparent
+}
+.og-shell [data-og-workspace=market] .og-stage2-body .lynx-mi-route{background:transparent;min-height:0}
+.og-shell [data-og-workspace=market] .og-stage2-body .lynx-mi-canvas>[class*="max-w-"],
+.og-shell [data-og-workspace=market] .og-stage2-body .lynx-mi{max-width:none;width:100%}
+.og-shell [data-og-workspace=operations] .og-stage2-body>.min-w-0>div{min-height:0}
+.og-shell [data-og-workspace=domain] .og-module-header,
+.og-shell [data-og-workspace=operations] .og-module-header,
+.og-shell [data-og-workspace=market] .og-module-header{
+ min-height:0;padding:0 0 14px;background:transparent;border-bottom:1px solid var(--og-line);gap:14px
+}
+.og-shell [data-og-workspace=domain] .og-module-header>span{
+ display:flex;flex-direction:column-reverse;font-size:clamp(29px,3.2vw,49px);font-weight:780;letter-spacing:-.055em;line-height:1.12
+}
+.og-shell [data-og-workspace=domain] .og-module-header>span small{
+ margin-bottom:14px;font-size:11px;font-weight:800;letter-spacing:.11em;text-transform:uppercase;color:var(--og-accent-read)
+}
+.og-shell [data-og-workspace=operations] main>div:first-child h1,
+.og-shell [data-og-workspace=market] main>div>header h1,
+.og-shell [data-og-workspace=admin] main>header h1,
+.og-shell [data-og-workspace=sdrtl] main>div>header h1,
+.og-shell [data-og-workspace=championship] main>div>header h1,
+.og-shell [data-og-workspace=insights] .og-insights-main-title{
+ font-size:clamp(29px,3.2vw,49px);line-height:1.12;letter-spacing:-.055em;font-weight:780
+}
+.og-shell [data-og-workspace=admin] .og-stage2-body>main,
+.og-shell [data-og-workspace=championship] .og-stage2-body>main,
+.og-shell [data-og-workspace=sdrtl] .og-stage2-body>main{padding:0;min-height:0;background:transparent}
+.og-shell [data-og-workspace=admin] .og-stage2-body>main>header,
+.og-shell [data-og-workspace=admin] .og-stage2-body>main>header>div,
+.og-shell [data-og-workspace=admin] .og-stage2-body>main>div,
+.og-shell [data-og-workspace=championship] .og-stage2-body>main>div,
+.og-shell [data-og-workspace=sdrtl] .og-stage2-body>main>div{
+ max-width:none;width:100%;padding:0
+}
+.og-shell [data-og-workspace=admin] .og-stage2-body>main>header{background:transparent;padding-bottom:18px;margin-bottom:22px}
+.og-shell [data-og-workspace=championship] .og-stage2-body>main>div>header{
+ padding:25px 28px;border-radius:16px;border:1px solid var(--og-line);background:var(--og-paper);color:var(--og-text);
+ box-shadow:0 3px 14px rgba(18,24,29,.025)
+}
+.og-shell [data-og-workspace=championship] .og-stage2-body>main>div>header:before{
+ content:"";position:absolute;inset:auto;right:0;top:0;width:160px;height:160px;
+ background:radial-gradient(circle at 100% 0%,color-mix(in srgb,var(--og-accent) 8%,transparent),transparent 70%);pointer-events:none
+}
+.og-shell [data-og-workspace=championship] .og-stage2-body>main>div>header{position:relative;overflow:hidden;isolation:isolate}
+.og-shell [data-og-workspace=championship] .og-stage2-body>main>div>header>div:not([class*="absolute"]){position:relative;z-index:1}
+.og-shell [data-og-workspace=championship] .og-stage2-body>main>div>header [class~="border-white/10"]{border-color:color-mix(in srgb,var(--og-accent) 21%,transparent)}
+.og-shell [data-og-workspace=championship] .og-stage2-body>main>div>header h1,
+.og-shell [data-og-workspace=championship] .og-stage2-body>main>div>header p[class~="text-white"]{color:var(--og-text)}
+.og-shell [data-og-workspace=championship] .og-stage2-body>main>div>header :is(p,span)[class*="text-[#"]{color:var(--og-muted)}
+.og-shell [data-og-workspace=championship] .og-stage2-body>main>div>header :is(p,label)[class*="text-indigo-"]{color:var(--og-accent-read)}
+.og-shell [data-og-workspace=championship] .og-stage2-body>main>div>header :is(button,select)[class*="border-white/"]{border-color:var(--og-line);background:var(--og-paper2);color:var(--og-text)}
+/* Actual legacy Market Intelligence surface variables, not a second theme. */
+.og-shell .og-stage2-body .lynx-mi-route{
+ --mi-canvas:transparent;--mi-raised:0 3px 14px rgba(18,24,29,.025);--mi-raised-hero:var(--mi-raised);
+ --mi-raised-small:none;--mi-pressed:none;--mi-pressed-soft:none;
+ --mi-grad-raised:var(--og-paper);--mi-grad-card:var(--og-paper);--mi-grad-recessed:var(--og-paper2)
+}
+.og-shell .og-stage2-body .lynx-mi :is(.lynx-mi-header,.lynx-mi-card,.lynx-mi-metric,.lynx-mi-client-metric,.lynx-mi-client-hero){
+ border-radius:16px;box-shadow:0 3px 14px rgba(18,24,29,.025)
+}
+.og-shell .og-stage2-body .lynx-mi :is(.lynx-mi-input,.lynx-mi-inset,.lynx-mi-tab,.lynx-mi-action){
+ border-radius:10px;box-shadow:none
+}
+.og-shell .og-stage2-body .lynx-mi .lynx-mi-metric-emblem{background:var(--og-soft);color:var(--og-accent-read);box-shadow:none}
+.og-shell .og-stage2-body .lynx-mi .lynx-mi-header::before,
+.og-shell .og-stage2-body .lynx-mi .lynx-mi-client-metric::before,
+.og-shell .og-stage2-body .lynx-mi .lynx-mi-metric::before{background:var(--og-accent-read);opacity:.62}
+/* Insights navigation becomes the existing responsive tab bar on all widths.
+ * All reporting controls and the route's independent authentication remain.
+ */
+.og-shell [data-og-workspace=insights] .og-insights-root{display:block;min-height:0;background:transparent;font-family:inherit}
+.og-shell [data-og-workspace=insights] .og-insights-root>aside{display:none}
+.og-shell [data-og-workspace=insights] .og-insights-root>div>header{position:static;padding:0 0 18px;background:transparent;backdrop-filter:none;border-bottom:0}
+.og-shell [data-og-workspace=insights] .og-insights-root>div>header>div{max-width:none}
+.og-shell [data-og-workspace=insights] .og-insights-root nav[aria-label="Mobile insights navigation"]{
+ display:flex;gap:6px;padding:7px;background:var(--og-paper);border:1px solid var(--og-line);border-radius:12px;overflow-x:auto
+}
+.og-shell [data-og-workspace=insights] .og-insights-root>div>main{max-width:none;padding:22px 0 0}
+.og-shell [data-og-workspace=chat] .og-chat-root{
+ min-height:calc(100dvh - 76px - 150px);display:block;background:var(--og-paper);border:1px solid var(--og-line);
+ border-radius:16px;box-shadow:0 3px 14px rgba(18,24,29,.025)
+}
+.og-shell [data-og-workspace=chat] .og-chat-root>aside{display:none}
+.og-shell [data-og-workspace=chat] .og-chat-root>main{min-height:inherit}
+.og-shell [data-og-workspace=chat] .og-chat-root>main>header{border-radius:16px 16px 0 0;background:var(--og-paper2)}
+.og-shell [data-og-workspace=chat] .og-chat-root>main>header .og-chat-legacy-theme{display:none}
+.og-shell [data-og-workspace=chat] .og-chat-root .og-chat-new{display:inline-flex}
+.og-shell .og-stage2-body [data-og-primary-card]{border-radius:16px}
+/* Existing dense data surfaces keep table widths and scrolling; only theme
+ * surface geometry is changed. Do not override semantic badges or dialog layout.
+ */
+.og-shell [data-og-workspace]:not([data-og-workspace=home]) .og-stage2-body :is(section,article,div)[class~="rounded-2xl"][class~="border"]:is([class~="bg-white"],[class~="bg-card"]){
+ border-radius:16px;box-shadow:0 3px 14px rgba(18,24,29,.025)
+}
+.og-shell [data-og-workspace]:not([data-og-workspace=home]) .og-stage2-body :is(section,article)[class~="rounded-xl"][class~="border"][class~="bg-card"]{
+ border-radius:16px;box-shadow:0 3px 14px rgba(18,24,29,.025)
+}
+.og-shell [data-og-workspace]:not([data-og-workspace=home]) .og-stage2-body :is(main,section,article)>table{max-width:100%}
+.og-shell .og-command-center .og-scope-value{font-size:clamp(19px,2.4vw,27px);line-height:1.18;overflow-wrap:anywhere}
+.og-shell .og-command-center .og-score-heading{font-size:27px;letter-spacing:-.055em;line-height:1.13;margin:17px 0 6px}
+.og-shell .og-command-center .og-collection-card{display:block;text-decoration:none}
+.og-shell .og-command-center .og-collection-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:16px;font-size:11px;font-weight:700;color:var(--og-accent-read)}
+.og-shell .og-command-center .hero-actions{flex-wrap:wrap}
+.og-shell .og-command-center .score-preview .spaced{position:relative;z-index:1;flex-wrap:wrap}
+.og-shell [data-og-workspace=selector] .og-stage2-body .og-chooser,
+.og-shell [data-og-workspace=selector] .og-stage2-body .og-chooser>main,
+.og-shell [data-og-workspace=selector] .og-stage2-body>main{min-height:0;background:transparent}
+.og-shell [data-og-workspace=selector] .og-stage2-body .og-chooser-appearance{display:none}
+@media(max-width:1150px){.og-shell [data-og-workspace]:not([data-og-workspace=home])>.og-stage2-body{padding:40px 27px 135px}}
+@media(max-width:760px){
+ .og-shell [data-og-workspace]:not([data-og-workspace=home])>.og-stage2-body{padding:32px 18px 135px}
+ .og-shell [data-og-workspace=championship] .og-stage2-body>main>div>header{padding:20px}
+ .og-shell [data-og-workspace=chat] .og-chat-root>main>header{height:auto;min-height:56px;flex-wrap:wrap;padding:10px 12px;gap:8px}
+}
+@media(max-width:600px){.og-shell [data-og-workspace]:not([data-og-workspace=home])>.og-stage2-body{padding:27px 14px 128px}}
