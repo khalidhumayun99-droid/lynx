@@ -18,6 +18,13 @@
     "src/features/karan/market-analytics/components/intelligence-hub.tsx",
     "src/features/karan/market-analytics/components/intelligence-panels.tsx",
     "src/features/championship/client360-page.tsx",
-    "src/features/sdr-insights/comparison-pages.tsx"
+    "src/features/sdr-insights/comparison-pages.tsx",
+    "src/features/championship/page.tsx",
+    "src/features/championship/performance-page.tsx",
+    "src/features/sdr-insights/general-leaderboard.tsx",
+    "src/features/sdr-insights/overview.tsx",
+    "src/features/sdr-insights/profile.tsx",
+    "src/features/sdr-insights/other-pages.tsx",
+    "src/features/sdr-insights/general-leaderboard-detail.tsx"
   ]
 }
