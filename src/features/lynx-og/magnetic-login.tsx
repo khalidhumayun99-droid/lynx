@@ -2,7 +2,7 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,typ
 import {ArrowLeft,ArrowRight,Check,LockKeyhole,Search,ShieldCheck,X} from 'lucide-react'
 import {OgAppearanceStudio,useOgAppearance} from './appearance'
 import {referenceVariables} from './reference-palette'
-import {magneticPlacements,prefixMatches,scatterHomes,seeded,word,type NameSize,type Rect} from './magnetic-layout'
+import {magneticPlacements,prefixMatches,scatterHomes,seeded,word,type NameSize,type Rect,type ScatterHome} from './magnetic-layout'
 import {LynxLogo} from '@/components/lynx-logo'
 import './reference-login.css'
 
@@ -38,7 +38,7 @@ export function OgLoginView(p:Props){
  const {prefs}=useOgAppearance()
  const scene=useRef<HTMLElement>(null),card=useRef<HTMLDivElement>(null),search=useRef<HTMLInputElement>(null),otp=useRef<HTMLInputElement>(null),selectedLabel=useRef<HTMLDivElement>(null),selectedBox=useRef<HTMLDivElement>(null)
  const buttons=useRef(new Map<string,HTMLButtonElement>()),tokens=useRef(new Map<string,HTMLDivElement>())
- const cached=useRef<{key:string;homes:{x:number;y:number}[]}|null>(null)
+ const cached=useRef<{key:string;homes:ScatterHome[]}|null>(null)
  const flight=useRef<{rect:DOMRect;name:string}|null>(null),flyer=useRef<HTMLElement|null>(null)
  const height=useRef(0),animation=useRef<Animation|null>(null),lastStage=useRef(1)
  const [pointer,setPointer]=useState(-1),[shown,setShown]=useState(0),[sizeRevision,setSizeRevision]=useState(0)
