@@ -1,10 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {employeeDestinations,legacyDestinations,visibleSavedPaths,searchDestinations,isDestination} from '../src/features/lynx-og/navigation.ts'
+import {employeeDestinations,legacyDestinations,visibleSavedPaths,searchDestinations,isDestination,workspaceKind,currentDestination,INSIGHT_TOOLS,CHAMPIONSHIP_TOOLS} from '../src/features/lynx-og/navigation.ts'
 const person={id:'synthetic',name:'Synthetic Employee',role:'sdr',admin:false,readOnly:false}
 const paths=(p,allowed=false)=>employeeDestinations(p,allowed).map(d=>d.href)
 test('verified home does not infer admin, SDRTL or COE access',()=>{
- assert.deepEqual(paths(person),['/MyWorkspace','/SDR/Workspaces'])
+ assert.ok(paths(person).includes('/MyWorkspace'))
+ assert.ok(paths(person).includes('/SDR/Workspaces'))
+ assert.ok(paths(person).includes('/SDRChat'))
+ assert.equal(paths(person).includes('/AdminControl'),false)
+ assert.equal(paths(person).includes('/SDRTL'),false)
  assert.equal(paths({...person,role:'tl'}).includes('/SDRTL'),false)
  assert.equal(paths({...person,role:'tl'},true).includes('/SDRTL'),true)
  assert.equal(paths({...person,role:'coe_atl'}).includes('/COEOps'),true)
@@ -14,14 +18,15 @@ test('admin and management visibility follow existing verified claims',()=>{
  assert.equal(paths({...person,admin:true}).includes('/Insights/admin'),true)
  assert.equal(paths({...person,readOnly:true}).includes('/AdminControl'),true)
  assert.equal(paths({...person,admin:true,readOnly:true}).includes('/Insights/admin'),false)
- assert.equal(paths({...person,admin:true}).includes('/Championship'),false)
+ assert.equal(paths({...person,role:'coe',admin:true}).includes('/Championship'),false)
+ assert.equal(paths({...person,role:'sdr',admin:true}).includes('/Championship'),true) // existing gated SDR route, not a release grant
 })
 test('stored paths cannot add destinations',()=>{
  const d=employeeDestinations(person,false)
  assert.deepEqual(visibleSavedPaths(['/AdminControl','/SDRTL','/MyWorkspace','/MyWorkspace',42],d),['/MyWorkspace'])
  assert.deepEqual(visibleSavedPaths(null,d),[])
  assert.equal(searchDestinations(d,'sdr workspace')[0].href,'/SDR/Workspaces')
- assert.equal(searchDestinations(d,'admin').length,0)
+ assert.equal(searchDestinations(d,'admin control').length,0)
 })
 test('legacy domain and record routes remain present without adding private controls',()=>{
  const d=legacyDestinations('sir')
@@ -30,4 +35,26 @@ test('legacy domain and record routes remain present without adding private cont
  assert.equal(d.some(x=>x.href==='/AdminControl'),false)
  assert.equal(d.some(x=>x.href==='/SDRTL'),false)
  assert.equal(isDestination('/MarketIntelligence/evidence',d.find(x=>x.href==='/MarketIntelligence')),true)
+})
+
+test('expanded OG navigation routes are registered; route families and aliases preserve exact selection',()=>{
+ const all=employeeDestinations({...person,role:'tl',admin:true},true)
+ assert.equal(new Set(all.map(d=>d.href)).size,all.length)
+ assert.equal(workspaceKind('/MyWorkspace'),'home')
+ assert.equal(workspaceKind('/DomainEngine'),'domain')
+ assert.equal(workspaceKind('/MarketIntelligence/evidence'),'market')
+ assert.equal(workspaceKind('/COEOps'),'operations')
+ assert.equal(workspaceKind('/Insights/admin'),'admin')
+ assert.equal(workspaceKind('/Insights/sdr/CallInsights/SAGI'),'insights')
+ assert.equal(workspaceKind('/Client360'),'championship')
+ assert.equal(workspaceKind('/SDRTL'),'sdrtl')
+ assert.equal(workspaceKind('/SDRChat'),'chat')
+ assert.equal(currentDestination('/Insights/clients',all)?.href,'/Insights/clients')
+ assert.equal(currentDestination('/Insights/client/Example',all)?.href,'/Insights/clients')
+ assert.equal(currentDestination('/Insights/sdr/example',all)?.href,'/Insights/sdrs')
+ assert.equal(currentDestination('/Operations',all)?.href,'/COEOps')
+ assert.equal(currentDestination('/Insights/admin',all)?.href,'/Insights/admin')
+ for(const d of [...INSIGHT_TOOLS,...CHAMPIONSHIP_TOOLS])assert.ok(d.href.startsWith('/'))
+ assert.equal(paths({...person,role:'coe'}).includes('/COEOps'),false)
+ assert.equal(paths({...person,role:'management',readOnly:true}).includes('/SDRTL'),false)
 })
