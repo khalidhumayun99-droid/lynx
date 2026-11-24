@@ -8,6 +8,7 @@ export const DEFAULT_APPEARANCE:Appearance={darkness:0,accent:'#4055bb',tint:13,
 export const ACCENTS=[
  ['Ink blue','#4055bb'],['Plum','#774b8a'],['Deep teal','#146c70'],['Terracotta','#a24d3d'],['Evergreen','#426b3d']
 ] as const
+export const DARK_ACCENTS=['#a9b7ff','#d6ace7','#89d3d5','#f0a89c','#b3d6a6'] as const
 export const LEVEL_NAMES=['Pearl','Mist','Soft slate','Stone','Graphite','Twilight','Charcoal','Deep slate','Ink','Midnight','Deep dark'] as const
 const LEVELS=[
  ['#f5f6f4','#ffffff','#f8f9f7','#dfe2e1','#ecefec'],
@@ -31,7 +32,7 @@ export function normalizeAppearance(raw:unknown):Appearance{
  return {
   darkness:Math.round(bounded(p.darkness,0,100,d.darkness)/10)*10,
   accent:typeof p.accent==='string'&&/^#[0-9a-f]{6}$/i.test(p.accent)?p.accent.toLowerCase():d.accent,
-  tint:bounded(p.tint,0,26,d.tint),grain:bounded(p.grain,0,24,d.grain),
+  tint:bounded(p.tint,4,26,d.tint),grain:bounded(p.grain,0,24,d.grain),
   glow:typeof p.glow==='boolean'?p.glow:d.glow,
   glowOpacity:bounded(p.glowOpacity,0,100,d.glowOpacity),
   glowSize:bounded(p.glowSize,260,700,d.glowSize),
@@ -58,23 +59,47 @@ function readable(seed:string,bgs:string[],toward:string,min=4.5){
  }
  return toward
 }
-/** If a custom tint creates a crossover, prefer one readable polarity across the scene. */
+/** Floating-point accent correction from both approved standalone OG prototypes. */
+export function adjustedOgAccent(input:Appearance){
+ const p=normalizeAppearance(input),dark=p.darkness>=50,index=ACCENTS.findIndex(a=>a[1]===p.accent)
+ const chosen=dark&&index>=0?DARK_ACCENTS[index]:p.accent
+ let a=rgb(chosen)
+ const target=dark?'#111517':'#ffffff'
+ const hex=(v:number[])=>'#'+v.map(x=>Math.round(x).toString(16).padStart(2,'0')).join('')
+ for(let i=0;i<160&&contrast(hex(a),target)<4.65;i++)a=a.map(x=>dark?x+(255-x)*.04:x*.96)
+ return hex(a)
+}
+/**
+ * OG reference: LYNX_MONO_Stepped_Darkness.html / LYNX_OG_Magnetic_Identity_Scattered.html.
+ * Keep the original tint, borders, accent and stronger text targets. The production
+ * crossover guard only adjusts a surface if needed to retain a shared >=5:1
+ * contrast polarity; this is intentional rather than a brightness overlay.
+ */
 export function appearancePalette(input:Appearance){
  const p=normalizeAppearance(input),i=p.darkness/10,dark=i>=5
- const b=LEVELS[i],strength=[1,1,1,.8,.47,.38,.60,.82,1,1,1][i]
+ const b=LEVELS[i],strength=[1,1,1,.80,.47,.38,.60,.82,1,1,1][i]
  const polarity=dark?'#ffffff':'#000000'
- const surface=(seed:string)=>readable(seed, [polarity], dark?'#000000':'#ffffff',5)
+ const surface=(seed:string)=>readable(seed,[polarity],dark?'#000000':'#ffffff',5)
  const bg=surface(blend(b[0],p.accent,p.tint/100*strength))
  const paper=surface(blend(b[1],p.accent,dark?.032:.020)),paper2=surface(blend(b[2],p.accent,dark?.038:.028))
- const soft=surface(blend(paper,p.accent,dark?.17:.11))
- const bgs=[bg,paper,paper2,soft]
- const isDark=dark
- const text=readable(isDark?'#f6f8f8':'#20282f',bgs,polarity,4.5)
- const muted=readable(isDark?'#c3cdd1':'#4e5a64',bgs,polarity,4.5)
- const faint=readable(isDark?'#abb8bf':'#626e76',bgs,polarity,4.5)
- const accentRead=readable(p.accent,bgs,polarity,4.5)
- const onAccent=contrast(p.accent,'#ffffff')>=contrast(p.accent,'#000000')?'#ffffff':'#000000'
- return {bg,paper,paper2,text,muted,faint,accent:p.accent,accentRead,onAccent,
+ const accent=adjustedOgAccent(p)
+ const soft=surface(blend(paper,accent,dark?.17:.11))
+ const baseSurfaces=[bg,paper,paper2]
+ const bgs=[...baseSurfaces,soft]
+ const toward=dark?'#ffffff':'#080d12'
+ // Match the source on the base surfaces; only strengthen when the soft
+ // interaction surface requires it. Never reduce the existing AA floor.
+ const strong=(seed:string,ratio:number,aim=toward)=>{
+  const c=readable(seed,baseSurfaces,aim,ratio)
+  return readable(c,bgs,polarity,4.5)
+ }
+ const text=strong(dark?'#f6f8f8':'#20282f',7)
+ const muted=strong(dark?'#c3cdd1':'#4e5a64',4.7)
+ const faint=strong(dark?'#abb8bf':'#626e76',4.6)
+ const accentRead=strong(accent,4.6,dark?'#ffffff':'#050911')
+ let onAccent=contrast(accent,'#ffffff')>=4.65?'#ffffff':'#101416'
+ if(contrast(accent,onAccent)<4.5)onAccent=contrast(accent,'#ffffff')>=contrast(accent,'#000000')?'#ffffff':'#000000'
+ return {bg,paper,paper2,text,muted,faint,accent,accentRead,onAccent,
   line:blend(b[3],p.accent,.055),line2:blend(b[4],p.accent,.032),
-  soft,isDark}
+  soft,isDark:dark}
 }
