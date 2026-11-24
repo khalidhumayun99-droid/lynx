@@ -10,6 +10,8 @@
     "src/features/lynx-otp/employee-home.tsx",
     "src/features/lynx-otp/login.tsx",
     "src/features/sagi/page.tsx",
-    "public/sagi-hourly.html"
+    "public/sagi-hourly.html",
+    "src/features/sdr-insights/shell.tsx",
+    "src/components/sdr-chat.tsx"
   ]
 }
