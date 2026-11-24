@@ -62,12 +62,13 @@ function readable(seed:string,bgs:string[],toward:string,min=4.5){
 export function appearancePalette(input:Appearance){
  const p=normalizeAppearance(input),i=p.darkness/10,dark=i>=5
  const b=LEVELS[i],strength=[1,1,1,.8,.47,.38,.60,.82,1,1,1][i]
- const bg=blend(b[0],p.accent,p.tint/100*strength)
- const paper=blend(b[1],p.accent,dark?.032:.020),paper2=blend(b[2],p.accent,dark?.038:.028)
- const bgs=[bg,paper,paper2]
- const minContrast=(c:string)=>Math.min(...bgs.map(x=>contrast(c,x)))
- const polarity=minContrast('#ffffff')>minContrast('#000000')?'#ffffff':'#000000'
- const isDark=polarity==='#ffffff'
+ const polarity=dark?'#ffffff':'#000000'
+ const surface=(seed:string)=>readable(seed, [polarity], dark?'#000000':'#ffffff',5)
+ const bg=surface(blend(b[0],p.accent,p.tint/100*strength))
+ const paper=surface(blend(b[1],p.accent,dark?.032:.020)),paper2=surface(blend(b[2],p.accent,dark?.038:.028))
+ const soft=surface(blend(paper,p.accent,dark?.17:.11))
+ const bgs=[bg,paper,paper2,soft]
+ const isDark=dark
  const text=readable(isDark?'#f6f8f8':'#20282f',bgs,polarity,4.5)
  const muted=readable(isDark?'#c3cdd1':'#4e5a64',bgs,polarity,4.5)
  const faint=readable(isDark?'#abb8bf':'#626e76',bgs,polarity,4.5)
@@ -75,5 +76,5 @@ export function appearancePalette(input:Appearance){
  const onAccent=contrast(p.accent,'#ffffff')>=contrast(p.accent,'#000000')?'#ffffff':'#000000'
  return {bg,paper,paper2,text,muted,faint,accent:p.accent,accentRead,onAccent,
   line:blend(b[3],p.accent,.055),line2:blend(b[4],p.accent,.032),
-  soft:blend(paper,p.accent,isDark?.17:.11),isDark}
+  soft,isDark}
 }

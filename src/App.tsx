@@ -94,7 +94,7 @@ function LegacyApp() {
 
   // These are direct, shareable browser URLs. The workspace selector is a
   // presentation choice, never authentication or authorization.
-  const isDomainRoute = pathname.toLowerCase() === '/domainengine'
+  const isDomainRoute = ['/domainengine','/prospectingpreview',...SECTIONS.map(section=>'/'+section.path.toLowerCase())].includes(pathname.toLowerCase().replace(/\/$/,''))
   const isDirectSdrChat = pathname.toLowerCase() === '/sdrchat'
   const isSdrHub = pathname.toLowerCase() === '/sdr' || pathname.toLowerCase() === '/sdr/workspaces'
   const isAdminControl = pathname.toLowerCase() === '/admincontrol'
@@ -127,7 +127,7 @@ function LegacyApp() {
 
   function selectWorkspace(nextRole: UserRole) {
     setRole(nextRole)
-    navigate(nextRole === 'sdr' ? '/SDR' : '/')
+    navigate(nextRole === 'sdr' ? '/SDR' : '/DomainEngine')
   }
 
   function selectSirDestination(destination: SirDestination) {

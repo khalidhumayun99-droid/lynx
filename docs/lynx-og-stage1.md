@@ -11,3 +11,5 @@ Scope: frontend only; original SlackOtpGate handlers, session validation, role c
 - No fake successful OTP, external requests for textures, new Worker, DB, or authorization grants.
 
 Verification before merge: run npm run build and test:og, verify all 11 palette steps, mobile/keyboard/reduced motion, status enabled/disabled, login/OTP invalid/expired/429, deep links, logout, legacy Domain Engine path, and verify no extra employee fields exposed. Browser QA and real authorized OTP acceptance required. Do not deploy until approved.
+
+Validation follow-up: found 2/330 mid-dark contrast failures with bright accents, fixed by constraining surface luminance before resolving foreground colors; local Node checks passed 330 representative combinations and 7,128 RGB-grid combinations including tinted soft surfaces. Existing start/verify/logout handlers were compared byte-for-byte against main and match. Legacy Domain Engine sibling deep links and SIR selection now target explicit routes. Full repository build and browser OTP acceptance still pending.
