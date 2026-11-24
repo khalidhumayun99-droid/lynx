@@ -1,7 +1,7 @@
 import {useState,useEffect,type ReactNode} from 'react'
 import {Link,useLocation,useSearchParams} from 'react-router-dom'
-import {Activity,ArrowLeft,ArrowLeftRight,Building2,CalendarDays,ChevronDown,LayoutDashboard,
- MessageCircleMore,ShieldCheck,UsersRound,PhoneCall,LockKeyhole,X} from 'lucide-react'
+import {Activity,ArrowLeftRight,Building2,CalendarDays,ChevronDown,LayoutDashboard,
+ ShieldCheck,UsersRound,PhoneCall,X} from 'lucide-react'
 import type {LucideIcon} from 'lucide-react'
 import {normalizeApproval,normalizeMeetingOutcome,type QboInsightRecord,type StaffMember} from './model'
 import {useInsightsSnapshot,invalidateInsightsCache} from './data'
@@ -79,25 +79,18 @@ export function InsightsShell({children,title='Insights',eyebrow='WORKFORCE INTE
  const sagiBoard=isSagiCallingRoute(location.pathname)
  const hasOwnDates=publicBoard||sagiBoard||/^\/insights\/(?:compare|pace|clients|client\/)/i.test(location.pathname)
  return <div className="og-insights-root min-h-screen bg-[#f6f8fc] font-sans text-[#24304b] lg:flex">
-  <aside className="relative hidden min-h-screen w-[252px] shrink-0 flex-col bg-[#121b31] px-4 pb-8 pt-6 text-slate-300 lg:flex">
-   <Link to="/" className="flex items-center gap-3 px-3" aria-label="Return to LYNX workspace selector"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#6b67e9] font-black text-white">C</div><div><p className="text-[17px] font-bold tracking-tight text-white">CHUCK<span className="text-indigo-400">.</span></p><p className="text-[9px] font-semibold uppercase tracking-[.2em] text-slate-400">insidejob intelligence</p></div></Link>
-   <div className="mt-11 px-3 text-[10px] font-bold uppercase tracking-[.2em] text-slate-500">SDR Workspace</div>
-   <nav className="mt-4 flex flex-col gap-1.5" aria-label="Insights navigation">{navigation.map(item=>{
-    const Icon=item.icon,active=item.match(location.pathname.toLowerCase())
-    return <Link key={item.to} to={item.to===SAGI_CALLING_ROUTE?item.to:link(item.to)} className={'group flex items-center gap-3 rounded-xl px-3 py-3 text-[13px] transition '+(active?'bg-[#393a7c] font-semibold text-white':'text-slate-400 hover:bg-white/10 hover:text-white')}><Icon className="h-[17px] w-[17px]"/>{item.label}{active&&<span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#a9a8ff]"/>}</Link>
-   })}</nav>
-   <div className="mt-9 px-3 text-[10px] font-bold uppercase tracking-[.2em] text-slate-500">Workspace tools</div>
-   <Link to="/SDRChat" className="mt-3 flex items-center gap-3 rounded-xl px-3 py-3 text-[13px] text-slate-400 transition hover:bg-white/10 hover:text-white"><MessageCircleMore className="h-[17px] w-[17px]"/>SDR Chat</Link>
-   <div className="mt-auto rounded-2xl border border-white/10 bg-white/[.045] p-4"><div className="flex items-center gap-2 text-xs font-semibold text-white"><LockKeyhole className="h-4 w-4 text-[#a9a8ff]"/>Read-only workspace</div><p className="mt-2 text-[11px] leading-[1.6] text-slate-400">Read-only QBO scorecards. Management details require a separate workspace code.</p><Link to="/" className="mt-4 inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 hover:text-white"><ArrowLeft className="h-3.5 w-3.5"/>Switch workspace</Link></div>
-  </aside>
   <div className="min-w-0 flex-1">
    <header className="sticky top-0 z-20 border-b border-[#e9edf4] bg-white/95 px-5 py-4 backdrop-blur sm:px-8">
-    <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4">
-     <div><p className="text-[10px] font-semibold uppercase tracking-[.18em] text-[#7576a8]">{eyebrow}</p><h1 className="og-insights-main-title mt-1 text-lg font-bold tracking-tight text-[#1d2945]">{title}</h1></div>
+    <div className="og-insights-heading mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4">
+     <div><p className="og-core-kicker">{eyebrow}</p><h1 className="og-insights-main-title mt-1 text-lg font-bold tracking-tight text-[#1d2945]">{title}</h1></div>
      <div className="flex flex-wrap items-center gap-2"><div className="rounded-lg border border-[#d8dbff] bg-[#f3f2ff] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#5653b9]">{sagiBoard?'SAGI · AGGREGATE CALL DATA':publicBoard?'LIVE QBO AGGREGATES':sample?(pilotScope?(pilotScope.role==='admin'?'Admin/TL sample':'ATL '+pilotScope.atl+' sample'):'Sample data'):'CHUCK private source'}</div>{sample&&pilotScope&&<button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600" onClick={()=>{clearPilotScope();invalidateInsightsCache();window.location.assign(import.meta.env.BASE_URL+'Insights')}}>Switch pilot workspace</button>}{!sample&&!publicBoard&&!sagiBoard&&<button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600" onClick={async()=>{await fetch('/api/chuck-insights/logout',{method:'POST',credentials:'same-origin'});invalidateInsightsCache();window.location.assign(import.meta.env.BASE_URL+'Insights')}}>Sign out</button>}{!hasOwnDates&&<label className="relative flex items-center gap-2 rounded-xl border border-[#e4e8f0] bg-white px-3 py-2 text-xs font-semibold text-slate-600"><CalendarDays className="h-4 w-4 text-slate-400"/><span className="sr-only">Reporting period</span><select aria-label="Reporting period" value={month} onChange={e=>setMonth(e.target.value)} className="appearance-none bg-transparent pr-5 outline-none"><option value="2026-11">November 2026</option><option value="2026-10">October 2026</option></select><ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400"/></label>}</div>
     </div>
    </header>
-   <nav aria-label="Mobile insights navigation" className="flex gap-1 overflow-x-auto border-b border-[#e6eaf2] bg-white px-4 py-2 lg:hidden">{navigation.map(item=><Link key={item.to} to={item.to===SAGI_CALLING_ROUTE?item.to:link(item.to)} className={'whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold '+(item.match(location.pathname.toLowerCase())?'bg-indigo-50 text-indigo-700':'text-slate-500')}>{item.label}</Link>)}<Link to="/SDRChat" className="whitespace-nowrap px-3 py-2 text-xs font-semibold text-slate-500">SDR Chat</Link></nav>
+   <nav aria-label="Mobile insights navigation" className="og-report-nav flex gap-1 overflow-x-auto border-b border-[#e6eaf2] bg-white px-4 py-2 lg:hidden">
+    {navigation.map(item=>{const active=item.match(location.pathname.toLowerCase()),Icon=item.icon;return <Link key={item.to} to={item.to===SAGI_CALLING_ROUTE?item.to:link(item.to)} aria-current={active?'page':undefined} className="og-report-nav-link"><Icon size={15} aria-hidden="true"/>{item.label}</Link>})}
+    <Link to="/SDRChat" className="og-report-nav-link">SDR Chat</Link>
+    <Link to="/Workspaces" className="og-report-nav-link">Workspaces</Link>
+   </nav>
    <main className="mx-auto max-w-[1440px] px-5 pb-16 pt-7 sm:px-8 sm:pt-9">
     {(location.pathname.toLowerCase()==='/insights/compare'||location.pathname.toLowerCase()==='/insights/pace')&&<div className="mb-5 flex flex-wrap gap-2 text-xs font-semibold"><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/compare')}>Compare entities</Link><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/pace')}>Pace & forecast</Link></div>}
     {(isPeopleClusterRoute(location.pathname))&&<div className="mb-5 flex flex-wrap gap-2 text-xs font-semibold"><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/sdrs')}>SDR performance</Link><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/clusters')}>ATL clusters</Link><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/meetings')}>Meeting register</Link></div>}
