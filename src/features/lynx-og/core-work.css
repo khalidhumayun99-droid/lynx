@@ -152,3 +152,75 @@
 }
 .og-shell[data-motion=quiet] :is(.og-race-rail button,.og-client-rank-option,.og-cluster-choice){transition:none}
 @media(prefers-reduced-motion:reduce){.og-shell :is(.og-race-rail button,.og-client-rank-option,.og-cluster-choice){transition:none}}
+
+/* Batch 2.3: governance, leadership and session-only conversation workspaces.
+ * Never style authorization state as enabled; retain all native disabled states. */
+.og-shell .og-governance-main{min-width:0;background:transparent}
+.og-shell .og-governance-main .og-core-lead{margin:16px 0 22px}
+.og-shell .og-governance-main .og-core-lead-copy{min-width:0}
+.og-shell .og-governance-main .og-core-actions :is(button,select,input){min-height:38px;border-radius:10px;max-width:100%}
+.og-shell .og-governance-main .og-core-actions label{color:var(--og-muted);font-size:11px;font-weight:700}
+.og-shell [data-og-workspace=admin] .og-governance-main>.og-control-top{margin-bottom:24px}
+.og-shell [data-og-workspace=admin] .og-governance-main>.og-control-top .og-core-lead{padding:0;border:0;background:transparent}
+.og-shell .og-control-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.og-shell .og-control-tabbar{padding:7px;border:1px solid var(--og-line);border-radius:12px;background:var(--og-paper)}
+.og-shell .og-control-tabs button{min-height:38px;padding:8px 12px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--og-muted);font-size:12px;font-weight:700}
+.og-shell .og-control-tabs button:is([aria-selected=true],[aria-pressed=true]){border-color:var(--og-line);background:var(--og-soft);color:var(--og-accent-read)}
+.og-shell .og-control-tabs button:hover{background:var(--og-paper2);color:var(--og-text)}
+.og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(7):last-child){grid-template-columns:repeat(4,minmax(0,1fr));padding:0}
+.og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(12):last-child){grid-template-columns:repeat(4,minmax(0,1fr));padding:0}
+.og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(7):last-child)>.og-core-metric:nth-child(-n+4),.og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(12):last-child)>.og-core-metric:nth-child(-n+8){border-bottom:1px solid var(--og-line2)}
+.og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(7):last-child)>.og-core-metric:nth-child(4n),.og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(12):last-child)>.og-core-metric:nth-child(4n){border-right:0}
+.og-shell .og-governance-main .og-core-metric-action{border:0;border-radius:0;background:transparent}
+.og-shell .og-governance-main .og-core-metric-action:hover{background:var(--og-soft)}
+.og-shell .og-control-editor,.og-shell .og-org-editor>div,.og-shell .og-org-editor>.og-control-review{padding:23px;border-radius:16px;min-width:0;border-color:var(--og-line);background:var(--og-paper);box-shadow:0 3px 14px rgba(18,24,29,.025)}
+.og-shell :is(.og-control-editor,.og-org-editor) .og-core-section-title{padding:0 0 16px;margin-bottom:16px}
+.og-shell :is(.og-control-editor,.og-org-editor,.og-qbo-editor) :is(input,select,button):not([type=checkbox]):not([type=radio]){min-height:38px;border-radius:10px}
+.og-shell :is(.og-control-editor,.og-org-editor,.og-qbo-editor) :is(input,textarea,select){max-width:100%}
+.og-shell :is(.og-control-editor,.og-org-editor,.og-qbo-editor) textarea{border-radius:10px;min-height:70px;line-height:1.6}
+.og-shell .og-control-signed-preview{border:1px solid var(--og-accent-read);border-radius:12px;background:var(--og-soft);padding:18px}
+.og-shell .og-control-record-detail{border-radius:16px;padding:20px;background:var(--og-paper2)}
+.og-shell .og-action-grid button{min-width:0;min-height:52px;border:1px solid var(--og-line);border-radius:10px;background:var(--og-paper2);color:var(--og-muted)}
+.og-shell .og-action-grid button[aria-pressed=true]{border-color:var(--og-accent-read);background:var(--og-soft);color:var(--og-accent-read)}
+.og-shell .og-action-grid button:not(:disabled):hover{border-color:var(--og-accent-read)}
+.og-shell .og-control-team,.og-shell .og-control-race{min-width:0;border-radius:12px;border-color:var(--og-line);background:var(--og-paper2);padding:16px;box-shadow:none}
+.og-shell .og-control-team:hover{border-color:var(--og-accent-read);background:var(--og-soft)}
+.og-shell .og-intervention-stages{display:grid;gap:4px}
+.og-shell .og-intervention-stages li{padding:8px 2px;border:1px solid var(--og-line2);background:var(--og-paper2);color:var(--og-muted)}
+.og-shell .og-intervention-stages li[data-complete=true]{background:var(--og-soft);color:var(--og-accent-read)}
+.og-shell .og-intervention-stages li[aria-current=step]{border-color:var(--og-accent-read)}
+.og-shell .og-chat-root .og-chat-main{min-height:calc(100dvh - 226px)}
+.og-shell .og-chat-root .og-chat-toolbar{min-height:64px;height:auto;padding:12px 20px;gap:12px}
+.og-shell .og-chat-root .og-chat-toolbar .og-chat-new{min-height:38px;border-radius:10px}
+.og-shell .og-chat-root .og-chat-welcome{min-height:350px;padding:44px 22px 28px}
+.og-shell .og-chat-root .og-chat-welcome h1{font-size:clamp(29px,3.2vw,49px);font-weight:780;letter-spacing:-.055em;line-height:1.12}
+.og-shell .og-chat-root .og-chat-welcome>p{color:var(--og-muted)}
+.og-shell .og-chat-root .og-chat-prompts{gap:10px}
+.og-shell .og-chat-root .og-chat-prompts button{min-height:82px;padding:14px;border-radius:12px;background:var(--og-paper2);color:var(--og-text);box-shadow:none;transform:none}
+.og-shell .og-chat-root .og-chat-prompts button:not(:disabled):hover{border-color:var(--og-accent-read);background:var(--og-soft)}
+.og-shell .og-chat-root .og-chat-message{white-space:pre-wrap;overflow-wrap:anywhere;border-radius:16px;padding:14px 18px}
+.og-shell .og-chat-root .og-chat-review{border-radius:16px;padding:20px;box-shadow:none}
+.og-shell .og-chat-root .og-chat-composer{background:var(--og-paper);border-color:var(--og-line);border-radius:0 0 16px 16px;padding:17px 23px}
+.og-shell .og-chat-root .og-chat-input{border-radius:16px;box-shadow:0 3px 14px rgba(18,24,29,.025);border-color:var(--og-line)}
+.og-shell .og-chat-root .og-chat-input:focus-within{border-color:var(--og-accent-read)}
+.og-shell .og-chat-root .og-chat-input textarea{min-height:74px;line-height:1.6;padding:14px 16px 0}
+.og-shell .og-chat-root .og-chat-input button{width:36px;height:36px;border-radius:10px}
+.og-shell .og-utility-main{min-width:0;padding:0!important;max-width:none!important;background:transparent}
+.og-shell .og-utility-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;min-height:320px;padding:40px 24px}
+.og-shell .og-utility-icon{display:grid;place-items:center;width:54px;height:54px;border-radius:16px;background:var(--og-soft);color:var(--og-accent-read)}
+.og-shell .og-utility-empty h2{font-size:22px;font-weight:750;letter-spacing:-.035em;color:var(--og-text);line-height:1.3}
+.og-shell .og-utility-empty>p:not(.og-core-kicker){font-size:14px;color:var(--og-muted);max-width:470px;line-height:1.7}
+.og-shell .og-utility-empty a{min-height:38px;border-radius:10px}
+@media(max-width:760px){
+ .og-shell .og-control-editor,.og-shell .og-org-editor>div,.og-shell .og-org-editor>.og-control-review,.og-shell .og-control-record-detail{padding:16px}
+ .og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(7):last-child),.og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(12):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(7):last-child)>.og-core-metric:nth-child(n),.og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(12):last-child)>.og-core-metric:nth-child(n){border-right:1px solid var(--og-line2);border-bottom:1px solid var(--og-line2)}
+ .og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(7):last-child)>.og-core-metric:is(:nth-child(2n),:last-child),.og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(12):last-child)>.og-core-metric:nth-child(2n){border-right:0}
+ .og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(7):last-child)>.og-core-metric:last-child,.og-shell .og-governance-main .og-core-metrics:has(> .og-core-metric:nth-child(12):last-child)>.og-core-metric:nth-last-child(-n+2){border-bottom:0}
+ .og-shell .og-chat-root .og-chat-toolbar{padding:10px 14px;flex-wrap:wrap}
+ .og-shell .og-chat-root .og-chat-welcome{min-height:280px;padding:30px 16px 20px}
+ .og-shell .og-chat-root .og-chat-composer{padding:13px}
+ .og-shell .og-chat-root .og-chat-message{padding:11px 13px;max-width:calc(100% - 38px)}
+ .og-shell .og-chat-root .og-chat-prompts button{min-height:56px}
+ .og-shell .og-utility-empty{min-height:280px;padding:28px 16px}
+}
