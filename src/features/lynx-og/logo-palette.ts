@@ -41,7 +41,7 @@ export function logoPalette(raw:Appearance){
  const neutralFace=ensure(dark?blend('#dce0e2','#ffffff',progress):blend('#080b0d','#50585b',progress),4.5)
  const neutralShade=ensure(blend(neutralFace,dark?'#7d8a91':'#9ca5aa',dark?.24:.32),3)
  const neutralEdge=dark?'#ffffff':blend(neutralFace,'#ffffff',.66)
- const selected=oklch(p.accent),h=selected.C<.015?205:(selected.h+180)%360
+ const selected=oklch(prefs.accent),h=selected.C<.015?205:(selected.h+180)%360
  const chroma=Math.max(.12,Math.min(.23,selected.C*1.06))
  const readableHue=(start:number,ratio:number)=>{
   for(let i=0;i<=100;i++){
