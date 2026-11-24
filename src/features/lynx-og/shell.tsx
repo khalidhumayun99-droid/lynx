@@ -5,7 +5,7 @@ import {OgAppearanceStudio,OgSurface,useOgAppearance} from './appearance'
 import {referenceVariables} from './reference-palette'
 import {LynxLogo} from '@/components/lynx-logo'
 import {isOgPreview,ogStoragePrefix} from './preview-client'
-import {CATEGORIES,employeeDestinations,legacyDestinations,isDestination,visibleSavedPaths,searchDestinations,type Destination,type Identity,type Category} from './navigation'
+import {CATEGORIES,employeeDestinations,legacyDestinations,isDestination,workspaceKind,currentDestination,visibleSavedPaths,searchDestinations,type Destination,type Identity,type Category} from './navigation'
 
 type Saved={favorites:string[];recent:string[]}
 const emptySaved=():Saved=>({favorites:[],recent:[]})
@@ -34,7 +34,7 @@ function MotionHub({destinations,storageScope}:{destinations:Destination[];stora
  const shown=group==='Recently Opened'&&!query.trim()?recent.map(path=>results.find(d=>d.href===path)).filter((d):d is Destination=>!!d):results
  useEffect(()=>{try{localStorage.setItem(key,JSON.stringify(saved))}catch{/* optional presentation */}},[key,saved])
  useEffect(()=>{
-  const current=destinations.find(d=>isDestination(location.pathname,d))
+  const current=currentDestination(location.pathname,destinations)
   if(current)setSaved(s=>s.recent[0]===current.href?s:{...s,recent:[current.href,...s.recent.filter(x=>x!==current.href)].slice(0,12)})
  },[location.pathname,destinations])
  useEffect(()=>{
@@ -92,8 +92,9 @@ function MotionHub({destinations,storageScope}:{destinations:Destination[];stora
 function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}:{children:ReactNode;destinations:Destination[];storageScope:string;identity?:Identity;onLogout?:()=>void;onSwitch?:()=>void}){
  const {pathname}=useLocation()
  const {prefs,update}=useOgAppearance()
+ const kind=workspaceKind(pathname)
  const [profile,setProfile]=useState(false),profileRef=useRef<HTMLDivElement>(null),profileButton=useRef<HTMLButtonElement>(null)
- const current=destinations.find(d=>isDestination(pathname,d))
+ const current=currentDestination(pathname,destinations)
  useEffect(()=>setProfile(false),[pathname])
  useEffect(()=>{
   if(!profile)return
@@ -111,7 +112,7 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
     {profile&&<div className="og-profile-menu"><strong>{identity?.name||'Existing workspace'}</strong><p>{identity?'Verified employee session':'Legacy workspace selection is not authentication.'}</p><Link to="/MyWorkspace">My Workspace<ArrowRight size={14}/></Link>{onSwitch?<button type="button" onClick={()=>{setProfile(false);onSwitch()}}>Switch workspace<ArrowRight size={14}/></button>:<Link to="/Workspaces">Existing workspace selector<ArrowRight size={14}/></Link>}{onLogout&&<button type="button" onClick={onLogout}>Log out<LogOut size={14}/></button>}</div>}</div>
    </div>
   </div></header>
-  <div className="og-shell-content og-workspace">{isOgPreview&&<div className="og-preview-banner" role="status">LYNX OG PREVIEW · Owner only · Business writes disabled</div>}{children}</div>
+  <div className="og-shell-content og-workspace" data-og-workspace={kind}>{isOgPreview&&<div className="og-preview-banner" role="status">LYNX OG PREVIEW · Owner only · Business writes disabled</div>}<div className="og-stage2-body">{children}</div></div>
   <MotionHub key={storageScope} destinations={destinations} storageScope={storageScope}/>
  </OgSurface></Shell.Provider>
 }
