@@ -1,5 +1,6 @@
 /** Stage 3 visual tokens only: preserve distinct semantic and chart colors. */
 import {appearancePalette,blend,contrast,type Appearance} from './theme.ts'
+import {referenceVariables} from './reference-palette.ts'
 
 type Palette=ReturnType<typeof appearancePalette>
 export const STATUS_SEEDS={danger:'#b42338',success:'#17804e',warning:'#a76512',info:'#146b8e',category:'#7652a7'} as const
@@ -39,9 +40,9 @@ export function workspaceVariables(p:Palette):Record<string,string>{
 
 /** Only validated appearance colors leave the parent. No identity, token or data is included. */
 export function sagiAppearanceMessage(prefs:Appearance){
- const p=appearancePalette(prefs)
+ const p=appearancePalette(prefs),ref=referenceVariables(prefs)
  return {kind:'SAGI_OG_THEME',colors:{
   bg:p.bg,paper:p.paper,paper2:p.paper2,text:p.text,muted:p.muted,line:p.line,
-  accent:p.accent,accentRead:p.accentRead,onAccent:p.onAccent,soft:p.soft
+  accent:ref['--accent'],accentRead:ref['--accent-read'],onAccent:ref['--accent-ink'],soft:p.soft
  },dark:p.isDark,quiet:prefs.motion==='quiet'}
 }

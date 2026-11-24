@@ -64,6 +64,7 @@ export function OgLoginView(p:Props){
   for(const person of p.people){
    const t=tokens.current.get(person.id),b=buttons.current.get(person.id),pos=next.placements.get(person.id)
    if(!t||!b||!pos)continue
+   if(pos.opacity<.07&&document.activeElement===b)search.current?.focus({preventScroll:true})
    t.style.setProperty('--x',Math.round(pos.x)+'px');t.style.setProperty('--y',Math.round(pos.y)+'px')
    t.style.setProperty('--n-opacity',String(pos.opacity));t.style.setProperty('--n-scale',String(pos.scale));t.style.setProperty('--n-rotate',pos.rotate.toFixed(2)+'deg')
    t.classList.toggle('strong',pos.match);t.classList.toggle('active-match',pos.match);t.classList.toggle('keyboard',pos.match&&matches[pointer]?.id===person.id)
@@ -73,6 +74,7 @@ export function OgLoginView(p:Props){
  },[p.people,q,chosen,stage,pointer,matches,sizeRevision])
  useLayoutEffect(()=>{
   const c=card.current;if(!c)return
+  if(animation.current&&lastStage.current===stage)return
   const old=height.current;animation.current?.cancel();c.style.height='';c.style.overflow=''
   const next=c.getBoundingClientRect().height
   if(lastStage.current!==stage&&old&&motionOk()){

@@ -28,7 +28,8 @@ export function useOgAppearance(){
  return value
 }
 export function OgSurface({children,className=''}:{children:ReactNode;className?:string}){
- const {prefs}=useOgAppearance(),p=appearancePalette(prefs)
+ const {prefs}=useOgAppearance(),raw=appearancePalette(prefs),ref=referenceVariables(prefs)
+ const p={...raw,accent:ref['--accent'],accentRead:ref['--accent-read'],onAccent:ref['--accent-ink']}
  const aura=useRef<HTMLDivElement>(null)
  const scope=useRef<HTMLDivElement>(null)
  useEffect(()=>{
