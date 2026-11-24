@@ -105,7 +105,7 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
  },[profile])
  return <Shell.Provider value={{destinations}}><OgSurface className="og-shell">
   <header className="og-shell-header og-ref-mono" data-motion={prefs.motion} style={referenceVariables(prefs,'mono') as CSSProperties}><div className="top-inner">
-   <Link to={identity?'/MyWorkspace':'/Workspaces'} className="brand"><LynxLogo className="og-header-logo"/></Link>
+   <Link to={identity?'/MyWorkspace':'/Workspaces'} className="brand"><LynxLogo full className="og-header-logo"/></Link>
    <span className="crumb"><span>Workspace</span><i>/</i><strong>{current?.title||pathname.split('/').filter(Boolean)[0]||'Home'}</strong></span>
    <div className="top-right"><button className="search-btn" type="button" onClick={()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))}><Search size={16}/><span>Search anything...</span><span className="key">Ctrl K</span></button><button className="icon-btn" type="button" aria-label="Toggle light and deep darkness" onClick={()=>update({darkness:prefs.darkness>=50?0:100})}>{prefs.darkness>=50?<Sun size={17}/>:<Moon size={17}/>}</button><OgAppearanceStudio/>
     <div className="og-profile-wrap" ref={profileRef}><button type="button" ref={profileButton} className="og-profile" aria-expanded={profile} aria-label="Workspace profile" onClick={()=>setProfile(v=>!v)}><span className="og-profile-initial">{identity?identity.name.split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase():'LX'}</span><span><strong>{identity?identity.name:'Legacy workspace'}</strong><small>{identity?(identity.readOnly?'Management viewer':identity.role.toUpperCase()):'Existing access rules'}</small></span></button>
