@@ -12,6 +12,12 @@
     "src/features/sagi/page.tsx",
     "public/sagi-hourly.html",
     "src/features/sdr-insights/shell.tsx",
-    "src/components/sdr-chat.tsx"
+    "src/components/sdr-chat.tsx",
+    "src/features/karan/domain-engine/page.tsx",
+    "src/features/operations/page.tsx",
+    "src/features/karan/market-analytics/components/intelligence-hub.tsx",
+    "src/features/karan/market-analytics/components/intelligence-panels.tsx",
+    "src/features/championship/client360-page.tsx",
+    "src/features/sdr-insights/comparison-pages.tsx"
   ]
 }
