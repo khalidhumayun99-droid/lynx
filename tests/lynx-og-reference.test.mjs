@@ -66,7 +66,7 @@ test('both OG views share the same source palette and identical static velvet ti
   assert.equal(login['--surface'],mono['--paper'])
   assert.equal(login['--text'],mono['--ink'])
  }
- for(const file of ['og.css','reference-login.css']){
+ for(const file of ['atmosphere.css']){
   const css=readFileSync(new URL('../src/features/lynx-og/'+file,import.meta.url),'utf8')
   const tile=css.match(/data:image\/png;base64,([A-Za-z0-9+/=]+)/)?.[1]
   assert.equal(tile?.length,19232)
@@ -74,4 +74,39 @@ test('both OG views share the same source palette and identical static velvet ti
   for(const c of tile)hash=Math.imul(hash^c.charCodeAt(0),16777619)
   assert.equal(hash>>>0,0x1958b48f)
  }
+})
+
+test('Stage 3A uses one login-derived renderer for both roots with identical grain and pointer falloff',()=>{
+ const file=p=>readFileSync(new URL('../src/features/lynx-og/'+p,import.meta.url),'utf8')
+ const login=file('magnetic-login.tsx'),shell=file('appearance.tsx'),engine=file('atmosphere.tsx'),css=file('atmosphere.css')
+ assert.match(login,/className="og-ref-login og-atmosphere"/)
+ assert.match(login,/<OgAtmosphere host=\{root\} prefs=\{prefs\}\/>/)
+ assert.match(shell,/<OgAtmosphere host=\{scope\} prefs=\{prefs\} workspace\/>/)
+ assert.match(shell,/!nested&&<OgAtmosphere/)
+ assert.match(shell,/\.\.\.atmosphereVariables\(ref\)/)
+ assert.match(login,/\.\.\.atmosphereVariables\(reference\)/)
+ assert.match(css,/\.og-atmosphere\.og-ref-login,\.og-atmosphere\.og-scope/)
+ assert.match(css,/background-size:160px 160px/)
+ assert.match(css,/opacity:var\(--og-atmosphere-grain\);mix-blend-mode:normal/)
+ assert.match(css,/rgba\(var\(--og-atmosphere-rgb\),\.065\),transparent 63%/)
+ assert.match(css,/rgba\(var\(--og-atmosphere-rgb\),\.05\),transparent 74%/)
+ assert.match(css,/filter:blur\(10px\)/)
+ assert.match(css,/prefers-reduced-motion:reduce/)
+ assert.match(engine,/requestAnimationFrame/)
+ assert.match(engine,/document.hidden/)
+ assert.match(engine,/removeEventListener\('visibilitychange',visibility\)/)
+ for(const p of ['og.css','reference-login.css'])assert.doesNotMatch(file(p),/data:image\/png;base64/)
+ assert.doesNotMatch(file('og.css'),/mix-blend-mode:soft-light|calc\(var\(--og-grain\)\*\.36\)/)
+ assert.doesNotMatch(login,/window\.addEventListener\('pointermove',move/)
+ assert.doesNotMatch(shell,/requestAnimationFrame/)
+ const chrome=file('shell.tsx'),workspace=file('workspace-atmosphere.css')
+ assert.match(chrome,/<LynxLogo full className="og-header-logo"\/>/)
+ assert.match(workspace,/width:180px;height:64px/)
+ assert.match(workspace,/width:143px;height:50px/)
+ assert.match(workspace,/box-shadow:var\(--og-elevated-shadow\)/)
+ assert.match(workspace,/\.og-stage2-body>main,/)
+ assert.match(workspace,/\.og-insights-root>div>main,/)
+ assert.match(workspace,/background-color:transparent;background-image:none/)
+ assert.match(workspace,/prefers-reduced-motion:reduce/)
+ assert.doesNotMatch(workspace,/background-image:url|data:image/)
 })
