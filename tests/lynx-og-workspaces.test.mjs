@@ -159,3 +159,55 @@ test('SAGI OG layout retains the aggregate-only iframe transport and local dashb
  assert.match(css,/\.og-rank-points\{font-size:16px/)
  assert.match(css,/prefers-reduced-motion:reduce/)
 })
+
+test('team and control refinement preserves legacy sources and privileged operation logic',()=>{
+ const file=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
+ const manifest=JSON.parse(file('legacy-ui/manifest.json'))
+ const paths=['src/features/admin-control/page.tsx','src/features/admin-control/full-editor.tsx','src/features/admin-control/change-preview.tsx','src/features/admin-control/qbo-records.tsx','src/features/sdrtl-control/page-v2.tsx','src/features/sdrtl-control/org-editor.tsx','src/features/sdrtl-control/sdr-onboarding.tsx','src/features/lynx-otp/admin-roster.tsx','src/features/championship/ops-control-page.tsx','src/features/championship/race-control-page.tsx','src/pages/new-run.tsx','src/pages/section-page.tsx','src/pages/not-found.tsx','src/components/run/prospecting-run.tsx','src/components/sdr-chat.tsx']
+ for(const p of paths){assert.ok(manifest.paths.includes(p),p);assert.ok(file('legacy-ui/'+p+'.snapshot').length>100,p)}
+ // The complete state, data, permission and mutation logic before rendering
+ // stays byte-identical to the frozen source for these privileged views.
+ for(const [p,begin,end] of [
+  [paths[0],'async function authorizedGet',' return <main'],
+  [paths[1],'export function AdminFullEditor',' return <section className="'],
+  [paths[2],'export function AdminChangePreview',' return <section'],
+  [paths[3],'export function AdminQboRecords',' return <section aria-label="QBO Records administrator"'],
+  [paths[4],'export function SdrTlControlCenterPage'," if(permission==='checking')return"],
+  [paths[5],'export function SdrtlOrganizationEditor',' return <section'],
+  [paths[6],'export function SdrOnboardingPanel',' return <section'],
+  [paths[7],'export function LynxAdminRosterPage',' return <main'],
+  [paths[8],'export function OperationsControlPage',' return <main'],
+  [paths[9],'export function RaceControlPage',' return <main']
+ ]){
+  const extract=s=>{const a=s.indexOf(begin),b=s.indexOf(end,a);assert.ok(a>=0&&b>a,p);return s.slice(a,b)}
+  assert.equal(extract(file(p)),extract(file('legacy-ui/'+p+'.snapshot')),p)
+ }
+ const admin=file(paths[0]),editor=file(paths[1]),qbo=file(paths[3]),sdrtl=file(paths[4])
+ assert.match(admin,/!snapshot.viewerMode&&<>/)
+ assert.match(admin,/<AdminQboRecords viewerMode=\{snapshot.viewerMode===true\}/)
+ assert.match(editor,/caps\?\.canManageGrants&&<option value="person.access"/)
+ assert.match(editor,/!caps\?\.canApply\|\|!preview.canApply\|\|confirmation!=='APPLY'/)
+ assert.match(qbo,/!viewerMode&&<section/)
+ assert.match(qbo,/capabilities\?\.requiresFreshOtp/)
+ assert.match(sdrtl,/<AdminQboRecords apiBase="\/api\/lynx-auth\/sdrtl\/qbo" automaticAudit/)
+ assert.match(sdrtl,/<SdrtlOrganizationEditor onCommitted=/)
+ assert.match(file(paths[8]),/data.operations.writeEnabled&&data.operations.scopes.length>0/)
+ assert.match(file(paths[9]),/owner&&canWrite&&!view.cap/)
+})
+test('chat and utility pages use native OG structures without inventing live data or storage',()=>{
+ const file=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
+ const chat=file('src/components/sdr-chat.tsx')
+ assert.doesNotMatch(chat,/<aside className="hidden w-\[270px\]/)
+ assert.match(chat,/className="og-chat-composer/)
+ assert.match(chat,/startEphemeralChat\(\(\) => clearExpiredChat\(\)\)/)
+ assert.match(chat,/disabled=\{publicPilot.enabled \|\| !liveClientChatEnabled \|\| !reviewPreview.confirmationToken \|\| busy\}/)
+ assert.match(chat,/onClick=\{startNewChat\} className="og-chat-new/)
+ assert.match(file('src/pages/new-run.tsx'),/initialInput=\{SAMPLE_INPUT\}/)
+ assert.match(file('src/pages/section-page.tsx'),/existing route is a placeholder/)
+ assert.match(file('src/pages/not-found.tsx'),/title="Page not found"/)
+ const css=file('src/features/lynx-og/core-work.css')
+ assert.match(css,/\.og-control-signed-preview\{/)
+ assert.match(css,/\.og-control-tabs button:is\(\[aria-selected=true\],\[aria-pressed=true\]\)/)
+ assert.match(css,/\.og-chat-root \.og-chat-input textarea\{min-height:74px/)
+ assert.match(css,/\.og-utility-empty\{/)
+})
