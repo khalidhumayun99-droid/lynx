@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import {OgRouteBoundary,OgRouteLoading} from '@/features/lynx-og/route-status'
 import {OgAppearanceProvider,OgSurface,OgAppearanceStudio} from '@/features/lynx-og/appearance'
 import {OgLegacyShell} from '@/features/lynx-og/shell'
 import {OgLoginStatus} from '@/features/lynx-og/magnetic-login'
@@ -6,31 +7,59 @@ import {isOgPreview} from '@/features/lynx-og/preview-client'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
 import { IdentityGate, SdrWorkspaceHub, type SirDestination, type UserRole } from '@/components/identity-gate'
-import { SdrChat } from '@/components/sdr-chat'
+
 import {SlackOtpGate} from '@/features/lynx-otp/login'
 import {EmployeeHomePage} from '@/features/lynx-otp/employee-home'
-import {LynxAdminRosterPage} from '@/features/lynx-otp/admin-roster'
-import { NewRunPage } from '@/pages/new-run'
-import { NotFoundPage } from '@/pages/not-found'
-import { SectionPage } from '@/pages/section-page'
+
+
+
+
 import { SECTIONS } from '@/lib/sections'
-import { MarketAnalyticsPage, MarketIntelligencePage } from '@/features/karan/market-analytics/page'
-import { DomainEngineLivePage } from '@/features/karan/domain-engine/page'
+
+
 import { WorkspaceSwitchProvider } from '@/lib/workspace-switch'
-import { OperationsHubPage } from '@/features/operations/page'
-import { AdminControlPage } from '@/features/admin-control/page'
-import {SdrTlControlCenterPage} from '@/features/sdrtl-control/page'
-import {InsightsDashboardPage,SdrDirectoryPage} from '@/features/sdr-insights/overview'
-import {GeneralLeaderboardPage} from '@/features/sdr-insights/general-leaderboard'
-import {SdrProfilePage} from '@/features/sdr-insights/profile'
-import {AtlClustersInsightsPage,MeetingsInsightsPage} from '@/features/sdr-insights/other-pages'
-import {CompareInsightsPage,PaceInsightsPage,ClientInsightsPage,ClientProfileInsightsPage} from '@/features/sdr-insights/comparison-pages'
-import {SagiCallingInsightsPage} from '@/features/sagi/page'
-import {ChampionshipDashboardPage} from '@/features/championship/page'
-import {ChampionshipPerformancePage} from '@/features/championship/performance-page'
-import {Client360Page} from '@/features/championship/client360-page'
-import {OperationsControlPage} from '@/features/championship/ops-control-page'
-import {RaceControlPage} from '@/features/championship/race-control-page'
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// Deferred workspace modules: sign-in and the command shell do not eagerly load their data views.
+const SdrChat=lazy(()=>import('@/components/sdr-chat').then(m=>({default:m.SdrChat})))
+const LynxAdminRosterPage=lazy(()=>import('@/features/lynx-otp/admin-roster').then(m=>({default:m.LynxAdminRosterPage})))
+const NewRunPage=lazy(()=>import('@/pages/new-run').then(m=>({default:m.NewRunPage})))
+const NotFoundPage=lazy(()=>import('@/pages/not-found').then(m=>({default:m.NotFoundPage})))
+const SectionPage=lazy(()=>import('@/pages/section-page').then(m=>({default:m.SectionPage})))
+const MarketAnalyticsPage=lazy(()=>import('@/features/karan/market-analytics/page').then(m=>({default:m.MarketAnalyticsPage})))
+const MarketIntelligencePage=lazy(()=>import('@/features/karan/market-analytics/page').then(m=>({default:m.MarketIntelligencePage})))
+const DomainEngineLivePage=lazy(()=>import('@/features/karan/domain-engine/page').then(m=>({default:m.DomainEngineLivePage})))
+const OperationsHubPage=lazy(()=>import('@/features/operations/page').then(m=>({default:m.OperationsHubPage})))
+const AdminControlPage=lazy(()=>import('@/features/admin-control/page').then(m=>({default:m.AdminControlPage})))
+const SdrTlControlCenterPage=lazy(()=>import('@/features/sdrtl-control/page').then(m=>({default:m.SdrTlControlCenterPage})))
+const InsightsDashboardPage=lazy(()=>import('@/features/sdr-insights/overview').then(m=>({default:m.InsightsDashboardPage})))
+const SdrDirectoryPage=lazy(()=>import('@/features/sdr-insights/overview').then(m=>({default:m.SdrDirectoryPage})))
+const GeneralLeaderboardPage=lazy(()=>import('@/features/sdr-insights/general-leaderboard').then(m=>({default:m.GeneralLeaderboardPage})))
+const SdrProfilePage=lazy(()=>import('@/features/sdr-insights/profile').then(m=>({default:m.SdrProfilePage})))
+const AtlClustersInsightsPage=lazy(()=>import('@/features/sdr-insights/other-pages').then(m=>({default:m.AtlClustersInsightsPage})))
+const MeetingsInsightsPage=lazy(()=>import('@/features/sdr-insights/other-pages').then(m=>({default:m.MeetingsInsightsPage})))
+const CompareInsightsPage=lazy(()=>import('@/features/sdr-insights/comparison-pages').then(m=>({default:m.CompareInsightsPage})))
+const PaceInsightsPage=lazy(()=>import('@/features/sdr-insights/comparison-pages').then(m=>({default:m.PaceInsightsPage})))
+const ClientInsightsPage=lazy(()=>import('@/features/sdr-insights/comparison-pages').then(m=>({default:m.ClientInsightsPage})))
+const ClientProfileInsightsPage=lazy(()=>import('@/features/sdr-insights/comparison-pages').then(m=>({default:m.ClientProfileInsightsPage})))
+const SagiCallingInsightsPage=lazy(()=>import('@/features/sagi/page').then(m=>({default:m.SagiCallingInsightsPage})))
+const ChampionshipDashboardPage=lazy(()=>import('@/features/championship/page').then(m=>({default:m.ChampionshipDashboardPage})))
+const ChampionshipPerformancePage=lazy(()=>import('@/features/championship/performance-page').then(m=>({default:m.ChampionshipPerformancePage})))
+const Client360Page=lazy(()=>import('@/features/championship/client360-page').then(m=>({default:m.Client360Page})))
+const OperationsControlPage=lazy(()=>import('@/features/championship/ops-control-page').then(m=>({default:m.OperationsControlPage})))
+const RaceControlPage=lazy(()=>import('@/features/championship/race-control-page').then(m=>({default:m.RaceControlPage})))
 
 function SdrChatPreview({onBack}:{onBack:()=>void}){
   return <main className="flex min-h-screen items-center justify-center bg-[#f6f8fc] px-6"><section className="max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-wider text-indigo-500">SDR WORKSPACE · SAFE PREVIEW</p><h1 className="mt-3 text-2xl font-bold text-[#20304c]">SDR Chat</h1><p className="mt-3 text-sm leading-6 text-slate-600">The existing SDR Chat is preserved in production. This isolated example-data preview does not call live chat, CHUCK or Circleback services.</p><div className="mt-6 flex flex-wrap gap-3"><Link to="/Insights" className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Open Insights</Link><button type="button" onClick={onBack} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold">Back to workspaces</button></div></section></main>
@@ -170,6 +199,7 @@ function LegacyApp() {
   return (
     <WorkspaceSwitchProvider onSwitch={switchWorkspace}>
       <OgLegacyShell mode={isDirectSdrChat||isSdrHub||isInsightsRoute||isLegacyAtlRoute||isSdrtlControl||isChampionshipRoute||isPerformanceRoute||isRaceControlRoute?'sdr':isDomainRoute||isMarketRoute||isOperationsRoute||isClient360Route||isOpsControlRoute?'sir':role} onSwitch={switchWorkspace}>
+      <OgRouteBoundary path={pathname}><Suspense fallback={<OgRouteLoading/>}>
       <Routes>
         <Route path="SDR" element={<SdrChampionshipLanding onBack={switchWorkspace}/>} />
         <Route path="SDR/Workspaces" element={<SdrWorkspaceHub onBack={switchWorkspace}/>} />
@@ -215,6 +245,7 @@ function LegacyApp() {
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
+      </Suspense></OgRouteBoundary>
       </OgLegacyShell>
     </WorkspaceSwitchProvider>
   )
