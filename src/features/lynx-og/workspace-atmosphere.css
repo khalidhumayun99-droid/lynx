@@ -155,3 +155,16 @@
  .og-shell.og-atmosphere>.og-shell-header .search-btn{min-width:39px;width:39px;padding:0;justify-content:center}
  .og-shell.og-atmosphere>.og-shell-header .search-btn>span{display:none}
 }
+
+/* Fixed velvet on the logo/header area, independent of the canvas grain slider.
+ * The opaque theme background isolates it from the adjustable canvas below. */
+.og-atmosphere.og-ref-login .topbar,
+.og-shell.og-atmosphere>.og-shell-header{
+ background:var(--og-atmosphere-bg)
+}
+.og-atmosphere.og-ref-login .topbar::before,
+.og-shell.og-atmosphere>.og-shell-header::before{
+ content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+ background-image:var(--og-velvet-tile);background-size:160px 160px;
+ background-repeat:repeat;opacity:.08;mix-blend-mode:normal
+}
