@@ -1,3 +1,4 @@
+import {OgMetricStrip,OgMetric,OgFocusLine} from '@/features/lynx-og/core-work'
 import {useMemo,useState} from 'react'
 import {Link,useParams} from 'react-router-dom'
 import {Activity,ArrowRight,CalendarDays,ChevronRight,Clock3,Compass,Layers3,
@@ -225,14 +226,14 @@ function ClientView({snapshot}:{snapshot:InsightsSnapshot}){
  const gap=sourceGap(snapshot,w.prior)
  return <InsightsShell title="Client Intelligence" eyebrow="COMMERCIAL CONTRIBUTION / QBO PACE">
   <p className="text-[11px] font-bold uppercase tracking-widest text-indigo-500">CLIENT-SOURCED PERFORMANCE</p><h2 className="mt-2 text-3xl font-bold tracking-tight text-[#1d2945]">Which clients are driving production?</h2><p className="mt-2 text-sm text-slate-500">Compare individual client contribution, momentum and QBO type. Click an account to inspect contributing SDRs and individual source records.</p>
-  <WindowToolbar state={w} asOf={asOf}/>
+  <OgFocusLine>Reporting period</OgFocusLine><WindowToolbar state={w} asOf={asOf}/>
   {gap&&<p className="mt-3 text-xs text-amber-700">{gap}</p>}
-  <div className="mt-5 grid gap-4 sm:grid-cols-3">
-   <MetricCard title={snapshot.privacy?.scope==='atl'?'Own-cluster QBOs':'Organization QBOs'} value={fmt(data.allQbos)} subtitle={display(w.current)} icon={Activity}/>
-   <MetricCard title="Contributing clients" value={fmt(data.items.length)} subtitle="Clients with at least one QBO in window" icon={Layers3} accent="sky"/>
-   <MetricCard title="Unattributed QBOs" value={fmt(data.unattributed)} subtitle="Not assigned to a named account" icon={UsersRound} accent="orange"/>
-  </div>
-  <section className={card+' mt-5 overflow-hidden'}><div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-6">
+  <OgFocusLine>Client contribution</OgFocusLine><OgMetricStrip label="Client production summary">
+   <OgMetric label={snapshot.privacy?.scope==='atl'?'Own-cluster QBOs':'Organization QBOs'} value={fmt(data.allQbos)} detail={display(w.current)} icon={<Activity className="h-4 w-4"/>}/>
+   <OgMetric label="Contributing clients" value={fmt(data.items.length)} detail="Clients with at least one QBO in window" icon={<Layers3 className="h-4 w-4"/>}/>
+   <OgMetric label="Unattributed QBOs" value={fmt(data.unattributed)} detail="Not assigned to a named account" icon={<UsersRound className="h-4 w-4"/>}/>
+  </OgMetricStrip>
+  <OgFocusLine aside={visible.length+' matching accounts'}>Account directory</OgFocusLine><section className={card+' mt-5 overflow-hidden'}><div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-6">
    <PanelHeading title="Client contributors" subtitle="Ranked by QBO production in the selected window, not revenue."/>
    <label className="text-xs text-slate-500">Find client <input aria-label="Find client" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Account name..." className="ml-2 rounded-lg border border-slate-200 px-3 py-2 outline-none"/></label></div>
    <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left"><thead><tr className="border-b border-slate-100 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
@@ -270,14 +271,14 @@ function ClientDetail({snapshot}:{snapshot:InsightsSnapshot}){
   {!validName?<p className={card+' mt-5 p-6 text-sm text-slate-600'}>No verified client matches this URL.</p>:<>
    <h2 className="mt-5 text-3xl font-bold text-[#1e2d4a]">{name}</h2>
    <p className="mt-2 text-sm text-slate-500">QBO contribution and operational trends, with source-level traceability and original SDR mapping.</p>
-   <WindowToolbar state={w} asOf={asOf}/>
-   <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-    <MetricCard title="Current period QBOs" value={String(stats.current.total)} subtitle={display(w.current)} icon={Activity}/>
-    <MetricCard title="QBOs / working day" value={stats.current.pacePerWorkingDay?.toFixed(2)||'N/A'} subtitle={stats.current.eligibleWorkingDays+' eligible days'} icon={Clock3} accent="sky"/>
-    <MetricCard title="Change vs prior" value={changeText(stats.change.percent)} subtitle={stats.prior.total+' QBOs prior period'} icon={TrendingUp} accent="orange"/>
-    <MetricCard title="Projected month-end" value={forecast.projectedTotal===null?'N/A':String(forecast.projectedTotal)} subtitle="Example linear projection, not a target" icon={Compass} accent="emerald"/>
-   </div>
-   <div className="mt-5 grid gap-5 lg:grid-cols-2">
+   <OgFocusLine>Reporting period</OgFocusLine><WindowToolbar state={w} asOf={asOf}/>
+   <OgMetricStrip label="Client production summary">
+   <OgMetric label="Current period QBOs" value={String(stats.current.total)} detail={display(w.current)} icon={<Activity className="h-4 w-4"/>}/>
+    <OgMetric label="QBOs / working day" value={stats.current.pacePerWorkingDay?.toFixed(2)||'N/A'} detail={stats.current.eligibleWorkingDays+' eligible days'} icon={<Clock3 className="h-4 w-4"/>}/>
+    <OgMetric label="Change vs prior" value={changeText(stats.change.percent)} detail={stats.prior.total+' QBOs prior period'} icon={<TrendingUp className="h-4 w-4"/>}/>
+    <OgMetric label="Projected month-end" value={forecast.projectedTotal===null?'N/A':String(forecast.projectedTotal)} detail="Example linear projection, not a target" icon={<Compass className="h-4 w-4"/>}/>
+   </OgMetricStrip>
+   <OgFocusLine>Production and contributors</OgFocusLine><div className="mt-5 grid gap-4 lg:grid-cols-2">
     <section className={card+' p-6'}><PanelHeading title="Client QBO trend" subtitle={display(w.current)}/>
      <MiniBars rows={snapshot.records} range={w.current} scope={{entity:'client',value:name}}/>
     </section>
@@ -288,7 +289,7 @@ function ClientDetail({snapshot}:{snapshot:InsightsSnapshot}){
      <div className="mt-2 divide-y divide-slate-100">{atl.map(r=><div key={r.value} className="flex items-center justify-between py-2.5 text-xs"><span className="text-slate-700">{r.value}</span><b>{r.count} QBOs</b></div>)}</div>
     </section>
    </div>
-   <section className={card+' mt-5 overflow-hidden'}><div className="p-6"><PanelHeading title="Original QBO records" subtitle="Click a record to read the stored call summary, meeting status and source fields."/></div>
+   <OgFocusLine>Source evidence</OgFocusLine><section className={card+' mt-5 overflow-hidden'}><div className="p-6"><PanelHeading title="Original QBO records" subtitle="Click a record to read the stored call summary, meeting status and source fields."/></div>
     <div className="divide-y divide-slate-100">{activity.map(r=><button type="button" key={r.id} onClick={()=>setOpened(r)} className="flex w-full flex-wrap items-center gap-4 px-6 py-4 text-left hover:bg-indigo-50/40">
      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600"><CalendarDays className="h-4 w-4"/></span>
      <div className="min-w-[160px] flex-1"><strong className="text-xs text-[#2b3a57]">{r.company_name||r.account}</strong><p className="mt-1 text-[11px] text-slate-500">{r.prospect_name||'Prospect not mapped'} · {asDay(r.achievement_date)}</p></div>
