@@ -44,16 +44,58 @@ html[data-og-theme] .mix-num span{color:var(--muted)!important}
 html[data-og-theme] :focus-visible{outline-color:var(--og-accent-read)}
 html[data-og-quiet] *,html[data-og-quiet] *::before,html[data-og-quiet] *::after{animation:none!important;transition:none!important}
 @media(prefers-reduced-motion:reduce){html[data-og-theme] *,html[data-og-theme] *::before,html[data-og-theme] *::after{animation:none!important;transition:none!important}}
+
+/* Native OG calling workspace. Keep the sandbox, source aggregation,
+   filter event handlers and exact disposition names unchanged. */
+html[data-og-theme],html[data-og-theme] body{background:transparent}
+html[data-og-theme] .top{min-height:0;padding:0 0 14px;gap:12px;background:transparent;border-bottom:1px solid var(--line);margin-bottom:20px;flex-wrap:wrap}
+html[data-og-theme] .brand{min-width:0}
+html[data-og-theme] .brand-cap{margin:0;color:var(--og-accent-read);font-size:11px;font-weight:800;letter-spacing:.11em}
+html[data-og-theme] .wrap{max-width:1360px;padding:0 0 24px}
+html[data-og-theme] .intro{margin:0 0 20px}
+html[data-og-theme] h1{font-size:clamp(29px,3.2vw,49px);letter-spacing:-.055em;font-weight:780;line-height:1.12}
+html[data-og-theme] .sub{font-size:14px;line-height:1.7;max-width:680px}
+html[data-og-theme] .btn,html[data-og-theme] .field input,html[data-og-theme] .field select{min-height:38px;border-radius:10px}
+html[data-og-theme] .og-sagi-focus{display:flex;align-items:center;gap:16px;margin:27px 0 17px;color:var(--og-accent-read);font-size:11px;text-transform:uppercase;font-weight:800;letter-spacing:.09em}
+html[data-og-theme] .og-sagi-focus span{height:1px;flex:1;background:var(--line)}
+html[data-og-theme] .filters-box,html[data-og-theme] .card{border-radius:16px;padding:20px 23px;box-shadow:0 3px 14px rgba(18,24,29,.025)}
+html[data-og-theme] .kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:16px;background:var(--white);overflow:hidden}
+html[data-og-theme] .kpi{border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;padding:18px 23px;min-width:0}
+html[data-og-theme] .kpi:nth-child(3n){border-right:0}
+html[data-og-theme] .kpi:nth-last-child(-n+3){border-bottom:0}
+html[data-og-theme] .kpi:before{display:none}
+html[data-og-theme] .kpi-n{font-size:33px;letter-spacing:-.055em;font-weight:760;color:var(--ink);overflow-wrap:anywhere}
+html[data-og-theme] .kpi-title,html[data-og-theme] .kpi-foot{font-size:11px;line-height:1.5}
+html[data-og-theme] .card h2{font-size:17px;letter-spacing:-.025em;line-height:1.4;font-weight:750;color:var(--ink)}
+html[data-og-theme] .panels{grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr);gap:16px}
+html[data-og-theme] .chartwrap{height:290px}
+html[data-og-theme] .tablecard{margin-bottom:16px}
+html[data-og-theme] .filters-heading{font-size:14px}
+html[data-og-theme] .notice{border-radius:10px;background:var(--og-soft)}
+@media(max-width:1000px){html[data-og-theme] .panels{grid-template-columns:1fr}html[data-og-theme] .kpi-n{font-size:29px}}
+@media(max-width:760px){
+ html[data-og-theme] .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ html[data-og-theme] .kpi{padding:16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+ html[data-og-theme] .kpi:nth-child(3n){border-right:1px solid var(--line)}
+ html[data-og-theme] .kpi:nth-child(2n){border-right:0}
+ html[data-og-theme] .kpi:nth-last-child(-n+3){border-bottom:1px solid var(--line)}
+ html[data-og-theme] .kpi:nth-last-child(-n+2){border-bottom:0}
+ html[data-og-theme] .filters-box,html[data-og-theme] .card{padding:16px}
+ html[data-og-theme] .kpi-n{font-size:28px}
+ html[data-og-theme] .topright{gap:6px}
+}
+
 </style>
 </head>
 <body>
 <header class="top">
- <div class="brand"><div class="mark">S</div><div><div class="brand-name">SAGI <span style="font-weight:500;color:#9cb0d4">/ Call Analytics</span></div><div class="brand-cap">Operations intelligence · One-page view</div></div></div>
+ <div class="brand"><div class="brand-cap">SAGI / Outbound call analytics</div></div>
  <div class="topright"><span class="top-tag">OUTBOUND ONLY</span><button class="btn on-dark" id="uploadBtn" type="button">Import SAGI CSV</button><button class="btn on-dark" id="exportBtn" type="button">Export Summary</button><input type="file" id="csvInput" accept=".csv,text/csv" hidden /></div>
 </header>
 <main class="wrap">
  <div class="intro"><div><p class="eyebrow">Calling activity overview</p><h1>Hourly calls & dispositions</h1><p class="sub">One consolidated view of calling volume, hourly disposition outcomes, and performance by client and SDR. All calculations use outbound calls only.</p></div><div class="status" id="dateRange">SAGI · Connecting</div></div>
  <div class="notice"><span class="icon-info">i</span><div id="sourceNotice"><strong>Source-data conventions:</strong> SAGI calls are loaded from CHUCK's aggregate database. No fictional records are shown. CSV import is browser-local. Hour labels follow SAGI's source clock until its timezone is verified.</div></div>
+ <div class="og-sagi-focus">Reporting scope <span></span></div>
  <section class="filters-box" aria-label="Dashboard filters"><div class="filters-heading"><span>Filters</span><span class="filter-meta" id="filterMeta">Loading data...</span></div>
  <div class="fields">
   <div class="field"><label for="fromDate">From</label><input id="fromDate" type="date" /></div>
@@ -65,18 +107,21 @@ html[data-og-quiet] *,html[data-og-quiet] *::before,html[data-og-quiet] *::after
   <button class="btn reset" id="resetBtn" type="button">Reset</button>
  </div><div class="active-hours" id="hourSelected" aria-live="polite"></div>
  </section>
+ <div class="og-sagi-focus">Calling activity <span></span></div>
  <section class="kpis" aria-label="Headline metrics">
   <div class="kpi"><div class="kpi-title">Outbound calls</div><div class="kpi-n" id="kTotal">—</div><div class="kpi-foot">Selected period & filters</div></div>
   <div class="kpi green"><div class="kpi-title">Dispositioned calls</div><div class="kpi-n" id="kMarked">—</div><div class="kpi-foot">Disposition is not blank</div></div>
   <div class="kpi"><div class="kpi-title">Disposition coverage</div><div class="kpi-n" id="kCoverage">—</div><div class="kpi-foot">Marked / outbound calls</div></div>
   <div class="kpi"><div class="kpi-title">Active SDRs</div><div class="kpi-n" id="kSdr">—</div><div class="kpi-foot">Excludes unassigned records</div></div>
   <div class="kpi amber"><div class="kpi-title">Busiest hour</div><div class="kpi-n" id="kHour">—</div><div class="kpi-foot" id="kHourFoot">Source-clock hour</div></div>
-  <div class="kpi"><div class="kpi-title">Active clients</div><div class="kpi-n" id="kClients">—</div><div class="kpi-foot">Demo client · live mapping pending</div></div>
+  <div class="kpi"><div class="kpi-title">Active clients</div><div class="kpi-n" id="kClients">—</div><div class="kpi-foot">Distinct client / workspace labels</div></div>
  </section>
+ <div class="og-sagi-focus">Hourly activity &amp; outcomes <span></span></div>
  <div class="panels">
   <section class="card" aria-label="Hourly call chart"><div class="card-top"><div><h2>Hourly calls by disposition</h2><div class="card-desc">Select an hour to focus all metrics and tables. Colors show call outcomes, not call status.</div></div><span class="mini">Source hour · 24h</span></div><div id="hourLegend" class="legend"></div><div class="chartscroll"><div id="hourChart" class="chartwrap"></div></div><div id="chartHint" class="selectnote"></div></section>
   <section class="card" aria-label="Disposition breakdown"><div class="card-top"><div><h2>Disposition breakdown</h2><div class="card-desc">Exact SAGI dispositions, with unmarked calls separated.</div></div><span class="mini" id="dispCount">—</span></div><div id="dispMix" class="mix"></div><div class="mix-hint">A recorded disposition describes an outcome; it does not automatically prove that a human answered. The dashboard does not infer an answer rate.</div></section>
  </div>
+ <div class="og-sagi-focus">Source detail <span></span></div>
  <section class="card tablecard" aria-label="Hour by disposition matrix"><div class="card-top"><div><h2>Hour × disposition matrix</h2><div class="card-desc">Exact counts of outbound calls for each disposition by source-clock hour. Select any hour to drill in.</div></div><span class="mini">Counts · All disposition categories</span></div><div id="hourMatrix" class="table-scroll"></div></section>
  <section class="card tablecard" aria-label="Client and SDR segregation"><div class="card-top"><div><h2>Client & SDR breakdown</h2><div class="card-desc">Every client group expands into its contributing SDRs. All rows respond to the same date, hour and disposition filters.</div></div><div class="entry"><button class="active" id="groupClient" type="button">Client → SDR</button><button id="groupSdr" type="button">SDR → Client</button></div></div><div id="breakdown" class="table-scroll"></div></section>
  <footer class="footer"><span id="sourceFooter">Connecting to CHUCK · no sample data</span><span>No API keys or prospect contact details are embedded. CSV import stays local. SAGI source timezone is unverified.</span></footer>
