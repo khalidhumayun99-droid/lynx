@@ -3,6 +3,8 @@ import {Settings2} from 'lucide-react'
 import {ACCENTS,DEFAULT_APPEARANCE,LEVEL_NAMES,appearancePalette,normalizeAppearance,type Appearance,type Motion} from './theme'
 import {workspaceVariables} from './workspace-palette'
 import {referenceVariables,DARK_ACCENTS} from './reference-palette'
+import {OgAtmosphere,atmosphereVariables} from './atmosphere'
+import './workspace-atmosphere.css'
 import './reference-login.css'
 import './reference-mono.css'
 import {ogStoragePrefix} from './preview-client'
@@ -27,31 +29,14 @@ export function useOgAppearance(){
  if(!value)throw Error('OG appearance provider missing')
  return value
 }
+const AtmosphereScope=createContext(false)
 export function OgSurface({children,className=''}:{children:ReactNode;className?:string}){
  const {prefs}=useOgAppearance(),raw=appearancePalette(prefs),ref=referenceVariables(prefs)
  const p={...raw,accent:ref['--accent'],accentRead:ref['--accent-read'],onAccent:ref['--accent-ink']}
- const aura=useRef<HTMLDivElement>(null)
+ const nested=useContext(AtmosphereScope)
  const scope=useRef<HTMLDivElement>(null)
- useEffect(()=>{
-  const element=scope.current,glow=aura.current
-  if(!element||!glow||!prefs.glow)return
-  const mq=window.matchMedia('(prefers-reduced-motion: reduce)')
-  let frame=0,x=0,y=0
-  const hide=()=>{glow.style.opacity='0';if(frame){cancelAnimationFrame(frame);frame=0}}
-  const move=(e:PointerEvent)=>{
-   if(e.pointerType==='touch'||mq.matches)return hide()
-   x=e.clientX;y=e.clientY
-   if(!frame)frame=requestAnimationFrame(()=>{
-    frame=0
-    glow.style.transform='translate3d('+(x-prefs.glowSize/2)+'px,'+(y-prefs.glowSize/2)+'px,0)'
-    glow.style.opacity=String(prefs.glowOpacity/100)
-   })
-  }
-  element.addEventListener('pointermove',move);element.addEventListener('pointerleave',hide);window.addEventListener('blur',hide)
-  return ()=>{hide();element.removeEventListener('pointermove',move);element.removeEventListener('pointerleave',hide);window.removeEventListener('blur',hide)}
- },[prefs.glow,prefs.glowOpacity,prefs.glowSize])
  const vars={
-  ...workspaceVariables(p),
+  ...workspaceVariables(p),...atmosphereVariables(ref),
   '--og-bg':p.bg,'--og-paper':p.paper,'--og-paper2':p.paper2,'--og-text':p.text,
   '--og-muted':p.muted,'--og-faint':p.faint,'--og-line':p.line,'--og-line2':p.line2,
   '--og-accent':p.accent,'--og-accent-read':p.accentRead,'--og-on-accent':p.onAccent,'--og-soft':p.soft,
@@ -65,11 +50,10 @@ export function OgSurface({children,className=''}:{children:ReactNode;className?
   '--sidebar-muted':p.muted,'--radius':'0.75rem',
   colorScheme:p.isDark?'dark':'light'
  } as CSSProperties
- return <div ref={scope} className={'og-scope '+(p.isDark?'dark ':'')+className} data-motion={prefs.motion} style={vars}>
-  <div className="og-grain" aria-hidden="true"/>
-  <div ref={aura} className="og-aura" aria-hidden="true"/>
+ return <AtmosphereScope.Provider value={true}><div ref={scope} className={'og-scope '+(nested?'og-atmosphere-nested ':'og-atmosphere ')+(p.isDark?'dark ':'')+className} data-motion={prefs.motion} style={vars}>
+  {!nested&&<OgAtmosphere host={scope} prefs={prefs} workspace/>}
   {children}
- </div>
+ </div></AtmosphereScope.Provider>
 }
 function Range({label,value,min,max,step=1,unit='%',onChange,disabled=false,darkness=false}:{label:string;value:number;min:number;max:number;step?:number;unit?:string;onChange:(v:number)=>void;disabled?:boolean;darkness?:boolean}){
  return <label className="settings-label-wrap"><span className="settings-label">{label}<output>{value}{unit}</output></span><input className={'studio-range'+(darkness?' darkness-range':'')} aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e=>onChange(Number(e.target.value))} disabled={disabled}/></label>
