@@ -1,7 +1,8 @@
-import {createContext,useContext,useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react'
+import {createContext,useContext,useEffect,useId,useMemo,useRef,useState,type ReactNode,type CSSProperties} from 'react'
 import {Link,useLocation,useNavigate} from 'react-router-dom'
-import {ArrowRight,Clock3,Compass,LayoutGrid,LogOut,Search,Star,X} from 'lucide-react'
-import {OgAppearanceStudio,OgSurface} from './appearance'
+import {ArrowRight,Clock3,Compass,LayoutGrid,LogOut,Search,Star,X,BarChart3,Users,Home,Moon,Sun} from 'lucide-react'
+import {OgAppearanceStudio,OgSurface,useOgAppearance} from './appearance'
+import {referenceVariables} from './reference-palette'
 import {LynxLogo} from '@/components/lynx-logo'
 import {isOgPreview,ogStoragePrefix} from './preview-client'
 import {CATEGORIES,employeeDestinations,legacyDestinations,isDestination,visibleSavedPaths,searchDestinations,type Destination,type Identity,type Category} from './navigation'
@@ -17,6 +18,7 @@ export const useOgShell=()=>useContext(Shell)
 type Group=Category|'Favorites'|'Recently Opened'
 function MotionHub({destinations,storageScope}:{destinations:Destination[];storageScope:string}){
  const location=useLocation(),navigate=useNavigate()
+ const {prefs}=useOgAppearance(),[hovered,setHovered]=useState<string|null>(null)
  const key=ogStoragePrefix+'-navigation-v1:'+storageScope
  const [saved,setSaved]=useState(()=>loadSaved(key))
  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[group,setGroup]=useState<Group>('Core Work')
@@ -57,31 +59,39 @@ function MotionHub({destinations,storageScope}:{destinations:Destination[];stora
  function toggleFavorite(href:string){
   setSaved(s=>({...s,favorites:s.favorites.includes(href)?s.favorites.filter(x=>x!==href):[href,...s.favorites].slice(0,20)}))
  }
- return <>
-  <div className="og-nav-launch"><button ref={launcher} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)}><span className="og-launch-icon"><Compass size={17}/></span> Navigate LYNX <kbd>Ctrl K</kbd></button></div>
-  <dialog ref={dialog} className="og-hub" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===dialog.current)close()}}>
-   <div className="og-hub-inner">
-    <div className="og-hub-head"><div><div className="og-eyebrow">WORKSPACE NAVIGATION</div><h2 id={titleId}>Navigate LYNX</h2><p>Find your next workspace.</p></div><button type="button" className="og-icon-button" aria-label="Close navigation" onClick={close}><X size={18}/></button></div>
-    <div className="og-search og-hub-search"><Search size={18}/><input ref={search} type="search" value={query} placeholder="Search available workspaces" aria-label="Search available workspaces" onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='ArrowDown'&&shown.length){e.preventDefault();resultRefs.current[0]?.focus()}if(e.key==='Enter'&&shown.length){e.preventDefault();go(shown[0])}}}/>{query&&<button type="button" aria-label="Clear search" onClick={()=>{setQuery('');search.current?.focus()}}><X size={16}/></button>}</div>
-    <div className="og-hub-body">
-     <nav className="og-hub-categories" aria-label="Workspace categories">{groups.map(g=><button key={g} type="button" aria-pressed={!query.trim()&&group===g} onClick={()=>{setGroup(g);setQuery('')}}>{g==='Favorites'?<Star size={15}/>:g==='Recently Opened'?<Clock3 size={15}/>:<LayoutGrid size={15}/>}<span>{g}</span><small>{destinations.filter(d=>inGroup(d,g)).length}</small></button>)}</nav>
-     <section className="og-hub-results" aria-label={query.trim()?'Search results':group}>
-      <div className="og-hub-results-head"><strong>{query.trim()?'Search results':group}</strong><span>{shown.length} available</span></div>
-      <div className="og-destination-list" key={query.trim()?'search':group}>
-       {shown.length===0?<div className="og-hub-empty"><Compass size={24}/><strong>No workspaces here yet</strong><p>{group==='Favorites'&&!query.trim()?'Star an available destination to add it here.':group==='Recently Opened'&&!query.trim()?'Opened workspaces will appear here.':'Try another search or category.'}</p></div>:shown.map((d,i)=><div className="og-destination" key={d.href} data-current={isDestination(location.pathname,d)} style={{animationDelay:Math.min(i,6)*30+'ms'}}>
-        <Link ref={el=>{resultRefs.current[i]=el}} to={d.href} onClick={()=>setOpen(false)} onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();resultRefs.current[(i+(e.key==='ArrowDown'?1:shown.length-1))%shown.length]?.focus()}}} aria-current={isDestination(location.pathname,d)?'page':undefined}><span className="og-destination-icon"><Compass size={17}/></span><span><strong>{d.title}</strong><small>{d.description}</small></span><ArrowRight size={15}/></Link>
-        <button type="button" aria-label={(favorites.includes(d.href)?'Remove favorite: ':'Add favorite: ')+d.title} aria-pressed={favorites.includes(d.href)} className="og-favorite" onClick={()=>toggleFavorite(d.href)}><Star size={17} fill={favorites.includes(d.href)?'currentColor':'none'}/></button>
-       </div>)}
-      </div>
-     </section>
-    </div>
-    <footer className="og-hub-foot"><span>Only available destinations are shown. Access is verified by each workspace.</span><span>Esc to close</span></footer>
-   </div>
+ const categoryInfo:Record<Group,{hint:string;description:string;icon:typeof Compass}>={
+  Favorites:{hint:'Your shortcuts',description:'Your favorite places, one click away.',icon:Star},
+  'Core Work':{hint:'Prospecting and delivery',description:'From research to the SDR handoff.',icon:LayoutGrid},
+  Intelligence:{hint:'Research and account fit',description:'Make decisions using evidence and context.',icon:Compass},
+  Performance:{hint:'QBOs, calls and racing',description:'Measure the work and celebrate verified outcomes.',icon:BarChart3},
+  'Team & Control':{hint:'People and governance',description:'Conversations, roles and auditability.',icon:Users},
+  Personal:{hint:'Your workspace',description:'Your verified identity and tools.',icon:Home},
+  'Recently Opened':{hint:'Pick up where you left off',description:'Return to your last workspaces.',icon:Clock3}
+ }
+ const active=shown.find(d=>d.href===hovered)||shown[0],GroupIcon=categoryInfo[group].icon
+ const title=group==='Favorites'?'Pinned':group
+ return <div className="og-ref-mono" data-motion={prefs.motion} style={referenceVariables(prefs,'mono') as CSSProperties}>
+  <div className="nav-launch"><button ref={launcher} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)}><span className="launch-mark"><Compass size={15}/></span> Navigate LYNX <kbd className="launch-kbd">Ctrl K</kbd></button></div>
+  <dialog ref={dialog} className="launcher hub-dialog" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===dialog.current)close()}}>
+   <div className="launcher-head"><div className="hub-title-block"><div className="kicker">LYNX / MOTION HUB</div><h2 id={titleId}>Where to <span className="hub-title-question">next?</span></h2><div className="hub-heading-sub">Your workspaces, one movement away.</div></div><button type="button" className="icon-btn hub-close" aria-label="Close navigation" onClick={close}><X size={18}/></button></div>
+   <div className="launcher-search"><Search size={18}/><input ref={search} className="input" type="search" value={query} placeholder="Search any workspace..." aria-label="Search available workspaces" onChange={e=>{setQuery(e.target.value);setHovered(null)}} onKeyDown={e=>{if(e.key==='ArrowDown'&&shown.length){e.preventDefault();resultRefs.current[0]?.focus()}if(e.key==='Enter'&&shown.length){e.preventDefault();go(shown[0])}}}/><kbd>Ctrl K</kbd></div>
+   <div className="launch-body"><div className="hub-layout">
+    <nav className="hub-categories" aria-label="Workspace categories"><div className="hub-rail-overline">WORKSPACE COLLECTIONS</div><div className="hub-rail-list">{groups.map((g,i)=>{const Icon=categoryInfo[g].icon;return <button key={g} type="button" className={'hub-cat'+(!query.trim()&&group===g?' is-active':'')} aria-pressed={!query.trim()&&group===g} onClick={()=>{setGroup(g);setQuery('');setHovered(null)}} onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const next=groups[(i+(e.key==='ArrowDown'?1:groups.length-1))%groups.length];setGroup(next);setQuery('');setHovered(null);const buttons=e.currentTarget.parentElement?.querySelectorAll('button');buttons?.[(i+(e.key==='ArrowDown'?1:groups.length-1))%groups.length]?.focus()}}}><span className="hub-cat-icon"><Icon size={17}/></span><span className="hub-cat-text"><strong>{g==='Favorites'?'Pinned':g}</strong><small>{categoryInfo[g].hint}</small></span><span className="hub-cat-count">{destinations.filter(d=>inGroup(d,g)).length}</span></button>})}</div><div className="hub-rail-bottom"><span className="hub-rail-pulse"/> Available workspaces</div></nav>
+    <section className="hub-work" aria-label={query.trim()?'Search results':group}><div className="hub-work-heading"><div><div className="hub-eyebrow">{query.trim()?'SEARCH RESULTS':'YOUR COLLECTION'}</div><h3>{query.trim()?'Find your workspace':title}</h3><p>{query.trim()?shown.length+' available destinations':categoryInfo[group].description}</p></div><div className="hub-work-decoration"><GroupIcon size={21}/></div></div>
+    {shown.length===0?<div className="hub-empty"><Compass size={28}/><strong>No workspaces here yet</strong><p>{group==='Favorites'&&!query.trim()?'Star an available destination to pin it here.':'Try another search or category.'}</p></div>:<div className="hub-tiles" key={query.trim()?'search':group}>{shown.map((d,i)=>{const Icon=categoryInfo[d.category].icon;return <div className={'hub-tile'+(isDestination(location.pathname,d)?' is-current':'')} style={{'--tile-index':i} as CSSProperties} key={d.href} onPointerEnter={()=>setHovered(d.href)} onFocus={()=>setHovered(d.href)} onPointerMove={e=>{const r=e.currentTarget.getBoundingClientRect();e.currentTarget.style.setProperty('--spot-x',(e.clientX-r.left)+'px');e.currentTarget.style.setProperty('--spot-y',(e.clientY-r.top)+'px')}}>
+     <Link className="hub-tile-link" ref={el=>{resultRefs.current[i]=el}} to={d.href} onClick={()=>setOpen(false)} onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();resultRefs.current[(i+(e.key==='ArrowDown'?1:shown.length-1))%shown.length]?.focus()}}} aria-current={isDestination(location.pathname,d)?'page':undefined}><span className="hub-tile-icon"><Icon size={19}/></span><span className="hub-tile-copy"><strong>{d.title}</strong><small>{d.description}</small></span><span className="hub-tile-arrow"><ArrowRight size={16}/></span></Link><button type="button" className={'hub-tile-pin'+(favorites.includes(d.href)?' is-pinned':'')} aria-label={(favorites.includes(d.href)?'Remove favorite: ':'Pin: ')+d.title} aria-pressed={favorites.includes(d.href)} onClick={()=>toggleFavorite(d.href)}><Star size={16}/></button>
+    </div>})}</div>}
+    {active&&<div className="hub-preview hub-preview-reveal" key={active.href}><div className="hub-preview-top"><span className="hub-preview-signal">WORKSPACE PREVIEW</span><span className="hub-preview-dot">Permission checked on entry</span></div><div className="hub-preview-content"><span className="hub-preview-icon"><Compass size={19}/></span><div><strong>{active.title}</strong><p>{active.description}</p><small>{active.category}</small></div><button className="hub-preview-go" type="button" aria-label={'Open '+active.title} onClick={()=>go(active)}><ArrowRight size={17}/></button></div></div>}
+    </section>
+   </div></div>
+   <footer className="launch-foot"><span>Only available destinations are shown.</span><span><kbd className="hub-shortcut">Enter</kbd> Open · <kbd className="hub-shortcut">Esc</kbd> Close</span></footer>
   </dialog>
- </>
+ </div>
 }
+
 function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}:{children:ReactNode;destinations:Destination[];storageScope:string;identity?:Identity;onLogout?:()=>void;onSwitch?:()=>void}){
  const {pathname}=useLocation()
+ const {prefs,update}=useOgAppearance()
  const [profile,setProfile]=useState(false),profileRef=useRef<HTMLDivElement>(null),profileButton=useRef<HTMLButtonElement>(null)
  const current=destinations.find(d=>isDestination(pathname,d))
  useEffect(()=>setProfile(false),[pathname])
@@ -93,10 +103,10 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
   return ()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',key)}
  },[profile])
  return <Shell.Provider value={{destinations}}><OgSurface className="og-shell">
-  <header className="og-shell-header"><div className="og-shell-header-inner">
-   <Link to={identity?'/MyWorkspace':'/Workspaces'} className="og-brand"><LynxLogo className="og-header-logo"/></Link>
-   <span className="og-breadcrumb"><span>Workspace</span><i>/</i><strong>{current?.title||pathname.split('/').filter(Boolean)[0]||'Home'}</strong></span>
-   <div className="og-shell-actions"><OgAppearanceStudio/>
+  <header className="og-shell-header og-ref-mono" data-motion={prefs.motion} style={referenceVariables(prefs,'mono') as CSSProperties}><div className="top-inner">
+   <Link to={identity?'/MyWorkspace':'/Workspaces'} className="brand"><LynxLogo className="og-header-logo"/></Link>
+   <span className="crumb"><span>Workspace</span><i>/</i><strong>{current?.title||pathname.split('/').filter(Boolean)[0]||'Home'}</strong></span>
+   <div className="top-right"><button className="search-btn" type="button" onClick={()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))}><Search size={16}/><span>Search anything...</span><span className="key">Ctrl K</span></button><button className="icon-btn" type="button" aria-label="Toggle light and deep darkness" onClick={()=>update({darkness:prefs.darkness>=50?0:100})}>{prefs.darkness>=50?<Sun size={17}/>:<Moon size={17}/>}</button><OgAppearanceStudio/>
     <div className="og-profile-wrap" ref={profileRef}><button type="button" ref={profileButton} className="og-profile" aria-expanded={profile} aria-label="Workspace profile" onClick={()=>setProfile(v=>!v)}><span className="og-profile-initial">{identity?identity.name.split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase():'LX'}</span><span><strong>{identity?identity.name:'Legacy workspace'}</strong><small>{identity?(identity.readOnly?'Management viewer':identity.role.toUpperCase()):'Existing access rules'}</small></span></button>
     {profile&&<div className="og-profile-menu"><strong>{identity?.name||'Existing workspace'}</strong><p>{identity?'Verified employee session':'Legacy workspace selection is not authentication.'}</p><Link to="/MyWorkspace">My Workspace<ArrowRight size={14}/></Link>{onSwitch?<button type="button" onClick={()=>{setProfile(false);onSwitch()}}>Switch workspace<ArrowRight size={14}/></button>:<Link to="/Workspaces">Existing workspace selector<ArrowRight size={14}/></Link>}{onLogout&&<button type="button" onClick={onLogout}>Log out<LogOut size={14}/></button>}</div>}</div>
    </div>

@@ -1,4 +1,4 @@
-import {handleLynxOtp,currentLynxPreviewOwner,type OtpEnv} from '../lynx-otp/gateway.ts'
+import {handleLynxOtp,currentLynxPreviewOwner,readLynxPreviewDirectory,type OtpEnv} from '../lynx-otp/gateway.ts'
 import {previewApiPath,previewOperation,previewCookieHeader,previewSetCookie,previewAssetPath} from './policy.ts'
 
 type Owner={id:string;name:string}
@@ -37,7 +37,9 @@ export async function handleOgPreview<E extends PreviewEnv>(
   const forwarded=new Request(inner,{headers:h})
   const second=await currentLynxPreviewOwner(forwarded,env)
   if(operation==='read'&&second?.id!==owner.id)return deny(401,'Complete Magnetic Identity sign-in in the preview.')
-  if(route==='/api/lynx-auth/directory')return Response.json({ok:true,people:[owner]},{headers})
+  if(route==='/api/lynx-auth/directory'){
+   try{return Response.json({ok:true,people:await readLynxPreviewDirectory(env,owner.id)},{headers})}catch{return deny(503,'Eligible employee directory unavailable.')}
+  }
   if(route==='/api/lynx-auth/session'&&second?.id!==owner.id)return deny(401,'Preview sign-in required.')
   if(['/api/lynx-auth/activity','/api/lynx-auth/logout'].includes(route)&&second?.id!==owner.id)return deny(401,'Preview sign-in required.')
   // Defense in depth: capability views must not advertise business writes.

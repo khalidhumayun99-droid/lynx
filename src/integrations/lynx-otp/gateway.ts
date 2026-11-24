@@ -287,6 +287,24 @@ export async function currentLynxPreviewOwner(request:Request,env:OtpEnv):Promis
   return {id:found.row.public_id,name:found.row.display_name}
  }catch{return null}
 }
+/** Private preview-only directory. Reuse the exact existing OTP eligibility conditions;
+ * caller must already pass currentLynxPreviewOwner. Never returns Slack IDs, email or roles.
+ */
+export async function readLynxPreviewDirectory(env:OtpEnv,ownerId:string):Promise<{id:string;name:string;previewAllowed:boolean}[]>{
+ if(!env.injcoedb||!configReady(env))throw Error('Directory unavailable')
+ const db=env.injcoedb
+ const rows=await db.prepare('SELECT i.public_id,i.slack_member_id,i.display_name,'+effectiveRoleSql+' AS role,i.active '+
+  'FROM lynx_otp_identities i LEFT JOIN org_people p ON p.member_id=i.slack_member_id '+
+  'WHERE i.active=1 AND i.verified_at_utc IS NOT NULL AND (p.member_id IS NULL OR p.active=1) ORDER BY i.display_name,i.public_id LIMIT 500').all<Identity>()
+ const people:{id:string;name:string;previewAllowed:boolean}[]=[]
+ for(const p of rows.results||[]){
+  if(!/^[UW][A-Z0-9]{8,16}$/.test(p.slack_member_id))continue
+  if(!['sdr','atl','tl','coe','coe_atl','coe_tl','apm','pm','management'].includes(p.role))continue
+  if(p.role==='management'&&!await grantedManagementRead(db,p.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))continue
+  people.push({id:p.public_id,name:p.display_name,previewAllowed:p.public_id===ownerId})
+ }
+ return people
+}
 export async function handleLynxOtp(request:Request,env:OtpEnv,{
  now=Date.now(),
  previewOwnerPublicId=undefined as string|undefined,

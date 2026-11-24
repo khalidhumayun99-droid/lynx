@@ -1,9 +1,9 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {useLocation,useNavigate} from 'react-router-dom'
-import {OgLoginStatus,OgLoginView} from '@/features/lynx-og/magnetic-login'
+import {OgLoginStatus,OgLoginView,OgLoginSuccess} from '@/features/lynx-og/magnetic-login'
 import {OgAuthenticatedShell} from '@/features/lynx-og/shell'
 
-type Person={id:string;name:string}
+type Person={id:string;name:string;previewAllowed?:boolean}
 type Self={id:string;name:string;role:'sdr'|'atl'|'tl'|'coe'|'coe_atl'|'coe_tl'|'apm'|'pm'|'management';admin:boolean;readOnly:boolean}
 type Mode='idle'|'loading'|'error'|'ready'
 async function json(res:Response):Promise<Record<string,unknown>>{
@@ -17,6 +17,7 @@ async function json(res:Response):Promise<Record<string,unknown>>{
 export function SlackOtpGate({children,allowedRoles}:{children:ReactNode;allowedRoles?:readonly Self['role'][]}){
  const navigate=useNavigate(),location=useLocation()
  const [self,setSelf]=useState<Self|null>(null)
+ const [welcome,setWelcome]=useState(false)
  const [mode,setMode]=useState<Mode>('loading')
  const [people,setPeople]=useState<Person[]>([])
  const [selected,setSelected]=useState('')
@@ -94,15 +95,15 @@ export function SlackOtpGate({children,allowedRoles}:{children:ReactNode;allowed
   }
  },[self,check])
  useEffect(()=>{
-  if(self&&location.pathname.toLowerCase()==='/login')
+  if(self&&!welcome&&location.pathname.toLowerCase()==='/login')
    navigate('/MyWorkspace',{replace:true})
   // Existing deep links preserve their permission-scoped destinations.
-  if(self&&location.pathname==='/' )
+  if(self&&!welcome&&location.pathname==='/' )
    navigate('/MyWorkspace',{replace:true})
- },[self,location.pathname,navigate])
+ },[self,welcome,location.pathname,navigate])
  async function start(e:FormEvent){
   e.preventDefault()
-  if(busy||!selected)return
+  if(busy||!selected||people.find(p=>p.id===selected)?.previewAllowed===false)return
   setBusy(true);setError('')
   try{
    const r=await fetch('/api/lynx-auth/start',{
@@ -131,7 +132,7 @@ export function SlackOtpGate({children,allowedRoles}:{children:ReactNode;allowed
     'Invalid or expired code. Please check your CHUCK DM.');return}
    const who=await check()
    if(!who){setError('The browser could not retain your secure session.');return}
-   setSelf(who);setChallenge(null);setCode('')
+   setWelcome(true);setSelf(who);setChallenge(null);setCode('')
   }catch{setError('Unable to verify the code.')}
   finally{setBusy(false)}
  }
@@ -142,17 +143,18 @@ export function SlackOtpGate({children,allowedRoles}:{children:ReactNode;allowed
     body:'{}',credentials:'same-origin'
    })
   }finally{
-   setSelf(null);setChallenge(null);setCode('')
+   setWelcome(false);setSelf(null);setChallenge(null);setCode('')
    navigate('/',{replace:true})
   }
  }
  if(mode==='loading')return <OgLoginStatus message="Checking your LYNX session…"/>
  if(mode==='error')return <OgLoginStatus message={error} error/>
  if(self && allowedRoles && !allowedRoles.includes(self.role))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">Operations Hub access restricted</h1><p className="mt-2">Only COE ATL, COE TL, SDR ATL and SDR TL can view this workspace.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate('/MyWorkspace')}>Back to my workspace</button></section></main>
+ if(self&&welcome)return <OgLoginSuccess name={self.name} onEnter={()=>setWelcome(false)}/>
  if(self)return <OgAuthenticatedShell person={self} onLogout={()=>void logout()}>{children}</OgAuthenticatedShell>
  return <OgLoginView people={people} selected={selected} search={search} challenge={challenge} code={code} busy={busy} error={error}
   onSearch={value=>{setSearch(value);setSelected('')}}
   onSelect={id=>{if(people.some(p=>p.id===id))setSelected(id)}}
   onCode={setCode} onStart={e=>void start(e)} onVerify={e=>void verify(e)}
-  onBack={()=>{setChallenge(null);setCode('');setError('')}}/>
+  onChangeIdentity={()=>{setSelected('');setError('')}} onBack={()=>{setChallenge(null);setCode('');setError('')}}/>
 }

@@ -1,7 +1,10 @@
 import {createContext,useContext,useEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from 'react'
-import {Settings2,X} from 'lucide-react'
+import {Settings2} from 'lucide-react'
 import {ACCENTS,DEFAULT_APPEARANCE,LEVEL_NAMES,appearancePalette,normalizeAppearance,type Appearance,type Motion} from './theme'
 import {workspaceVariables} from './workspace-palette'
+import {referenceVariables,DARK_ACCENTS} from './reference-palette'
+import './reference-login.css'
+import './reference-mono.css'
 import {ogStoragePrefix} from './preview-client'
 import './og.css'
 import './workspace-theme.css'
@@ -67,41 +70,30 @@ export function OgSurface({children,className=''}:{children:ReactNode;className?
   {children}
  </div>
 }
-function Range({label,value,min,max,step=1,unit='%',onChange,disabled=false}:{label:string;value:number;min:number;max:number;step?:number;unit?:string;onChange:(v:number)=>void;disabled?:boolean}){
- return <label className="og-setting"><span>{label}<output>{value}{unit}</output></span>
-  <input type="range" min={min} max={max} step={step} value={value} onChange={e=>onChange(Number(e.target.value))} disabled={disabled}/>
- </label>
+function Range({label,value,min,max,step=1,unit='%',onChange,disabled=false,darkness=false}:{label:string;value:number;min:number;max:number;step?:number;unit?:string;onChange:(v:number)=>void;disabled?:boolean;darkness?:boolean}){
+ return <label className="settings-label-wrap"><span className="settings-label">{label}<output>{value}{unit}</output></span><input className={'studio-range'+(darkness?' darkness-range':'')} aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e=>onChange(Number(e.target.value))} disabled={disabled}/></label>
 }
 export function OgAppearanceStudio(){
- const {prefs,update,reset}=useOgAppearance()
- const [open,setOpen]=useState(false)
- const trigger=useRef<HTMLButtonElement>(null)
- const panel=useRef<HTMLElement>(null)
+ const {prefs,update,reset}=useOgAppearance(),[open,setOpen]=useState(false)
+ const trigger=useRef<HTMLButtonElement>(null),panel=useRef<HTMLElement>(null)
  useEffect(()=>{
   if(!open)return
   const outside=(e:PointerEvent)=>{if(e.target instanceof Node&&!panel.current?.contains(e.target)&&!trigger.current?.contains(e.target))setOpen(false)}
   const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'){setOpen(false);trigger.current?.focus()}}
   document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape)
-  return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape)}
+  return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape)}
  },[open])
- return <div className="og-studio">
-  <button ref={trigger} className="og-icon-button" type="button" aria-label="Appearance Studio" aria-expanded={open} aria-controls="og-appearance-panel" onClick={()=>setOpen(v=>!v)}><Settings2 size={18}/></button>
-  {open&&<section ref={panel} id="og-appearance-panel" className="og-studio-panel" aria-label="Appearance Studio">
-   <div className="og-studio-head"><div><div className="og-eyebrow">LYNX OG</div><h2>Appearance Studio</h2><p>Make this workspace yours.</p></div><button type="button" className="og-icon-button" aria-label="Close appearance settings" onClick={()=>{setOpen(false);trigger.current?.focus()}}><X size={16}/></button></div>
-   <div className="og-preview">Workspace preview <strong>{LEVEL_NAMES[prefs.darkness/10]}</strong></div>
-   <Range label="Darkness" value={prefs.darkness} min={0} max={100} step={10} onChange={darkness=>update({darkness})}/>
-   <div className="og-ticks" aria-hidden="true">{Array.from({length:11},(_,i)=><i key={i} data-active={i*10<=prefs.darkness}/>)}</div>
-   <div className="og-scale"><span>Light</span><span>Deep dark</span></div>
-   <div className="og-setting"><span>Accent color</span><div className="og-swatches">{ACCENTS.map(([name,hex])=><button type="button" key={hex} aria-label={name} aria-pressed={prefs.accent===hex} style={{background:hex}} onClick={()=>update({accent:hex})}/>)}</div></div>
-   <label className="og-setting"><span>Custom accent</span><input type="color" value={prefs.accent} onChange={e=>update({accent:e.target.value})}/></label>
-   <Range label="Background tint" value={prefs.tint} min={0} max={26} onChange={tint=>update({tint})}/>
-   <Range label="Velvet texture" value={prefs.grain} min={0} max={24} onChange={grain=>update({grain})}/>
-   <label className="og-toggle"><span>Cursor glow</span><input type="checkbox" checked={prefs.glow} onChange={e=>update({glow:e.target.checked})}/></label>
-   <Range label="Glow opacity" value={prefs.glowOpacity} min={0} max={100} disabled={!prefs.glow} onChange={glowOpacity=>update({glowOpacity})}/>
-   <Range label="Glow spread" value={prefs.glowSize} min={260} max={700} step={10} unit="px" disabled={!prefs.glow} onChange={glowSize=>update({glowSize})}/>
-   <div className="og-setting"><span>Motion</span><div className="og-motion">{(['quiet','balanced','expressive'] as Motion[]).map(m=><button type="button" key={m} aria-pressed={prefs.motion===m} onClick={()=>update({motion:m})}>{m}</button>)}</div></div>
-   <button type="button" className="og-secondary" onClick={reset}>Reset appearance</button>
-   <p className="og-small">Preferences are stored on this browser only.</p>
+ return <div className="og-ref-studio" style={referenceVariables(prefs) as CSSProperties}>
+  <button ref={trigger} className="settings-button" type="button" aria-label="Appearance controls" aria-expanded={open} onClick={()=>setOpen(v=>!v)}><Settings2 size={20}/></button>
+  {open&&<section ref={panel} className="settings-panel open" role="dialog" aria-label="LYNX OG appearance studio">
+   <div className="settings-head"><div><span className="settings-overline">PERSONALIZE YOUR WORKSPACE</span><h3>Appearance studio</h3><p>Same atmosphere as LYNX OG.</p></div><button className="settings-close" type="button" aria-label="Close appearance studio" onClick={()=>{setOpen(false);trigger.current?.focus()}}>×</button></div>
+   <div className="settings-sample"><strong>LYNX / OG design</strong><span>{prefs.darkness}% darkness</span></div>
+   <div className="settings-group"><p className="group-kicker">01 / LIGHTING</p><Range label="Darkness intensity" value={prefs.darkness} min={0} max={100} step={10} darkness onChange={darkness=>update({darkness})}/><div className="darkness-ticks" aria-hidden="true">{Array.from({length:11},(_,i)=><span key={i} className={i*10<=prefs.darkness?'is-on':''}/>)}</div><div className="settings-scale"><span>0% · Light</span><strong>{LEVEL_NAMES[prefs.darkness/10]}</strong><span>100% · Deep</span></div><p className="settings-foot">11 precise levels. Text and surfaces adapt together.</p></div>
+   <div className="settings-group"><p className="group-kicker">02 / YOUR COLOR</p><div className="swatches" role="group" aria-label="Accent color">{ACCENTS.map(([name,hex],i)=><button type="button" className={'swatch'+(prefs.accent===hex?' active':'')} key={hex} aria-label={'Choose '+name} aria-pressed={prefs.accent===hex} style={{background:prefs.darkness>=50?DARK_ACCENTS[i]:hex}} onClick={()=>update({accent:hex})}>{prefs.accent===hex?'✓':''}</button>)}</div><label className="small-label" htmlFor="customColor">Custom accent · contrast-adjusted</label><input id="customColor" type="color" value={prefs.accent} onChange={e=>update({accent:e.target.value})}/></div>
+   <div className="settings-group"><p className="group-kicker">03 / THE CANVAS</p><Range label="Background tint" value={prefs.tint} min={4} max={26} onChange={tint=>update({tint})}/><Range label="Fine velvet grain" value={prefs.grain} min={0} max={24} onChange={grain=>update({grain})}/></div>
+   <div className="settings-group"><div className="settings-row"><p className="group-kicker">04 / CURSOR LIGHT</p><label className="toggle-line"><input type="checkbox" checked={prefs.glow} onChange={e=>update({glow:e.target.checked})}/> On</label></div><Range label="Glow opacity" value={prefs.glowOpacity} min={0} max={100} step={5} disabled={!prefs.glow} onChange={glowOpacity=>update({glowOpacity})}/><Range label="Glow spread" value={prefs.glowSize} min={260} max={700} step={20} unit="px" disabled={!prefs.glow} onChange={glowSize=>update({glowSize})}/></div>
+   <div className="settings-group"><p className="group-kicker">05 / INTERACTIONS</p><div className="motion-choices" role="group" aria-label="Motion intensity">{(['quiet','balanced','expressive'] as Motion[]).map(m=><button type="button" className={'motion-choice'+(prefs.motion===m?' selected':'')} key={m} aria-pressed={prefs.motion===m} onClick={()=>update({motion:m})}>{m[0].toUpperCase()+m.slice(1)}</button>)}</div><p className="settings-foot">No constant animation. Reduced motion is respected.</p></div>
+   <button type="button" className="reset-appearance" onClick={reset}>↺ &nbsp; Reset OG appearance</button>
   </section>}
  </div>
 }
