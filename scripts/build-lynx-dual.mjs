@@ -1,41 +1,41 @@
-import {mkdtempSync,cpSync,mkdirSync,rmSync,symlinkSync,existsSync,readFileSync,writeFileSync} from 'node:fs'
+import {mkdtempSync,cpSync,rmSync,existsSync,readFileSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname,join,resolve} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..')
-const manifest=JSON.parse(readFileSync(join(root,'legacy-ui/manifest.json'),'utf8'))
-const tmp=mkdtempSync(join(tmpdir(),'lynx-dual-'))
-const old=join(tmp,'legacy'),newDist=join(tmp,'og'),oldDist=join(tmp,'root-dist')
+const tmp=mkdtempSync(join(tmpdir(),'lynx-release-'))
+const production=join(tmp,'production'),preview=join(tmp,'preview')
 const vite=join(root,'node_modules/vite/bin/vite.js')
-function build(cwd,base,out){
- execFileSync(process.execPath,[vite,'build','--base',base,'--outDir',out,'--emptyOutDir'],{cwd,stdio:'inherit',env:process.env})
+function build(base,out){
+ execFileSync(process.execPath,[vite,'build','--base',base,'--outDir',out,'--emptyOutDir'],{cwd:root,stdio:'inherit',env:process.env})
  if(!existsSync(join(out,'index.html')))throw Error('Missing SPA build at '+out)
 }
+function mark(dir,attribute,prefix){
+ const path=join(dir,'index.html')
+ const html=readFileSync(path,'utf8').replace(/<html\b/,'<html '+attribute)
+ if(!html.includes(attribute)||!html.includes(prefix+'assets/'))throw Error('Incorrect SPA build: '+prefix)
+ writeFileSync(path,html)
+ return html
+}
 try{
- mkdirSync(old,{recursive:true})
- for(const path of ['src','public','index.html','vite.config.ts','tsconfig.json','package.json']){
-  cpSync(join(root,path),join(old,path),{recursive:true})
- }
- // Keep the exact legacy UI source where Stage 1–4 modified the original.
- for(const path of manifest.paths){
-  if(!/^(src|public)\/[a-zA-Z0-9/_\.-]+$/.test(path)||path.includes('..'))throw Error('Invalid legacy snapshot path')
-  cpSync(join(root,'legacy-ui',path+'.snapshot'),join(old,path))
- }
- rmSync(join(old,'src/features/lynx-og'),{recursive:true,force:true})
- symlinkSync(join(root,'node_modules'),join(old,'node_modules'),'dir')
- build(old,'/',oldDist)
- build(root,'/preview/',newDist)
- const previewHtml=join(newDist,'index.html')
- const marked=readFileSync(previewHtml,'utf8').replace(/<html\b/,'<html data-lynx-og-preview="true"')
- if(!marked.includes('data-lynx-og-preview="true"')||!marked.includes('/preview/assets/'))throw Error('OG HTML is not properly scoped')
- writeFileSync(previewHtml,marked)
+ // OG at the primary URL; BASE_URL=/ preserves the existing API endpoints,
+ // session cookie and route names. The preview still has its own transport.
+ build('/',production)
+ const live=mark(production,'data-lynx-og-production="true"','/')
+ if(live.includes('data-lynx-og-preview')||live.includes('/preview/assets/'))throw Error('Production build incorrectly scoped')
+ build('/preview/',preview)
+ const privateHtml=mark(preview,'data-lynx-og-preview="true"','/preview/')
+ if(privateHtml.includes('data-lynx-og-production'))throw Error('Preview cannot be the production entry')
  const dist=join(root,'dist')
  rmSync(dist,{recursive:true,force:true})
- cpSync(oldDist,dist,{recursive:true})
- cpSync(newDist,join(dist,'preview'),{recursive:true})
- const html=readFileSync(join(dist,'preview/index.html'),'utf8')
- if(!html.includes('/preview/assets/'))throw Error('OG build does not use preview asset prefix')
- console.log('LYNX dual build: legacy / and OG /preview/')
+ cpSync(production,dist,{recursive:true})
+ cpSync(preview,join(dist,'preview'),{recursive:true})
+ for(const dir of [dist,join(dist,'preview')]){
+  if(!existsSync(join(dir,'sagi-hourly.html')))throw Error('Missing SAGI static dashboard: '+dir)
+ }
+ // Legacy snapshots remain in Git. Rollback restores the exact deployed
+ // version, not an approximate reconstruction or another database.
+ console.log('LYNX OG release: production / and owner-only /preview/')
 }finally{rmSync(tmp,{recursive:true,force:true})}
