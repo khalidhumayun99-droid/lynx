@@ -96,7 +96,7 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
    <span className="og-breadcrumb"><span>Workspace</span><i>/</i><strong>{current?.title||pathname.split('/').filter(Boolean)[0]||'Home'}</strong></span>
    <div className="og-shell-actions"><OgAppearanceStudio/>
     <div className="og-profile-wrap" ref={profileRef}><button type="button" ref={profileButton} className="og-profile" aria-expanded={profile} aria-label="Workspace profile" onClick={()=>setProfile(v=>!v)}><span className="og-profile-initial">{identity?identity.name.split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase():'LX'}</span><span><strong>{identity?identity.name:'Legacy workspace'}</strong><small>{identity?(identity.readOnly?'Management viewer':identity.role.toUpperCase()):'Existing access rules'}</small></span></button>
-    {profile&&<div className="og-profile-menu"><strong>{identity?.name||'Existing workspace'}</strong><p>{identity?'Verified employee session':'Legacy workspace selection is not authentication.'}</p><Link to="/MyWorkspace">My Workspace<ArrowRight size={14}/></Link>{onSwitch&&<button type="button" onClick={()=>{setProfile(false);onSwitch()}}>Switch workspace<ArrowRight size={14}/></button>}{onLogout&&<button type="button" onClick={onLogout}>Log out<LogOut size={14}/></button>}</div>}</div>
+    {profile&&<div className="og-profile-menu"><strong>{identity?.name||'Existing workspace'}</strong><p>{identity?'Verified employee session':'Legacy workspace selection is not authentication.'}</p><Link to="/MyWorkspace">My Workspace<ArrowRight size={14}/></Link>{onSwitch?<button type="button" onClick={()=>{setProfile(false);onSwitch()}}>Switch workspace<ArrowRight size={14}/></button>:<Link to="/Workspaces">Existing workspace selector<ArrowRight size={14}/></Link>}{onLogout&&<button type="button" onClick={onLogout}>Log out<LogOut size={14}/></button>}</div>}</div>
    </div>
   </div></header>
   <div className="og-shell-content">{children}</div>
@@ -111,7 +111,7 @@ export function OgAuthenticatedShell({person,children,onLogout}:{person:Identity
    .then(r=>{if(alive)setAccess({id:person.id,allowed:r.ok})}).catch(()=>{if(alive)setAccess({id:person.id,allowed:false})})
   return ()=>{alive=false}
  },[person.id])
- const allowed=access?.id===person.id&&access.allowed
+ const allowed=access!==null&&access.id===person.id&&access.allowed
  const destinations=useMemo(()=>employeeDestinations(person,allowed),[person,allowed])
  return <OgShell key={person.id} identity={person} destinations={destinations} storageScope={'employee:'+person.id} onLogout={onLogout}>{children}</OgShell>
 }

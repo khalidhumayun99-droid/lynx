@@ -7,3 +7,5 @@
 - My Workspace shows verified employee identity and existing available workspaces only; no fictitious KPIs.
 - Favorites/recent routes browser-local and scope-filtered. No preference or browser storage grants access.
 - Verification required: npm run test:og, npm run build, original browser navigation, real OTP/role/deep-link acceptance, keyboard and mobile check. Source-only draft; no deployment or merge until verified.
+
+Validation: exact Git blob copies of navigation.ts and its four tests pass under Node 22; exact theme.ts and navigation.ts pass strict TypeScript standalone checking. Existing explicit route paths all remain present and existing OTP start/verify/logout handlers and fetch endpoints remain byte-identical / unchanged. Scope legacy presentation menus immediately by current route, retain existing workspace chooser from profile, and avoid overriding legacy control font sizes. Full app build and browser acceptance pending.

@@ -168,7 +168,7 @@ function LegacyApp() {
 
   return (
     <WorkspaceSwitchProvider onSwitch={switchWorkspace}>
-      <OgLegacyShell mode={role==='sdr'?'sdr':role==='sir'?'sir':null} onSwitch={switchWorkspace}>
+      <OgLegacyShell mode={isDirectSdrChat||isSdrHub||isInsightsRoute||isLegacyAtlRoute||isSdrtlControl||isChampionshipRoute||isPerformanceRoute||isRaceControlRoute?'sdr':isDomainRoute||isMarketRoute||isOperationsRoute||isClient360Route||isOpsControlRoute?'sir':role} onSwitch={switchWorkspace}>
       <Routes>
         <Route path="SDR" element={<SdrChampionshipLanding onBack={switchWorkspace}/>} />
         <Route path="SDR/Workspaces" element={<SdrWorkspaceHub onBack={switchWorkspace}/>} />
