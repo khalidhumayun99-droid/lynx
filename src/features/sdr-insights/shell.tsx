@@ -41,7 +41,7 @@ export function Avatar({person,size='md'}:{person:StaffMember;size?:'sm'|'md'|'l
 export const fmt=(n:number)=>n.toLocaleString('en-IN')
 export const pct=(n:number|null)=>n===null?'N/A':n+'%'
 export const asDay=(v:string|null|undefined)=>v?new Date(v+'T12:00:00Z').toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}):'Not recorded'
-export const card='rounded-2xl border border-[#e6e9f2] bg-white shadow-[0_4px_20px_rgba(20,31,61,0.035)]'
+export const card='og-performance-card rounded-2xl border border-[#e6e9f2] bg-white shadow-[0_4px_20px_rgba(20,31,61,0.035)]'
 export const heading='text-[#1b2742]'
 export function StatusPill({kind,text}:{kind:'approved'|'rejected'|'unrecorded'|'show'|'no_show'|'cancelled'|'rescheduled'|'unresolved'|'meeting'|'nda'|'rfq';text?:string}){
  const themes:Record<string,string>={
@@ -70,7 +70,7 @@ export function MetricCard({title,value,subtitle,icon:Icon,accent='indigo'}:{tit
  return <article className={card+' p-5 sm:p-6'}><div className="flex items-start justify-between gap-3"><p className="text-xs font-medium text-slate-500">{title}</p><span className={'rounded-xl p-2.5 '+bg[accent]}><Icon className="h-[18px] w-[18px]"/></span></div><p className="mt-1 text-[32px] font-bold tracking-tight text-[#192440]">{value}</p><p className="mt-1 text-[11px] leading-5 text-slate-500">{subtitle}</p></article>
 }
 export function PanelHeading({title,subtitle,action}:{title:string;subtitle?:string;action?:ReactNode}){
- return <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-[16px] font-bold tracking-tight text-[#1c2742]">{title}</h2>{subtitle&&<p className="mt-1 text-xs leading-5 text-slate-500">{subtitle}</p>}</div>{action}</div>
+ return <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="og-report-panel-heading text-[16px] font-bold tracking-tight text-[#1c2742]">{title}</h2>{subtitle&&<p className="mt-1 text-xs leading-5 text-slate-500">{subtitle}</p>}</div>{action}</div>
 }
 export function InsightsShell({children,title='Insights',eyebrow='WORKFORCE INTELLIGENCE'}:{children:ReactNode;title?:string;eyebrow?:string}){
  const location=useLocation(), {month,label,setMonth,link,sample}=useInsightsPeriod()
