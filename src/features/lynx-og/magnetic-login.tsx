@@ -2,6 +2,7 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,typ
 import {ArrowLeft,ArrowRight,Check,LockKeyhole,Search,ShieldCheck,X} from 'lucide-react'
 import {OgAppearanceStudio,useOgAppearance} from './appearance'
 import {referenceVariables} from './reference-palette'
+import {OgAtmosphere,atmosphereVariables} from './atmosphere'
 import {magneticPlacements,prefixMatches,scatterHomes,seeded,word,type NameSize,type Rect,type ScatterHome} from './magnetic-layout'
 import {LynxLogo} from '@/components/lynx-logo'
 import './reference-login.css'
@@ -13,20 +14,11 @@ type Props={
  onStart:(e:FormEvent)=>void;onVerify:(e:FormEvent)=>void;onBack:()=>void;onChangeIdentity:()=>void
 }
 function ReferenceScene({children,searching=false,stage=1,sceneRef}:{children:ReactNode;searching?:boolean;stage?:number;sceneRef?:React.RefObject<HTMLElement|null>}){
- const {prefs}=useOgAppearance(),aura=useRef<HTMLDivElement>(null),root=useRef<HTMLDivElement>(null)
- useEffect(()=>{
-  const el=root.current,glow=aura.current;if(!el||!glow||!prefs.glow)return
-  const motion=matchMedia('(prefers-reduced-motion:reduce)'),fine=matchMedia('(hover:hover) and (pointer:fine)')
-  let frame=0,x=0,y=0
-  const hide=()=>{glow.classList.remove('visible');if(frame)cancelAnimationFrame(frame);frame=0}
-  const move=(e:PointerEvent)=>{if(motion.matches||!fine.matches||document.hidden||!['mouse','pen'].includes(e.pointerType))return hide();x=e.clientX;y=e.clientY;glow.classList.add('visible');if(!frame)frame=requestAnimationFrame(()=>{frame=0;glow.style.transform='translate3d('+(x-prefs.glowSize/2)+'px,'+(y-prefs.glowSize/2)+'px,0)'})}
-  const visibility=()=>{if(document.hidden)hide()}
-  window.addEventListener('pointermove',move,{passive:true});el.addEventListener('pointerleave',hide);window.addEventListener('blur',hide);document.addEventListener('visibilitychange',visibility)
-  return()=>{hide();window.removeEventListener('pointermove',move);el.removeEventListener('pointerleave',hide);window.removeEventListener('blur',hide);document.removeEventListener('visibilitychange',visibility)}
- },[prefs.glow,prefs.glowSize])
- return <div ref={root} className="og-ref-login" data-theme={prefs.darkness>=50?'dark':'light'} data-motion={prefs.motion} data-darkness={prefs.darkness} style={{...referenceVariables(prefs),colorScheme:prefs.darkness>=50?'dark':'light'} as CSSProperties}>
+ const {prefs}=useOgAppearance(),root=useRef<HTMLDivElement>(null)
+ const reference=referenceVariables(prefs)
+ return <div ref={root} className="og-ref-login og-atmosphere" data-theme={prefs.darkness>=50?'dark':'light'} data-motion={prefs.motion} data-darkness={prefs.darkness} style={{...reference,...atmosphereVariables(reference),colorScheme:prefs.darkness>=50?'dark':'light'} as CSSProperties}>
   <main ref={sceneRef} className="scene" data-searching={searching}>
-   <div className="grain" aria-hidden="true"/><div ref={aura} className={'cursor-aura'+(!prefs.glow?' hidden':'')} aria-hidden="true"/><div className="identity-halo" aria-hidden="true"/>
+   <OgAtmosphere host={root} prefs={prefs}/><div className="identity-halo" aria-hidden="true"/>
    <header className="topbar"><div className="brand"><LynxLogo full className="og-ref-logo"/></div><div className="headright"><span className="demo-badge">Secure employee access</span><OgAppearanceStudio/></div></header>
    {children}
    {stage===1&&<div className="bottom-hint">Find your name · <span className="kbd">↑</span><span className="kbd">↓</span> to browse · <span className="kbd">Enter</span> to select</div>}
