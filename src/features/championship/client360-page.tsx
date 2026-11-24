@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
+import {OgPageLead,OgMetricStrip,OgMetric,OgFocusLine,OgToolbar} from '@/features/lynx-og/core-work'
 import {ArrowLeft,BarChart3,CalendarDays,ChevronRight,
  Clock3,Link2,LockKeyhole,RefreshCw,Search,
  ShieldAlert,ShieldCheck,UsersRound} from 'lucide-react'
@@ -23,7 +24,7 @@ type View={ok:true;readOnly:true;schema:'CHUCK_CLIENT360/v1';month:string;genera
  issues:{code:string}[]
 }
 type Status='loading'|'ready'|'disabled'|'login'|'denied'|'unavailable'
-const card='rounded-[22px] border border-[#e4e9f2] bg-white p-5 shadow-[0_10px_32px_rgba(23,38,74,.04)]'
+const card='og-client-card rounded-[22px] border border-[#e4e9f2] bg-white p-5 shadow-[0_10px_32px_rgba(23,38,74,.04)]'
 const fmt=(n:number|null|undefined)=>n===null||n===undefined?'Unverified':n.toLocaleString('en-US')
 function chicagoMonth(){
  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit'}).formatToParts(new Date())
@@ -44,11 +45,7 @@ function monthList(){
 const dayLabel=(d:string)=>new Date(d+'T00:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric'})
 const monthLabel=(m:string)=>new Date(m+'-01T00:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',month:'long',year:'numeric'})
 function Stat({title,value,detail}:{title:string;value:string;detail:string}){
- return <article className={card}>
-  <p className="text-xs text-slate-500">{title}</p>
-  <strong className="mt-3 block text-3xl tracking-tight text-[#1b2a49]">{value}</strong>
-  <p className="mt-2 text-[11px] leading-5 text-slate-500">{detail}</p>
- </article>
+ return <OgMetric label={title} value={value} detail={detail}/>
 }
 function AccountTable({data,onSelect}:{data:View;onSelect:(x:string)=>void}){
  return <section className={card}>
@@ -183,29 +180,23 @@ export function Client360Page(){
   state==='login'?'Sign in with your verified CHUCK Slack OTP identity.':
   state==='denied'?'This account is not in your verified COE/APM/PM reporting scope, or your role has not been onboarded.':
   'The signed ledger or account evidence could not be read safely. No synthetic results are displayed.'
- return <main className="min-h-dvh bg-[#f6f8fc] px-4 py-8 text-[#26354c] sm:px-8">
+ return <main className="og-client-main min-h-dvh bg-[#f6f8fc] px-4 py-8 text-[#26354c] sm:px-8">
   <div className="mx-auto max-w-[1390px]">
    <nav className="mb-6 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
     <Link to="/COEOps" className="inline-flex items-center gap-2 text-indigo-700 hover:underline"><ArrowLeft className="h-4 w-4"/>Operations workspace</Link>
     <Link to="/Insights/clients" className="text-slate-500 hover:text-indigo-700">Legacy client insights</Link>
    </nav>
-   <header className="overflow-hidden rounded-[28px] bg-[#16243f] px-6 py-8 text-white sm:px-9">
-    <div className="flex flex-wrap items-end justify-between gap-5">
-     <div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-indigo-300">CHUCK · PERMISSIONED CLIENT INTELLIGENCE</p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-[38px]">Client 360</h1>
-      <p className="mt-3 max-w-2xl text-sm leading-6 text-[#c5d1e9]">Verified account production, contributor evidence, opportunity linkage and operational review.</p>
-      {data&&<p className="mt-4 text-xs text-indigo-200">{data.subject.role} · {data.visibility.replaceAll('_',' ').toLowerCase()} · Read-only</p>}
-     </div>
-     <div className="flex flex-wrap items-end gap-3"><label className="text-[11px] font-semibold text-indigo-200">Reporting month
+   <OgPageLead eyebrow="Intelligence / Verified client evidence" title="Client 360" description="Verified account production, contributor evidence, opportunity linkage and operational review." actions={     <div className="flex flex-wrap items-end gap-3"><label className="text-[11px] font-semibold text-indigo-200">Reporting month
       <select aria-label="Client reporting month" value={month} onChange={e=>{
        if(months.includes(e.target.value)){setMonth(e.target.value);setAccount(null)}
       }} className="mt-2 block min-w-[170px] rounded-xl bg-white px-3.5 py-2.5 text-sm font-semibold text-[#22314d]">
        {months.map(m=><option key={m} value={m}>{monthLabel(m)}</option>)}
       </select></label>
       <button type="button" onClick={()=>setRevision(x=>x+1)} className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-2.5 text-xs font-semibold hover:bg-white/10">
-       <RefreshCw className="h-4 w-4"/>Refresh</button></div>
-    </div>
-   </header>
+       <RefreshCw className="h-4 w-4"/>Refresh</button></div>}>
+    {data&&<p className="mt-3 text-xs og-core-muted">{data.subject.role} · {data.visibility.replaceAll('_',' ').toLowerCase()} · Read-only</p>}
+   </OgPageLead>
+
    {state==='loading'&&<section role="status" className={card+' mt-6 flex items-center gap-3 text-sm text-slate-600'}><Clock3 className="h-5 w-5 animate-pulse text-indigo-600"/>Verifying account ownership and ledger evidence…</section>}
    {state!=='loading'&&state!=='ready'&&<section role="alert" className={card+' mt-6 flex gap-4'}>
     <LockKeyhole className="h-6 w-6 shrink-0 text-amber-700"/><div><h2 className="text-base font-semibold">Client 360 is not available for this session</h2><p className="mt-2 text-sm text-slate-600">{message}</p>
@@ -218,7 +209,7 @@ export function Client360Page(){
      <span className={data.sourceCoverage.freshness==='FRESH'?'text-emerald-700':'text-amber-800'}>
       QFR source: {data.sourceCoverage.freshness==='FRESH'?'Fresh':'Stale or not certified'}</span>
     </div>
-    <div className="mt-5 flex flex-wrap items-end gap-3">
+    <OgToolbar label="Authorized client selection"><div className="flex flex-wrap items-end gap-3">
      <label className="text-xs font-semibold text-slate-700">Client account
       <select aria-label="Authorized client account" value={account||''} onChange={e=>setAccount(e.target.value||null)}
        className="mt-1.5 block min-w-[240px] max-w-[360px] rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm">
@@ -227,18 +218,19 @@ export function Client360Page(){
       </select></label>
      {account&&<button type="button" onClick={()=>setAccount(null)}
       className="rounded-lg border border-indigo-200 px-4 py-2.5 text-xs font-semibold text-indigo-700">Clear filter</button>}
-    </div>
-    <section className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    </div></OgToolbar>
+    <OgFocusLine aside={monthLabel(month)}>Verified production</OgFocusLine>
+    <OgMetricStrip label="Verified client production">
      <Stat title="Verified client QBOs" value={fmt(data.summary.verifiedQbos)} detail="Only active eligible signed QBO awards"/>
      <Stat title="Approved Meetings" value={fmt(data.summary.mix.Meeting)} detail="Not a completed-meeting or show-rate claim"/>
      <Stat title="Verified NDAs + RFQs" value={fmt(data.summary.mix.NDA+data.summary.mix.RFQ)}
       detail={data.summary.mix.NDA+' NDA · '+data.summary.mix.RFQ+' RFQ'}/>
      <Stat title="Authorized client accounts" value={fmt(data.summary.authorizedAccountCount)} detail="Current owner mapping and verified hierarchy only"/>
-    </section>
+    </OgMetricStrip>
     {data.summary.status==='NO_VERIFIED_LEDGER_AWARDS'&&<div role="status" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-900">
      No signed Championship QBOs are available for this view. Raw source rows are not substitutes for verified production, and a zero score is not an inactivity or client-quality verdict.
     </div>}
-    <div className="mt-6 grid gap-5 xl:grid-cols-[1.1fr_.9fr]"><DailyChart data={data}/><AccountTable data={data} onSelect={setAccount}/></div>
+    <OgFocusLine>Account coverage & activity</OgFocusLine><div className="og-client-grid"><AccountTable data={data} onSelect={setAccount}/><DailyChart data={data}/></div>
     <section className={card+' mt-6'}>
      <h2 className="text-sm font-semibold">Authorized QBO contributors</h2>
      <p className="mt-1 text-xs text-slate-500">People attributed to this client's signed QBO achievements, not company performance ratings</p>
@@ -247,8 +239,8 @@ export function Client360Page(){
       <span className="text-xs text-slate-500">No verified contributors in this period</span>}</div>
     </section>
     {account&&<>
-     <div className="mt-6 grid gap-5 xl:grid-cols-2"><OpportunityPanel v={data}/><InactivityPanel v={data}/></div>
-     <div className="mt-6 grid gap-5 xl:grid-cols-2"><RecurrencePanel v={data}/><MeetingList v={data}/></div>
+     <OgFocusLine>Evidence & review</OgFocusLine><div className="og-client-grid"><OpportunityPanel v={data}/><InactivityPanel v={data}/></div>
+     <div className="og-client-grid"><RecurrencePanel v={data}/><MeetingList v={data}/></div>
     </>}
     <section className={card+' mt-6'}>
      <div className="flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-indigo-700"/><h2 className="text-sm font-semibold">Source coverage & execution review</h2></div>
