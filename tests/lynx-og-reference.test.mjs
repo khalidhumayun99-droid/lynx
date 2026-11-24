@@ -42,3 +42,36 @@ test('real identity selection and verified success; no demo credentials',()=>{
  assert.match(gateway,/readLynxPreviewDirectory\(env,owner\.id\)/)
  assert.match(gateway,/previewOwnerPublicId:owner\.id/)
 })
+
+test('oversized directories do not cover the sign-in card or lose searchable identities',()=>{
+ const crowded=Array.from({length:180},(_,i)=>({id:'c'+i,name:'Abcd Long Employee '+i,width:190,height:38}))
+ const smallRect={left:182,right:617,top:120,bottom:580,width:435,height:460}
+ const homes=scatterHomes(crowded,800,700,smallRect)
+ const initial=magneticPlacements(crowded,homes,800,700,smallRect,'',false)
+ assert.equal(initial.placements.size,crowded.length)
+ assert.ok([...initial.placements.values()].some(p=>p.opacity===0))
+ for(const p of crowded){const pos=initial.placements.get(p.id);if(!pos.opacity)continue
+  assert.ok(pos.x+p.width<smallRect.left||pos.x>smallRect.right||pos.y+p.height<smallRect.top||pos.y>smallRect.bottom)
+ }
+ assert.equal(prefixMatches(crowded,'ABCD').length,crowded.length)
+ const filtered=magneticPlacements(crowded,homes,800,700,smallRect,'ABCD',false)
+ assert.equal(filtered.shown,0)
+})
+test('both OG views share the same source palette and identical static velvet tile',()=>{
+ for(let darkness=0;darkness<=100;darkness+=10){
+  const prefs={...DEFAULT_APPEARANCE,darkness}
+  const login=referenceVariables(prefs),mono=referenceVariables(prefs,'mono')
+  assert.equal(login['--accent'],mono['--accent'])
+  assert.equal(login['--bg'],mono['--bg'])
+  assert.equal(login['--surface'],mono['--paper'])
+  assert.equal(login['--text'],mono['--ink'])
+ }
+ for(const file of ['og.css','reference-login.css']){
+  const css=readFileSync(new URL('../src/features/lynx-og/'+file,import.meta.url),'utf8')
+  const tile=css.match(/data:image\/png;base64,([A-Za-z0-9+/=]+)/)?.[1]
+  assert.equal(tile?.length,19232)
+  let hash=2166136261
+  for(const c of tile)hash=Math.imul(hash^c.charCodeAt(0),16777619)
+  assert.equal(hash>>>0,0x1958b48f)
+ }
+})
