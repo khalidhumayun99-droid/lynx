@@ -64,3 +64,50 @@ test('OG Stage 2 uses the approved frame and keeps legacy builds independent',()
  const app=file('src/App.tsx')
  for(const route of ['DomainEngine','COEOps','MarketIntelligence','SDRChat','AdminControl','SDRTL','Championship','Performance','Client360','TeamPrincipal','COOControl','RaceControl','Insights/sdr/CallInsights/SAGI'])assert.ok(app.includes('path="'+route+'"'),route)
 })
+
+test('core-work rebuild has native workflow sections and preserves the original data paths',()=>{
+ const file=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
+ const manifest=JSON.parse(file('legacy-ui/manifest.json'))
+ const paths=[
+  'src/features/karan/domain-engine/page.tsx',
+  'src/features/operations/page.tsx',
+  'src/features/karan/market-analytics/components/intelligence-hub.tsx',
+  'src/features/karan/market-analytics/components/intelligence-panels.tsx',
+  'src/features/championship/client360-page.tsx',
+  'src/features/sdr-insights/comparison-pages.tsx'
+ ]
+ for(const p of paths){assert.ok(manifest.paths.includes(p),p);assert.ok(file('legacy-ui/'+p+'.snapshot').length>100)}
+ const domain=file(paths[0])
+ for(const id of ['lists','input','results','export'])assert.ok(domain.includes('id="og-domain-'+id+'"'))
+ for(const call of ['runLiveLookup','openSavedList','saveNamedList','exportSelected','handleDomainMappingUpload','handleSeamlessUpload'])assert.ok(domain.includes(call),call)
+ assert.match(domain,/MAX_LIVE_DOMAINS = 100/)
+ assert.match(domain,/exportMode === 'default' && \(!seamlessUpload \|\| !domainMappingUpload\)/)
+ const ops=file(paths[1])
+ assert.match(ops,/fetchOperations\(\)/)
+ assert.match(ops,/window\.setInterval\(\(\) => \{ void reload\(true\) \}, 30000\)/)
+ assert.match(ops,/aria-pressed=\{tab===id\}/)
+ assert.match(ops,/setSearch\(''\);setSir\(''\);setAtl\(''\);setShare\(''\);setVerification\(''\)/)
+ const mi=file(paths[2])
+ assert.match(mi,/INTELLIGENCE_VIEWS\.map/)
+ assert.match(mi,/invalidateSharedPrivate\(\)/)
+ assert.match(mi,/invalidateAssessments\(\)/)
+ assert.match(mi,/hidden=\{view!=='external'\}/)
+ assert.match(mi,/<MarketAnalyticsWorkspace\/>/)
+ const client=file(paths[4])
+ assert.match(client,/CHUCK_CLIENT360\/v1/)
+ assert.match(client,/state==='ready'&&data/)
+ assert.match(client,/Authorized client account/)
+ assert.match(client,/<AccountTable data=\{data\} onSelect=\{setAccount\}/)
+ assert.match(client,/<OpportunityPanel v=\{data\}/)
+ const comparison=file(paths[5])
+ assert.match(comparison,/<RecordDrawer record=\{opened\}/)
+ assert.match(comparison,/clientContributors\(snapshot.records,w.current,w.prior\)/)
+ const component=file('src/features/lynx-og/core-work.tsx')
+ assert.doesNotMatch(component,/fetch\(|localStorage|sessionStorage|\/api\//)
+ assert.match(component,/target\.focus\(\{preventScroll:true\}\)/)
+ const css=file('src/features/lynx-og/core-work.css')
+ assert.match(css,/font-size:clamp\(29px,3\.2vw,49px\)/)
+ assert.match(css,/border-radius:16px/)
+ assert.match(css,/prefers-reduced-motion:reduce/)
+ assert.doesNotMatch(css,/data:image|og-login|name-token/)
+})
