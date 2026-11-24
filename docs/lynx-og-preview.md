@@ -9,3 +9,5 @@ Preview API uses exact read/auth allowlist; all business write actions default d
 Validation HOLD: full application and dual Vite build, Worker packaging and route tests, anonymous/non-owner denial, authorized owner double OTP, API 403, root asset comparison, direct /preview/SDR deep link, browser back, preview SAGI, inspect hardcoded links and all dashboard reads, current Worker binding/config comparison, rollback checkpoint. Prior CI reported failure without steps or logs; local full clone unavailable. Do not deploy until actual build passes. No production activation in this commit.
 
 Promotion after approval: use OG source as normal root Vite entry, remove temporary legacy snapshot overlay or replace it with the latest approved root source for future preview, retain /preview for future revisions. Never duplicate business code or create a new Worker.
+
+HTML safety: dual build marks the preview index, and the Worker verifies that marker on HTML navigation. SAGI handles both .html and canonical extensionless paths, verifies the expected title, and cannot fall back to the normal root SPA. No missing preview bundle is silently replaced with the current UI.

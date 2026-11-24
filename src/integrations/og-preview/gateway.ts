@@ -53,7 +53,17 @@ export async function handleOgPreview<E extends PreviewEnv>(
  if(!asset)return deny(404,'Unknown preview asset.')
  if(path==='/preview'){const target=new URL(request.url);target.pathname='/preview/';return new Response(null,{status:308,headers:{...headers,Location:target.href}})}
  const target=new URL(request.url);target.pathname=asset;target.search=''
- const response=await env.ASSETS.fetch(new Request(target.href,{method:request.method}))
- if(asset!=='/preview/'&&(response.headers.get('Content-Type')||'').includes('text/html'))return deny(404,'Unknown preview asset.')
+ // Both HTML documents must come from the correct build, not the root SPA fallback.
+ const expected=asset==='/preview/'?'data-lynx-og-preview="true"':asset==='/preview/sagi-hourly'?'<title>SAGI':null
+ const response=await env.ASSETS.fetch(new Request(target.href,{method:expected?'GET':request.method}))
+ if(expected){
+  if(!response.ok)return deny(503,'Preview build is unavailable.')
+  const html=await response.text()
+  if(!html.includes(expected))return deny(503,'Preview build is unavailable.')
+  const h=new Headers(response.headers)
+  h.delete('Content-Length');h.delete('Content-Encoding')
+  return privateResponse(new Response(request.method==='HEAD'?null:html,{status:response.status,headers:h}))
+ }
+ if((response.headers.get('Content-Type')||'').includes('text/html'))return deny(404,'Unknown preview asset.')
  return privateResponse(response)
 }

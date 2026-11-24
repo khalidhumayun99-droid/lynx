@@ -1,4 +1,4 @@
-import {mkdtempSync,cpSync,mkdirSync,rmSync,symlinkSync,existsSync,readFileSync} from 'node:fs'
+import {mkdtempSync,cpSync,mkdirSync,rmSync,symlinkSync,existsSync,readFileSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname,join,resolve} from 'node:path'
 import {execFileSync} from 'node:child_process'
@@ -27,6 +27,10 @@ try{
  symlinkSync(join(root,'node_modules'),join(old,'node_modules'),'dir')
  build(old,'/',oldDist)
  build(root,'/preview/',newDist)
+ const previewHtml=join(newDist,'index.html')
+ const marked=readFileSync(previewHtml,'utf8').replace(/<html\b/,'<html data-lynx-og-preview="true"')
+ if(!marked.includes('data-lynx-og-preview="true"')||!marked.includes('/preview/assets/'))throw Error('OG HTML is not properly scoped')
+ writeFileSync(previewHtml,marked)
  const dist=join(root,'dist')
  rmSync(dist,{recursive:true,force:true})
  cpSync(oldDist,dist,{recursive:true})

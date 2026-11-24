@@ -58,7 +58,8 @@ export function previewAssetPath(path:string){
  // Only static files actually under the preview prefix may be served;
  // application routes use its own index rather than the production SPA fallback.
  if(!isPreviewPath(path)||path.includes('%')||path.includes('\\')||path.includes('//'))return null
- if(path==='/preview'||path==='/preview/')return '/preview/'
+ if(path==='/preview'||path==='/preview/'||path==='/preview/index.html')return '/preview/'
+ if(path==='/preview/sagi-hourly'||path==='/preview/sagi-hourly.html')return '/preview/sagi-hourly'
  if(path.startsWith('/preview/assets/')||/^\/preview\/[^/]+\.[a-zA-Z0-9]+$/.test(path))return path
  return '/preview/'
 }
