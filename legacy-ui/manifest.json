@@ -1,0 +1,15 @@
+{
+  "baseline": "6ff9bed3dfa21f00a68b91703e767b65787c886b",
+  "paths": [
+    "src/App.tsx",
+    "src/main.tsx",
+    "src/components/app-layout.tsx",
+    "src/components/identity-gate.tsx",
+    "src/components/lynx-logo.tsx",
+    "src/components/page-header.tsx",
+    "src/features/lynx-otp/employee-home.tsx",
+    "src/features/lynx-otp/login.tsx",
+    "src/features/sagi/page.tsx",
+    "public/sagi-hourly.html"
+  ]
+}

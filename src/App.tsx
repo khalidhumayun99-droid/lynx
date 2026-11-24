@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {OgAppearanceProvider,OgSurface,OgAppearanceStudio} from '@/features/lynx-og/appearance'
 import {OgLegacyShell} from '@/features/lynx-og/shell'
 import {OgLoginStatus} from '@/features/lynx-og/magnetic-login'
+import {isOgPreview} from '@/features/lynx-og/preview-client'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
 import { IdentityGate, SdrWorkspaceHub, type SirDestination, type UserRole } from '@/components/identity-gate'
@@ -232,7 +233,7 @@ function AppRoutes(){
  const route=pathname.toLowerCase()
  // Keep existing SIR / Operations workspaces reachable until their own employee
  // directory and authorization policy is implemented. OTP gates SDR workspace.
- const needsOtp=route==='/sdr'||route.startsWith('/sdr/')||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'||route==='/sdrtl'||route==='/championship'||route==='/racecontrol'||route==='/performance'||route==='/client360'||route==='/teamprincipal'||route==='/coocontrol'||route==='/operations'||route==='/coeops'
+ const needsOtp=isOgPreview||route==='/sdr'||route.startsWith('/sdr/')||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'||route==='/sdrtl'||route==='/championship'||route==='/racecontrol'||route==='/performance'||route==='/client360'||route==='/teamprincipal'||route==='/coocontrol'||route==='/operations'||route==='/coeops'
  const [otpMode,setOtpMode]=useState<'loading'|'disabled'|'enabled'|'error'>('loading')
  useEffect(()=>{
   let current=true
@@ -241,7 +242,7 @@ function AppRoutes(){
     // Vite's localhost preview has no Cloudflare Worker /api routes. Keep
     // the pre-existing browser integration test and SIR demo navigable there.
     // Production hosts still require the actual feature-status API.
-    if(window.location.hostname==='127.0.0.1'||window.location.hostname==='localhost'){
+    if(!isOgPreview&&(window.location.hostname==='127.0.0.1'||window.location.hostname==='localhost')){
      if(current)setOtpMode('disabled');return
     }
     const r=await fetch('/api/lynx-auth/status',{cache:'no-store'})
@@ -260,7 +261,7 @@ function AppRoutes(){
  // The employee sign-in is a first-class public route. It never bypasses
  // the existing authenticated OTP gate, even if a demo host lacks OTP APIs.
  // Preserve the existing localhost integration/demo entry. Hosted LYNX starts at secure login.
- if(route==='/'&&window.location.hostname!=='localhost'&&window.location.hostname!=='127.0.0.1')
+ if(route==='/'&&(isOgPreview||window.location.hostname!=='localhost'&&window.location.hostname!=='127.0.0.1'))
   return <Navigate to="/Login" replace/>
  if(route==='/login'||route==='/myworkspace'){
   if(otpMode==='loading')return <OgLoginStatus message="Checking LYNX access…"/>
@@ -272,5 +273,6 @@ function AppRoutes(){
  if(otpMode==='error')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-rose-700">LYNX identity service is temporarily unavailable.</main>
  if((route==='/operations'||route==='/coeops')&&otpMode!=='enabled')
   return <main className="grid min-h-dvh place-items-center bg-slate-50 px-6 text-sm text-rose-700">Operations Hub requires secure LYNX employee sign-in.</main>
+ if(isOgPreview&&otpMode!=='enabled')return <OgLoginStatus message="Secure preview authentication is unavailable." error/>
  return otpMode==='enabled'?<SlackOtpGate allowedRoles={route==='/operations'||route==='/coeops'?['coe_atl','coe_tl','atl','tl']:undefined}><LegacyApp/></SlackOtpGate>:<LegacyApp/>
 }

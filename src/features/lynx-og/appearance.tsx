@@ -2,10 +2,11 @@ import {createContext,useContext,useEffect,useMemo,useRef,useState,type CSSPrope
 import {Settings2,X} from 'lucide-react'
 import {ACCENTS,DEFAULT_APPEARANCE,LEVEL_NAMES,appearancePalette,normalizeAppearance,type Appearance,type Motion} from './theme'
 import {workspaceVariables} from './workspace-palette'
+import {ogStoragePrefix} from './preview-client'
 import './og.css'
 import './workspace-theme.css'
 
-const KEY='lynx-og-appearance-v1'
+const KEY=ogStoragePrefix+'-appearance-v1'
 const AppearanceContext=createContext<{prefs:Appearance;update:(patch:Partial<Appearance>)=>void;reset:()=>void}|null>(null)
 function load(){
  try{return normalizeAppearance(JSON.parse(localStorage.getItem(KEY)||'null'))}catch{return {...DEFAULT_APPEARANCE}}

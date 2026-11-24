@@ -277,8 +277,19 @@ export async function currentLynxOrgRole(request:Request,env:OtpEnv):Promise<Ide
  try{return (await session(request,env,Date.now()))?.row.role??null}
  catch{return null}
 }
+/** Existing server-verified owner policy; read only, no new grant or role. */
+export async function currentLynxPreviewOwner(request:Request,env:OtpEnv):Promise<{id:string;name:string}|null>{
+ if(env.LYNX_SLACK_OTP_ENABLED!=='true'||!configReady(env)||!env.injcoedb)return null
+ try{
+  const found=await session(request,env,Date.now())
+  if(!found||found.row.slack_member_id!==SUPER_ADMIN_OWNER_SLACK_ID||
+   !await grantedFullAdmin(env.injcoedb,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))return null
+  return {id:found.row.public_id,name:found.row.display_name}
+ }catch{return null}
+}
 export async function handleLynxOtp(request:Request,env:OtpEnv,{
  now=Date.now(),
+ previewOwnerPublicId=undefined as string|undefined,
  send=async (memberId:string,otp:string)=>{
   const upstream=new Request('https://chuck-automation.internal/internal/lynx-otp/deliver',{
    method:'POST',headers:{
@@ -1214,6 +1225,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   catch{return reply({ok:false,error:'Invalid request'},400)}
   if(typeof input.employeeId!=='string'||input.employeeId.length<12||
      input.employeeId.length>100)return reply({ok:false,error:'Invalid request'},400)
+  if(previewOwnerPublicId&&input.employeeId!==previewOwnerPublicId)return reply({ok:false,error:'Preview owner required'},403)
   // Uniform response avoids signaling which named employees are eligible.
   const publicChallenge=rand(24)
   const started=()=>reply({ok:true,challengeId:publicChallenge,expiresInSeconds:300})
@@ -1267,6 +1279,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     attempts_left:number;active:number;slack_member_id:string
     display_name:string;role:'sdr'|'atl'|'tl'|'coe'|'coe_atl'|'coe_tl'|'apm'|'pm'|'management'
    }>()
+   if(previewOwnerPublicId&&challenge?.public_id!==previewOwnerPublicId)return reply({ok:false,error:'Invalid code'},401)
    if(challenge?.role==='management'&&!await grantedManagementRead(db,challenge.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))
     return reply({ok:false,error:'Access revoked'},403)
    if(!challenge||challenge.active!==1||challenge.expires_ms<=now||

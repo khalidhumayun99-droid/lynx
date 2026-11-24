@@ -58,7 +58,7 @@ export function SagiCallingInsightsPage(){
  return <InsightsShell title="SAGI · Calling Insights" eyebrow="SDR WORKSPACE · CALL ANALYTICS">
   <div className="overflow-hidden rounded-2xl border border-[#e3e9f2] bg-white shadow-[0_5px_21px_rgba(19,38,68,0.045)]">
    <iframe ref={iframeRef} title="SAGI hourly outbound calls and dispositions dashboard"
-    src="/sagi-hourly.html" sandbox="allow-scripts allow-downloads"
+    src={import.meta.env.BASE_URL+'sagi-hourly.html'} sandbox="allow-scripts allow-downloads"
     referrerPolicy="no-referrer" loading="eager" className="block w-full border-0"
     style={{height:frameHeight}} onLoad={()=>{sendFeed(feed);sendTheme()}} />
   </div>

@@ -3,6 +3,7 @@ import {Link,useLocation,useNavigate} from 'react-router-dom'
 import {ArrowRight,Clock3,Compass,LayoutGrid,LogOut,Search,Star,X} from 'lucide-react'
 import {OgAppearanceStudio,OgSurface} from './appearance'
 import {LynxLogo} from '@/components/lynx-logo'
+import {isOgPreview,ogStoragePrefix} from './preview-client'
 import {CATEGORIES,employeeDestinations,legacyDestinations,isDestination,visibleSavedPaths,searchDestinations,type Destination,type Identity,type Category} from './navigation'
 
 type Saved={favorites:string[];recent:string[]}
@@ -16,7 +17,7 @@ export const useOgShell=()=>useContext(Shell)
 type Group=Category|'Favorites'|'Recently Opened'
 function MotionHub({destinations,storageScope}:{destinations:Destination[];storageScope:string}){
  const location=useLocation(),navigate=useNavigate()
- const key='lynx-og-navigation-v1:'+storageScope
+ const key=ogStoragePrefix+'-navigation-v1:'+storageScope
  const [saved,setSaved]=useState(()=>loadSaved(key))
  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[group,setGroup]=useState<Group>('Core Work')
  const dialog=useRef<HTMLDialogElement>(null),search=useRef<HTMLInputElement>(null),launcher=useRef<HTMLButtonElement>(null)
@@ -100,7 +101,7 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
     {profile&&<div className="og-profile-menu"><strong>{identity?.name||'Existing workspace'}</strong><p>{identity?'Verified employee session':'Legacy workspace selection is not authentication.'}</p><Link to="/MyWorkspace">My Workspace<ArrowRight size={14}/></Link>{onSwitch?<button type="button" onClick={()=>{setProfile(false);onSwitch()}}>Switch workspace<ArrowRight size={14}/></button>:<Link to="/Workspaces">Existing workspace selector<ArrowRight size={14}/></Link>}{onLogout&&<button type="button" onClick={onLogout}>Log out<LogOut size={14}/></button>}</div>}</div>
    </div>
   </div></header>
-  <div className="og-shell-content og-workspace">{children}</div>
+  <div className="og-shell-content og-workspace">{isOgPreview&&<div className="og-preview-banner" role="status">LYNX OG PREVIEW · Owner only · Business writes disabled</div>}{children}</div>
   <MotionHub key={storageScope} destinations={destinations} storageScope={storageScope}/>
  </OgSurface></Shell.Provider>
 }

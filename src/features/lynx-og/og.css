@@ -189,3 +189,5 @@
 .og-header-logo{width:122px;height:auto;max-height:40px}
 @media(max-width:600px){.og-login-logo{width:143px;max-height:49px}.og-header-logo{width:105px;max-height:35px}}
 @media(prefers-reduced-motion:reduce){.og-luminous-logo stop,.og-luminous-logo path{transition:none!important}}
+
+.og-preview-banner{padding:8px 16px;text-align:center;color:var(--og-accent-read);background:var(--og-paper2);border-bottom:1px solid var(--og-line);font-size:11px;font-weight:700;letter-spacing:.04em}
