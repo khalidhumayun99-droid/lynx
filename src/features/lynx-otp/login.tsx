@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {useLocation,useNavigate} from 'react-router-dom'
 import {OgLoginStatus,OgLoginView} from '@/features/lynx-og/magnetic-login'
+import {OgAuthenticatedShell} from '@/features/lynx-og/shell'
 
 type Person={id:string;name:string}
 type Self={id:string;name:string;role:'sdr'|'atl'|'tl'|'coe'|'coe_atl'|'coe_tl'|'apm'|'pm'|'management';admin:boolean;readOnly:boolean}
@@ -148,19 +149,7 @@ export function SlackOtpGate({children,allowedRoles}:{children:ReactNode;allowed
  if(mode==='loading')return <OgLoginStatus message="Checking your LYNX session…"/>
  if(mode==='error')return <OgLoginStatus message={error} error/>
  if(self && allowedRoles && !allowedRoles.includes(self.role))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">Operations Hub access restricted</h1><p className="mt-2">Only COE ATL, COE TL, SDR ATL and SDR TL can view this workspace.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate('/MyWorkspace')}>Back to my workspace</button></section></main>
- if(self)return <>
-  <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-2 text-xs text-slate-700">
-   <span>Signed in as <strong>{self.name}</strong> · {self.readOnly?'MANAGEMENT VIEWER':self.role.toUpperCase()}{self.admin?' · LYNX ADMINISTRATOR':''}</span>
-   <div className="flex items-center gap-2">
-    {(self.admin||self.readOnly)&&<>
-     <button type="button" onClick={()=>navigate('/AdminControl')} className="rounded-md border border-indigo-200 bg-indigo-50 px-3 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-100">{self.readOnly?'Management View':'Admin Control'}</button>
-     <button type="button" disabled={self.readOnly} onClick={()=>navigate('/Insights/admin')} className="rounded-md border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100">Employee directory</button>
-    </>}
-    <button type="button" onClick={()=>void logout()} className="rounded-md border border-slate-200 px-3 py-1.5 font-semibold hover:bg-slate-100">Log out</button>
-   </div>
-  </div>
-  {children}
- </>
+ if(self)return <OgAuthenticatedShell person={self} onLogout={()=>void logout()}>{children}</OgAuthenticatedShell>
  return <OgLoginView people={people} selected={selected} search={search} challenge={challenge} code={code} busy={busy} error={error}
   onSearch={value=>{setSearch(value);setSelected('')}}
   onSelect={id=>{if(people.some(p=>p.id===id))setSelected(id)}}

@@ -1,5 +1,6 @@
 import { LynxLogo } from '@/components/lynx-logo'
 import { useWorkspaceSwitcher } from '@/lib/workspace-switch'
+import {useOgShell} from '@/features/lynx-og/shell'
 
 export function PageHeader({
   section,
@@ -11,6 +12,8 @@ export function PageHeader({
   children?: React.ReactNode
 }) {
   const switchWorkspace = useWorkspaceSwitcher()
+  const og=useOgShell()
+  if(og)return <header className="og-module-header"><span>{title}<small>{section}</small></span><div className="og-module-header-actions">{children}</div></header>
 
   return (
     <header className="sticky top-0 z-20 flex h-12 items-center gap-3 border-b bg-card/90 px-4 backdrop-blur md:h-14 md:px-6">

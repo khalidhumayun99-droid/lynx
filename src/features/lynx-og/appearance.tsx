@@ -46,9 +46,16 @@ export function OgSurface({children,className=''}:{children:ReactNode;className?
   '--og-muted':p.muted,'--og-faint':p.faint,'--og-line':p.line,'--og-line2':p.line2,
   '--og-accent':p.accent,'--og-accent-read':p.accentRead,'--og-on-accent':p.onAccent,'--og-soft':p.soft,
   '--og-grain':prefs.grain/100,'--og-glow-size':prefs.glowSize+'px',
+  '--background':p.bg,'--foreground':p.text,'--card':p.paper,'--card-foreground':p.text,
+  '--popover':p.paper,'--popover-foreground':p.text,'--primary':p.accent,'--primary-foreground':p.onAccent,
+  '--secondary':p.paper2,'--secondary-foreground':p.text,'--muted':p.paper2,'--muted-foreground':p.muted,
+  '--accent':p.soft,'--accent-foreground':p.text,'--border':p.line,'--input':p.line,'--ring':p.accentRead,
+  '--sidebar':p.paper,'--sidebar-foreground':p.text,'--sidebar-primary':p.accent,'--sidebar-primary-foreground':p.onAccent,
+  '--sidebar-accent':p.soft,'--sidebar-accent-foreground':p.text,'--sidebar-border':p.line,'--sidebar-ring':p.accentRead,
+  '--sidebar-muted':p.muted,'--radius':'0.75rem',
   colorScheme:p.isDark?'dark':'light'
  } as CSSProperties
- return <div ref={scope} className={'og-scope '+className} data-motion={prefs.motion} style={vars}>
+ return <div ref={scope} className={'og-scope '+(p.isDark?'dark ':'')+className} data-motion={prefs.motion} style={vars}>
   <div className="og-grain" aria-hidden="true"/>
   <div ref={aura} className="og-aura" aria-hidden="true"/>
   {children}

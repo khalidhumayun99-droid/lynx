@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {ArrowRight,BriefcaseBusiness,CheckCircle2,LockKeyhole,UsersRound} from 'lucide-react'
+import {employeeDestinations} from '@/features/lynx-og/navigation'
 
 type Employee = {
  id:string
@@ -48,53 +49,21 @@ export function EmployeeHomePage(){
    }).catch(()=>{if(alive)setState('error')})
   return ()=>{alive=false}
  },[])
- if(state==='loading')return <main className="grid min-h-[65vh] place-items-center bg-slate-50 text-sm text-slate-600">Loading your verified workspace…</main>
- if(state==='error'||!person)return <main className="grid min-h-[65vh] place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700">Session could not be verified. <Link to="/Login" className="ml-2 font-semibold text-indigo-700 underline">Sign in again</Link></main>
+ if(state==='loading')return <main className="og-home og-home-lede">Loading your verified workspace…</main>
+ if(state==='error'||!person)return <main className="og-home og-home-lede">Session could not be verified. <Link to="/Login" className="ml-2 font-semibold underline">Sign in again</Link></main>
  const label=roleLabels[person.role]||'Employee'
- const links:{href:string;title:string;description:string}[]=[]
- if(person.role==='sdr')links.push({href:'/SDR/Workspaces',title:'SDR workspace',description:'Open existing SDR tools and insights.'})
- if(person.role==='atl'||person.role==='tl')links.push({href:'/Insights',title:'Team insights',description:'Open the existing authenticated team dashboards.'})
- if(['coe_atl','coe_tl','atl','tl'].includes(person.role))
-  links.push({href:'/COEOps',title:'Operations Hub',
-   description:'View COE workbook activity, handoffs and delivery schedules.'})
- if(sdrtlAccess)links.push({href:'/SDRTL',title:'SDR TL Control Center',
-   description:'Private SDR management: targets, client plans, QBO inspection and change history.'})
- if(person.admin||person.readOnly)links.push({href:'/AdminControl',title:person.readOnly?'Management view':'Admin Control',
-   description:person.readOnly?'Read-only operational oversight.':'Open permission-controlled administrative views.'})
- return <main className="min-h-[75vh] bg-slate-50 px-5 py-12 text-slate-900">
-  <section className="mx-auto w-full max-w-3xl">
-   <div className="rounded-3xl border border-slate-200 bg-white p-7 shadow-sm sm:p-10">
-    <div className="flex items-center gap-3 text-indigo-700">
-     <span className="rounded-xl bg-indigo-50 p-2.5"><CheckCircle2 className="size-5" aria-hidden="true"/></span>
-     <span className="text-xs font-bold uppercase tracking-[0.13em]">Verified employee access</span>
-    </div>
-    <h1 className="mt-6 text-3xl font-semibold tracking-tight">Welcome, {person.name}</h1>
-    <p className="mt-2 text-sm leading-6 text-slate-600">
-     Your InsideJob identity has been verified through Slack OTP. Signing in does not grant new data or administrative permissions.
-    </p>
-    <div className="mt-7 grid gap-3 sm:grid-cols-2">
-     <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-      <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-500"><BriefcaseBusiness className="size-4"/> Organizational role</div>
-      <div className="text-sm font-semibold">{label}</div>
-     </div>
-     <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-      <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-500"><LockKeyhole className="size-4"/> Access scope</div>
-      <div className="text-sm font-semibold">{person.superAdmin?'Verified Super Admin':person.admin?'Administrator':person.readOnly?'Management viewer':'Employee'}</div>
-     </div>
-    </div>
-    {links.length>0?
-     <div className="mt-8"><h2 className="text-sm font-semibold">Your available workspaces</h2>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">{links.map(link=>
-       <Link key={link.href} to={link.href} className="group rounded-xl border border-slate-200 p-5 transition hover:border-indigo-300 hover:bg-indigo-50">
-        <span className="flex items-center justify-between text-sm font-semibold">{link.title}<ArrowRight className="size-4 text-indigo-600 group-hover:translate-x-0.5"/></span>
-        <span className="mt-2 block text-xs leading-5 text-slate-500">{link.description}</span>
-       </Link>)}</div>
-     </div>:
-     <div className="mt-8 rounded-xl border border-indigo-100 bg-indigo-50 p-5">
-      <div className="flex items-center gap-2 text-sm font-semibold text-indigo-900"><UsersRound className="size-4"/> Your workspace is being prepared</div>
-      <p className="mt-2 text-sm leading-6 text-indigo-800">You can sign in now. Department dashboards will appear here when their access rules and release checks have been approved. No extra permission is required to maintain your login.</p>
-     </div>}
-   </div>
-  </section>
+ const links=employeeDestinations(person,sdrtlAccess).filter(x=>x.href!=='/MyWorkspace')
+ return <main className="og-home">
+  <div className="og-eyebrow flex items-center gap-2"><CheckCircle2 size={15}/> VERIFIED EMPLOYEE ACCESS</div>
+  <h1>Welcome, <em>{person.name}</em></h1>
+  <p className="og-home-lede">Your InsideJob identity has been verified through Slack OTP. Your workspace reflects existing employee permissions, not newly assigned access.</p>
+  <div className="og-home-grid">
+   <article className="og-home-card"><span className="og-home-icon"><BriefcaseBusiness size={18}/></span><p>Organizational role</p><h2>{label}</h2></article>
+   <article className="og-home-card"><span className="og-home-icon"><LockKeyhole size={18}/></span><p>Access scope</p><h2>{person.superAdmin?'Verified Super Admin':person.admin?'Administrator':person.readOnly?'Management viewer':'Employee'}</h2></article>
+  </div>
+  <h2 className="og-home-section">Your available workspaces</h2>
+  <div className="og-home-grid">
+   {links.length?links.map(link=><Link to={link.href} key={link.href} className="og-home-card og-home-link"><div className="og-home-card-top"><span className="og-home-icon"><ArrowRight size={18}/></span><span className="og-eyebrow">{link.category}</span></div><h2>{link.title}</h2><p>{link.description}</p></Link>):<article className="og-home-card"><span className="og-home-icon"><UsersRound size={18}/></span><h2>Your workspace is being prepared</h2><p>Department dashboards appear here when their access rules and release checks are approved.</p></article>}
+  </div>
  </main>
 }

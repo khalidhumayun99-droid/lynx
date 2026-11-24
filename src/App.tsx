@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {OgAppearanceProvider} from '@/features/lynx-og/appearance'
+import {OgLegacyShell} from '@/features/lynx-og/shell'
 import {OgLoginStatus} from '@/features/lynx-og/magnetic-login'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
@@ -122,7 +123,7 @@ function LegacyApp() {
 
   function switchWorkspace() {
     setRole(null)
-    navigate('/')
+    navigate('/Workspaces')
   }
 
   function selectWorkspace(nextRole: UserRole) {
@@ -146,7 +147,7 @@ function LegacyApp() {
     navigate('/DomainEngine')
   }
 
-  if (!role && !isDomainRoute && !isDirectSdrChat && !isSdrHub && !isAdminControl && !isSdrtlControl && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute && !isChampionshipRoute && !isPerformanceRoute && !isClient360Route && !isOpsControlRoute && !isRaceControlRoute) {
+  if (pathname.toLowerCase()==='/workspaces' || (!role && !isDomainRoute && !isDirectSdrChat && !isSdrHub && !isAdminControl && !isSdrtlControl && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute && !isChampionshipRoute && !isPerformanceRoute && !isClient360Route && !isOpsControlRoute && !isRaceControlRoute)) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -167,6 +168,7 @@ function LegacyApp() {
 
   return (
     <WorkspaceSwitchProvider onSwitch={switchWorkspace}>
+      <OgLegacyShell mode={role==='sdr'?'sdr':role==='sir'?'sir':null} onSwitch={switchWorkspace}>
       <Routes>
         <Route path="SDR" element={<SdrChampionshipLanding onBack={switchWorkspace}/>} />
         <Route path="SDR/Workspaces" element={<SdrWorkspaceHub onBack={switchWorkspace}/>} />
@@ -212,6 +214,7 @@ function LegacyApp() {
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
+      </OgLegacyShell>
     </WorkspaceSwitchProvider>
   )
 }
