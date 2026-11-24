@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {employeeDestinations,legacyDestinations,visibleSavedPaths,searchDestinations,isDestination,workspaceKind,currentDestination,INSIGHT_TOOLS,CHAMPIONSHIP_TOOLS} from '../src/features/lynx-og/navigation.ts'
 const person={id:'synthetic',name:'Synthetic Employee',role:'sdr',admin:false,readOnly:false}
 const paths=(p,allowed=false)=>employeeDestinations(p,allowed).map(d=>d.href)
@@ -57,4 +58,23 @@ test('expanded OG navigation routes are registered; route families and aliases p
  for(const d of [...INSIGHT_TOOLS,...CHAMPIONSHIP_TOOLS])assert.ok(d.href.startsWith('/'))
  assert.equal(paths({...person,role:'coe'}).includes('/COEOps'),false)
  assert.equal(paths({...person,role:'management',readOnly:true}).includes('/SDRTL'),false)
+})
+
+
+test('Motion Hub uses direct workspace cards with no redundant preview panel',()=>{
+ const shell=readFileSync(new URL('../src/features/lynx-og/shell.tsx',import.meta.url),'utf8')
+ const css=readFileSync(new URL('../src/features/lynx-og/reference-mono.css',import.meta.url),'utf8')
+ assert.doesNotMatch(shell,/hub-preview|WORKSPACE PREVIEW|setHovered/)
+ assert.doesNotMatch(css,/hub-preview|previewSlide/)
+ assert.match(shell,/className="hub-tile-link"[\s\S]*?to=\{d.href\} onClick=\{\(\)=>setOpen\(false\)\}/)
+ assert.match(shell,/onClick=\{\(\)=>toggleFavorite\(d.href\)\}/)
+ assert.match(shell,/e.key==='ArrowDown'&&shown.length/)
+ assert.match(shell,/e.key==='Enter'&&shown.length/)
+ assert.match(shell,/e.key==='ArrowDown'\|\|e.key==='ArrowUp'/)
+ assert.match(shell,/onCancel=\{e=>\{e.preventDefault\(\);close\(\)\}\}/)
+ assert.match(css,/\.og-ref-mono \.hub-tiles\{[^}]*flex:0 0 auto/)
+ assert.match(css,/\.og-ref-mono \.hub-work-heading\{[^}]*flex:0 0 auto/)
+ assert.match(css,/\.og-ref-mono \.hub-work\{overflow-y:auto/)
+ assert.match(css,/\.og-ref-mono \.hub-tile:hover,.og-ref-mono \.hub-tile:focus-within/)
+ assert.match(css,/animation:tileIn/)
 })
