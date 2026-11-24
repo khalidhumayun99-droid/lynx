@@ -1,3 +1,4 @@
+import {OgSectionTitle} from '@/features/lynx-og/core-work'
 import {useState,type FormEvent} from 'react'
 import {LockKeyhole,SearchCheck} from 'lucide-react'
 type Atl={memberId:string;name:string}
@@ -40,8 +41,8 @@ export function AdminChangePreview({accounts,sdrs,atls}:Props){
   }catch(e){setError(e instanceof Error?e.message:'Preview unavailable')}
   finally{setBusy(false)}
  }
- return <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-  <div className="mb-4 flex items-center gap-2"><SearchCheck className="h-5 w-5 text-indigo-600"/><h2 className="font-bold">Propose a mapping change</h2></div>
+ return <section className="og-control-editor og-performance-card mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+  <OgSectionTitle number="02" title="Propose a mapping change" description="Review account ownership and reporting changes before applying them." actions={<SearchCheck className="h-5 w-5 text-indigo-600"/>}/>
   <p className="mb-4 text-xs text-slate-600">Server-validated preview only. No client, SDR or account records are changed.</p>
   <form onSubmit={e=>void submit(e)} className="grid gap-4 sm:grid-cols-2">
    <label className="text-xs font-semibold">Action
