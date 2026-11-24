@@ -104,11 +104,11 @@
  box-shadow:0 8px 17px rgba(var(--og-atmosphere-rgb),.17)
 }
 .og-shell.og-atmosphere .og-stage2-body .og-chat-root .og-chat-input:focus-within{box-shadow:0 0 0 3px rgba(var(--og-atmosphere-rgb),.14)}
-/* A short, one-time page entrance. No animation of the canvas or the data. */
-.og-shell.og-atmosphere .og-stage2-body[data-og-enter]{animation:og-atmosphere-enter .33s var(--og-interaction-ease) both}
+/* A short entrance on headings only; never transform page wrappers or dialogs. */
+.og-shell.og-atmosphere .og-stage2-body :is(.og-core-lead-copy,.og-insights-heading){animation:og-atmosphere-enter .33s var(--og-interaction-ease) backwards}
 @keyframes og-atmosphere-enter{from{opacity:0;translate:0 5px}to{opacity:1;translate:0 0}}
-.og-shell.og-atmosphere[data-motion=balanced] .og-stage2-body[data-og-enter]{animation-duration:.18s}
-.og-shell.og-atmosphere[data-motion=quiet] .og-stage2-body[data-og-enter]{animation:none}
+.og-shell.og-atmosphere[data-motion=balanced] .og-stage2-body :is(.og-core-lead-copy,.og-insights-heading){animation-duration:.18s}
+.og-shell.og-atmosphere[data-motion=quiet] .og-stage2-body :is(.og-core-lead-copy,.og-insights-heading){animation:none}
 .og-shell.og-atmosphere[data-motion=quiet] .og-stage2-body :is(.og-core-step,.og-mi-stage-link,.og-cluster-choice,.og-control-team,.og-collection-card,.og-chat-prompts button){transform:none}
 @media(max-width:1150px){
  .og-shell.og-atmosphere>.og-shell-header>.top-inner{gap:16px}
@@ -129,6 +129,6 @@
  .og-shell.og-atmosphere>.og-shell-header .top-right{gap:4px}
 }
 @media(prefers-reduced-motion:reduce){
- .og-shell.og-atmosphere .og-stage2-body[data-og-enter]{animation:none}
+ .og-shell.og-atmosphere .og-stage2-body :is(.og-core-lead-copy,.og-insights-heading){animation:none}
  .og-shell.og-atmosphere .og-stage2-body :is(.og-core-step,.og-mi-stage-link,.og-cluster-choice,.og-control-team,.og-collection-card,.og-chat-prompts button){transform:none}
 }
