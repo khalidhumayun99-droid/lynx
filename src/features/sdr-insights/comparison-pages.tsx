@@ -6,7 +6,7 @@ import {Activity,ArrowRight,CalendarDays,ChevronRight,Clock3,Compass,Layers3,
 import {clientContributors,dateRange,forecastMonth,groupPace,summarizeCrossClusterDaily,previousWindow,
  priorMonthMatchedWorkdays,rollingWindow,summarizeComparison,type DateRange,
  type Dimension,type QboLike,type CrossClusterDaily} from './compare-model'
-import {DataGuard,InsightsShell,MetricCard,PanelHeading,RecordDrawer,
+import {DataGuard,InsightsShell,PanelHeading,RecordDrawer,
  card,fmt,pct,asDay} from './shell'
 import type {InsightsSnapshot} from './demo'
 import {isForecastSourceFresh} from './readiness-policy'
@@ -35,7 +35,7 @@ function useWindow(asOf:string){
 }
 type WindowState=ReturnType<typeof useWindow>
 function WindowToolbar({state,asOf}:{state:WindowState;asOf:string}){
- return <section className={card+' mt-6 p-5'}><div className="flex flex-wrap items-end gap-4">
+ return <section className={card+' og-report-toolbar mt-6 p-5'}><div className="flex flex-wrap items-end gap-4">
   <label className="flex flex-col gap-2 text-[11px] font-semibold text-slate-500">Time window
    <select aria-label="Time window" value={state.preset} onChange={e=>state.setPreset(e.target.value as Preset)}
     className="min-w-[180px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-700">
@@ -148,9 +148,9 @@ function CompareView({snapshot}:{snapshot:InsightsSnapshot}){
   <p className="text-[11px] font-bold uppercase tracking-widest text-indigo-500">EVIDENCE-BASED COMPARISONS</p>
   <h2 className="mt-2 text-3xl font-bold tracking-tight text-[#1d2945]">Compare your people, clients and clusters.</h2>
   <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">Measure current activity against the previous equivalent window. Choose TL, ATL, SDR or client, then inspect how counts, pace and outcomes changed.</p>
-  <WindowToolbar state={w} asOf={asOf}/>
+  <OgFocusLine>Reporting window</OgFocusLine><WindowToolbar state={w} asOf={asOf}/>
   {gap&&<p role="status" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">{gap}</p>}
-  <div className={card+' mt-5 p-5'}><div className="flex flex-wrap items-end gap-4">
+  <OgFocusLine>Comparison scope</OgFocusLine><div className={card+' og-report-toolbar mt-5 p-5'}><div className="flex flex-wrap items-end gap-4">
    <label className="flex flex-col gap-1.5 text-[11px] font-semibold text-slate-500">Compare
     <select aria-label="Comparison entity type" value={kind} onChange={e=>{setKind(e.target.value as Dimension);setLeft('');setRight('')}} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs">
      <option value="tl">TL teams</option><option value="atl">ATL clusters</option><option value="sdr">SDRs</option><option value="client">Clients</option><option value="organization">Entire organization</option>
@@ -162,8 +162,8 @@ function CompareView({snapshot}:{snapshot:InsightsSnapshot}){
     <select aria-label="Comparison entity B" value={second?.value||''} onChange={e=>setRight(e.target.value)} className="max-w-[240px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs">
     {opts.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>
   </div></div>
-  <div className="mt-5 grid gap-5 lg:grid-cols-2"><CompareCard name={first?.label||'Not mapped'} stats={a}/><CompareCard name={second?.label||'Not mapped'} stats={b}/></div>
-  <div className="mt-5 grid gap-5 lg:grid-cols-2">{[first,second].map((x,i)=><section key={i} className={card+' p-5'}>
+  <OgFocusLine>Side-by-side comparison</OgFocusLine><div className="og-performance-grid mt-5 grid gap-4 lg:grid-cols-2"><CompareCard name={first?.label||'Not mapped'} stats={a}/><CompareCard name={second?.label||'Not mapped'} stats={b}/></div>
+  <OgFocusLine>Daily production by entity</OgFocusLine><div className="og-performance-grid mt-5 grid gap-4 lg:grid-cols-2">{[first,second].map((x,i)=><section key={i} className={card+' p-5'}>
    <PanelHeading title={(x?.label||'Unknown')+' · daily QBOs'} subtitle={display(w.current)}/>
    <MiniBars rows={snapshot.records} range={w.current} scope={{entity:kind,value:x?.value}} otherClusters={scoped(x?.value)?(snapshot.crossClusterDaily||[]):undefined}/>
   </section>)}</div>
@@ -187,22 +187,22 @@ function PaceView({snapshot}:{snapshot:InsightsSnapshot}){
  return <InsightsShell title="Pace & Forecast" eyebrow="WORKING-DAY INTELLIGENCE">
   <p className="text-[11px] font-bold uppercase tracking-widest text-indigo-500">ACTIVITY / MOMENTUM / FORECAST</p><h2 className="mt-2 text-3xl font-bold tracking-tight text-[#1d2945]">Understand pace. Anticipate month-end.</h2>
   <p className="mt-2 text-sm text-slate-500">Working-day-adjusted QBO output, rolling windows and transparent linear estimates. An estimate is not a target or guarantee.</p>
-  <WindowToolbar state={w} asOf={asOf}/>
-  <div className={card+' mt-5 p-5'}><ScopePicker snapshot={snapshot} kind={kind} setKind={setKind} value={value} setValue={setValue}/></div>
+  <OgFocusLine>Reporting window</OgFocusLine><WindowToolbar state={w} asOf={asOf}/>
+  <OgFocusLine>Reporting scope</OgFocusLine><div className={card+' og-report-toolbar mt-5 p-5'}><ScopePicker snapshot={snapshot} kind={kind} setKind={setKind} value={value} setValue={setValue}/></div>
   {gap&&<p className="mt-3 text-xs text-amber-700">{gap}</p>}
-  <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-   <MetricCard title="Window QBOs" value={fmt(cmp.current.total)} subtitle={display(w.current)} icon={Activity}/>
-   <MetricCard title="QBOs / working day" value={cmp.current.pacePerWorkingDay?.toFixed(2)||'N/A'} subtitle={cmp.current.eligibleWorkingDays+' eligible working days'} icon={Clock3} accent="sky"/>
-   <MetricCard title="Change vs previous window" value={changeText(cmp.change.percent)} subtitle={cmp.prior.total+' QBOs in comparison range'} icon={TrendingUp} accent="orange"/>
-   <MetricCard title="Month-end forecast" value={prediction.projectedTotal===null?'N/A':fmt(prediction.projectedTotal)} subtitle={prediction.reason||prediction.elapsedWorkingDays+' of '+prediction.totalWorkingDays+' working days elapsed'} icon={Compass} accent="emerald"/>
-  </div>
-  <section className={card+' mt-5 p-6'}><div className="flex flex-wrap items-center justify-between gap-3">
+  <OgFocusLine>Observed pace & forecast</OgFocusLine><OgMetricStrip label="Observed pace and forecast">
+   <OgMetric label="Window QBOs" value={fmt(cmp.current.total)} detail={display(w.current)} icon={<Activity className="h-4 w-4"/>}/>
+   <OgMetric label="QBOs / working day" value={cmp.current.pacePerWorkingDay?.toFixed(2)||'N/A'} detail={cmp.current.eligibleWorkingDays+' eligible working days'} icon={<Clock3 className="h-4 w-4"/>}/>
+   <OgMetric label="Change vs previous window" value={changeText(cmp.change.percent)} detail={cmp.prior.total+' QBOs in comparison range'} icon={<TrendingUp className="h-4 w-4"/>}/>
+   <OgMetric label="Month-end forecast" value={prediction.projectedTotal===null?'N/A':fmt(prediction.projectedTotal)} detail={prediction.reason||prediction.elapsedWorkingDays+' of '+prediction.totalWorkingDays+' working days elapsed'} icon={<Compass className="h-4 w-4"/>}/>
+  </OgMetricStrip>
+  <OgFocusLine>Production trend</OgFocusLine><section className={card+' mt-5 p-6'}><div className="flex flex-wrap items-center justify-between gap-3">
    <PanelHeading title="Production trend" subtitle={display(w.current)+' · '+grain+' groups'}/>
    <div className="flex gap-1 rounded-xl bg-slate-100 p-1" role="group" aria-label="Pace chart grouping">
     {(['day','week','month'] as const).map(g=><button key={g} type="button" aria-pressed={grain===g} onClick={()=>setGrain(g)} className={'rounded-lg px-3 py-2 text-xs font-semibold '+(grain===g?'bg-white text-indigo-600 shadow-sm':'text-slate-500')}>{g==='day'?'Daily':g==='week'?'Weekly':'Monthly'}</button>)}
    </div></div><MiniBars rows={snapshot.records} range={w.current} scope={scope} grain={grain} otherClusters={aggregate}/>
   </section>
-  <div className="mt-5 grid gap-5 lg:grid-cols-2">
+  <OgFocusLine>Forecast evidence & assumptions</OgFocusLine><div className="og-performance-grid mt-5 grid gap-4 lg:grid-cols-2">
    <section className={card+' p-6'}><PanelHeading title="Forecast assumptions" subtitle="Linear extrapolation from month-to-date QBO credit"/>
     <dl className="mt-5 grid grid-cols-2 gap-4 text-sm">{[
      ['MTD QBOs',base.current.total],['Daily MTD pace',prediction.dailyPace??'N/A'],
