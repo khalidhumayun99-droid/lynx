@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import {OgAppearanceProvider} from '@/features/lynx-og/appearance'
+import {OgLoginStatus} from '@/features/lynx-og/magnetic-login'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
 import { IdentityGate, SdrWorkspaceHub, type SirDestination, type UserRole } from '@/components/identity-gate'
@@ -92,6 +94,7 @@ function LegacyApp() {
 
   // These are direct, shareable browser URLs. The workspace selector is a
   // presentation choice, never authentication or authorization.
+  const isDomainRoute = pathname.toLowerCase() === '/domainengine'
   const isDirectSdrChat = pathname.toLowerCase() === '/sdrchat'
   const isSdrHub = pathname.toLowerCase() === '/sdr' || pathname.toLowerCase() === '/sdr/workspaces'
   const isAdminControl = pathname.toLowerCase() === '/admincontrol'
@@ -112,10 +115,10 @@ function LegacyApp() {
   useEffect(() => {
     // A direct Market Intelligence link should also keep the SIR shell
     // available when the visitor later navigates to another SIR page.
-    if (isMarketRoute || isOperationsRoute) setRole('sir')
+    if (isMarketRoute || isOperationsRoute || isDomainRoute) setRole('sir')
     if (isInsightsRoute || isLegacyAtlRoute || isSdrHub || isSdrtlControl || isChampionshipRoute || isPerformanceRoute || isRaceControlRoute) setRole('sdr')
     if (isClient360Route || isOpsControlRoute) setRole('sir')
-  }, [isMarketRoute, isOperationsRoute, isInsightsRoute, isLegacyAtlRoute, isSdrHub, isSdrtlControl, isChampionshipRoute, isPerformanceRoute, isClient360Route, isOpsControlRoute, isRaceControlRoute])
+  }, [isDomainRoute, isMarketRoute, isOperationsRoute, isInsightsRoute, isLegacyAtlRoute, isSdrHub, isSdrtlControl, isChampionshipRoute, isPerformanceRoute, isClient360Route, isOpsControlRoute, isRaceControlRoute])
 
   function switchWorkspace() {
     setRole(null)
@@ -140,10 +143,10 @@ function LegacyApp() {
       return
     }
 
-    navigate('/')
+    navigate('/DomainEngine')
   }
 
-  if (!role && !isDirectSdrChat && !isSdrHub && !isAdminControl && !isSdrtlControl && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute && !isChampionshipRoute && !isPerformanceRoute && !isClient360Route && !isOpsControlRoute && !isRaceControlRoute) {
+  if (!role && !isDomainRoute && !isDirectSdrChat && !isSdrHub && !isAdminControl && !isSdrtlControl && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute && !isChampionshipRoute && !isPerformanceRoute && !isClient360Route && !isOpsControlRoute && !isRaceControlRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -153,7 +156,7 @@ function LegacyApp() {
   }
 
   // Browser Back from /SDRChat must not leave an SDR-only view at '/'.
-  if (role === 'sdr' && !isDirectSdrChat && !isSdrHub && !isAdminControl && !isSdrtlControl && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute && !isChampionshipRoute && !isPerformanceRoute && !isClient360Route && !isOpsControlRoute && !isRaceControlRoute) {
+  if (role === 'sdr' && !isDomainRoute && !isDirectSdrChat && !isSdrHub && !isAdminControl && !isSdrtlControl && !isMarketRoute && !isOperationsRoute && !isInsightsRoute && !isLegacyAtlRoute && !isChampionshipRoute && !isPerformanceRoute && !isClient360Route && !isOpsControlRoute && !isRaceControlRoute) {
     return (
       <IdentityGate
         onSelect={selectWorkspace}
@@ -191,6 +194,7 @@ function LegacyApp() {
         <Route path="ATLClusters" element={<Navigate to="/Insights/clusters" replace/>}/>
         <Route element={<AppLayout />}>
           <Route index element={<DomainEngineLivePage />} />
+          <Route path="DomainEngine" element={<DomainEngineLivePage />} />
           <Route path="ProspectingPreview" element={<NewRunPage />} />
           <Route path="market-analytics" element={<MarketAnalyticsPage />} />
           <Route path="operations" element={<OperationsHubPage />} />
@@ -218,7 +222,9 @@ function LegacyApp() {
  * password-protected or private data APIs retain their own server gates.
  * The browser's chosen employee is NEVER a source of authorization.
  */
-export function App(){
+export function App(){return <OgAppearanceProvider><AppRoutes/></OgAppearanceProvider>}
+
+function AppRoutes(){
  const {pathname}=useLocation()
  const route=pathname.toLowerCase()
  // Keep existing SIR / Operations workspaces reachable until their own employee
@@ -250,9 +256,12 @@ export function App(){
  },[])
  // The employee sign-in is a first-class public route. It never bypasses
  // the existing authenticated OTP gate, even if a demo host lacks OTP APIs.
+ // Preserve the existing localhost integration/demo entry. Hosted LYNX starts at secure login.
+ if(route==='/'&&window.location.hostname!=='localhost'&&window.location.hostname!=='127.0.0.1')
+  return <Navigate to="/Login" replace/>
  if(route==='/login'||route==='/myworkspace'){
-  if(otpMode==='loading')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm">Checking LYNX access…</main>
-  if(otpMode!=='enabled')return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-sm text-rose-700">Secure employee sign-in is unavailable. No access was granted.</main>
+  if(otpMode==='loading')return <OgLoginStatus message="Checking LYNX access…"/>
+  if(otpMode!=='enabled')return <OgLoginStatus message="Secure employee sign-in is unavailable. No access was granted." error/>
   return <SlackOtpGate><EmployeeHomePage/></SlackOtpGate>
  }
  if(!needsOtp)return <LegacyApp/>

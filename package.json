@@ -6,7 +6,7 @@
   "packageManager": "pnpm@12.3.4",
   "scripts": {
     "dev": "vite",
-    "build": "npm run test:sdrtl && npm run test:sdrtl-v2 && npm run test:stage3-admin && npm run test:operations && tsc --noEmit && vite build",
+    "build": "npm run test:og && npm run test:sdrtl && npm run test:sdrtl-v2 && npm run test:stage3-admin && npm run test:operations && tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test:championship": "node --experimental-strip-types --test tests/championship-dashboard-bridge.test.mjs && node --experimental-strip-types --test src/integrations/lynx-otp/gateway.test.mjs src/integrations/lynx-otp/qbo-record-write.test.mjs",
@@ -17,7 +17,8 @@
     "test:stage3-admin": "node --experimental-strip-types --test src/integrations/lynx-otp/admin-control-read.test.mjs src/integrations/lynx-otp/gateway.test.mjs src/integrations/lynx-otp/superadmin-policy.test.mjs",
     "test:sdrtl": "node --experimental-strip-types --test src/integrations/lynx-otp/sdrtl-management.test.mjs",
     "test:sdrtl-v2": "node --experimental-strip-types --test src/integrations/lynx-otp/sdrtl-v2.test.mjs src/features/sdrtl-control/org-access.test.mjs",
-    "test:operations": "node --experimental-strip-types --test src/integrations/operations/*.test.mjs operations/tests/*.test.mjs src/features/operations/*.test.mjs"
+    "test:operations": "node --experimental-strip-types --test src/integrations/operations/*.test.mjs operations/tests/*.test.mjs src/features/operations/*.test.mjs",
+    "test:og": "node --experimental-strip-types --test tests/lynx-og-theme.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

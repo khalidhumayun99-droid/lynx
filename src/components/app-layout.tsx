@@ -20,7 +20,7 @@ import {
 const NAV_ITEMS = [
   {
     label: 'New Run',
-    to: '/',
+    to: '/DomainEngine',
     icon: Plus,
     end: true,
   },
