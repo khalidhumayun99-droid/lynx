@@ -25,7 +25,7 @@ export const SDR_HUB:Destination={href:'/SDR/Workspaces',title:'SDR workspace',d
  */
 export const INSIGHT_TOOLS:Destination[]=[
  {href:'/Insights',title:'QBO & Performance',description:'Existing QBO leaderboard and verified source totals.',category:'Performance'},
- {href:'/Insights/management',title:'Management overview',description:'Restricted management reporting; existing source sign-in required.',category:'Performance'},
+ {href:'/Insights/management',title:'Management overview',description:'Private reporting under your verified Insights scope.',category:'Performance'},
  {href:'/Insights/compare',title:'Compare & Forecast',description:'Compare production across reporting periods.',category:'Performance'},
  {href:'/Insights/pace',title:'Pace & Forecast',description:'Existing target and pace analysis.',category:'Performance'},
  {href:'/Insights/clients',title:'Client Intelligence',description:'Existing client contributions and account profiles; access checked on entry.',category:'Intelligence'},
@@ -44,7 +44,7 @@ export const CHAMPIONSHIP_TOOLS:Destination[]=[
 ]
 const byPath=(path:string)=>[...LEGACY_TOOLS,...INSIGHT_TOOLS,...CHAMPIONSHIP_TOOLS].find(d=>d.href===path)!
 export function uniqueDestinations(list:Destination[]):Destination[]{return [...new Map(list.map(d=>[d.href,d])).values()]}
-export function employeeDestinations(person:Identity,sdrtlAccess:boolean):Destination[]{
+export function employeeDestinations(person:Identity,sdrtlAccess:boolean,insightsAccess=false):Destination[]{
  const list:Destination[]=[HOME,LEGACY_SELECTOR]
  // These links already exist in the workspace selectors. Keep the existing
  // server-enforced permissions and do not infer admin or business write access.
@@ -56,8 +56,10 @@ export function employeeDestinations(person:Identity,sdrtlAccess:boolean):Destin
  if(sdrtlAccess)list.push({href:'/SDRTL',title:'SDR TL Control Center',description:'Private SDR management, client plans and QBO inspection.',category:'Team & Control'})
  if(person.admin||person.readOnly)list.push({href:'/AdminControl',title:person.readOnly?'Management view':'Admin Control',description:'Permission-controlled administrative views.',category:'Team & Control'})
  if(person.admin&&!person.readOnly)list.push({href:'/Insights/admin',title:'Employee directory',description:'Existing authenticated administrative roster.',category:'Team & Control'})
- return uniqueDestinations(list)
+ if(insightsAccess)list.push(...INSIGHT_TOOLS.filter(d=>d.href!=='/Insights/sdr/CallInsights/SAGI'))
+ return uniqueDestinations(list).filter(d=>insightsAccess||!isPrivateInsightDestination(d))
 }
+export const isPrivateInsightDestination=(d:Destination)=>INSIGHT_TOOLS.some(x=>x.href===d.href)&&d.href!=='/Insights'&&d.href!=='/Insights/sdr/CallInsights/SAGI'
 /** Preserve the old dock only in legacy SIR mode. Do not infer new grants from a workspace selection. */
 export function legacyDestinations(mode:'sir'|'sdr'|null):Destination[]{
  if(mode==='sdr')return uniqueDestinations([HOME,LEGACY_SELECTOR,SDR_HUB,byPath('/SDRChat'),...INSIGHT_TOOLS,byPath('/Championship'),byPath('/Performance')])

@@ -39,7 +39,7 @@ test('legacy domain and record routes remain present without adding private cont
 })
 
 test('expanded OG navigation routes are registered; route families and aliases preserve exact selection',()=>{
- const all=employeeDestinations({...person,role:'tl',admin:true},true)
+ const all=employeeDestinations({...person,role:'tl',admin:true},true,true)
  assert.equal(new Set(all.map(d=>d.href)).size,all.length)
  assert.equal(workspaceKind('/MyWorkspace'),'home')
  assert.equal(workspaceKind('/DomainEngine'),'domain')
@@ -77,4 +77,14 @@ test('Motion Hub uses direct workspace cards with no redundant preview panel',()
  assert.match(css,/\.og-ref-mono \.hub-work\{overflow-y:auto/)
  assert.match(css,/\.og-ref-mono \.hub-tile:hover,.og-ref-mono \.hub-tile:focus-within/)
  assert.match(css,/animation:tileIn/)
+})
+
+test('private Insights destinations follow live access, not operational role or browser navigation',()=>{
+ const denied=employeeDestinations({...person,role:'tl'},true,false)
+ assert.equal(denied.some(x=>x.href==='/Insights/management'),false)
+ assert.equal(denied.some(x=>x.href==='/Insights'),true)
+ const granted=employeeDestinations(person,false,true)
+ for(const p of ['/Insights/management','/Insights/compare','/Insights/clients','/Insights/sdrs'])assert(granted.some(x=>x.href===p))
+ const viewer=employeeDestinations({...person,role:'management',readOnly:true},false,true)
+ assert(viewer.some(x=>x.href==='/Insights/clients'))
 })

@@ -4,12 +4,13 @@ import {LockKeyhole,RefreshCw} from 'lucide-react'
 import {isApprovedSuperAdminSlackIdentity} from '../../integrations/lynx-otp/superadmin-policy'
 import {SdrOnboardingPanel} from '../sdrtl-control/sdr-onboarding'
 import {LoginRepairPanel} from './login-repair'
+import {InsightsAccessPanel} from './insights-access'
 
 type Kind='person.update'|'person.access'|'account.update'|'account.create'
 type Cell=string|number|null
 type Person={member_id:string;name:string;email:string|null;role:string;team:string|null;
  manager_member_id:string|null;active:number;updated_at:string|null;
- accessRole?:string;accessVersion?:string|null;roles?:string[];otpReady?:boolean;loginIdentityStatus?:string}
+ accessRole?:string;accessVersion?:string|null;roles?:string[];otpReady?:boolean;loginIdentityStatus?:string;insightsScope?:string;insightsAtlMemberId?:string|null;insightsAccessVersion?:string|null}
 type Account={account:string;coe_member_id:string|null;sdr_member_id:string|null;
  apm_member_id:string|null;pm_member_id:string|null;sagi_workspace_label:string|null;
  active:number;updated_at:string|null}
@@ -299,6 +300,7 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
    <SdrOnboardingPanel mode="admin" onCommitted={onCommitted}
     atls={people.filter(p=>p.role==='ATL'&&p.active===1)
      .map(p=>({memberId:p.member_id,name:p.name}))}/>
+   <InsightsAccessPanel people={people} canApply={caps.canApply} onCommitted={onCommitted}/>
    <LoginRepairPanel people={people} canApply={caps.canApply} onCommitted={onCommitted}/>
   </div>}
  </section>

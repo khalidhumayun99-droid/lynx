@@ -29,11 +29,13 @@ export function EmployeeHomePage(){
  const [person,setPerson]=useState<Employee|null>(null)
  const [state,setState]=useState<'loading'|'ready'|'error'>('loading')
  const [sdrtlAccess,setSdrtlAccess]=useState(false)
+ const [insightsAccess,setInsightsAccess]=useState(false)
  useEffect(()=>{
   let alive=true
   void fetch('/api/lynx-auth/sdrtl/access',{credentials:'same-origin',cache:'no-store'})
    .then(r=>{if(alive)setSdrtlAccess(r.ok)})
    .catch(()=>{if(alive)setSdrtlAccess(false)})
+  void fetch('/api/chuck-insights/session',{credentials:'same-origin',cache:'no-store'}).then(r=>{if(alive)setInsightsAccess(r.ok)}).catch(()=>{if(alive)setInsightsAccess(false)})
   void fetch('/api/lynx-auth/session',{credentials:'same-origin',cache:'no-store'})
    .then(async r=>{
     if(!r.ok)throw Error('Session expired')
@@ -57,7 +59,7 @@ export function EmployeeHomePage(){
  if(state==='error'||!person)return <main className="og-home og-home-lede">Session could not be verified. <Link to="/Login" className="ml-2 font-semibold underline">Sign in again</Link></main>
  const label=roleLabels[person.role]||'Employee'
  const scope=person.superAdmin?'Super Admin':person.readOnly?'Management viewer':person.admin?'Administrator':'Employee'
- const links=employeeDestinations(person,sdrtlAccess).filter(x=>x.href!=='/MyWorkspace')
+ const links=employeeDestinations(person,sdrtlAccess,insightsAccess).filter(x=>x.href!=='/MyWorkspace')
  const work=links.filter(x=>x.category!=='Personal')
  const date=new Intl.DateTimeFormat('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Asia/Kolkata'}).format(new Date())
  const focus=person.readOnly||person.role==='management'?'Operational intelligence':person.role==='sdr'?'Prospects and outcomes':['atl','tl'].includes(person.role)?'Teams and priorities':['coe','coe_atl','coe_tl'].includes(person.role)?'Research and delivery':'Your verified workspace'

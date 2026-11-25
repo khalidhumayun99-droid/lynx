@@ -62,13 +62,14 @@ function WindowToolbar({state,asOf}:{state:WindowState;asOf:string}){
  </section>
 }
 function outsideAtl(snapshot:InsightsSnapshot,kind:Dimension,name?:string){
- return kind==='atl'&&snapshot.privacy?.scope==='atl'&&!!name&&
-  name.trim().toLowerCase()!==(snapshot.privacy.ownAtl||'').trim().toLowerCase()
+ const p=snapshot.privacy
+ return kind==='atl'&&!!name&&!!p&&['atl','tl'].includes(p.scope)&&
+  !(p.ownAtls||[p.ownAtl||'']).some(atl=>atl.trim().toLowerCase()===name.trim().toLowerCase())
 }
 
 type Choice={value:string;label:string}
 function choices(s:InsightsSnapshot,dimension:Dimension):Choice[]{
- if(dimension==='organization')return [{value:'',label:'Entire organization'}]
+ if(dimension==='organization')return [{value:'',label:s.privacy&&['atl','tl'].includes(s.privacy.scope)?'Your authorized scope':'Entire organization'}]
  if(dimension==='sdr')return s.people.map(p=>({value:p.email,label:p.name+' · '+p.atl}))
  const fields=dimension==='atl'
   ?[...s.people.map(p=>p.atl),...s.records.map(r=>r.atl||''),...(s.crossClusterDaily||[]).map(r=>r.atl)]
@@ -229,7 +230,7 @@ function ClientView({snapshot}:{snapshot:InsightsSnapshot}){
   <OgFocusLine>Reporting period</OgFocusLine><WindowToolbar state={w} asOf={asOf}/>
   {gap&&<p className="mt-3 text-xs text-amber-700">{gap}</p>}
   <OgFocusLine>Client contribution</OgFocusLine><OgMetricStrip label="Client production summary">
-   <OgMetric label={snapshot.privacy?.scope==='atl'?'Own-cluster QBOs':'Organization QBOs'} value={fmt(data.allQbos)} detail={display(w.current)} icon={<Activity className="h-4 w-4"/>}/>
+   <OgMetric label={snapshot.privacy&&['atl','tl'].includes(snapshot.privacy.scope)?'Authorized-cluster QBOs':'Organization QBOs'} value={fmt(data.allQbos)} detail={display(w.current)} icon={<Activity className="h-4 w-4"/>}/>
    <OgMetric label="Contributing clients" value={fmt(data.items.length)} detail="Clients with at least one QBO in window" icon={<Layers3 className="h-4 w-4"/>}/>
    <OgMetric label="Unattributed QBOs" value={fmt(data.unattributed)} detail="Not assigned to a named account" icon={<UsersRound className="h-4 w-4"/>}/>
   </OgMetricStrip>

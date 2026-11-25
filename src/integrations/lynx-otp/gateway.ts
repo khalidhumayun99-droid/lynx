@@ -279,6 +279,14 @@ export async function currentLynxOrgRole(request:Request,env:OtpEnv):Promise<Ide
  try{return (await session(request,env,Date.now()))?.row.role??null}
  catch{return null}
 }
+/** Server-only credential for the private Insights Data Engine binding.
+ * The hash is never returned to the browser. The Data Engine independently
+ * checks the live session, employee, grants and scope on every request. */
+export async function currentLynxInsightsSession(request:Request,env:OtpEnv,now=Date.now()):Promise<string|null>{
+ if(env.LYNX_SLACK_OTP_ENABLED!=='true'||!configReady(env))return null
+ try{return (await session(request,env,now))?.hash??null}
+ catch{return null}
+}
 /** Existing server-verified owner policy; read only, no new grant or role. */
 export async function currentLynxPreviewOwner(request:Request,env:OtpEnv):Promise<{id:string;name:string}|null>{
  if(env.LYNX_SLACK_OTP_ENABLED!=='true'||!configReady(env)||!env.injcoedb)return null
@@ -853,7 +861,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const ctx={publicId:found.row.public_id,sessionHash:found.hash}
    if(path.endsWith('/preview')){
     if(Object.keys(obj).length!==5||!['kind','key','patch','expectedUpdatedAt','reason'].every(k=>k in obj)||
-     (obj.kind==='person.access'||obj.kind==='person.login.repair'))
+     (obj.kind==='person.access'||obj.kind==='person.login.repair'||obj.kind==='person.insights.access'))
      return reply({ok:false,error:'Only SDR/ATL and SDR client changes allowed'},400)
     const input=obj as FullInput
     const proposed=await adminBridge(env,'sdrtl-preview',
@@ -879,7 +887,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     return reply({ok:false,error:'Signed preview and APPLY required'},400)
    const verified=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,obj.ticket,now)
    if(!verified)return reply({ok:false,error:'Preview expired or changed'},403)
-   if(verified.input.kind==='person.login.repair')return reply({ok:false,error:'Login repair requires Super Admin'},403)
+   if(['person.access','person.login.repair','person.insights.access'].includes(verified.input.kind))return reply({ok:false,error:'This permission operation requires Super Admin'},403)
    const enrollmentCode=verified.input.kind==='person.create'&&isEnrollmentCode(obj.enrollmentCode)?obj.enrollmentCode:undefined
    if(verified.input.kind==='person.create'?!enrollmentCode:Object.hasOwn(obj,'enrollmentCode'))
     return reply({ok:false,error:'Use only the enrollment confirmation code for Add SDR'},400)
@@ -993,9 +1001,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      !['kind','key','patch','expectedUpdatedAt','reason'].every(x=>x in obj))
      return reply({ok:false,error:'Invalid change request'},400)
     const input=obj as FullInput
-    if((input.kind==='person.access'||input.kind==='person.login.repair')&&!canManageGrants)
+    if(['person.access','person.login.repair','person.insights.access'].includes(input.kind)&&!canManageGrants)
      return reply({ok:false,error:'Only Super Admin may perform this operation'},403)
-    if(input.kind==='person.login.repair'&&(!canWrite||!fresh))return reply({ok:false,error:'Login repair requires a fresh Super Admin login and enabled writes'},403)
+    if(['person.login.repair','person.insights.access'].includes(input.kind)&&(!canWrite||!fresh))return reply({ok:false,error:'This operation requires a fresh Super Admin login and enabled writes'},403)
     const result=await adminBridge(env,'preview',found.row.public_id,found.row.slack_member_id,input)
     if(result.status!==200)return reply(result.body,result.status)
     const ticket=await issueFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,input,now)

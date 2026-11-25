@@ -30,11 +30,11 @@ export function PrivateClientLeaderboard(){
  if(loading)return <section className={card+' mt-6 p-6 text-sm text-slate-500'}>Checking private client Insights authorization…</section>
  if(!snapshot||!report)return <section className={card+' mt-6 p-6'}>
   <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
-   <LockKeyhole className="h-4 w-4 text-indigo-600"/>Client rankings require an authorized CHUCK Insights session
+   <LockKeyhole className="h-4 w-4 text-indigo-600"/>Client rankings require private Insights permission
   </div>
-  <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-500">Client names and account performance are intentionally excluded from the public scoreboard. Sign in to Management Insights to see only the clients permitted by your assigned scope. An SDR team-scoped sign-in remains a separate access-control prerequisite.</p>
-  {error&&error!=='LOGIN_REQUIRED'&&error!=='PILOT_LOGIN'&&<p className="mt-2 text-xs text-amber-700">Private source unavailable: {error}</p>}
-  <Link to="/Insights/management" className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Open authorized client rankings <ArrowRight className="h-4 w-4"/></Link>
+  <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-500">Client names and account performance are intentionally excluded from the public scoreboard. Your verified LYNX identity determines which clients you may see. Ask Super Admin to assign private Insights access if needed.</p>
+  {error&&error!=='LOGIN_REQUIRED'&&error!=='PILOT_LOGIN'&&error!=='ACCESS_DENIED'&&<p className="mt-2 text-xs text-amber-700">Private source unavailable: {error}</p>}
+  {error==='LOGIN_REQUIRED'&&<Link to="/Login" className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Sign in with Slack OTP <ArrowRight className="h-4 w-4"/></Link>}
  </section>
  return <section className={card+' og-private-leaderboard mt-6 overflow-hidden'} aria-label="Authorized client leaderboard">
   <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 p-5 sm:p-6">

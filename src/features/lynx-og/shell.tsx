@@ -117,14 +117,24 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
 }
 export function OgAuthenticatedShell({person,children,onLogout}:{person:Identity;children:ReactNode;onLogout:()=>void}){
  const [access,setAccess]=useState<{id:string;allowed:boolean}|null>(null)
+ const [insights,setInsights]=useState<{id:string;allowed:boolean}|null>(null)
+ const {pathname}=useLocation()
  useEffect(()=>{
   let alive=true
   void fetch('/api/lynx-auth/sdrtl/access',{credentials:'same-origin',cache:'no-store'})
    .then(r=>{if(alive)setAccess({id:person.id,allowed:r.ok})}).catch(()=>{if(alive)setAccess({id:person.id,allowed:false})})
   return ()=>{alive=false}
  },[person.id])
+ useEffect(()=>{
+  let alive=true
+  setInsights(null)
+  void fetch('/api/chuck-insights/session',{credentials:'same-origin',cache:'no-store'})
+   .then(r=>{if(alive)setInsights({id:person.id,allowed:r.ok})}).catch(()=>{if(alive)setInsights({id:person.id,allowed:false})})
+  return ()=>{alive=false}
+ },[person.id,pathname])
  const allowed=access!==null&&access.id===person.id&&access.allowed
- const destinations=useMemo(()=>employeeDestinations(person,allowed),[person,allowed])
+ const insightsAllowed=insights?.id===person.id&&insights.allowed
+ const destinations=useMemo(()=>employeeDestinations(person,allowed,insightsAllowed),[person,allowed,insightsAllowed])
  return <OgShell key={person.id} identity={person} destinations={destinations} storageScope={'employee:'+person.id} onLogout={onLogout}>{children}</OgShell>
 }
 export function OgLegacyShell({mode,children,onSwitch}:{mode:'sir'|'sdr'|null;children:ReactNode;onSwitch:()=>void}){

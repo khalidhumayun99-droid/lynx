@@ -85,7 +85,7 @@ function jsonValue(raw:unknown):Record<string,unknown>|null{
 }
 type KnownTable='admin_event_log_v1'|'mapping_audit_log'|
  'lynx_otp_identities'|'lynx_otp_access_grants'|'lynx_admin_full_grants'|
- 'lynx_admin_role_versions'
+ 'lynx_admin_role_versions'|'lynx_insights_access_overrides'
 async function hasTable(db:D1Database,table:KnownTable){
  return Boolean(await db.prepare(
   "SELECT name FROM sqlite_master WHERE type='table' AND name=?"
@@ -131,11 +131,15 @@ export async function getAdminControlSnapshot(db:D1Database,operatorId:string,
  const roleReady=(await Promise.all(roleTables.map(t=>hasTable(db,t)))).every(Boolean)
  const roleRows=roleReady?await rows(db,canonical?accessRolesCanonicalSql:accessRolesSql):[]
  const byMember=new Map(roleRows.map(x=>[String(x.member_id||''),x]))
+ const insightsReady=await hasTable(db,'lynx_insights_access_overrides')
+ const insightsRows=insightsReady?await rows(db,'SELECT member_id,scope,atl_member_id,updated_at_utc FROM lynx_insights_access_overrides ORDER BY member_id LIMIT 501'):[]
+ const insightsByMember=new Map(insightsRows.map(x=>[String(x.member_id||''),x]))
  const people:Row[]=short(peopleRows,500).map(person=>{
   const access=byMember.get(String(person.member_id||''))
   const accessRole=roleReady?String(access?.accessRole||'NONE'):'UNAVAILABLE'
   const operationalRole=String(person.role||'')
-  return {...person,accessRole,accessVersion:access?.accessVersion??null,
+  const insight=insightsByMember.get(String(person.member_id||''))
+  return {...person,insightsScope:insightsReady?String(insight?.scope||'DEFAULT'):'UNAVAILABLE',insightsAtlMemberId:insight?.atl_member_id??null,insightsAccessVersion:insight?.updated_at_utc??null,accessRole,accessVersion:access?.accessVersion??null,
    otpReady:Number(access?.otpReady)===1,
    loginIdentityStatus:roleReady&&access?String(access.loginIdentityStatus||'UNKNOWN'):'UNKNOWN',
    roles:[operationalRole,...(['ADMIN','SUPER_ADMIN'].includes(accessRole)?[accessRole]:[])]
