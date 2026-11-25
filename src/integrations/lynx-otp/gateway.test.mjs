@@ -588,3 +588,42 @@ test('read-only Admin alone never has QBO write capability, even when write flag
  assert.equal(ownerCaps.canEdit,true)
  assert.equal(ownerCaps.canArchive,true)
 })
+
+
+test('authorized owner onboarding preview sends a separate enrollment confirmation and apply requires it',async()=>{
+ const m=mock(),calls=[]
+ m.identities.get(who).slack_member_id=SUPER_ADMIN_OWNER_SLACK_ID
+ m.grants.add(who);m.fullGrants.add(who)
+ m.env.LYNX_ADMIN_FULL_WRITES_ENABLED='true'
+ m.env.LYNX_ADMIN_BRIDGE_TOKEN='synthetic-enrollment-test-'.repeat(3)
+ m.env.CHUCK_OTP_DELIVERY={fetch:async req=>{
+  const path=new URL(req.url).pathname,body=await req.json()
+  calls.push({path,body})
+  if(path.endsWith('/status'))return Response.json({ok:true,ready:true,writesEnabled:true})
+  if(path.endsWith('/preview'))return Response.json({ok:true,after:{role:'SDR'},applied:false})
+  if(path.endsWith('/enrollment-start'))return Response.json({ok:true,enrollmentCodeSent:true})
+  if(path.endsWith('/apply'))return Response.json({ok:true,applied:true,employeeEnrollmentConfirmed:true})
+  return Response.json({ok:false},{status:404})
+ }}
+ const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=login.headers.get('Set-Cookie')
+ const change={kind:'person.create',key:'U012345678C',patch:{name:'Synthetic SDR',email:'synthetic@example.test',manager_member_id:'U012345678B',joining_date:'2026-11-25'},expectedUpdatedAt:null,reason:'Verified SDR onboarding'}
+ const res=await handleLynxOtp(request('/api/lynx-auth/admin/full/preview',change,cookie),m.env,{now:clock+1000})
+ assert.equal(res.status,200)
+ const preview=await res.json()
+ assert.equal(preview.enrollmentCodeSent,true)
+ const issued=calls.find(x=>x.path.endsWith('/enrollment-start'))
+ assert.ok(issued);assert.equal(issued.body.input.key,change.key)
+ const payload={ticket:preview.ticket,confirmation:'APPLY'}
+ for(const body of [payload,{...payload,enrollmentCode:'12345678'}]){
+  const rejected=await handleLynxOtp(request('/api/lynx-auth/admin/full/apply',body,cookie),m.env,{now:clock+2000})
+  assert.equal(rejected.status,400)
+ }
+ assert.equal(calls.filter(x=>x.path.endsWith('/apply')).length,0)
+ const confirmed=await handleLynxOtp(request('/api/lynx-auth/admin/full/apply',{...payload,enrollmentCode:'ENR-ABCDEFGH'},cookie),m.env,{now:clock+3000})
+ assert.equal(confirmed.status,200)
+ assert.equal(calls.at(-1).body.requestId,issued.body.requestId)
+ assert.equal(calls.at(-1).body.input.key,change.key)
+ assert.equal((await confirmed.json()).employeeEnrollmentConfirmed,true)
+})

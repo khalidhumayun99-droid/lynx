@@ -4,7 +4,7 @@ import {CheckCircle2,UserRoundPlus,ShieldCheck} from 'lucide-react'
 
 type Atl={memberId:string;name:string}
 type Mode='admin'|'sdrtl'
-type Preview={ok:true;ticket:string;after?:Record<string,unknown>;expiresInSeconds?:number;canApply?:boolean}
+type Preview={ok:true;ticket:string;after?:Record<string,unknown>;expiresInSeconds?:number;canApply?:boolean;enrollmentCodeSent?:boolean}
 type Capabilities={ok:true;canApply?:boolean;canOnboard?:boolean;previewAvailable?:boolean;reason?:string}
 type Values={name:string;memberId:string;email:string;joiningDate:string;atlMemberId:string}
 const empty:Values={name:'',memberId:'',email:'',joiningDate:'',atlMemberId:''}
@@ -23,6 +23,7 @@ export function SdrOnboardingPanel({mode,atls,onCommitted}:{
  const base=mode==='admin'?'/api/lynx-auth/admin/full/':'/api/lynx-auth/sdrtl/org/'
  const [draft,setDraft]=useState<Values>(empty)
  const [preview,setPreview]=useState<Preview|null>(null)
+ const [enrollmentCode,setEnrollmentCode]=useState('')
  const [cap,setCap]=useState<Capabilities|null>(null)
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState('')
@@ -38,10 +39,11 @@ export function SdrOnboardingPanel({mode,atls,onCommitted}:{
  },[base])
  const canSave=mode==='admin'?cap?.canApply===true:cap?.canOnboard===true
  const update=(key:keyof Values,value:string)=>{
-  setDraft(s=>({...s,[key]:value}));setPreview(null);setError('');setSuccess('')
+  setDraft(s=>({...s,[key]:value}));setPreview(null);setEnrollmentCode('');setError('');setSuccess('')
  }
  async function action(endpoint:'preview'|'apply'){
   setBusy(true);setError('');setSuccess('')
+  if(endpoint==='preview'){setPreview(null);setEnrollmentCode('')}
   try{
    const body=endpoint==='preview'?{
     kind:'person.create',key:draft.memberId,
@@ -49,20 +51,21 @@ export function SdrOnboardingPanel({mode,atls,onCommitted}:{
     patch:{name:draft.name.trim(),email:draft.email.trim(),
      manager_member_id:draft.atlMemberId,joining_date:draft.joiningDate},
     reason:AUTO_REASON
-   }:{ticket:preview?.ticket,confirmation:'APPLY'}
+   }:{ticket:preview?.ticket,confirmation:'APPLY',enrollmentCode:enrollmentCode.trim().toUpperCase()}
    const response=await fetch(base+endpoint,{
     method:'POST',credentials:'same-origin',cache:'no-store',
     headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
    })
-   const data=await response.json() as Preview&{error?:string;applied?:boolean}
+   const data=await response.json() as Preview&{error?:string;applied?:boolean;loginProvisioned?:boolean;employeeEnrollmentConfirmed?:boolean}
    if(!response.ok||!data.ok)throw Error(data.error||'Validated SDR operation unavailable')
    if(endpoint==='preview'){
     if(!data.ticket)throw Error('Signed preview was not returned')
+    if(data.enrollmentCodeSent!==true)throw Error('Enrollment code was not sent. Sign in again or contact the administrator.')
     setPreview(data)
    }else{
     if(!data.applied)throw Error('The SDR was not created')
-    setSuccess('SDR added to the canonical directory and recorded in the audit history. Account assignment remains optional.')
-    setPreview(null);setDraft(empty)
+    setSuccess('SDR registered and login access enabled after employee enrollment confirmation. They can now sign in using their own Slack OTP. Account assignment remains optional.')
+    setPreview(null);setEnrollmentCode('');setDraft(empty)
     await onCommitted()
    }
   }catch(e){setError(e instanceof Error?e.message:'Unable to complete SDR onboarding')}
@@ -78,24 +81,24 @@ export function SdrOnboardingPanel({mode,atls,onCommitted}:{
   </p>
   <OgFocusLine>Employee identity & team</OgFocusLine><div className="grid gap-3 sm:grid-cols-2">
    <label className="text-xs font-semibold text-slate-700">Full name
-    <input className={fieldStyle} type="text" maxLength={120} autoComplete="off"
+    <input className={fieldStyle} disabled={busy} type="text" maxLength={120} autoComplete="off"
      value={draft.name} onChange={e=>update('name',e.target.value)} placeholder="Employee full name"/>
    </label>
    <label className="text-xs font-semibold text-slate-700">Slack member ID
-    <input className={fieldStyle} type="text" maxLength={17} spellCheck={false}
+    <input className={fieldStyle} disabled={busy} type="text" maxLength={17} spellCheck={false}
      autoCapitalize="characters" value={draft.memberId} onChange={e=>update('memberId',e.target.value.trim().toUpperCase())}
      placeholder="U…"/>
    </label>
    <label className="text-xs font-semibold text-slate-700">Work email
-    <input className={fieldStyle} type="email" maxLength={200} autoComplete="off"
+    <input className={fieldStyle} disabled={busy} type="email" maxLength={200} autoComplete="off"
      value={draft.email} onChange={e=>update('email',e.target.value)} placeholder="employee@company.com"/>
    </label>
    <label className="text-xs font-semibold text-slate-700">Joining date
-    <input className={fieldStyle} type="date" value={draft.joiningDate}
+    <input className={fieldStyle} disabled={busy} type="date" value={draft.joiningDate}
      onChange={e=>update('joiningDate',e.target.value)}/>
    </label>
    <label className="text-xs font-semibold text-slate-700 sm:col-span-2">Reporting ATL
-    <select className={fieldStyle} value={draft.atlMemberId}
+    <select className={fieldStyle} disabled={busy} value={draft.atlMemberId}
      onChange={e=>update('atlMemberId',e.target.value)}>
      <option value="">Select the authorized ATL</option>
      {atls.map(a=><option value={a.memberId} key={a.memberId}>{a.name}</option>)}
@@ -114,16 +117,24 @@ export function SdrOnboardingPanel({mode,atls,onCommitted}:{
     <div>ATL: <strong>{atls.find(x=>x.memberId===draft.atlMemberId)?.name||'Unverified'}</strong></div>
     <div>Account capacity: <strong>2</strong> · Assigned accounts: <strong>none</strong></div>
    </dl>
-   <p className="mt-2 text-xs text-indigo-900">Confirmation uses your signed Slack OTP session; the reason and audit entry are generated automatically.</p>
-   <button type="button" disabled={!canSave||busy} onClick={()=>void action('apply')}
+   <div className="mt-4 border-t border-indigo-200 pt-3">
+    <OgFocusLine>Employee confirmation</OgFocusLine>
+    <p className="text-xs leading-5 text-indigo-900">A separate enrollment-only code was sent to the new SDR's private Slack DM. Ask them to confirm the registration using that code. Never ask for or enter their normal login OTP. The enrollment code expires after three minutes and can only approve this registration.</p>
+    <label className="mt-3 block text-xs font-semibold text-slate-700">Enrollment confirmation code
+     <input className={fieldStyle+' font-mono tracking-wide'} type="text" autoComplete="off" spellCheck={false} autoCapitalize="characters" maxLength={12} disabled={busy} value={enrollmentCode} onChange={e=>setEnrollmentCode(e.target.value.trim().toUpperCase())} placeholder="ENR-XXXXXXXX"/>
+    </label>
+    <button type="button" disabled={busy||!canSave} onClick={()=>void action('preview')} className="mt-2 text-xs font-semibold text-indigo-700 underline disabled:opacity-40">Request a new enrollment code</button>
+   </div>
+   <p className="mt-3 text-xs text-indigo-900">Your signed administrator session and the employee's separate enrollment confirmation are both required. The operation is recorded in the audit history.</p>
+   <button type="button" disabled={!canSave||busy||preview.enrollmentCodeSent!==true||preview.canApply!==true||!/^ENR-[A-HJ-NP-Z2-9]{8}$/.test(enrollmentCode)} onClick={()=>void action('apply')}
     className="mt-3 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-40">
     <ShieldCheck className="size-4"/>{busy?'Adding…':'Confirm Add SDR'}
    </button>
    {!canSave&&<p className="mt-2 text-xs text-amber-700">Onboarding writes await a fresh verified OTP and the dedicated release gate.</p>}
-  </div>:<button type="button" disabled={busy||!validate(draft)||!cap?.previewAvailable}
+  </div>:<button type="button" disabled={busy||!canSave||!validate(draft)||!cap?.previewAvailable}
    onClick={()=>void action('preview')}
    className="mt-4 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-40">
-   <CheckCircle2 className="size-4"/>{busy?'Checking…':'Review new SDR'}
+   <CheckCircle2 className="size-4"/>{busy?'Checking & sending…':'Review & send enrollment code'}
   </button>}
  </section>
 }
