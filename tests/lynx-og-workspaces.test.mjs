@@ -167,6 +167,8 @@ test('team and control refinement preserves legacy sources and privileged operat
  for(const p of paths){assert.ok(manifest.paths.includes(p),p);assert.ok(file('legacy-ui/'+p+'.snapshot').length>100,p)}
  // The complete state, data, permission and mutation logic before rendering
  // stays byte-identical to the frozen source for these privileged views.
+ // The explicitly approved SDR enrollment workflow is the sole exception;
+ // preserve its original snapshot and test its new confirmation contract below.
  for(const [p,begin,end] of [
   [paths[0],'async function authorizedGet',' return <main'],
   [paths[1],'export function AdminFullEditor',' return <section className="'],
@@ -174,7 +176,6 @@ test('team and control refinement preserves legacy sources and privileged operat
   [paths[3],'export function AdminQboRecords',' return <section aria-label="QBO Records administrator"'],
   [paths[4],'export function SdrTlControlCenterPage'," if(permission==='checking')return"],
   [paths[5],'export function SdrtlOrganizationEditor',' return <section'],
-  [paths[6],'export function SdrOnboardingPanel',' return <section'],
   [paths[7],'export function LynxAdminRosterPage',' return <main'],
   [paths[8],'export function OperationsControlPage',' return <main'],
   [paths[9],'export function RaceControlPage',' return <main']
@@ -210,4 +211,23 @@ test('chat and utility pages use native OG structures without inventing live dat
  assert.match(css,/\.og-control-tabs button:is\(\[aria-selected=true\],\[aria-pressed=true\]\)/)
  assert.match(css,/\.og-chat-root \.og-chat-input textarea\{min-height:74px/)
  assert.match(css,/\.og-utility-empty\{/)
+})
+
+
+test('SDR onboarding retains authorized controls and explicitly requires enrollment confirmation',()=>{
+ const file=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
+ const path='src/features/sdrtl-control/sdr-onboarding.tsx'
+ const original=file('legacy-ui/'+path+'.snapshot'),panel=file(path)
+ assert.match(original,/confirmation:'APPLY'/)
+ assert.match(panel,/mode==='admin'\?cap\?\.canApply===true:cap\?\.canOnboard===true/)
+ assert.match(panel,/mode==='admin'\?'\/api\/lynx-auth\/admin\/full\/':'\/api\/lynx-auth\/sdrtl\/org\/'/)
+ assert.match(panel,/kind:'person.create',key:draft.memberId/)
+ assert.match(panel,/manager_member_id:draft.atlMemberId,joining_date:draft.joiningDate/)
+ assert.match(panel,/credentials:'same-origin',cache:'no-store'/)
+ assert.match(panel,/ticket:preview\?\.ticket,confirmation:'APPLY',enrollmentCode:/)
+ assert.match(panel,/setPreview\(null\);setEnrollmentCode\(''\)/)
+ assert.match(panel,/data.enrollmentCodeSent!==true/)
+ assert.match(panel,/preview.enrollmentCodeSent!==true\|\|preview.canApply!==true/)
+ assert.match(panel,/Review & send enrollment code/)
+ assert.match(panel,/Never ask for or enter their normal login OTP/)
 })
