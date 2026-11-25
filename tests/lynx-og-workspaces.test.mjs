@@ -231,3 +231,16 @@ test('SDR onboarding retains authorized controls and explicitly requires enrollm
  assert.match(panel,/Review & send enrollment code/)
  assert.match(panel,/Never ask for or enter their normal login OTP/)
 })
+
+
+test('owner-only login repair is separate from the frozen business editor and new employee onboarding',()=>{
+ const file=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
+ const editor=file('src/features/admin-control/full-editor.tsx'),panel=file('src/features/admin-control/login-repair.tsx')
+ assert.match(editor,/caps\?\.canManageGrants&&<div[\s\S]*?<LoginRepairPanel people=\{people\} canApply=\{caps.canApply\}/)
+ assert.match(panel,/p\.loginIdentityStatus==='MISSING'/)
+ assert.match(panel,/p\.active===1&&p\.role==='SDR'&&p\.team==='SDR'/)
+ assert.match(panel,/kind:'person.login.repair',key:person.member_id,patch:\{\}/)
+ assert.match(panel,/confirmation:'APPLY',enrollmentCode:code/)
+ assert.match(panel,/RPR-\[A-HJ-NP-Z2-9\]/)
+ assert.match(panel,/Never request their normal login OTP/)
+})

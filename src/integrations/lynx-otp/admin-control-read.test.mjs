@@ -48,7 +48,7 @@ function fakeDb({auditTable=true,mappingTable=true,roleTables=false,viewReady=tr
      let results
      if(sql.includes('FROM v_canonical_org_people_current p')||sql.includes('FROM org_people p')){
       results=people.map(p=>({member_id:p.member_id,accessRole:'ADMIN',
-       accessVersion:'2026-11-16T08:00:00.000Z',otpReady:1}))
+       accessVersion:'2026-11-16T08:00:00.000Z',otpReady:1,loginIdentityStatus:'PRESENT'}))
      }
      else if(sql.includes('FROM v_canonical_admin_account_display_only')||sql.includes('FROM account_team_mapping'))results=accounts
      else if(sql.includes('FROM v_canonical_org_people_current')||sql.includes('FROM org_people'))results=people
@@ -128,6 +128,7 @@ test('dual-role snapshot shows one operational + one Admin role without mutating
  assert.equal(snapshot.dualRoleSchemaReady,true)
  assert.equal(snapshot.people[0].role,'ATL')
  assert.equal(snapshot.people[0].accessRole,'ADMIN')
+ assert.equal(snapshot.people[0].loginIdentityStatus,'PRESENT')
  assert.deepEqual(snapshot.people[0].roles,['ATL','ADMIN'])
  assert.equal(snapshot.people[0].accessVersion,'2026-11-16T08:00:00.000Z')
  assert(observed.every(sql=>/^\s*SELECT /.test(sql)))
@@ -137,6 +138,7 @@ test('missing role migration never fabricates an ADMIN or SUPER_ADMIN role',asyn
  const snapshot=await getAdminControlSnapshot(db,'slack:U0A00000001')
  assert.equal(snapshot.dualRoleSchemaReady,false)
  assert.equal(snapshot.people[0].accessRole,'UNAVAILABLE')
+ assert.equal(snapshot.people[0].loginIdentityStatus,'UNKNOWN')
  assert.deepEqual(snapshot.people[0].roles,['ATL'])
 })
 

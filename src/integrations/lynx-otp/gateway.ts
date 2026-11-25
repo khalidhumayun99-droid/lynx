@@ -193,6 +193,7 @@ async function grantedFullAdmin(db:D1Database,publicId:string,canonical=false):P
  }catch{return false}
 }
 const isEnrollmentCode=(value:unknown):value is string=>typeof value==='string'&&/^ENR-[A-HJ-NP-Z2-9]{8}$/.test(value)
+const isRepairCode=(value:unknown):value is string=>typeof value==='string'&&/^RPR-[A-HJ-NP-Z2-9]{8}$/.test(value)
 async function adminBridge(env:OtpEnv,endpoint:'status'|'preview'|'apply'|'sdrtl-status'|'sdrtl-preview'|'sdrtl-apply'|'enrollment-start'|'sdrtl-enrollment-start',
  publicId:string,slackMemberId:string,input?:FullInput,requestId?:string,enrollmentCode?:string):
  Promise<{status:number;body:Record<string,unknown>}>{
@@ -852,7 +853,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const ctx={publicId:found.row.public_id,sessionHash:found.hash}
    if(path.endsWith('/preview')){
     if(Object.keys(obj).length!==5||!['kind','key','patch','expectedUpdatedAt','reason'].every(k=>k in obj)||
-     obj.kind==='person.access')
+     (obj.kind==='person.access'||obj.kind==='person.login.repair'))
      return reply({ok:false,error:'Only SDR/ATL and SDR client changes allowed'},400)
     const input=obj as FullInput
     const proposed=await adminBridge(env,'sdrtl-preview',
@@ -878,6 +879,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     return reply({ok:false,error:'Signed preview and APPLY required'},400)
    const verified=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,obj.ticket,now)
    if(!verified)return reply({ok:false,error:'Preview expired or changed'},403)
+   if(verified.input.kind==='person.login.repair')return reply({ok:false,error:'Login repair requires Super Admin'},403)
    const enrollmentCode=verified.input.kind==='person.create'&&isEnrollmentCode(obj.enrollmentCode)?obj.enrollmentCode:undefined
    if(verified.input.kind==='person.create'?!enrollmentCode:Object.hasOwn(obj,'enrollmentCode'))
     return reply({ok:false,error:'Use only the enrollment confirmation code for Add SDR'},400)
@@ -991,23 +993,29 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      !['kind','key','patch','expectedUpdatedAt','reason'].every(x=>x in obj))
      return reply({ok:false,error:'Invalid change request'},400)
     const input=obj as FullInput
-    if(input.kind==='person.access'&&!canManageGrants)
-     return reply({ok:false,error:'Only Super Admin may manage administrator privileges'},403)
+    if((input.kind==='person.access'||input.kind==='person.login.repair')&&!canManageGrants)
+     return reply({ok:false,error:'Only Super Admin may perform this operation'},403)
+    if(input.kind==='person.login.repair'&&(!canWrite||!fresh))return reply({ok:false,error:'Login repair requires a fresh Super Admin login and enabled writes'},403)
     const result=await adminBridge(env,'preview',found.row.public_id,found.row.slack_member_id,input)
     if(result.status!==200)return reply(result.body,result.status)
     const ticket=await issueFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,input,now)
-    let enrollmentCodeSent=false
-    if(input.kind==='person.create'&&canWrite&&fresh){
+    let enrollmentCodeSent=false,repairCodeSent=false
+    if((input.kind==='person.create'||input.kind==='person.login.repair')&&canWrite&&fresh){
      const intent=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,ticket,now)
      if(!intent)return reply({ok:false,error:'Enrollment preview unavailable'},503)
      const enrollment=await adminBridge(env,'enrollment-start',found.row.public_id,found.row.slack_member_id,input,intent.requestId)
      if(enrollment.status!==200)return reply(enrollment.body,enrollment.status)
-     if(enrollment.body.enrollmentCodeSent!==true)return reply({ok:false,error:'Enrollment delivery not confirmed'},503)
-     enrollmentCodeSent=true
+     if(input.kind==='person.login.repair'){
+      if(enrollment.body.repairCodeSent!==true)return reply({ok:false,error:'Repair delivery not confirmed'},503)
+      repairCodeSent=true
+     }else{
+      if(enrollment.body.enrollmentCodeSent!==true)return reply({ok:false,error:'Enrollment delivery not confirmed'},503)
+      enrollmentCodeSent=true
+     }
     }
     const cookie=await refresh(found,env,now)
     if(!cookie)return reply({ok:false,error:'Session expired'},401)
-    return reply({...result.body,ticket,expiresInSeconds:180,enrollmentCodeSent,
+    return reply({...result.body,ticket,expiresInSeconds:180,enrollmentCodeSent,repairCodeSent,
      canApply:canWrite&&fresh,requiresConfirmation:true},200,{'Set-Cookie':cookie})
    }
    if(!canManageGrants)return reply({ok:false,error:'Only the verified owner may apply administrative changes'},403)
@@ -1017,9 +1025,11 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     return reply({ok:false,error:'Signed preview and APPLY confirmation required'},400)
    const verified=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,obj.ticket,now)
    if(!verified)return reply({ok:false,error:'Preview expired or session changed; preview again'},403)
-   const enrollmentCode=verified.input.kind==='person.create'&&isEnrollmentCode(obj.enrollmentCode)?obj.enrollmentCode:undefined
-   if(verified.input.kind==='person.create'?!enrollmentCode:Object.hasOwn(obj,'enrollmentCode'))
-    return reply({ok:false,error:'Use only the enrollment confirmation code for Add SDR'},400)
+   const repair=verified.input.kind==='person.login.repair'
+   const needsCode=repair||verified.input.kind==='person.create'
+   const enrollmentCode=repair&&isRepairCode(obj.enrollmentCode)||verified.input.kind==='person.create'&&isEnrollmentCode(obj.enrollmentCode)?obj.enrollmentCode as string:undefined
+   if(needsCode?!enrollmentCode:Object.hasOwn(obj,'enrollmentCode'))
+    return reply({ok:false,error:repair?'Use only the repair confirmation code for this employee':'Use only the enrollment confirmation code for Add SDR'},400)
    if(verified.input.kind==='person.access'&&!canManageGrants)
     return reply({ok:false,error:'Only Super Admin may manage administrator privileges'},403)
    const applied=await adminBridge(env,'apply',found.row.public_id,found.row.slack_member_id,

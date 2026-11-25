@@ -43,7 +43,8 @@ const accessRolesSql=
  "ELSE 'NONE' END AS accessRole,"+
  "v.updated_at_utc AS accessVersion,"+
  "CASE WHEN i.public_id IS NOT NULL AND i.active=1 AND i.verified_at_utc IS NOT NULL "+
- "AND length(trim(i.verified_by))>0 THEN 1 ELSE 0 END AS otpReady "+
+ "AND length(trim(i.verified_by))>0 THEN 1 ELSE 0 END AS otpReady,"+
+ "CASE WHEN i.public_id IS NULL THEN 'MISSING' WHEN i.active=0 THEN 'DISABLED' ELSE 'PRESENT' END AS loginIdentityStatus "+
  'FROM org_people p '+
  'LEFT JOIN lynx_otp_identities i ON i.slack_member_id=p.member_id '+
  "LEFT JOIN lynx_otp_access_grants a ON a.public_id=i.public_id AND a.permission='lynx.admin' "+
@@ -136,6 +137,7 @@ export async function getAdminControlSnapshot(db:D1Database,operatorId:string,
   const operationalRole=String(person.role||'')
   return {...person,accessRole,accessVersion:access?.accessVersion??null,
    otpReady:Number(access?.otpReady)===1,
+   loginIdentityStatus:roleReady&&access?String(access.loginIdentityStatus||'UNKNOWN'):'UNKNOWN',
    roles:[operationalRole,...(['ADMIN','SUPER_ADMIN'].includes(accessRole)?[accessRole]:[])]
    }
  })
