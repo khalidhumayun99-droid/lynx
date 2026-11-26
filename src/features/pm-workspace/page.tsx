@@ -214,7 +214,7 @@ export function PmWorkspacePage(){
    {selected&&<div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}>
     <section role="dialog" aria-modal="true" aria-label="Meeting details and PM actions" className="flex h-full w-full max-w-[640px] flex-col overflow-y-auto bg-[#f7f8fc] shadow-2xl">
      <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-6 py-5">
-      <div><p className="text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-600">Meeting • {selected.meeting.id}</p><h2 className="mt-1 text-xl font-semibold">{selected.meeting.account} <> {selected.meeting.company}</h2><p className="mt-1 text-xs text-slate-500">{selected.meeting.prospect} · {short(selected.meeting.meetingDateCt)} · {clock(selected.meeting.meetingTimeCt)} CT</p></div>
+      <div><p className="text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-600">Meeting • {selected.meeting.id}</p><h2 className="mt-1 text-xl font-semibold">{selected.meeting.account} ↔ {selected.meeting.company}</h2><p className="mt-1 text-xs text-slate-500">{selected.meeting.prospect} · {short(selected.meeting.meetingDateCt)} · {clock(selected.meeting.meetingTimeCt)} CT</p></div>
       <button type="button" className="rounded-lg border px-3 py-2 text-sm hover:bg-slate-50" onClick={()=>{setSelected(null);setAction('none')}} aria-label="Close meeting details">Close</button>
      </div>
      <div className="space-y-4 p-5 md:p-6">
