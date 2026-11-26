@@ -94,10 +94,6 @@ export function PmWorkspacePage(){
    setSelected(result as unknown as Detail)
   }catch(e){setError(e instanceof Error?e.message:'Meeting details unavailable')}
  }
- const refresh=async(id?:string)=>{
-  await load()
-  if(id)await open(id)
- }
  const beginOutcome=()=>{
   if(!selected)return
   const previous=selected.meeting.pmOutcome
@@ -170,7 +166,7 @@ export function PmWorkspacePage(){
      {label:'Show',value:counts.shows,note:'Recorded attendance'},
      {label:'No Show',value:counts.noShows,note:'Recorded absence'},
      {label:'Other / pending',value:counts.pending,note:'Awaiting outcome or reschedule'}
-    ].map((stat,i)=><div className={panel+' p-5'} key={stat.label}>
+    ].map(stat=><div className={panel+' p-5'} key={stat.label}>
      <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">{stat.label}</p>
      <p className="mt-2 text-3xl font-semibold tracking-[-0.05em]">{stat.value}</p>
      <p className="mt-1 text-xs text-slate-500">{stat.note}</p>
