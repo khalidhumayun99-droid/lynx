@@ -34,11 +34,27 @@ const labels:Record<ColumnKey,string>={
  sdr:'SDR email',origin:'Source',localTime:'Prospect local time',
  rating:'PM rating',reschedules:'Reschedules'
 }
-const columns:ColumnKey[]=['meeting','client','prospect','id','followup','outcome',
+const columns:ColumnKey[]=['id','meeting','client','prospect','followup','outcome',
  'sdr','origin','localTime','rating','reschedules','action']
-const defaults:ColumnKey[]=['meeting','client','prospect','id','followup','outcome','action']
-const mandatory=new Set<ColumnKey>(['meeting','action'])
+const defaults:ColumnKey[]=['id','meeting','client','prospect','followup','outcome','action']
+const mandatory=new Set<ColumnKey>(['id','meeting','action'])
 const storageKey='lynx-pm-visible-columns-v2'
+// Response ID and Action are non-scrollable bookends; all other columns move
+// inside the same horizontal overflow container. Header and body stay aligned.
+const columnWidths:Record<ColumnKey,number>={
+ id:140,meeting:170,client:220,prospect:205,followup:188,outcome:165,
+ sdr:205,origin:124,localTime:194,rating:126,reschedules:136,action:116
+}
+const pinnedColumnClass=(key:ColumnKey,header=false)=>{
+ const surface=header?'bg-[#f8f9fc]':'bg-inherit group-hover:bg-indigo-50'
+ if(key==='id')return 'sticky left-0 '+(header?'z-30':'z-10')+
+  ' w-[140px] min-w-[140px] max-w-[140px] border-r border-slate-200 '+surface+
+  ' shadow-[5px_0_11px_-9px_rgba(15,23,42,0.5)]'
+ if(key==='action')return 'sticky right-0 '+(header?'z-30':'z-10')+
+  ' w-[116px] min-w-[116px] max-w-[116px] border-l border-slate-200 '+surface+
+  ' shadow-[-5px_0_11px_-9px_rgba(15,23,42,0.5)]'
+ return ''
+}
 const columnSort:Partial<Record<ColumnKey,SortKey>>={
  meeting:'date',client:'client',prospect:'prospect',id:'id',
  followup:'followup',outcome:'outcome',sdr:'sdr'
@@ -258,6 +274,7 @@ export function PmWorkspacePage(){
    previous.filter(value=>value!==key))
  }
  const visibleCols=columns.filter(x=>visible.includes(x))
+ const tableWidth=visibleCols.reduce((sum,key)=>sum+columnWidths[key],0)
  const selectSort=(key:SortKey)=>{
   if(sort===key)setDirection(v=>v==='asc'?'desc':'asc')
   else{setSort(key);setDirection('asc')}
@@ -428,7 +445,7 @@ export function PmWorkspacePage(){
         {columns.map(key=><label key={key} className="flex cursor-pointer items-center gap-2 rounded-lg px-1 py-1.5 text-xs hover:bg-slate-50">
          <input type="checkbox" checked={visible.includes(key)} disabled={mandatory.has(key)}
           onChange={e=>setColumn(key,e.target.checked)} className="accent-indigo-600"/>
-         {labels[key]}{mandatory.has(key)&&<span className="ml-auto text-[10px] text-slate-400">Pinned</span>}
+         {labels[key]}{mandatory.has(key)&&<span className="ml-auto text-[10px] text-slate-400">{key==='meeting'?'Required':'Frozen'}</span>}
         </label>)}
        </div>
       </details>
@@ -440,11 +457,13 @@ export function PmWorkspacePage(){
       </label>
      </div>
     </div>
-    <div className="max-h-[calc(100dvh-240px)] min-h-[500px] overflow-auto">
-     <table className="w-full border-collapse text-left text-xs" style={{minWidth:Math.max(1020,visibleCols.length*163)}}>
+    <div className="max-h-[calc(100dvh-240px)] min-h-[500px] overflow-auto" aria-label="Meeting table with frozen Response ID and Action columns">
+     <table className="w-full table-fixed border-separate border-spacing-0 text-left text-xs" style={{minWidth:tableWidth}}>
+      <colgroup>{visibleCols.map(key=><col key={key} style={{width:columnWidths[key]}}/>)}</colgroup>
       <thead className="sticky top-0 z-20 bg-[#f8f9fc] shadow-sm">
        <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-600">
-        {visibleCols.map(key=><th key={key} scope="col" className="min-w-[125px] px-3 pt-3 pb-2 align-top">
+        {visibleCols.map(key=><th key={key} scope="col"
+         className={'px-3 pt-3 pb-2 align-top '+pinnedColumnClass(key,true)}>
          {columnSort[key]?<button type="button" className="inline-flex items-center gap-1.5 whitespace-nowrap hover:text-indigo-700"
           title={'Sort by '+labels[key]} onClick={()=>selectSort(columnSort[key]!)}>
           {labels[key]}{sort===columnSort[key]?(direction==='asc'?<ArrowDown className="size-3 rotate-180 text-indigo-600"/>:<ArrowDown className="size-3 text-indigo-600"/>):<ArrowUpDown className="size-3.5 text-slate-400"/>}
@@ -456,8 +475,9 @@ export function PmWorkspacePage(){
       <tbody>
        {loading?<tr><td colSpan={visibleCols.length} className="px-5 py-16 text-center text-sm text-slate-500">Loading scheduled meetings…</td></tr>:
        !rows.length?<tr><td colSpan={visibleCols.length} className="px-5 py-16 text-center text-sm text-slate-500">No meetings match these filters. Try another date or clear filters.</td></tr>:
-       rows.map(row=><tr key={row.id} className="border-b border-slate-100 align-top odd:bg-white even:bg-[#fbfcfe] hover:bg-indigo-50/50">
-        {visibleCols.map(key=><td key={key} className="px-3 py-2.5 leading-[1.35]">{cell(key,row)}</td>)}
+       rows.map(row=><tr key={row.id} className="group border-b border-slate-100 align-top odd:bg-white even:bg-[#fbfcfe] hover:bg-indigo-50/50">
+        {visibleCols.map(key=><td key={key}
+         className={'px-3 py-2.5 leading-[1.35] '+pinnedColumnClass(key)}>{cell(key,row)}</td>)}
        </tr>)}
       </tbody>
      </table>
