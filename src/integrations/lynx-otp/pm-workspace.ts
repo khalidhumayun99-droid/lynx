@@ -465,7 +465,7 @@ export async function listPmAssignmentOptions(db:D1Database){
 export type PmAssignmentInput={id?:unknown;expectedVersion?:unknown;expectedUpdatedAt?:unknown;
  requestId?:unknown;assignedPmMemberId?:unknown}
 /** LYNX passes verified Baruch identity to CHUCK's authoritative workflow. */
-export async function submitPmAssignment(db:D1Database,input:PmAssignmentInput,actor:string,
+export async function submitPmAssignment(input:PmAssignmentInput,actor:string,
  env:PmWorkspaceEnv={}){
  const keys=['id','expectedVersion','expectedUpdatedAt','requestId','assignedPmMemberId']
  if(!input||typeof input!=='object'||Object.keys(input).length!==keys.length||
