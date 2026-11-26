@@ -1,11 +1,11 @@
 import {useCallback,useEffect,useMemo,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {Link} from 'react-router-dom'
 import {
- ArrowLeft,ArrowDown,ArrowLeft as BackArrow,ArrowRight,ArrowUp,ArrowUpDown,
+ ArrowDown,ArrowLeft as BackArrow,ArrowRight,ArrowUpDown,
  CalendarDays,CheckCircle2,ChevronLeft,ChevronRight,Clock3,Columns3,
  Filter,MessageSquareText,RefreshCcw,Search,ShieldCheck,UsersRound,X
 } from 'lucide-react'
-import {currentCtDate,rangeForPreset,rangeLength,shiftDate,shiftRange,type PmPreset} from './date-range'
+import {rangeForPreset,rangeLength,shiftDate,shiftRange,type PmPreset} from './date-range'
 
 type Followup={at:string;status:string;notes:string;actor?:string}
 type Proposal={requestedDate:string;requestedTimeCt:string;reason:string;requestedAt:string;awaitingSourceConfirmation:boolean}
