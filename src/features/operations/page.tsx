@@ -252,7 +252,7 @@ export function OperationsHubPage() {
             <div className="rounded-xl bg-muted/60 p-2"><FileSpreadsheet className="size-4 text-muted-foreground"/></div>
             <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{s.client_name || 'Unmapped client'} <span className="font-normal text-muted-foreground">· {s.campaign || s.workbook_name}</span></p>
               <p className="mt-1 text-[11px] text-muted-foreground">{s.total_leads.toLocaleString('en-IN')} leads · {s.sir_name || 'Unassigned'} / {s.atl_name || 'Unassigned'}</p></div>
-            <SharedStatus value={s.sdr_sharing_status}/></div>)}
+            <span className="text-[11px] text-muted-foreground">{displayDate(s.processed_at, true)}</span></div>)}
             {!rows.length && <p className="px-5 py-10 text-center text-sm text-muted-foreground">No completed sheets today under the current filters.</p>}
           </div>
         </section>
@@ -266,11 +266,19 @@ export function OperationsHubPage() {
             </div>
           </div>
           <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-            <SectionHeader title="Needs attention" description="Unshared and verification follow-ups"/>
-            <div className="divide-y divide-border">{attention.map(s => <div key={s.workbook_id} className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-muted/40 disabled:cursor-default">
-              <div className="min-w-0"><p className="truncate text-xs font-semibold">{s.client_name || 'Unmapped client'}</p><p className="mt-1 truncate text-[10px] text-muted-foreground">{s.campaign ?? s.workbook_name}</p></div>
-              <SharedStatus value={s.sdr_sharing_status}/></div>)}
-              {!attention.length && <p className="p-6 text-xs text-muted-foreground">No pending handoffs or replies recorded.</p>}
+            <SectionHeader title="Client verification uploads" description="Latest workbooks sent through CHUCK's Slack command">
+              <button type="button" onClick={() => setTab('verification')} className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground">View all <ArrowRight className="size-3.5"/></button>
+            </SectionHeader>
+            <div className="divide-y divide-border">
+              {verifications.slice(0,6).map(v => <div key={v.workbook_id} className="flex items-center justify-between gap-2 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold">{v.client_name}</p>
+                  <p className="mt-1 truncate text-[10px] text-muted-foreground" title={v.original_filename}>{v.original_filename}</p>
+                </div>
+                <Pill tone={v.sent_at_utc ? 'blue' : 'amber'}>{verificationFileLabel(v)}</Pill>
+              </div>)}
+              {verificationError && <p role="alert" className="p-5 text-xs text-rose-700 dark:text-rose-300">Verification files could not be loaded: {verificationError}</p>}
+              {!verificationError && !verifications.length && <p className="p-6 text-xs text-muted-foreground">No verification uploads recorded yet.</p>}
             </div>
           </div>
         </section>
@@ -282,6 +290,14 @@ export function OperationsHubPage() {
         {loading && <div className="flex items-center justify-center gap-2 p-12 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading workbooks…</div>}
         {!loading && !error && <SheetTable rows={rows}/>}
       </section>}
+      {tab === 'verification' && <section className="mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+        <SectionHeader title="Client verification workbooks" description="Independent records from ops_client_verification_files, uploaded through Slack / CHUCK.">
+          <span className="text-xs text-muted-foreground">{verificationRows.length} results</span>
+        </SectionHeader>
+        {loading && <div className="flex items-center justify-center gap-2 p-12 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading verification files…</div>}
+        {!loading && verificationError && <div role="alert" className="p-6 text-sm text-rose-700 dark:text-rose-300">Client verification files are currently unavailable: {verificationError}. Cleaned workbooks remain available in their separate tab.</div>}
+        {!loading && !verificationError && <VerificationTable rows={verificationRows}/>}
+      </section>}
       {tab === 'accounts' && <section className="mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <SectionHeader title="Account ownership & delivery schedule" description="Each account has one SIR and one ATL; due dates are manually maintained.">
           <span className="text-xs text-muted-foreground">{filteredAccounts.length} accounts</span>
@@ -289,7 +305,7 @@ export function OperationsHubPage() {
         {loading && <div className="flex items-center justify-center gap-2 p-12 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading accounts…</div>}
         {!loading && !error && <AccountTable accounts={filteredAccounts}/>} 
       </section>}
-      {!loading && !error && <div className="mt-5 flex items-center gap-2 text-[11px] text-muted-foreground"><CheckCircle2 className="size-3.5 text-emerald-600"/>Account assignments and lead counts come from CHUCK and the approved mapping. Sharing and client statuses are always manual.</div>}
+      {!loading && !error && <div className="mt-5 flex items-center gap-2 text-[11px] text-muted-foreground"><CheckCircle2 className="size-3.5 text-emerald-600"/>Cleaned workbooks come from coe_workbooks; client verification uploads come independently from ops_client_verification_files. No workbook IDs are matched.</div>}
     </main>
   </div>
 }
