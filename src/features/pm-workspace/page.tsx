@@ -4,9 +4,9 @@ import {createPortal} from 'react-dom'
 import {
  ArrowDown,ArrowLeft as BackArrow,ArrowRight,ArrowUpDown,
  CalendarDays,CheckCircle2,ChevronLeft,ChevronRight,Clock3,Columns3,
- Filter,MessageSquareText,RefreshCcw,Search,ShieldCheck,UsersRound,X
+ Filter,MessageSquareText,RefreshCcw,Search,ShieldCheck,UsersRound,X,ChevronDown
 } from 'lucide-react'
-import {rangeForPreset,rangeLength,shiftDate,shiftRange,type PmPreset} from './date-range'
+import {rangeForPreset,rangeLength,shiftRange,type PmPreset} from './date-range'
 
 type Followup={at:string;status:string;notes:string;actor?:string}
 type Proposal={requestedDate:string;requestedTimeCt:string;reason:string;requestedAt:string;awaitingSourceConfirmation:boolean}
@@ -17,6 +17,8 @@ type Meeting={
  meetingTimeLocal:string;meetingTimezone:string;meetingDatetimeIst:string
  approved:boolean;approval:string;status:string;origin:'CHUCK'|'QFR'
  writable:boolean;rescheduleAllowed:boolean;proposal:Proposal|null
+ sourceSync?:{workbookSyncRequired:boolean;sourceDiffers:boolean;observedAt:string;
+  sourceDate:string;sourceTime:string;sourceTimezone:string}
  followupCount:number;latestFollowup:Followup|null;rescheduleCount:number
  pmOutcome:Outcome|null;activityVersion:number;masterUpdatedAt:string
 }
@@ -83,21 +85,14 @@ function savedColumns():ColumnKey[]{
   return [...new Set([...mandatory,...allowed])].filter(c=>columns.includes(c))
  }catch{return defaults}
 }
-function DateAdjust({value,onChange,label}:{value:string;onChange:(value:string)=>void;label:string}){
- return <div className="flex min-w-0 items-center gap-1">
-  <button type="button" className={control+' px-2'} title={'Previous '+label+' day'}
-   aria-label={'Previous '+label+' day'} onClick={()=>onChange(shiftDate(value,-1))}><ChevronLeft className="size-4"/></button>
-  <input aria-label={label} className={input+' w-[148px]'} type="date" value={value}
-   onChange={e=>onChange(e.target.value)}
-   onKeyDown={e=>{if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)){
-    e.preventDefault();onChange(shiftDate(value,e.key==='ArrowUp'?1:-1))}}}/>
-  <button type="button" className={control+' px-2'} title={'Next '+label+' day'}
-   aria-label={'Next '+label+' day'} onClick={()=>onChange(shiftDate(value,1))}><ChevronRight className="size-4"/></button>
- </div>
-}
 export function PmWorkspacePage(){
  const [preset,setPreset]=useState<PmPreset>('this_week')
  const [range,setRange]=useState(()=>rangeForPreset('this_week'))
+ const [dateMenuOpen,setDateMenuOpen]=useState(false)
+ const [draftFrom,setDraftFrom]=useState(()=>rangeForPreset('this_week').from)
+ const [draftTo,setDraftTo]=useState(()=>rangeForPreset('this_week').to)
+ const [calendarError,setCalendarError]=useState('')
+ const [advancedFilters,setAdvancedFilters]=useState(false)
  const [searchInput,setSearchInput]=useState('')
  const [clientInput,setClientInput]=useState('')
  const [prospectInput,setProspectInput]=useState('')
@@ -151,8 +146,17 @@ export function PmWorkspacePage(){
   setRange(prev=>shiftRange(prev.from,prev.to,delta*amount))
   setPreset('custom');setOffset(0)
  },[preset,range])
- const setCustom=(key:'from'|'to',value:string)=>{
-  setRange(prev=>({...prev,[key]:value}));setPreset('custom');setOffset(0)
+ const openDateMenu=()=>{
+  setDraftFrom(range.from);setDraftTo(range.to);setCalendarError('')
+  setDateMenuOpen(open=>!open)
+ }
+ const applyCustomRange=()=>{
+  const start=Date.parse(draftFrom+'T12:00:00Z'),end=Date.parse(draftTo+'T12:00:00Z')
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start>end||end-start>365*86400000){
+   setCalendarError('Choose a valid range of up to 366 calendar days.');return
+  }
+  setRange({from:draftFrom,to:draftTo});setPreset('custom');setOffset(0)
+  setCalendarError('');setDateMenuOpen(false)
  }
  const selectPreset=(next:PmPreset)=>{
   setPreset(next)
@@ -238,7 +242,7 @@ export function PmWorkspacePage(){
    })
    setAction('none')
    const msg=action==='outcome'?'Outcome recorded through CHUCK Ops Meeting Update.':
-    'Schedule recorded through CHUCK’s original rescheduling workflow.'
+    'Operational meeting schedule updated through CHUCK.'
    setNotice([msg,result.identityReviewRequired?'Prospect identity change awaits ATL/TL approval.':'',
     clean(result.warning)].filter(Boolean).join(' '))
    await load()
@@ -259,6 +263,14 @@ export function PmWorkspacePage(){
   else{setSort(key);setDirection('asc')}
   setOffset(0)
  }
+ const presetNames:Record<PmPreset,string>={today:'Today',tomorrow:'Tomorrow',yesterday:'Yesterday',
+  this_week:'This week',last_week:'Last week',next_week:'Next week',custom:'Custom'}
+ const calendarLabel=preset==='custom'?(range.from===range.to?short(range.from):
+  short(range.from)+' – '+short(range.to)):
+  presetNames[preset]+' · '+(range.from===range.to?short(range.from):
+   short(range.from)+' – '+short(range.to))
+ const activeFilterCount=[clientInput,prospectInput,idInput,outcomeFilter,followupFilter,originFilter]
+  .filter(Boolean).length
  const clearFilters=()=>{
   setSearchInput('');setClientInput('');setProspectInput('');setIdInput('')
   setSearch('');setClient('');setProspect('');setResponseId('')
@@ -313,6 +325,7 @@ export function PmWorkspacePage(){
   </div>
   if(key==='outcome')return <div className="whitespace-nowrap">
    <span className={badge+' '+tone(row.status)}>{row.status}</span>
+   {row.sourceSync?.sourceDiffers&&<p className="mt-1 text-[10px] text-amber-700">QFR source differs</p>}
    {row.proposal&&<p className="mt-1 text-[11px] text-amber-800">Requested {short(row.proposal.requestedDate)}</p>}
   </div>
   if(key==='sdr')return <span className="text-xs">{row.sdrEmail||'Not recorded'}</span>
@@ -344,50 +357,70 @@ export function PmWorkspacePage(){
      </div>
     </div>
    </div>
-   <section className={card+' mb-3 px-4 py-3'} aria-label="Scheduled meeting calendar filters">
-    <div className="flex flex-wrap items-end gap-3">
-     <label className="flex min-w-[160px] flex-col gap-1 text-[11px] font-semibold text-slate-600">
-      Meeting dates (CT)
-      <select className={input+' min-w-[166px]'} value={preset}
-       onChange={e=>selectPreset(e.target.value as PmPreset)}>
-       <option value="today">Today</option><option value="tomorrow">Tomorrow</option>
-       <option value="yesterday">Yesterday</option><option value="this_week">This week (Mon–Sun)</option>
-       <option value="last_week">Last week</option><option value="next_week">Next week</option>
-       <option value="custom">Custom date range</option>
-      </select>
+   <section className={card+' relative z-30 mb-3 px-4 py-3'} aria-label="Scheduled meeting calendar filters">
+    <div className="flex flex-wrap items-center gap-3">
+     <span className="hidden whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500 sm:block">Meetings · CT</span>
+     <div className="flex shrink-0 items-center gap-1.5">
+      <button type="button" aria-label="Previous meeting period" title="Previous period (Alt+←)"
+       onClick={()=>rangeStep(-1)} className={control+' px-2.5'}><ChevronLeft className="size-4"/></button>
+      <div className="relative">
+       <button type="button" aria-expanded={dateMenuOpen} aria-haspopup="dialog"
+        onClick={openDateMenu}
+        className="inline-flex min-w-[225px] items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-800 hover:border-indigo-300">
+        <CalendarDays className="size-4 shrink-0 text-indigo-600"/>
+        <span className="min-w-0 truncate">{calendarLabel}</span>
+        <ChevronDown className="size-4 shrink-0 text-slate-400"/>
+       </button>
+       {dateMenuOpen&&<div role="dialog" aria-label="Choose meeting dates"
+        className="absolute left-0 top-[calc(100%+10px)] z-40 w-[min(380px,calc(100vw-40px))] rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_20px_50px_rgba(20,29,49,0.18)]">
+        <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Quick dates</p>
+        <div className="grid grid-cols-3 gap-2">
+         {(['today','yesterday','tomorrow','this_week','last_week','next_week'] as PmPreset[]).map(option=>
+          <button type="button" key={option}
+           className={'rounded-lg border px-2 py-2 text-xs font-medium '+(preset===option?
+            'border-indigo-300 bg-indigo-50 text-indigo-800':
+            'border-slate-200 bg-white text-slate-700 hover:bg-slate-50')}
+           onClick={()=>{selectPreset(option);setDateMenuOpen(false)}}>{presetNames[option]}</button>)}
+        </div>
+        <p className="mt-4 border-t border-slate-100 pt-3 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Custom range</p>
+        <div className="mt-2 grid grid-cols-2 gap-3">
+         <label className="text-xs font-semibold text-slate-600">From (CT)
+          <input className={input+' mt-1'} aria-label="Custom range start" type="date" value={draftFrom}
+           onChange={e=>setDraftFrom(e.target.value)}/></label>
+         <label className="text-xs font-semibold text-slate-600">Through (CT)
+          <input className={input+' mt-1'} aria-label="Custom range end" type="date" value={draftTo}
+           onChange={e=>setDraftTo(e.target.value)}/></label>
+        </div>
+        {calendarError&&<p role="alert" className="mt-2 text-xs text-rose-700">{calendarError}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+         <button type="button" className={control} onClick={()=>setDateMenuOpen(false)}>Cancel</button>
+         <button type="button" onClick={applyCustomRange}
+          className="rounded-lg bg-indigo-700 px-4 py-2 text-xs font-semibold text-white">Apply range</button>
+        </div>
+       </div>}
+      </div>
+      <button type="button" aria-label="Next meeting period" title="Next period (Alt+→)"
+       onClick={()=>rangeStep(1)} className={control+' px-2.5'}><ChevronRight className="size-4"/></button>
+     </div>
+     <label className="relative ml-auto block min-w-[220px] max-w-[650px] flex-1">
+      <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-slate-400"/>
+      <input aria-label="Search all meetings" className={input+' h-[39px] pl-10'}
+       value={searchInput} placeholder="Search client, company, prospect or Response ID"
+       onChange={e=>{setSearchInput(e.target.value);setOffset(0)}}/>
      </label>
-     <div className="flex items-end gap-1">
-      <button type="button" className={control+' flex items-center gap-1'} title="Previous date range (Alt+←)"
-       onClick={()=>rangeStep(-1)}><ChevronLeft className="size-4"/> Previous</button>
-      <button type="button" className={control+' flex items-center gap-1'} title="Next date range (Alt+→)"
-       onClick={()=>rangeStep(1)}>Next <ChevronRight className="size-4"/></button>
-     </div>
-     <div className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600">
-      From (CT)<DateAdjust label="Start date" value={range.from} onChange={v=>setCustom('from',v)}/>
-     </div>
-     <div className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600">
-      Through (CT)<DateAdjust label="End date" value={range.to} onChange={v=>setCustom('to',v)}/>
-     </div>
-     <label className="min-w-[190px] max-w-[300px] flex-1 text-[11px] font-semibold text-slate-600">
-      Search all meetings
-      <span className="relative mt-1 block"><Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-400"/>
-       <input className={input+' pl-9'} value={searchInput} placeholder="Client, company, prospect, ID"
-        onChange={e=>{setSearchInput(e.target.value);setOffset(0)}}/></span>
-     </label>
-    </div>
-    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-     <CalendarDays className="size-3.5"/> {short(range.from)} – {short(range.to)}
-     <span className="text-slate-300">•</span>
-     <span>Use the arrow buttons or Alt + ← / → to move the range. Custom dates support Alt + ↑ / ↓.</span>
     </div>
    </section>
    {error&&<div role="alert" className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
    <section className={card+' overflow-hidden'}>
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
      <div><h2 className="flex items-center gap-2 text-sm font-semibold"><Filter className="size-4 text-indigo-600"/> Aligned meetings</h2>
-      <p className="mt-1 text-[11px] text-slate-500">Filter each column below. Click a column title to sort. Only scheduled Meeting QBOs appear.</p></div>
+      <p className="mt-1 text-[11px] text-slate-500">Meeting-only register · Sort by column title. Reveal advanced filters when needed.</p></div>
      <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={control} onClick={clearFilters}>Clear filters</button>
+      <button type="button" className={control+' inline-flex items-center gap-2'}
+       aria-expanded={advancedFilters} onClick={()=>setAdvancedFilters(value=>!value)}>
+       <Filter className="size-3.5"/> {advancedFilters?'Hide filters':'Filters'}{activeFilterCount?' ('+activeFilterCount+')':''}
+      </button>
+      {activeFilterCount>0&&<button type="button" className={control} onClick={clearFilters}>Clear filters</button>}
       <details className="relative z-30">
        <summary className={control+' flex cursor-pointer list-none items-center gap-2'}><Columns3 className="size-4"/> Choose columns</summary>
        <div className="absolute right-0 top-10 z-40 min-w-[220px] rounded-xl border border-slate-200 bg-white p-3 shadow-2xl">
@@ -407,7 +440,7 @@ export function PmWorkspacePage(){
       </label>
      </div>
     </div>
-    <div className="max-h-[calc(100dvh-340px)] min-h-[420px] overflow-auto">
+    <div className="max-h-[calc(100dvh-240px)] min-h-[500px] overflow-auto">
      <table className="w-full border-collapse text-left text-xs" style={{minWidth:Math.max(1020,visibleCols.length*163)}}>
       <thead className="sticky top-0 z-20 bg-[#f8f9fc] shadow-sm">
        <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-600">
@@ -416,7 +449,7 @@ export function PmWorkspacePage(){
           title={'Sort by '+labels[key]} onClick={()=>selectSort(columnSort[key]!)}>
           {labels[key]}{sort===columnSort[key]?(direction==='asc'?<ArrowDown className="size-3 rotate-180 text-indigo-600"/>:<ArrowDown className="size-3 text-indigo-600"/>):<ArrowUpDown className="size-3.5 text-slate-400"/>}
          </button>:<span>{labels[key]}</span>}
-         <div className="mt-2">{filterFor(key)}</div>
+         {advancedFilters&&<div className="mt-2">{filterFor(key)}</div>}
         </th>)}
        </tr>
       </thead>
@@ -500,7 +533,7 @@ export function PmWorkspacePage(){
          placeholder="Attendance and next steps"/></label>
       </div>:<div className="grid gap-3 sm:grid-cols-2">
        <p className="rounded-lg bg-indigo-50 p-3 text-xs leading-5 text-indigo-800 sm:col-span-2">
-        Use the prospect's local date, wall-clock time and time zone, exactly as in CHUCK's original Slack rescheduling form. CHUCK validates DST and converts to CT/IST. Any prospect name/email correction requires ATL/TL approval.</p>
+        Use the prospect's local date, wall-clock time and time zone, exactly as in CHUCK's original Slack rescheduling form. CHUCK validates DST and converts to CT/IST. CHUCK-origin identity corrections require ATL/TL approval; QFR identity changes remain source-owned.</p>
        <label className="block text-xs font-semibold">New date (prospect local)
         <input required type="date" className={input+' mt-1'} value={newDate} onChange={e=>setNewDate(e.target.value)}/></label>
        <label className="block text-xs font-semibold">Meeting time (h:mm)
@@ -513,9 +546,9 @@ export function PmWorkspacePage(){
         <select required className={input+' mt-1'} value={newZone} onChange={e=>setNewZone(e.target.value)}>
          {zones.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
        <label className="block text-xs font-semibold">Prospect name
-        <input required maxLength={250} className={input+' mt-1'} value={prospectName} onChange={e=>setProspectName(e.target.value)}/></label>
+        <input required maxLength={250} readOnly={selected.meeting.origin==='QFR'} className={input+' mt-1'} value={prospectName} onChange={e=>setProspectName(e.target.value)}/></label>
        <label className="block text-xs font-semibold">Prospect email
-        <input required type="email" maxLength={254} className={input+' mt-1'} value={prospectEmail} onChange={e=>setProspectEmail(e.target.value)}/></label>
+        <input required type="email" maxLength={254} readOnly={selected.meeting.origin==='QFR'} className={input+' mt-1'} value={prospectEmail} onChange={e=>setProspectEmail(e.target.value)}/></label>
       </div>}
       <button type="submit" disabled={saving} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-indigo-700 px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-40">
        <CheckCircle2 className="size-4"/>{saving?'Saving through CHUCK…':action==='outcome'?'Save original Ops outcome':'Submit original CHUCK reschedule'}</button>

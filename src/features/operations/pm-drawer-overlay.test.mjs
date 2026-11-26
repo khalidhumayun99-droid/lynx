@@ -20,3 +20,14 @@ test('PM drawer locks background scroll and supports escape-to-close',()=>{
  assert.match(page,/event\.key==='Escape'/)
  assert.match(page,/overscroll-y-contain/)
 })
+
+test('PM toolbar keeps one pair of navigation arrows and an on-demand date popover',()=>{
+ assert.match(page,/aria-label="Choose meeting dates"/)
+ assert.match(page,/aria-label="Previous meeting period"/)
+ assert.match(page,/aria-label="Next meeting period"/)
+ assert.match(page,/Custom range/)
+ assert.match(page,/Apply range/)
+ assert.doesNotMatch(page,/function DateAdjust\(/)
+ assert.match(page,/advancedFilters&&/)
+ assert.match(page,/sourceSync\?\.sourceDiffers/)
+})
