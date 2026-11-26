@@ -149,7 +149,7 @@ export function SlackOtpGate({children,allowedRoles}:{children:ReactNode;allowed
  }
  if(mode==='loading')return <OgLoginStatus message="Checking your LYNX session…"/>
  if(mode==='error')return <OgLoginStatus message={error} error/>
- if(self && allowedRoles && !allowedRoles.includes(self.role))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">Operations Hub access restricted</h1><p className="mt-2">Only COE ATL, COE TL, SDR ATL and SDR TL can view this workspace.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate('/MyWorkspace')}>Back to my workspace</button></section></main>
+ if(self && allowedRoles && !allowedRoles.includes(self.role))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">Operations Hub access restricted</h1><p className="mt-2">Your verified role does not have access to this workspace.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate('/MyWorkspace')}>Back to my workspace</button></section></main>
  if(self&&welcome)return <OgLoginSuccess name={self.name} onEnter={()=>setWelcome(false)}/>
  if(self)return <OgAuthenticatedShell person={self} onLogout={()=>void logout()}>{children}</OgAuthenticatedShell>
  return <OgLoginView people={people} selected={selected} search={search} challenge={challenge} code={code} busy={busy} error={error}
