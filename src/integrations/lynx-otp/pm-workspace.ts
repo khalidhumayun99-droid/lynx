@@ -125,6 +125,9 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
    sourceDate:clean(sourceSchedule?.date),sourceTime:clean(sourceSchedule?.time),
    sourceTimezone:clean(sourceSchedule?.timezone)},proposal,
   followupCount:Number(row.sdr_followup_count||0),followupConfirmed,
+  followupResults:follows.map((entry:any,index:number)=>({
+   attempt:index+1,status:clean(entry.outcome),at:clean(entry.date)
+  })),
   latestFollowup:latestFollowup?{
    at:clean(latestFollowup.date),status:clean(latestFollowup.outcome),
    notes:clean(latestFollowup.notes).slice(0,400)
