@@ -354,7 +354,7 @@ test('other PMs and APMs cannot assign and produce no upstream calls',async()=>{
  const f=fixture()
  const payload={...common,assignedPmMemberId:'U0B07Q1JREX'}
  for(const actor of ['U0CJZUQH7AN','U0BH0RG8DHU']){
-  const out=await submitPmAssignment(f.db,payload,actor,f.env)
+  const out=await submitPmAssignment(payload,actor,f.env)
   assert.equal(out.status,403)
  }
  assert.equal(f.requests.length,0)
