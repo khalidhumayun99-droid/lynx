@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {listPmMeetings,getPmMeeting,submitPmAction} from './pm-workspace.ts'
+import {listPmMeetings,listPmAtlOptions,getPmMeeting,submitPmAction,updatePmInviteAccepted} from './pm-workspace.ts'
 import {currentCtDate,rangeForPreset,rangeLength,shiftRange} from '../../features/pm-workspace/date-range.ts'
 
 const base=(id='1087',origin='QFR')=>({
  id,account:'Sigma',company_name:'SEW-Eurodrive',prospect_name:'David Ramirez',
  prospect_email:'prospect@example.org',sdr_email:'sdr@example.org',
- client_invited:'true',invite_accepted:'false',
+ client_invited:'true',invite_accepted:'false',atl:'Karan P',atl_name:'Karan P',
+ invite_updated_at:null,invite_update_actor:null,invite_update_reason:null,
  actual_date:'2026-11-25',meeting_datetime_ct:'2026-11-25T09:00:00',
  meeting_datetime_ist:'2026-11-25T20:30:00',meeting_time:'10:00 AM',
  time_zone:'America/New_York',verdict:null,canonical_status:'Pending',is_approved:1,
@@ -36,10 +37,12 @@ function fixture(row=base(),actorNames={}){
      .filter(memberId=>Object.hasOwn(actorNames,memberId))
      .map(memberId=>({member_id:memberId,name:actorNames[memberId]}))};
     return {results:[row]}},
-   async run(){throw Error('PM route must NOT directly mutate D1')}
+   async run(){throw Error('PM workflow must not directly mutate D1')}
   }
   return query
- }}
+ },
+ async batch(statements){calls.push(...statements)
+  return statements.map(()=>({meta:{changes:1}}))}}
  const service={async fetch(request){
   const body=await request.json()
   requests.push({url:request.url,actor:body.actor,keys:Object.keys(body),
@@ -228,4 +231,94 @@ test('invitation values remain distinct from actual PM show/no-show and never in
  assert.equal(rows.body.rows[0].inviteAccepted,null)
  assert.equal(rows.body.rows[0].pmOutcome.prospectShowed,false)
  assert.equal(rows.body.rows[0].status,'No Show')
+})
+
+test('ATL filter uses the Meeting ATL and active SDR reporting fallback without an inferred owner',async()=>{
+ const f=fixture()
+ const r=await listPmMeetings(f.db,{from:'2026-11-25',to:'2026-11-30',atl:'Karan P',
+  sort:'atl',direction:'asc'},f.env)
+ assert.equal(r.status,200)
+ assert.equal(r.body.rows[0].atl,'Karan P')
+ const query=f.calls.find(x=>x.sql.startsWith('SELECT q.id'))
+ assert.match(query.sql,/sdr_reporting_mapping m/)
+ assert.match(query.sql,/m\.active=1/)
+ assert.match(query.sql,/LOWER\(m\.sdr_email\)=LOWER\(q\.email\)/)
+ assert.match(query.sql,/LOWER\(COALESCE\(NULLIF\(TRIM\(q\.atl\)/)
+ assert.ok(query.args.includes('Karan P'))
+ const options=await listPmAtlOptions(f.db,f.env)
+ assert.equal(options.status,200)
+ assert.equal(options.body.options[0].value,'Karan P')
+ const unassigned=await listPmMeetings(f.db,{from:'2026-11-25',to:'2026-11-30',atl:'__unassigned__'},f.env)
+ assert.equal(unassigned.status,200)
+ assert.ok(f.calls.some(x=>x.sql.includes("AND COALESCE(NULLIF(TRIM(q.atl),''")))
+})
+
+test('only ATL/TL can submit audited invite acceptance; all other roles are read-only for this field',async()=>{
+ const payload={...common,accepted:true,reason:'Verified via direct prospect reply'}
+ for(const role of ['sdr','pm','apm','sdt','management']){
+  const f=fixture()
+  const out=await updatePmInviteAccepted(f.db,payload,actor,role,f.env)
+  assert.equal(out.status,403,role)
+  assert.equal(f.calls.length,0,role)
+ }
+ const f=fixture()
+ const out=await updatePmInviteAccepted(f.db,payload,actor,'atl',f.env)
+ assert.equal(out.status,200)
+ assert.equal(out.body.saved,true)
+ assert.equal(out.body.accepted,true)
+ const statements=f.calls.filter(x=>x.sql.startsWith('UPDATE qbo_activity')||
+  x.sql.startsWith('INSERT INTO qbo_admin_field_overrides')||
+  x.sql.startsWith('UPDATE qbo_records SET invite_accepted='))
+ assert.equal(statements.length,3)
+ assert.match(statements[0].sql,/json_insert\(journey_events_json/)
+ assert.match(statements[0].sql,/version=version\+1/)
+ assert.match(statements[0].sql,/q\.updated_at=\?/)
+ assert.match(statements[1].sql,/ON CONFLICT\(record_id,field_name\) DO UPDATE/)
+ assert.equal(statements[1].args[1],JSON.stringify('true'))
+ assert.match(statements[2].sql,/qbo='Meeting'/)
+ assert.equal(statements[2].args[0],'true')
+ const audit=JSON.parse(statements[0].args[0])
+ assert.equal(audit.data.actor_member_id,actor)
+ assert.equal(audit.data.actor_role,'ATL')
+ assert.equal(audit.data.event_type,'INVITE_ACCEPTANCE_UPDATED')
+ assert.equal(audit.data.old,false)
+ assert.equal(audit.data.new,true)
+ const second=fixture()
+ const tl=await updatePmInviteAccepted(second.db,{...payload,accepted:null},actor,'tl',second.env)
+ assert.equal(tl.status,200)
+ assert.equal(second.calls.find(x=>x.sql.startsWith('UPDATE qbo_records SET invite_accepted=')).args[0],null)
+ assert.equal(second.calls.find(x=>x.sql.startsWith('INSERT INTO qbo_admin_field_overrides')).args[1],'null')
+})
+
+test('Invite Accepted updates reject unauthorized fields, stale revisions and no-op changes',async()=>{
+ const invalid=fixture()
+ const bad=await updatePmInviteAccepted(invalid.db,{...common,accepted:true,reason:'Evidence received',
+  rescheduleMeeting:true},actor,'atl',invalid.env)
+ assert.equal(bad.status,400)
+ assert.equal(invalid.calls.length,0)
+ const stale=fixture()
+ const result=await updatePmInviteAccepted(stale.db,{...common,accepted:true,reason:'Verified reply',
+  expectedVersion:3},actor,'atl',stale.env)
+ assert.equal(result.status,409)
+ assert.equal(stale.calls.filter(x=>x.sql.startsWith('UPDATE qbo_activity')).length,0)
+ const noop=fixture()
+ const response=await updatePmInviteAccepted(noop.db,{...common,accepted:false,reason:'Confirmed unchanged'},
+  actor,'tl',noop.env)
+ assert.equal(response.status,200)
+ assert.equal(response.body.already,true)
+ assert.equal(noop.calls.filter(x=>x.sql.startsWith('UPDATE qbo_activity')).length,0)
+})
+
+test('server enforces role-specific workspace capabilities, not just frontend buttons',async()=>{
+ const fs=await import('node:fs')
+ const gateway=fs.readFileSync(new URL('./gateway.ts',import.meta.url),'utf8')
+ assert.match(gateway,/sdr:\{role:'SDR',team:'SDR'\}/)
+ assert.match(gateway,/atl:\{role:'ATL',team:'SDR'\}/)
+ assert.match(gateway,/tl:\{role:'TL',team:'SDR'\}/)
+ assert.match(gateway,/canPmWrite=\['pm','apm'\]/)
+ assert.match(gateway,/canInviteWrite=\['atl','tl'\]/)
+ assert.match(gateway,/path\.endsWith\('\/invite-accepted'\)&&!canInviteWrite/)
+ assert.match(gateway,/path\.endsWith\('\/outcome'\)\|\|path\.endsWith\('\/reschedule'\)/)
+ assert.match(gateway,/saving&&!secureOrigin\(request\)/)
+ assert.match(gateway,/WHERE member_id=\? AND active=1 AND role=\? AND team=\? LIMIT 1/)
 })
