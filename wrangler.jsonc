@@ -38,6 +38,13 @@
     "LYNX_CHAMPIONSHIP_RACE_CONTROL_ENABLED": "false",
     "LYNX_CHAMPIONSHIP_CHALLENGE_WRITES_ENABLED": "false"
   },
+  // Wrangler deploy, versions upload, and dry-run MUST refuse stale/distinct
+  // local assets. This fast guard is separate from npm run build, avoiding
+  // double compilation in Cloudflare Builds. No direct Wrangler upload may
+  // silently replace a newer PM/OG build with an older dist/ bundle.
+  "build": {
+    "command": "node scripts/lynx-release-integrity.mjs --verify"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
