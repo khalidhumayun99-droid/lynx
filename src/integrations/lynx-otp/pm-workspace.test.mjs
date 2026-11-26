@@ -86,6 +86,7 @@ test('Meeting grid joins qbo_records and qbo_activity using scheduled CT date, c
  assert.match(sql.sql,/sdr_followup_count/)
  assert.match(sql.sql,/q\.client_invited/)
  assert.match(sql.sql,/q\.invite_accepted/)
+ assert.doesNotMatch(sql.sql,/a\.scheduled_actions_json/,'grid must not load full scheduling tasks for 200 rows')
  assert.equal(sql.args.at(-2),201,'Limit-plus-one returns 200 rows with a hasMore sentinel')
 })
 test('QFR PM reschedule delegates to central CHUCK operational workflow',async()=>{
@@ -198,6 +199,8 @@ test('each recorded SDR follow-up is preserved DNP then Confirmed; obsolete plan
  assert.deepEqual(detail.body.timeline.map(x=>x.attempt),[2,1])
  const lookup=f.calls.filter(x=>x.sql.startsWith('SELECT member_id,name FROM org_people'))
  assert.equal(lookup.length,1,'actor lookup is batched, not one query per event')
+ assert.match(f.calls.find(x=>x.sql.startsWith('SELECT q.id')).sql,/a\.scheduled_actions_json/,
+  'single-meeting detail includes task statuses for suppressing stale plans')
  assert.deepEqual(lookup[0].args,[member2,member1])
 })
 test('active planned follow-up remains visible until confirmed; unknown member IDs are not exposed',async()=>{
