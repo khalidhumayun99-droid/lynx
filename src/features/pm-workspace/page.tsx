@@ -13,8 +13,10 @@ type FollowupResult={attempt:number;status:string;at:string}
 type Proposal={requestedDate:string;requestedTimeCt:string;reason:string;requestedAt:string;awaitingSourceConfirmation:boolean}
 type Outcome={prospectShowed:boolean;clientShowed:boolean;rating:number|null;notes:string;at:string;actor:string}
 type Meeting={
- id:string;account:string;company:string;prospect:string;prospectEmail:string;sdrEmail:string
- clientInvited:boolean|null;inviteAccepted:boolean|null
+ id:string;account:string;company:string;prospect:string;prospectEmail:string;sdrEmail:string;atl:string
+ clientInvited:boolean|null;inviteAccepted:boolean|null;
+ inviteAcceptedSource:'QFR_SOURCE'|'LYNX_VERIFIED_UPDATE';inviteAcceptedUpdatedAt:string;
+ inviteAcceptedUpdatedBy:string;inviteAcceptedReason:string
  meetingDateCt:string;meetingDateLocal:string;meetingTimeCt:string
  meetingTimeLocal:string;meetingTimezone:string;meetingDatetimeIst:string
  approved:boolean;approval:string;status:string;origin:'CHUCK'|'QFR'
@@ -28,26 +30,29 @@ type Meeting={
 type Timeline={eventId:string;type:string;at:string;actor:string;notes:string
  from:Record<string,unknown>|null;to:Record<string,unknown>|null;verdict:string;status:string;attempt?:number|null}
 type Detail={meeting:Meeting;timeline:Timeline[];followups:Followup[]}
-type ColumnKey='meeting'|'client'|'prospect'|'id'|'followup'|'outcome'|'action'|
+type MeetingAccess={role:string;readOnly:boolean;canOutcome:boolean;canReschedule:boolean;canUpdateInvite:boolean}
+type AtlOption={value:string;label:string;meetings:number}
+type ColumnKey='meeting'|'client'|'prospect'|'atl'|'id'|'followup'|'outcome'|'action'|
  'sdr'|'origin'|'localTime'|'rating'|'reschedules'|'clientInvited'|'inviteAccepted'
-type SortKey='date'|'client'|'company'|'prospect'|'id'|'followup'|'outcome'|'sdr'
+type SortKey='date'|'client'|'company'|'prospect'|'atl'|'id'|'followup'|'outcome'|'sdr'
 const labels:Record<ColumnKey,string>={
- meeting:'Meeting (CT)',client:'Client / Company',prospect:'Prospect',
+ meeting:'Meeting (CT)',client:'Client / Company',prospect:'Prospect',atl:'ATL',
  id:'Response ID',followup:'Follow-up',outcome:'PM outcome',action:'Action',
  clientInvited:'Client invited',inviteAccepted:'Invite accepted',
  sdr:'SDR email',origin:'Source',localTime:'Prospect local time',
  rating:'PM rating',reschedules:'Reschedules'
 }
-const columns:ColumnKey[]=['id','meeting','client','prospect','clientInvited','inviteAccepted','followup','outcome',
+const columns:ColumnKey[]=['id','meeting','client','prospect','atl','clientInvited','inviteAccepted','followup','outcome',
  'sdr','origin','localTime','rating','reschedules','action']
-const defaults:ColumnKey[]=['id','meeting','client','prospect','clientInvited','inviteAccepted','followup','outcome','action']
+const defaults:ColumnKey[]=['id','meeting','client','prospect','atl','clientInvited','inviteAccepted','followup','outcome','action']
 const mandatory=new Set<ColumnKey>(['id','meeting','action'])
-const storageKey='lynx-pm-visible-columns-v3'
-const previousStorageKey='lynx-pm-visible-columns-v2'
+const storageKey='lynx-pm-visible-columns-v4'
+const previousStorageKey='lynx-pm-visible-columns-v3'
+const oldestStorageKey='lynx-pm-visible-columns-v2'
 // Response ID and Action are non-scrollable bookends; all other columns move
 // inside the same horizontal overflow container. Header and body stay aligned.
 const columnWidths:Record<ColumnKey,number>={
- id:140,meeting:170,client:220,prospect:205,clientInvited:140,inviteAccepted:145,
+ id:140,meeting:170,client:220,prospect:205,atl:164,clientInvited:140,inviteAccepted:145,
  followup:212,outcome:165,
  sdr:205,origin:124,localTime:194,rating:126,reschedules:136,action:116
 }
@@ -62,7 +67,7 @@ const pinnedColumnClass=(key:ColumnKey,header=false)=>{
  return ''
 }
 const columnSort:Partial<Record<ColumnKey,SortKey>>={
- meeting:'date',client:'client',prospect:'prospect',id:'id',
+ meeting:'date',client:'client',prospect:'prospect',atl:'atl',id:'id',
  followup:'followup',outcome:'outcome',sdr:'sdr'
 }
 const zones=[
@@ -116,11 +121,11 @@ function savedColumns():ColumnKey[]{
   // Preserve existing custom columns, but reveal the two newly requested
   // invitation fields on first upgrade. Subsequent manual choices are respected.
   const existing=localStorage.getItem(storageKey)
-  const items:unknown=JSON.parse(existing??localStorage.getItem(previousStorageKey)??'null')
+  const items:unknown=JSON.parse(existing??localStorage.getItem(previousStorageKey)??localStorage.getItem(oldestStorageKey)??'null')
   if(!Array.isArray(items))return defaults
   const allowed=items.filter((item):item is ColumnKey=>
    typeof item==='string'&&columns.includes(item as ColumnKey))
-  const upgraded:ColumnKey[]=existing===null?[...allowed,'clientInvited','inviteAccepted']:allowed
+  const upgraded:ColumnKey[]=existing===null?[...allowed,'atl','clientInvited','inviteAccepted']:allowed
   return [...new Set([...mandatory,...upgraded])].filter(c=>columns.includes(c))
  }catch{return defaults}
 }
@@ -143,6 +148,9 @@ export function PmWorkspacePage(){
  const [outcomeFilter,setOutcomeFilter]=useState('')
  const [followupFilter,setFollowupFilter]=useState('')
  const [originFilter,setOriginFilter]=useState('')
+ const [atlFilter,setAtlFilter]=useState('')
+ const [atlOptions,setAtlOptions]=useState<AtlOption[]>([])
+ const [access,setAccess]=useState<MeetingAccess|null>(null)
  const [sort,setSort]=useState<SortKey>('date')
  const [direction,setDirection]=useState<'asc'|'desc'>('asc')
  const [visible,setVisible]=useState<ColumnKey[]>(savedColumns)
@@ -154,13 +162,15 @@ export function PmWorkspacePage(){
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
  const [selected,setSelected]=useState<Detail|null>(null)
- const [action,setAction]=useState<'none'|'outcome'|'reschedule'>('none')
+ const [action,setAction]=useState<'none'|'outcome'|'reschedule'|'invite'>('none')
  const [notice,setNotice]=useState('')
  const [saving,setSaving]=useState(false)
  const [prospectShowed,setProspectShowed]=useState('')
  const [clientShowed,setClientShowed]=useState('')
  const [rating,setRating]=useState('')
  const [notes,setNotes]=useState('')
+ const [inviteChoice,setInviteChoice]=useState('')
+ const [inviteReason,setInviteReason]=useState('')
  const [newDate,setNewDate]=useState('')
  const [newClock,setNewClock]=useState('')
  const [newAmpm,setNewAmpm]=useState('AM')
@@ -168,6 +178,16 @@ export function PmWorkspacePage(){
  const [prospectName,setProspectName]=useState('')
  const [prospectEmail,setProspectEmail]=useState('')
  const latestRequest=useRef(0)
+ useEffect(()=>{
+  let alive=true
+  void Promise.all([call('/api/lynx-auth/pm/access'),call('/api/lynx-auth/pm/atls')])
+   .then(([rights,atlData])=>{
+    if(!alive)return
+    setAccess(rights as unknown as MeetingAccess)
+    setAtlOptions((atlData.options as AtlOption[])||[])
+   }).catch(()=>{if(alive)setError('Unable to verify your meeting workspace permissions.')})
+  return ()=>{alive=false}
+ },[])
  // The drawer is modal: keep the underlying meeting table from scrolling.
  useEffect(()=>{
   if(!selected)return
@@ -225,7 +245,7 @@ export function PmWorkspacePage(){
   try{
    const params=new URLSearchParams({
     from:range.from,to:range.to,offset:String(offset),pageSize:String(pageSize),
-    search,client,prospect,responseId,followup:followupFilter,status:outcomeFilter,
+    search,client,prospect,responseId,atl:atlFilter,followup:followupFilter,status:outcomeFilter,
     origin:originFilter,sort,direction
    })
    const result=await call('/api/lynx-auth/pm/meetings?'+params)
@@ -237,7 +257,7 @@ export function PmWorkspacePage(){
    if(id!==latestRequest.current)return
    setRows([]);setTotal(0);setError(e instanceof Error?e.message:'Meetings unavailable')
   }finally{if(id===latestRequest.current)setLoading(false)}
- },[range,offset,pageSize,search,client,prospect,responseId,followupFilter,outcomeFilter,originFilter,sort,direction])
+ },[range,offset,pageSize,search,client,prospect,responseId,atlFilter,followupFilter,outcomeFilter,originFilter,sort,direction])
  useEffect(()=>{void load()},[load])
  const open=async(id:string)=>{
   setAction('none');setNotice('');setError('')
@@ -247,7 +267,7 @@ export function PmWorkspacePage(){
   }catch(e){setError(e instanceof Error?e.message:'Meeting details unavailable')}
  }
  const beginOutcome=()=>{
-  if(!selected)return
+  if(!selected||!access?.canOutcome)return
   const prior=selected.meeting.pmOutcome
   setProspectShowed(prior?(prior.prospectShowed?'YES':'NO'):'')
   setClientShowed(prior?(prior.clientShowed?'YES':'NO'):'')
@@ -255,8 +275,15 @@ export function PmWorkspacePage(){
   setNotes(prior?.notes||'')
   setNotice('');setAction('outcome')
  }
+ const beginInvite=()=>{
+  if(!selected||!access?.canUpdateInvite)return
+  const v=selected.meeting.inviteAccepted
+  setInviteChoice(v===null?'NOT_RECORDED':v?'YES':'NO')
+  setInviteReason('')
+  setNotice('');setAction('invite')
+ }
  const beginReschedule=()=>{
-  if(!selected||!selected.meeting.rescheduleAllowed)return
+  if(!selected||!selected.meeting.rescheduleAllowed||!access?.canReschedule)return
   const meeting=selected.meeting,matched=meeting.meetingTimeLocal.match(/^(\d{1,2}:\d{2}) (AM|PM)$/i)
   setNewDate(meeting.meetingDateLocal)
   setNewClock(matched?.[1]||'9:00')
@@ -267,23 +294,30 @@ export function PmWorkspacePage(){
  }
  const save=async(e:FormEvent)=>{
   e.preventDefault()
-  if(!selected||!selected.meeting.writable||saving||action==='none')return
+  if(!selected||saving||action==='none')return
+  if(action==='invite'&&!access?.canUpdateInvite)return
+  if(action==='outcome'&&(!access?.canOutcome||!selected.meeting.writable))return
+  if(action==='reschedule'&&(!access?.canReschedule||!selected.meeting.rescheduleAllowed))return
   setSaving(true);setNotice('')
   const m=selected.meeting
   try{
    const common={id:m.id,expectedVersion:m.activityVersion,
     expectedUpdatedAt:m.masterUpdatedAt,requestId:crypto.randomUUID()}
-   const payload=action==='outcome'?{...common,prospectShowed:prospectShowed==='YES',
-    clientShowed:clientShowed==='YES',rating:rating?Number(rating):null,notes}:
+   const payload=action==='invite'?{...common,
+    accepted:inviteChoice==='NOT_RECORDED'?null:inviteChoice==='YES',
+    reason:inviteReason.trim()}:action==='outcome'?{
+    ...common,prospectShowed:prospectShowed==='YES',clientShowed:clientShowed==='YES',
+    rating:rating?Number(rating):null,notes}:
     {...common,newDate,newClock,newAmpm,newZone,prospectName,prospectEmail}
-   const result=await call('/api/lynx-auth/pm/'+action,{
+   const result=await call('/api/lynx-auth/pm/'+(action==='invite'?'invite-accepted':action),{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
    })
    setAction('none')
-   const msg=action==='outcome'?'Outcome recorded through CHUCK Ops Meeting Update.':
+   const msg=action==='invite'?'Invite Accepted updated with an audited ATL/TL record.':
+    action==='outcome'?'Outcome recorded through CHUCK Ops Meeting Update.':
     'Operational meeting schedule updated through CHUCK.'
    setNotice([msg,result.identityReviewRequired?'Prospect identity change awaits ATL/TL approval.':'',
-    clean(result.warning)].filter(Boolean).join(' '))
+    clean(result.warning),clean(result.sourceNote)].filter(Boolean).join(' '))
    await load()
    const detail=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(m.id))
    setSelected(detail as unknown as Detail)
@@ -309,12 +343,12 @@ export function PmWorkspacePage(){
   short(range.from)+' – '+short(range.to)):
   presetNames[preset]+' · '+(range.from===range.to?short(range.from):
    short(range.from)+' – '+short(range.to))
- const activeFilterCount=[clientInput,prospectInput,idInput,outcomeFilter,followupFilter,originFilter]
+ const activeFilterCount=[clientInput,prospectInput,idInput,atlFilter,outcomeFilter,followupFilter,originFilter]
   .filter(Boolean).length
  const clearFilters=()=>{
   setSearchInput('');setClientInput('');setProspectInput('');setIdInput('')
   setSearch('');setClient('');setProspect('');setResponseId('')
-  setOutcomeFilter('');setFollowupFilter('');setOriginFilter('')
+  setOutcomeFilter('');setFollowupFilter('');setOriginFilter('');setAtlFilter('')
   setSort('date');setDirection('asc');setOffset(0)
  }
  const pageCounts=useMemo(()=>({
@@ -325,6 +359,11 @@ export function PmWorkspacePage(){
  const filterFor=(key:ColumnKey):ReactNode=>{
   if(key==='client')return <input aria-label="Filter client or company" className={input}
    placeholder="Filter client/company" value={clientInput} onChange={e=>{setClientInput(e.target.value);setOffset(0)}}/>
+  if(key==='atl')return <select aria-label="Filter ATL" className={input}
+   value={atlFilter} onChange={e=>{setAtlFilter(e.target.value);setOffset(0)}}>
+   <option value="">All ATLs</option>{atlOptions.map(x=><option key={x.value} value={x.value}>
+    {x.label} ({x.meetings})</option>)}
+  </select>
   if(key==='prospect')return <input aria-label="Filter prospect" className={input}
    placeholder="Filter prospect" value={prospectInput} onChange={e=>{setProspectInput(e.target.value);setOffset(0)}}/>
   if(key==='id')return <input aria-label="Filter Response ID" className={input}
@@ -356,10 +395,11 @@ export function PmWorkspacePage(){
    <div className="font-medium text-slate-800">{row.prospect||'Not recorded'}</div>
    <div className="mt-1 text-[11px] text-slate-500">{row.prospectEmail||'Email unavailable'}</div>
   </div>
+  if(key==='atl')return <span className="text-xs font-medium text-slate-700">{row.atl||'Unassigned'}</span>
   if(key==='id')return <button type="button" onClick={()=>void open(row.id)}
    className="font-mono text-xs font-semibold text-indigo-700 hover:underline">{row.id}</button>
   if(key==='clientInvited')return <span className={badge+' '+(row.clientInvited===true?'border-emerald-200 bg-emerald-50 text-emerald-800':row.clientInvited===false?'border-slate-200 bg-slate-100 text-slate-700':'border-slate-200 bg-white text-slate-500')}>{inviteLabel(row.clientInvited)}</span>
-  if(key==='inviteAccepted')return <span title="Imported Invite Accepted field; not proof of attendance" className={badge+' '+(row.inviteAccepted===true?'border-emerald-200 bg-emerald-50 text-emerald-800':row.inviteAccepted===false?'border-rose-200 bg-rose-50 text-rose-800':'border-slate-200 bg-white text-slate-500')}>{inviteLabel(row.inviteAccepted)}</span>
+  if(key==='inviteAccepted')return <span title={row.inviteAcceptedSource==='LYNX_VERIFIED_UPDATE'?'Verified ATL/TL operational update; external workbook not edited':'QFR source field; not proof of attendance'} className={badge+' '+(row.inviteAccepted===true?'border-emerald-200 bg-emerald-50 text-emerald-800':row.inviteAccepted===false?'border-rose-200 bg-rose-50 text-rose-800':'border-slate-200 bg-white text-slate-500')}>{inviteLabel(row.inviteAccepted)}</span>
   if(key==='followup')return <div className="space-y-1">
    <div className="text-xs font-semibold">{row.followupCount?row.followupCount+' recorded':'No update'}</div>
    {(row.followupResults||[]).length?
@@ -389,7 +429,7 @@ export function PmWorkspacePage(){
   <div className="w-full max-w-none px-3 pt-4 sm:px-5 lg:px-7">
    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
     <Link to="/MyWorkspace" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-indigo-700"><BackArrow className="size-4"/> My Workspace</Link>
-    <span className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500"><ShieldCheck className="size-4 text-indigo-600"/> PM / APM · verified access</span>
+    <span className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500"><ShieldCheck className="size-4 text-indigo-600"/> {access?access.role.toUpperCase()+' · '+(access.readOnly?'View only':'Verified access'):'Checking permissions…'}</span>
    </div>
    <div className={card+' mb-3 px-4 py-4 sm:px-6'}>
     <div className="flex flex-wrap items-start justify-between gap-4">
@@ -550,26 +590,41 @@ export function PmWorkspacePage(){
        <div><p className="text-slate-500">PM rating</p><p className="mt-1 font-semibold">{selected.meeting.pmOutcome?.rating?selected.meeting.pmOutcome.rating+'/10':'Not recorded'}</p>
         {selected.meeting.pmOutcome?.actor&&<p className="mt-1 text-[11px] text-slate-500">Recorded by {selected.meeting.pmOutcome.actor}</p>}</div>
        <div><p className="text-slate-500">Client invited</p><p className="mt-1 font-semibold">{inviteLabel(selected.meeting.clientInvited)}</p></div>
-       <div><p className="text-slate-500">Invite accepted</p><p className="mt-1 font-semibold" title="Imported QFR Invite Accepted field; separate from actual attendance">{inviteLabel(selected.meeting.inviteAccepted)}</p></div>
+       <div><p className="text-slate-500">Invite accepted</p><p className="mt-1 font-semibold" title="Invite acceptance is separate from actual meeting attendance">{inviteLabel(selected.meeting.inviteAccepted)}</p>
+        {selected.meeting.inviteAcceptedSource==='LYNX_VERIFIED_UPDATE'&&<p className="mt-1 text-[11px] text-slate-500">
+         Updated by {selected.meeting.inviteAcceptedUpdatedBy||'ATL/TL'}{selected.meeting.inviteAcceptedUpdatedAt?' · '+new Date(selected.meeting.inviteAcceptedUpdatedAt).toLocaleString():''}</p>}</div>
       </div>
       {selected.meeting.proposal&&<p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
        Prior request for {short(selected.meeting.proposal.requestedDate)} is pending QFR source confirmation. The original schedule remains authoritative.</p>}
       <div className="mt-4 flex flex-wrap gap-2">
-       <button type="button" onClick={beginOutcome} disabled={!selected.meeting.writable||saving}
-        className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Record Show / No Show</button>
-       <button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving}
-        className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">Reschedule meeting</button>
+       {access?.canOutcome&&<button type="button" onClick={beginOutcome} disabled={!selected.meeting.writable||saving}
+        className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Record Show / No Show</button>}
+       {access?.canReschedule&&<button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving}
+        className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">Reschedule meeting</button>}
+       {access?.canUpdateInvite&&<button type="button" onClick={beginInvite} disabled={saving}
+        className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Update Invite Accepted</button>}
       </div>
-      {!selected.meeting.writable&&<p className="mt-3 text-xs text-amber-700">Only approved production Meetings can be updated.</p>}
-      {selected.meeting.origin==='QFR'&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+      {access?.readOnly&&<p className="mt-3 text-xs text-slate-600">View only: this role cannot modify meeting outcomes, rescheduling, or invitation acceptance here.</p>}
+      {access?.canOutcome&&!selected.meeting.writable&&<p className="mt-3 text-xs text-amber-700">Only approved production Meetings can be updated.</p>}
+      {access?.canReschedule&&selected.meeting.origin==='QFR'&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
        CHUCK can update the operational schedule for approved numeric QFR meetings. The source workbook and external calendar still require separate reconciliation.</p>}
      </section>
      {notice&&<p role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">{notice}</p>}
      {action!=='none'&&<form onSubmit={e=>void save(e)} className={card+' p-4'}>
-      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
+      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='invite'?'Update invitation acceptance':action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
        <button type="button" onClick={()=>setAction('none')} className="text-xs font-semibold text-slate-500">Cancel</button>
       </div>
-      {action==='outcome'?<div className="grid gap-3 sm:grid-cols-2">
+      {action==='invite'?<div className="grid gap-3 sm:grid-cols-2">
+       <p className="rounded-lg bg-indigo-50 p-3 text-xs leading-5 text-indigo-800 sm:col-span-2">Only verified SDR ATLs/TLs can change this field here. Updates are audited and retained across QFR imports; the original workbook and calendar are not edited.</p>
+       <label className="text-xs font-semibold">Invite accepted
+        <select required className={input+' mt-1'} value={inviteChoice} onChange={e=>setInviteChoice(e.target.value)}>
+         <option value="YES">Yes</option><option value="NO">No</option><option value="NOT_RECORDED">Not recorded</option>
+        </select></label>
+       <label className="text-xs font-semibold sm:col-span-2">Reason / verification evidence
+        <textarea required minLength={3} maxLength={240} className={input+' mt-1 min-h-[72px]'}
+         value={inviteReason} onChange={e=>setInviteReason(e.target.value)}
+         placeholder="How was the acceptance status verified?"/></label>
+      </div>:action==='outcome'?<div className="grid gap-3 sm:grid-cols-2">
        <label className="block text-xs font-semibold">Prospect showed?
         <select required className={input+' mt-1'} value={prospectShowed} onChange={e=>setProspectShowed(e.target.value)}>
          <option value="">Choose</option><option value="YES">Yes</option><option value="NO">No</option></select>
@@ -605,7 +660,7 @@ export function PmWorkspacePage(){
         <input required type="email" maxLength={254} readOnly={selected.meeting.origin==='QFR'} className={input+' mt-1'} value={prospectEmail} onChange={e=>setProspectEmail(e.target.value)}/></label>
       </div>}
       <button type="submit" disabled={saving} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-indigo-700 px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-40">
-       <CheckCircle2 className="size-4"/>{saving?'Saving through CHUCK…':action==='outcome'?'Save original Ops outcome':'Submit original CHUCK reschedule'}</button>
+       <CheckCircle2 className="size-4"/>{saving?'Saving…':action==='invite'?'Save Invite Accepted':action==='outcome'?'Save original Ops outcome':'Submit original CHUCK reschedule'}</button>
      </form>}
      <section className={card+' p-4'}><div className="mb-3 flex items-center gap-2"><MessageSquareText className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">SDR follow-up updates</h3></div>
       {selected.meeting.followupConfirmed&&<p role="status" className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">

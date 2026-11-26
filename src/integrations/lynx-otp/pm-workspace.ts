@@ -45,9 +45,16 @@ const writeable=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>
 const response=(status:number,error:string)=>({status,body:{ok:false,error}})
 const success=(body:Record<string,unknown>)=>({status:200,body:{ok:true,...body}})
 const results=<T>(out:D1Result<T>)=>out.results||[]
+// Prefer the ATL recorded on the Meeting; if absent, use the verified active
+// SDR reporting directory. Never infer ownership without either source.
+const atlExpression="COALESCE(NULLIF(TRIM(q.atl),''),"+
+ "(SELECT NULLIF(TRIM(m.atl_name),'') FROM sdr_reporting_mapping m "+
+ "WHERE m.active=1 AND LOWER(m.sdr_email)=LOWER(q.email) LIMIT 1),'')"
 const fields=[
  'q.id','q.account','q.company_name','q.prospect_name','q.prospect_email',
  'q.client_invited','q.invite_accepted',
+ 'ia.modified_at AS invite_updated_at','ia.actor_member_id AS invite_update_actor',
+ 'ia.reason AS invite_update_reason',atlExpression+' AS atl_name',
  'q.email AS sdr_email','q.actual_date','q.meeting_time','q.time_zone',
  'q.meeting_datetime_ct','q.meeting_datetime_ist','q.verdict','q.canonical_status',
  'q.is_approved','q.is_show','q.is_no_show','q.is_cancelled','q.is_rescheduled',
@@ -64,7 +71,8 @@ const fields=[
 // Full scheduled-task JSON is only read for one selected meeting, never for a
 // paginated grid of 200 rows. This keeps Worker memory and D1 reads bounded.
 const detailFields=fields+',a.scheduled_actions_json'
-const from=' FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type=\'Meeting\' '
+const from=' FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type=\'Meeting\' '+
+ "LEFT JOIN qbo_admin_field_overrides ia ON ia.record_id=q.id AND ia.field_name='invite_accepted' AND ia.active=1 "
 const base="q.qbo='Meeting' AND q.record_type='Meeting' "
 const dateExpression="SUBSTR(COALESCE(NULLIF(q.meeting_datetime_ct,''),q.actual_date),1,10)"
 const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
@@ -112,8 +120,12 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
  if(proposal)status='Reschedule requested'
  return {
   id:clean(row.id),account:clean(row.account),company:clean(row.company_name),
+  atl:clean(row.atl_name),
   prospect:clean(row.prospect_name),prospectEmail:clean(row.prospect_email),sdrEmail:clean(row.sdr_email),
   clientInvited:yesNo(row.client_invited),inviteAccepted:yesNo(row.invite_accepted),
+  inviteAcceptedSource:row.invite_updated_at?'LYNX_VERIFIED_UPDATE':'QFR_SOURCE',
+  inviteAcceptedUpdatedAt:clean(row.invite_updated_at),
+  inviteAcceptedUpdatedBy:'',inviteAcceptedReason:clean(row.invite_update_reason),
   meetingDateLocal:clean(row.actual_date),
   meetingDateCt:currentCt,meetingTimeCt:clean(row.meeting_datetime_ct).slice(11,16),
   meetingTimeLocal:clean(row.meeting_time),meetingTimezone:clean(row.time_zone),
@@ -157,18 +169,19 @@ const textSearch=(value:unknown,max=80)=>clean(value).replace(/[%_\\]/g,'').slic
 const sortColumns:Record<string,string>={
  date:dateExpression,client:"LOWER(q.account)",company:"LOWER(q.company_name)",
  prospect:"LOWER(q.prospect_name)",id:"q.id",followup:"COALESCE(a.sdr_followup_count,0)",
- outcome:"LOWER(COALESCE(q.verdict,q.canonical_status,''))",sdr:"LOWER(q.email)"
+ outcome:"LOWER(COALESCE(q.verdict,q.canonical_status,''))",sdr:"LOWER(q.email)",
+ atl:"LOWER("+atlExpression+")"
 }
 export async function listPmMeetings(db:D1Database,input:{
  from:string;to:string;search?:string;offset?:number;pageSize?:number;
- client?:string;prospect?:string;responseId?:string;followup?:string;
+ client?:string;prospect?:string;responseId?:string;atl?:string;followup?:string;
  status?:string;origin?:string;sort?:string;direction?:string
 },env:PmWorkspaceEnv={}){
  const start=dateKey(input.from),end=dateKey(input.to)
  if(!start||!end||start>end||
   (Date.parse(end+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))>365*86400000)
   return response(400,'Choose a valid Central Time date range of at most 366 calendar days.')
- if([input.search,input.client,input.prospect,input.responseId].some(x=>clean(x).length>100))
+ if([input.search,input.client,input.prospect,input.responseId,input.atl].some(x=>clean(x).length>100))
   return response(400,'A filter is too long.')
  const offset=Math.min(20000,Math.max(0,Math.trunc(Number(input.offset)||0)))
  const allowedSizes=[25,50,100,200]
@@ -207,6 +220,13 @@ export async function listPmMeetings(db:D1Database,input:{
   where+="AND LOWER(q.id) LIKE ? "
   args.push(pattern(input.responseId))
  }
+ if(clean(input.atl)){
+  if(input.atl==='__unassigned__')where+="AND "+atlExpression+"='' "
+  else{
+   where+="AND LOWER("+atlExpression+")=LOWER(?) "
+   args.push(clean(input.atl))
+  }
+ }
  if(origin){
   where+=origin==='CHUCK'?"AND q.refresh_run_id='CHUCK_SLACK' ":
    "AND COALESCE(q.refresh_run_id,'')<>'CHUCK_SLACK' "
@@ -233,6 +253,22 @@ export async function listPmMeetings(db:D1Database,input:{
  return success({rows:all.slice(0,size).map(row=>safeRecord(row,env)),
   hasMore:all.length>size,total:Number(count?.total||0),
   from:start,to:end,offset,pageSize:size,nextOffset:offset+size})
+}
+export async function listPmAtlOptions(db:D1Database,env:PmWorkspaceEnv={}){
+ const where=env.LYNX_PM_TEST_CHANNEL_ID?
+  " AND (COALESCE(q.refresh_run_id,'')<>'CHUCK_SLACK' OR "+
+  "(q.workflow_source_channel_id IS NOT NULL AND q.workflow_submission_id IS NOT NULL "+
+  "AND q.workflow_source_channel_id<>?))":""
+ const query="SELECT "+atlExpression+" AS atl_name,COUNT(*) AS meetings "+
+  "FROM qbo_records q WHERE "+base+where+" GROUP BY "+atlExpression+
+  " ORDER BY LOWER(atl_name) ASC LIMIT 80"
+ const r=await db.prepare(query).bind(...(env.LYNX_PM_TEST_CHANNEL_ID?
+  [env.LYNX_PM_TEST_CHANNEL_ID]:[])).all<{atl_name:string;meetings:number}>()
+ return success({options:(r.results||[]).map(row=>({
+  value:clean(row.atl_name)||'__unassigned__',
+  label:clean(row.atl_name)||'Unassigned',
+  meetings:Number(row.meetings||0)
+ }))})
 }
 export async function getPmMeeting(db:D1Database,id:string,env:PmWorkspaceEnv={}){
  if(!/^[A-Za-z0-9][A-Za-z0-9-]{0,24}$/.test(clean(id)))return response(400,'Invalid Response ID.')
@@ -268,7 +304,7 @@ export async function getPmMeeting(db:D1Database,id:string,env:PmWorkspaceEnv={}
  // lookup serves the full detail view, avoiding per-event queries and clients
  // receiving opaque Slack identifiers as visible actor names.
  const actorIds=[...new Set([...timeline.map(x=>x.actor),
-  ...followups.map(x=>x.actor),clean(row.pm_actor_member_id)])]
+  ...followups.map(x=>x.actor),clean(row.pm_actor_member_id),clean(row.invite_update_actor)])]
   .filter(memberId).slice(0,70)
  const names=new Map<string,string>()
  if(actorIds.length){
@@ -288,10 +324,84 @@ export async function getPmMeeting(db:D1Database,id:string,env:PmWorkspaceEnv={}
  }
  const pmOutcome=meeting.pmOutcome?{...meeting.pmOutcome,
   actor:displayActor(row.pm_actor_member_id)}:null
- return success({meeting:{...meeting,pmOutcome},
+ return success({meeting:{...meeting,pmOutcome,
+  inviteAcceptedUpdatedBy:displayActor(row.invite_update_actor)},
   timeline:timeline.map(x=>({...x,actor:displayActor(x.actor)})),
   followups:followups.map(x=>({...x,actor:displayActor(x.actor)}))})
 }
+/** Scoped ATL/TL-only Invite Accepted update. Preserve imported QFR fields with
+ * the existing admin override trigger and append a canonical Journey audit.
+ * All three SQL statements run in one D1 transaction; a stale version writes
+ * nothing and no API caller can set another Meeting field.
+ */
+export type InviteAcceptedInput={id?:unknown;expectedVersion?:unknown;
+ expectedUpdatedAt?:unknown;requestId?:unknown;accepted?:unknown;reason?:unknown}
+export async function updatePmInviteAccepted(db:D1Database,input:InviteAcceptedInput,
+ actor:string,role:string,env:PmWorkspaceEnv={}){
+ if(!['atl','tl'].includes(role)||!/^[UW][A-Z0-9]{8,16}$/.test(actor))
+  return response(403,'Only verified SDR ATL/TL employees can update Invite Accepted.')
+ if(!input||typeof input!=='object'||
+  Object.keys(input).length!==6||
+  ['id','expectedVersion','expectedUpdatedAt','requestId','accepted','reason'].some(k=>!(k in input))||
+  !/^[A-Za-z0-9][A-Za-z0-9-]{0,24}$/.test(clean(input.id))||
+  !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clean(input.requestId))||
+  !Number.isSafeInteger(input.expectedVersion)||Number(input.expectedVersion)<1||
+  typeof input.expectedUpdatedAt!=='string'||input.expectedUpdatedAt.length>80||
+  (input.accepted!==true&&input.accepted!==false&&input.accepted!==null)||
+  typeof input.reason!=='string'||clean(input.reason).length<3||clean(input.reason).length>240)
+  return response(400,'Invalid invitation update. Choose Yes, No, or Not recorded, and provide a short reason.')
+ const id=clean(input.id),requestId=clean(input.requestId)
+ const row=await readRow(db,id,env)
+ if(!row)return response(404,'Meeting not found.')
+ const version=Number(input.expectedVersion),eventId='invite-accepted:'+requestId
+ if(Number(row.activity_version)!==version||clean(row.updated_at)!==clean(input.expectedUpdatedAt)){
+  const previous=await db.prepare("SELECT 1 AS done FROM qbo_activity a,json_each(a.journey_events_json) ev "+
+   "WHERE a.response_id=? AND a.qbo_type='Meeting' AND json_extract(ev.value,'$.data.event_id')=? LIMIT 1")
+   .bind(id,eventId).first<{done:number}>()
+  return previous?.done===1?success({saved:true,already:true,accepted:yesNo(row.invite_accepted)}):
+   response(409,'Meeting changed. Refresh before updating invitation acceptance.')
+ }
+ const oldValue=yesNo(row.invite_accepted),nextValue=input.accepted as boolean|null
+ if(oldValue===nextValue)return success({saved:false,already:true,accepted:nextValue})
+ const at=new Date().toISOString()
+ const value=nextValue===null?null:(nextValue?'true':'false')
+ const record={origin:'LYNX_ATL_TL',data:{
+  event_id:eventId,event_type:'INVITE_ACCEPTANCE_UPDATED',request_id:requestId,
+  actor_member_id:actor,actor_role:role.toUpperCase(),happened_at_utc:at,
+  field:'invite_accepted',old:oldValue,new:nextValue,
+  reason:clean(input.reason),source:'LYNX_VERIFIED_ATL_TL'
+ }}
+ const audit=db.prepare("UPDATE qbo_activity SET "+
+  "journey_events_json=json_insert(journey_events_json,'$[#]',json(?)),"+
+  "version=version+1,updated_at_utc=? "+
+  "WHERE response_id=? AND qbo_type='Meeting' AND version=? "+
+  "AND EXISTS(SELECT 1 FROM qbo_records q WHERE q.id=? AND q.qbo='Meeting' "+
+  "AND q.record_type='Meeting' AND q.updated_at=?) "+
+  "AND NOT EXISTS(SELECT 1 FROM json_each(qbo_activity.journey_events_json) e "+
+  "WHERE json_extract(e.value,'$.data.event_id')=?)")
+  .bind(JSON.stringify(record),at,id,version,id,clean(input.expectedUpdatedAt),eventId)
+ const recorded="EXISTS(SELECT 1 FROM qbo_activity a,json_each(a.journey_events_json) ev "+
+  "WHERE a.response_id=? AND a.qbo_type='Meeting' AND a.version=? "+
+  "AND json_extract(ev.value,'$.data.event_id')=?)"
+ const override=db.prepare("INSERT INTO qbo_admin_field_overrides "+
+  "(record_id,field_name,value_json,active,actor_member_id,reason,modified_at) "+
+  "SELECT ?,'invite_accepted',?,1,?,?,? WHERE "+recorded+" "+
+  "ON CONFLICT(record_id,field_name) DO UPDATE SET "+
+  "value_json=excluded.value_json,active=1,actor_member_id=excluded.actor_member_id,"+
+  "reason=excluded.reason,modified_at=excluded.modified_at")
+  .bind(id,JSON.stringify(value),actor,clean(input.reason),at,id,version+1,eventId)
+ const master=db.prepare("UPDATE qbo_records SET invite_accepted=?,updated_at=? "+
+  "WHERE id=? AND qbo='Meeting' AND record_type='Meeting' AND "+recorded)
+  .bind(value,at,id,id,version+1,eventId)
+ const [a,o,m]=await db.batch([audit,override,master])
+ if(Number(a.meta?.changes)!==1)return response(409,'Meeting changed. Refresh before updating invitation acceptance.')
+ if(Number(o.meta?.changes)!==1||Number(m.meta?.changes)!==1)
+  throw Error('Invitation override transaction incomplete')
+ return success({saved:true,already:false,accepted:nextValue,
+  eventId,activityVersion:version+1,updatedAt:at,
+  sourceNote:'CHUCK operational override; the external QFR workbook is not edited.'})
+}
+
 /** POST delegates to CHUCK's original Slack workflow services. No D1 mutation here. */
 export type PmActionInput={id?:unknown;expectedVersion?:unknown;expectedUpdatedAt?:unknown;
  requestId?:unknown;prospectShowed?:unknown;clientShowed?:unknown;rating?:unknown;notes?:unknown;
