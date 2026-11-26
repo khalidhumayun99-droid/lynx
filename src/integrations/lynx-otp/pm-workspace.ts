@@ -58,9 +58,12 @@ const fields=[
  'a.sdr_reschedule_1','a.sdr_reschedule_2','a.sdr_reschedule_3',
  'a.pm_prospect_showed','a.pm_client_showed','a.pm_rating','a.pm_notes',
  'a.pm_update_date_utc','a.pm_attempt_key','a.pm_actor_member_id',
- 'a.pm_latest_event_id','a.pm_outcome_history','a.journey_events_json','a.scheduled_actions_json',
+ 'a.pm_latest_event_id','a.pm_outcome_history','a.journey_events_json',
  'q.workflow_last_reschedule_json','q.workflow_qfr_source_schedule_json'
 ].join(',')
+// Full scheduled-task JSON is only read for one selected meeting, never for a
+// paginated grid of 200 rows. This keeps Worker memory and D1 reads bounded.
+const detailFields=fields+',a.scheduled_actions_json'
 const from=' FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type=\'Meeting\' '
 const base="q.qbo='Meeting' AND q.record_type='Meeting' "
 const dateExpression="SUBSTR(COALESCE(NULLIF(q.meeting_datetime_ct,''),q.actual_date),1,10)"
@@ -146,7 +149,7 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
 export type PmWorkspaceEnv={LYNX_PM_TEST_CHANNEL_ID?:string;
  CHUCK_OTP_DELIVERY?:Fetcher;LYNX_ADMIN_BRIDGE_TOKEN?:string}
 async function readRow(db:D1Database,id:string,env:PmWorkspaceEnv){
- const row=await db.prepare('SELECT '+fields+from+' WHERE '+base+' AND q.id=? LIMIT 1')
+ const row=await db.prepare('SELECT '+detailFields+from+' WHERE '+base+' AND q.id=? LIMIT 1')
   .bind(id).first<Record<string,unknown>>()
  return row&&permittedSource(row,env)?row:null
 }
