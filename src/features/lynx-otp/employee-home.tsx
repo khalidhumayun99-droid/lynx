@@ -54,6 +54,8 @@ export function EmployeeHomePage(){
  const links:{href:string;title:string;description:string}[]=[]
  if(person.role==='sdr')links.push({href:'/SDR/Workspaces',title:'SDR workspace',description:'Open existing SDR tools and insights.'})
  if(person.role==='atl'||person.role==='tl')links.push({href:'/Insights',title:'Team insights',description:'Open the existing authenticated team dashboards.'})
+ if(person.role==='pm'||person.role==='apm')links.push({href:'/PM',title:'PM Meeting Workspace',
+  description:'Meeting-date schedule, SDR follow-ups, attendance outcomes, audited reschedules.'})
  if(['coe_atl','coe_tl','atl','tl'].includes(person.role))
   links.push({href:'/COEOps',title:'Operations Hub',
    description:'View COE workbook activity, handoffs and delivery schedules.'})
