@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_ref:
-        description: LYNX branch, tag, or SHA to deploy
+        description: Production deployments are restricted to the latest GitHub main
         required: true
         default: main
         type: string
@@ -37,11 +37,32 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing CLOUDFLARE_API_TOKEN"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
 
-      - name: Checkout selected LYNX ref
+      - name: Require main only (rollback uses Cloudflare version rollback)
+        shell: bash
+        env:
+          REQUESTED_SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$REQUESTED_SOURCE_REF" != "main" ]; then
+            echo "::error::Production deployment must use the verified latest main; arbitrary refs are blocked."
+            exit 1
+          fi
+
+      - name: Checkout LYNX main
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_ref }}
-          fetch-depth: 1
+          ref: main
+          fetch-depth: 0
+
+      - name: Refuse stale main checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" || {
+            echo "::error::Main moved during release. Build the new HEAD instead."
+            exit 1
+          }
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -55,5 +76,8 @@ jobs:
       - name: Typecheck and build
         run: npm run build
 
-      - name: Deploy LYNX
+      - name: Validate compiled production and preview assets
+        run: npm run verify:release-assets
+
+      - name: Deploy verified latest main
         run: npx --yes wrangler@latest deploy
