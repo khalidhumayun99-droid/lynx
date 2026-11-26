@@ -19,7 +19,8 @@ const base=(id='1087',origin='QFR')=>({
  reschedule_count:0,sdr_reschedule_1:null,sdr_reschedule_2:null,sdr_reschedule_3:null,
  pm_prospect_showed:null,pm_client_showed:null,pm_rating:null,pm_notes:null,pm_update_date_utc:null,
  pm_attempt_key:null,pm_actor_member_id:null,pm_latest_event_id:null,
- pm_outcome_history:'[]',journey_events_json:'[]'
+ pm_outcome_history:'[]',journey_events_json:'[]',
+ workflow_last_reschedule_json:null,workflow_qfr_source_schedule_json:null
 })
 const actor='U0C0FJBDRGC'
 const common={id:'1087',expectedVersion:4,expectedUpdatedAt:'2026-11-26T08:00:00Z',
@@ -66,7 +67,7 @@ test('Meeting grid joins qbo_records and qbo_activity using scheduled CT date, c
  assert.equal(result.body.rows.length,1)
  assert.equal(result.body.rows[0].id,'1087')
  assert.equal(result.body.rows[0].meetingDateCt,'2026-11-25')
- assert.equal(result.body.rows[0].rescheduleAllowed,false)
+ assert.equal(result.body.rows[0].rescheduleAllowed,true)
  assert.equal(result.body.rows[0].latestFollowup.status,'CONFIRMED')
  const sql=f.calls.find(x=>x.sql.startsWith('SELECT q.id'))
  assert.match(sql.sql,/q\.qbo='Meeting'/)
@@ -76,14 +77,15 @@ test('Meeting grid joins qbo_records and qbo_activity using scheduled CT date, c
  assert.match(sql.sql,/sdr_followup_count/)
  assert.equal(sql.args.at(-2),201,'Limit-plus-one returns 200 rows with a hasMore sentinel')
 })
-test('QFR reschedule remains read-only per the original CHUCK form workflow',async()=>{
+test('QFR PM reschedule delegates to central CHUCK operational workflow',async()=>{
  const f=fixture()
  const result=await submitPmAction(f.db,{
   ...common,newDate:'2026-12-02',newClock:'2:30',newAmpm:'PM',
   newZone:'America/New_York',prospectName:'David Ramirez',
   prospectEmail:'prospect@example.org'},actor,'reschedule',f.env)
- assert.equal(result.status,422)
- assert.equal(f.requests.length,0)
+ assert.equal(result.status,200)
+ assert.equal(f.requests.length,1)
+ assert.match(f.requests[0].url,/\/internal\/lynx-pm\/reschedule$/)
 })
 test('PM outcome delegates to original CHUCK Ops Meeting Update service',async()=>{
  const f=fixture()
@@ -131,4 +133,16 @@ test('meeting details show history and original follow-ups',async()=>{
  assert.equal(r.status,200)
  assert.equal(r.body.followups[0].status,'CONFIRMED')
  assert.equal(r.body.meeting.prospectEmail,'prospect@example.org')
+})
+
+test('QFR operational schedule survives workbook divergence and is visible as source drift',async()=>{
+ const row={...base(),actual_date:'2026-12-03',meeting_datetime_ct:'2026-12-03T09:00:00',
+  workflow_last_reschedule_json:JSON.stringify({event_type:'RESCHEDULED'}),
+  workflow_qfr_source_schedule_json:JSON.stringify({date:'2026-11-25',time:'10:00 AM',
+    timezone:'America/New_York',ct:'2026-11-25T09:00:00',observed_at_utc:'2026-11-26T10:00:00Z'})}
+ const f=fixture(row),view=await getPmMeeting(f.db,row.id,f.env)
+ assert.equal(view.status,200)
+ assert.equal(view.body.meeting.meetingDateCt,'2026-12-03')
+ assert.equal(view.body.meeting.sourceSync.sourceDiffers,true)
+ assert.equal(view.body.meeting.sourceSync.sourceDate,'2026-11-25')
 })
