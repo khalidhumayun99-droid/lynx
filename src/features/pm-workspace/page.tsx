@@ -13,8 +13,10 @@ type FollowupResult={attempt:number;status:string;at:string}
 type Proposal={requestedDate:string;requestedTimeCt:string;reason:string;requestedAt:string;awaitingSourceConfirmation:boolean}
 type Outcome={prospectShowed:boolean;clientShowed:boolean;rating:number|null;notes:string;at:string;actor:string}
 type Meeting={
- id:string;account:string;company:string;prospect:string;prospectEmail:string;sdrEmail:string
- clientInvited:boolean|null;inviteAccepted:boolean|null
+ id:string;account:string;company:string;prospect:string;prospectEmail:string;sdrEmail:string;atl:string
+ clientInvited:boolean|null;inviteAccepted:boolean|null;
+ inviteAcceptedSource:'QFR_SOURCE'|'LYNX_VERIFIED_UPDATE';inviteAcceptedUpdatedAt:string;
+ inviteAcceptedUpdatedBy:string;inviteAcceptedReason:string
  meetingDateCt:string;meetingDateLocal:string;meetingTimeCt:string
  meetingTimeLocal:string;meetingTimezone:string;meetingDatetimeIst:string
  approved:boolean;approval:string;status:string;origin:'CHUCK'|'QFR'
@@ -28,26 +30,29 @@ type Meeting={
 type Timeline={eventId:string;type:string;at:string;actor:string;notes:string
  from:Record<string,unknown>|null;to:Record<string,unknown>|null;verdict:string;status:string;attempt?:number|null}
 type Detail={meeting:Meeting;timeline:Timeline[];followups:Followup[]}
-type ColumnKey='meeting'|'client'|'prospect'|'id'|'followup'|'outcome'|'action'|
+type MeetingAccess={role:string;readOnly:boolean;canOutcome:boolean;canReschedule:boolean;canUpdateInvite:boolean}
+type AtlOption={value:string;label:string;meetings:number}
+type ColumnKey='meeting'|'client'|'prospect'|'atl'|'id'|'followup'|'outcome'|'action'|
  'sdr'|'origin'|'localTime'|'rating'|'reschedules'|'clientInvited'|'inviteAccepted'
-type SortKey='date'|'client'|'company'|'prospect'|'id'|'followup'|'outcome'|'sdr'
+type SortKey='date'|'client'|'company'|'prospect'|'atl'|'id'|'followup'|'outcome'|'sdr'
 const labels:Record<ColumnKey,string>={
- meeting:'Meeting (CT)',client:'Client / Company',prospect:'Prospect',
+ meeting:'Meeting (CT)',client:'Client / Company',prospect:'Prospect',atl:'ATL',
  id:'Response ID',followup:'Follow-up',outcome:'PM outcome',action:'Action',
  clientInvited:'Client invited',inviteAccepted:'Invite accepted',
  sdr:'SDR email',origin:'Source',localTime:'Prospect local time',
  rating:'PM rating',reschedules:'Reschedules'
 }
-const columns:ColumnKey[]=['id','meeting','client','prospect','clientInvited','inviteAccepted','followup','outcome',
+const columns:ColumnKey[]=['id','meeting','client','prospect','atl','clientInvited','inviteAccepted','followup','outcome',
  'sdr','origin','localTime','rating','reschedules','action']
-const defaults:ColumnKey[]=['id','meeting','client','prospect','clientInvited','inviteAccepted','followup','outcome','action']
+const defaults:ColumnKey[]=['id','meeting','client','prospect','atl','clientInvited','inviteAccepted','followup','outcome','action']
 const mandatory=new Set<ColumnKey>(['id','meeting','action'])
-const storageKey='lynx-pm-visible-columns-v3'
-const previousStorageKey='lynx-pm-visible-columns-v2'
+const storageKey='lynx-pm-visible-columns-v4'
+const previousStorageKey='lynx-pm-visible-columns-v3'
+const oldestStorageKey='lynx-pm-visible-columns-v2'
 // Response ID and Action are non-scrollable bookends; all other columns move
 // inside the same horizontal overflow container. Header and body stay aligned.
 const columnWidths:Record<ColumnKey,number>={
- id:140,meeting:170,client:220,prospect:205,clientInvited:140,inviteAccepted:145,
+ id:140,meeting:170,client:220,prospect:205,atl:164,clientInvited:140,inviteAccepted:145,
  followup:212,outcome:165,
  sdr:205,origin:124,localTime:194,rating:126,reschedules:136,action:116
 }
@@ -62,7 +67,7 @@ const pinnedColumnClass=(key:ColumnKey,header=false)=>{
  return ''
 }
 const columnSort:Partial<Record<ColumnKey,SortKey>>={
- meeting:'date',client:'client',prospect:'prospect',id:'id',
+ meeting:'date',client:'client',prospect:'prospect',atl:'atl',id:'id',
  followup:'followup',outcome:'outcome',sdr:'sdr'
 }
 const zones=[
@@ -116,11 +121,11 @@ function savedColumns():ColumnKey[]{
   // Preserve existing custom columns, but reveal the two newly requested
   // invitation fields on first upgrade. Subsequent manual choices are respected.
   const existing=localStorage.getItem(storageKey)
-  const items:unknown=JSON.parse(existing??localStorage.getItem(previousStorageKey)??'null')
+  const items:unknown=JSON.parse(existing??localStorage.getItem(previousStorageKey)??localStorage.getItem(oldestStorageKey)??'null')
   if(!Array.isArray(items))return defaults
   const allowed=items.filter((item):item is ColumnKey=>
    typeof item==='string'&&columns.includes(item as ColumnKey))
-  const upgraded:ColumnKey[]=existing===null?[...allowed,'clientInvited','inviteAccepted']:allowed
+  const upgraded:ColumnKey[]=existing===null?[...allowed,'atl','clientInvited','inviteAccepted']:allowed
   return [...new Set([...mandatory,...upgraded])].filter(c=>columns.includes(c))
  }catch{return defaults}
 }
@@ -143,6 +148,9 @@ export function PmWorkspacePage(){
  const [outcomeFilter,setOutcomeFilter]=useState('')
  const [followupFilter,setFollowupFilter]=useState('')
  const [originFilter,setOriginFilter]=useState('')
+ const [atlFilter,setAtlFilter]=useState('')
+ const [atlOptions,setAtlOptions]=useState<AtlOption[]>([])
+ const [access,setAccess]=useState<MeetingAccess|null>(null)
  const [sort,setSort]=useState<SortKey>('date')
  const [direction,setDirection]=useState<'asc'|'desc'>('asc')
  const [visible,setVisible]=useState<ColumnKey[]>(savedColumns)
@@ -154,13 +162,15 @@ export function PmWorkspacePage(){
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
  const [selected,setSelected]=useState<Detail|null>(null)
- const [action,setAction]=useState<'none'|'outcome'|'reschedule'>('none')
+ const [action,setAction]=useState<'none'|'outcome'|'reschedule'|'invite'>('none')
  const [notice,setNotice]=useState('')
  const [saving,setSaving]=useState(false)
  const [prospectShowed,setProspectShowed]=useState('')
  const [clientShowed,setClientShowed]=useState('')
  const [rating,setRating]=useState('')
  const [notes,setNotes]=useState('')
+ const [inviteChoice,setInviteChoice]=useState('')
+ const [inviteReason,setInviteReason]=useState('')
  const [newDate,setNewDate]=useState('')
  const [newClock,setNewClock]=useState('')
  const [newAmpm,setNewAmpm]=useState('AM')
@@ -168,6 +178,16 @@ export function PmWorkspacePage(){
  const [prospectName,setProspectName]=useState('')
  const [prospectEmail,setProspectEmail]=useState('')
  const latestRequest=useRef(0)
+ useEffect(()=>{
+  let alive=true
+  void Promise.all([call('/api/lynx-auth/pm/access'),call('/api/lynx-auth/pm/atls')])
+   .then(([rights,atlData])=>{
+    if(!alive)return
+    setAccess(rights as unknown as MeetingAccess)
+    setAtlOptions((atlData.options as AtlOption[])||[])
+   }).catch(()=>{if(alive)setError('Unable to verify your meeting workspace permissions.')})
+  return ()=>{alive=false}
+ },[])
  // The drawer is modal: keep the underlying meeting table from scrolling.
  useEffect(()=>{
   if(!selected)return
@@ -225,7 +245,7 @@ export function PmWorkspacePage(){
   try{
    const params=new URLSearchParams({
     from:range.from,to:range.to,offset:String(offset),pageSize:String(pageSize),
-    search,client,prospect,responseId,followup:followupFilter,status:outcomeFilter,
+    search,client,prospect,responseId,atl:atlFilter,followup:followupFilter,status:outcomeFilter,
     origin:originFilter,sort,direction
    })
    const result=await call('/api/lynx-auth/pm/meetings?'+params)
@@ -237,7 +257,7 @@ export function PmWorkspacePage(){
    if(id!==latestRequest.current)return
    setRows([]);setTotal(0);setError(e instanceof Error?e.message:'Meetings unavailable')
   }finally{if(id===latestRequest.current)setLoading(false)}
- },[range,offset,pageSize,search,client,prospect,responseId,followupFilter,outcomeFilter,originFilter,sort,direction])
+ },[range,offset,pageSize,search,client,prospect,responseId,atlFilter,followupFilter,outcomeFilter,originFilter,sort,direction])
  useEffect(()=>{void load()},[load])
  const open=async(id:string)=>{
   setAction('none');setNotice('');setError('')
@@ -256,7 +276,7 @@ export function PmWorkspacePage(){
   setNotice('');setAction('outcome')
  }
  const beginReschedule=()=>{
-  if(!selected||!selected.meeting.rescheduleAllowed)return
+  if(!selected||!selected.meeting.rescheduleAllowed||!access?.canReschedule)return
   const meeting=selected.meeting,matched=meeting.meetingTimeLocal.match(/^(\d{1,2}:\d{2}) (AM|PM)$/i)
   setNewDate(meeting.meetingDateLocal)
   setNewClock(matched?.[1]||'9:00')
@@ -309,12 +329,12 @@ export function PmWorkspacePage(){
   short(range.from)+' – '+short(range.to)):
   presetNames[preset]+' · '+(range.from===range.to?short(range.from):
    short(range.from)+' – '+short(range.to))
- const activeFilterCount=[clientInput,prospectInput,idInput,outcomeFilter,followupFilter,originFilter]
+ const activeFilterCount=[clientInput,prospectInput,idInput,atlFilter,outcomeFilter,followupFilter,originFilter]
   .filter(Boolean).length
  const clearFilters=()=>{
   setSearchInput('');setClientInput('');setProspectInput('');setIdInput('')
   setSearch('');setClient('');setProspect('');setResponseId('')
-  setOutcomeFilter('');setFollowupFilter('');setOriginFilter('')
+  setOutcomeFilter('');setFollowupFilter('');setOriginFilter('');setAtlFilter('')
   setSort('date');setDirection('asc');setOffset(0)
  }
  const pageCounts=useMemo(()=>({
@@ -325,6 +345,11 @@ export function PmWorkspacePage(){
  const filterFor=(key:ColumnKey):ReactNode=>{
   if(key==='client')return <input aria-label="Filter client or company" className={input}
    placeholder="Filter client/company" value={clientInput} onChange={e=>{setClientInput(e.target.value);setOffset(0)}}/>
+  if(key==='atl')return <select aria-label="Filter ATL" className={input}
+   value={atlFilter} onChange={e=>{setAtlFilter(e.target.value);setOffset(0)}}>
+   <option value="">All ATLs</option>{atlOptions.map(x=><option key={x.value} value={x.value}>
+    {x.label} ({x.meetings})</option>)}
+  </select>
   if(key==='prospect')return <input aria-label="Filter prospect" className={input}
    placeholder="Filter prospect" value={prospectInput} onChange={e=>{setProspectInput(e.target.value);setOffset(0)}}/>
   if(key==='id')return <input aria-label="Filter Response ID" className={input}
@@ -356,6 +381,7 @@ export function PmWorkspacePage(){
    <div className="font-medium text-slate-800">{row.prospect||'Not recorded'}</div>
    <div className="mt-1 text-[11px] text-slate-500">{row.prospectEmail||'Email unavailable'}</div>
   </div>
+  if(key==='atl')return <span className="text-xs font-medium text-slate-700">{row.atl||'Unassigned'}</span>
   if(key==='id')return <button type="button" onClick={()=>void open(row.id)}
    className="font-mono text-xs font-semibold text-indigo-700 hover:underline">{row.id}</button>
   if(key==='clientInvited')return <span className={badge+' '+(row.clientInvited===true?'border-emerald-200 bg-emerald-50 text-emerald-800':row.clientInvited===false?'border-slate-200 bg-slate-100 text-slate-700':'border-slate-200 bg-white text-slate-500')}>{inviteLabel(row.clientInvited)}</span>
@@ -389,7 +415,7 @@ export function PmWorkspacePage(){
   <div className="w-full max-w-none px-3 pt-4 sm:px-5 lg:px-7">
    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
     <Link to="/MyWorkspace" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-indigo-700"><BackArrow className="size-4"/> My Workspace</Link>
-    <span className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500"><ShieldCheck className="size-4 text-indigo-600"/> PM / APM · verified access</span>
+    <span className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500"><ShieldCheck className="size-4 text-indigo-600"/> {access?access.role.toUpperCase()+' · '+(access.readOnly?'View only':'Verified access'):'Checking permissions…'}</span>
    </div>
    <div className={card+' mb-3 px-4 py-4 sm:px-6'}>
     <div className="flex flex-wrap items-start justify-between gap-4">
