@@ -323,6 +323,79 @@ export async function getPmMeeting(db:D1Database,id:string,env:PmWorkspaceEnv={}
   timeline:timeline.map(x=>({...x,actor:displayActor(x.actor)})),
   followups:followups.map(x=>({...x,actor:displayActor(x.actor)}))})
 }
+/** Scoped ATL/TL-only Invite Accepted update. Preserve imported QFR fields with
+ * the existing admin override trigger and append a canonical Journey audit.
+ * All three SQL statements run in one D1 transaction; a stale version writes
+ * nothing and no API caller can set another Meeting field.
+ */
+export type InviteAcceptedInput={id?:unknown;expectedVersion?:unknown;
+ expectedUpdatedAt?:unknown;requestId?:unknown;accepted?:unknown;reason?:unknown}
+export async function updatePmInviteAccepted(db:D1Database,input:InviteAcceptedInput,
+ actor:string,role:string,env:PmWorkspaceEnv={}){
+ if(!['atl','tl'].includes(role)||!/^[UW][A-Z0-9]{8,16}$/.test(actor))
+  return response(403,'Only verified SDR ATL/TL employees can update Invite Accepted.')
+ if(!input||typeof input!=='object'||
+  Object.keys(input).length!==6||
+  ['id','expectedVersion','expectedUpdatedAt','requestId','accepted','reason'].some(k=>!(k in input))||
+  !/^[A-Za-z0-9][A-Za-z0-9-]{0,24}$/.test(clean(input.id))||
+  !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clean(input.requestId))||
+  !Number.isSafeInteger(input.expectedVersion)||Number(input.expectedVersion)<1||
+  typeof input.expectedUpdatedAt!=='string'||input.expectedUpdatedAt.length>80||
+  (input.accepted!==true&&input.accepted!==false&&input.accepted!==null)||
+  typeof input.reason!=='string'||clean(input.reason).length<3||clean(input.reason).length>240)
+  return response(400,'Invalid invitation update. Choose Yes, No, or Not recorded, and provide a short reason.')
+ const id=clean(input.id),requestId=clean(input.requestId)
+ const row=await readRow(db,id,env)
+ if(!row)return response(404,'Meeting not found.')
+ const version=Number(input.expectedVersion),eventId='invite-accepted:'+requestId
+ if(Number(row.activity_version)!==version||clean(row.updated_at)!==clean(input.expectedUpdatedAt)){
+  const previous=await db.prepare("SELECT 1 AS done FROM qbo_activity a,json_each(a.journey_events_json) ev "+
+   "WHERE a.response_id=? AND a.qbo_type='Meeting' AND json_extract(ev.value,'$.data.event_id')=? LIMIT 1")
+   .bind(id,eventId).first<{done:number}>()
+  return previous?.done===1?success({saved:true,already:true,accepted:yesNo(row.invite_accepted)}):
+   response(409,'Meeting changed. Refresh before updating invitation acceptance.')
+ }
+ const oldValue=yesNo(row.invite_accepted),nextValue=input.accepted as boolean|null
+ if(oldValue===nextValue)return success({saved:false,already:true,accepted:nextValue})
+ const at=new Date().toISOString()
+ const value=nextValue===null?null:(nextValue?'true':'false')
+ const record={origin:'LYNX_ATL_TL',data:{
+  event_id:eventId,event_type:'INVITE_ACCEPTANCE_UPDATED',request_id:requestId,
+  actor_member_id:actor,actor_role:role.toUpperCase(),happened_at_utc:at,
+  field:'invite_accepted',old:oldValue,new:nextValue,
+  reason:clean(input.reason),source:'LYNX_VERIFIED_ATL_TL'
+ }}
+ const audit=db.prepare("UPDATE qbo_activity SET "+
+  "journey_events_json=json_insert(journey_events_json,'$[#]',json(?)),"+
+  "version=version+1,updated_at_utc=? "+
+  "WHERE response_id=? AND qbo_type='Meeting' AND version=? "+
+  "AND EXISTS(SELECT 1 FROM qbo_records q WHERE q.id=? AND q.qbo='Meeting' "+
+  "AND q.record_type='Meeting' AND q.updated_at=?) "+
+  "AND NOT EXISTS(SELECT 1 FROM json_each(qbo_activity.journey_events_json) e "+
+  "WHERE json_extract(e.value,'$.data.event_id')=?)")
+  .bind(JSON.stringify(record),at,id,version,id,clean(input.expectedUpdatedAt),eventId)
+ const recorded="EXISTS(SELECT 1 FROM qbo_activity a,json_each(a.journey_events_json) ev "+
+  "WHERE a.response_id=? AND a.qbo_type='Meeting' AND a.version=? "+
+  "AND json_extract(ev.value,'$.data.event_id')=?)"
+ const override=db.prepare("INSERT INTO qbo_admin_field_overrides "+
+  "(record_id,field_name,value_json,active,actor_member_id,reason,modified_at) "+
+  "SELECT ?,'invite_accepted',?,1,?,?,? WHERE "+recorded+" "+
+  "ON CONFLICT(record_id,field_name) DO UPDATE SET "+
+  "value_json=excluded.value_json,active=1,actor_member_id=excluded.actor_member_id,"+
+  "reason=excluded.reason,modified_at=excluded.modified_at")
+  .bind(id,JSON.stringify(value),actor,clean(input.reason),at,id,version+1,eventId)
+ const master=db.prepare("UPDATE qbo_records SET invite_accepted=?,updated_at=? "+
+  "WHERE id=? AND qbo='Meeting' AND record_type='Meeting' AND "+recorded)
+  .bind(value,at,id,id,version+1,eventId)
+ const [a,o,m]=await db.batch([audit,override,master])
+ if(Number(a.meta?.changes)!==1)return response(409,'Meeting changed. Refresh before updating invitation acceptance.')
+ if(Number(o.meta?.changes)!==1||Number(m.meta?.changes)!==1)
+  throw Error('Invitation override transaction incomplete')
+ return success({saved:true,already:false,accepted:nextValue,
+  eventId,activityVersion:version+1,updatedAt:at,
+  sourceNote:'CHUCK operational override; the external QFR workbook is not edited.'})
+}
+
 /** POST delegates to CHUCK's original Slack workflow services. No D1 mutation here. */
 export type PmActionInput={id?:unknown;expectedVersion?:unknown;expectedUpdatedAt?:unknown;
  requestId?:unknown;prospectShowed?:unknown;clientShowed?:unknown;rating?:unknown;notes?:unknown;
