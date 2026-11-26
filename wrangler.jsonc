@@ -14,6 +14,10 @@
     "CHUCK_INSIGHTS_ENABLED": "true",
     "LYNX_ADMIN_CONTROL_ENABLED": "false",
     "LYNX_SLACK_OTP_ENABLED": "true",
+    // Isolated PM-only meeting workspace. The OG site shell is unchanged.
+    "LYNX_PM_WORKSPACE_ENABLED": "true",
+    "LYNX_PM_WORKSPACE_WRITES_ENABLED": "true",
+    "LYNX_PM_TEST_CHANNEL_ID": "C0CGFMA9E4E",
     "LYNX_QBO_ADMIN_WRITES_ENABLED": "false",
     // Policy A: only owner-only Super Admin with fresh Slack OTP,
     // signed before/after intent and typed APPLY may commit a change.
