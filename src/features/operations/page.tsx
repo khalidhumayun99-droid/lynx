@@ -2,18 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight, CalendarClock, CheckCircle2, Clock3, Download,
   FileSpreadsheet, LayoutDashboard, Loader2, RefreshCw,
-  Search, ShieldAlert, SlidersHorizontal, UsersRound, X,
+  Search, ShieldAlert, UsersRound, X,
 } from 'lucide-react'
 import {OgPageLead,OgSectionTitle,OgMetricStrip,OgMetric,OgToolbar,OgFocusLine} from '@/features/lynx-og/core-work'
 import {Link} from 'react-router-dom'
 import {
-  displayDate, dueLevel, exportSheetRows, fetchOperations, sharingLabel, todayIST,
-  verificationLabel, VERIFICATION_OPTIONS,
-  type OperationsAccount, type OperationsSheet, type OperationsSummary,
-  type SharingStatus, type VerificationStatus,
+  displayDate, dueLevel, exportSheetRows, exportVerificationRows,
+  fetchOperations, fetchVerifications, todayIST, verificationFileLabel,
+  type OperationsAccount, type OperationsSheet, type OperationsSummary, type OperationsVerificationFile,
 } from './api'
 
-type Tab = 'today' | 'all' | 'accounts'
+type Tab = 'today' | 'all' | 'verification' | 'accounts'
 const selectStyle = 'w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2.5 text-xs font-medium text-foreground outline-none focus:border-foreground/40'
 const softButton = 'inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground transition hover:bg-muted disabled:opacity-50'
 
@@ -26,12 +25,6 @@ function Pill({ children, tone = 'neutral' }: { children: React.ReactNode; tone?
     neutral: 'border-border bg-muted/60 text-muted-foreground',
   }
   return <span className={'inline-flex max-w-full items-center rounded-full border px-2.5 py-1 text-[10px] font-semibold whitespace-nowrap ' + tones[tone]}>{children}</span>
-}
-function SharedStatus({ value }: { value: SharingStatus }) {
-  return <Pill tone={value === 'SHARED' ? 'green' : value === 'NOT_SHARED' ? 'amber' : 'neutral'}>{sharingLabel(value)}</Pill>
-}
-function VerificationStatusBadge({ value }: { value: VerificationStatus }) {
-  return <Pill tone={value === 'APPROVED' ? 'green' : value === 'CHANGES_REQUESTED' ? 'red' : value === 'AWAITING_REPLY' ? 'amber' : 'neutral'}>{verificationLabel(value)}</Pill>
 }
 function DueBadge({ value }: { value: string | null }) {
   const level = dueLevel(value)
@@ -53,7 +46,7 @@ function SheetTable({ rows, emptyMessage }: {
   return <div className="overflow-x-auto">
     <table className="w-full min-w-[970px] border-collapse text-left">
       <thead className="border-b border-border bg-muted/30">
-        <tr>{['Client / campaign','Cleaned','Total leads','SIR · ATL','SDR sharing','Client verification',''].map(name =>
+        <tr>{['Client / campaign','Cleaned','Total leads','SIR · ATL',''].map(name =>
           <th key={name} className="px-4 py-3.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{name}</th>)}</tr>
       </thead>
       <tbody className="divide-y divide-border">
@@ -70,11 +63,42 @@ function SheetTable({ rows, emptyMessage }: {
             <p className="whitespace-nowrap text-xs font-medium">{sheet.sir_name || 'Not mapped'}</p>
             <p className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground">{sheet.atl_name || 'Not mapped'}</p>
           </td>
-          <td className="px-4 py-4"><SharedStatus value={sheet.sdr_sharing_status}/></td>
-          <td className="px-4 py-4"><VerificationStatusBadge value={sheet.client_verification_status}/></td>
           <td className="px-4 py-4 text-right">
             <span className="text-xs text-muted-foreground">View only</span>
           </td>
+        </tr>)}
+      </tbody>
+    </table>
+  </div>
+}
+function VerificationTable({ rows }: { rows: OperationsVerificationFile[] }) {
+  if (!rows.length) return <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
+    <FileSpreadsheet className="mb-3 size-7 text-muted-foreground/50"/>
+    <p className="text-sm font-semibold">No verification workbooks found</p>
+    <p className="mt-1 text-xs text-muted-foreground">Slack verification uploads will appear here automatically from the CHUCK database.</p>
+  </div>
+  return <div className="overflow-x-auto">
+    <table className="w-full min-w-[1080px] border-collapse text-left">
+      <thead className="border-b border-border bg-muted/30">
+        <tr>{['Client / file','Workbook ID','Assigned member','Uploaded by','Uploaded','Sent to client','Follow-up','R2 expiry'].map(label =>
+          <th key={label} className="px-4 py-3.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{label}</th>)}</tr>
+      </thead>
+      <tbody className="divide-y divide-border">
+        {rows.map(v => <tr key={v.workbook_id} className="transition hover:bg-muted/25">
+          <td className="max-w-[290px] px-4 py-4">
+            <p className="truncate text-sm font-semibold" title={v.client_name}>{v.client_name}</p>
+            <p className="mt-1 max-w-[290px] truncate text-xs text-muted-foreground" title={v.original_filename}>{v.original_filename}</p>
+          </td>
+          <td className="max-w-[160px] px-4 py-4 text-xs text-muted-foreground"><span className="block truncate" title={v.workbook_id}>{v.workbook_id}</span></td>
+          <td className="px-4 py-4 text-xs">{v.assigned_member_id}</td>
+          <td className="px-4 py-4 text-xs">{v.uploaded_by}</td>
+          <td className="whitespace-nowrap px-4 py-4 text-xs text-muted-foreground">{displayDate(v.uploaded_at_utc, true)}</td>
+          <td className="px-4 py-4">
+            <Pill tone={v.sent_at_utc ? 'blue' : 'amber'}>{verificationFileLabel(v)}</Pill>
+            <p className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground">{v.sent_at_utc ? displayDate(v.sent_at_utc, true) : '—'}</p>
+          </td>
+          <td className="whitespace-nowrap px-4 py-4 text-xs text-muted-foreground">{displayDate(v.followup_at_utc, true)}</td>
+          <td className="whitespace-nowrap px-4 py-4 text-xs text-muted-foreground">{displayDate(v.expires_at_utc, true)}</td>
         </tr>)}
       </tbody>
     </table>
@@ -103,6 +127,9 @@ function AccountTable({ accounts }: {
 export function OperationsHubPage() {
   const [tab, setTab] = useState<Tab>('today')
   const [sheets, setSheets] = useState<OperationsSheet[]>([])
+  const [verifications, setVerifications] = useState<OperationsVerificationFile[]>([])
+  const [verificationError, setVerificationError] = useState<string | null>(null)
+  const [verificationScanTruncated, setVerificationScanTruncated] = useState(false)
   const [accounts, setAccounts] = useState<OperationsAccount[]>([])
   const [summary, setSummary] = useState<OperationsSummary | null>(null)
   const [scanTruncated, setScanTruncated] = useState(false)
@@ -113,9 +140,6 @@ export function OperationsHubPage() {
   const [search, setSearch] = useState('')
   const [sir, setSir] = useState('')
   const [atl, setAtl] = useState('')
-  const [share, setShare] = useState('')
-  const [verification, setVerification] = useState('')
-  const [moreFilters, setMoreFilters] = useState(false)
   const reload = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
     else setRefreshing(true)
