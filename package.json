@@ -17,7 +17,7 @@
     "test:stage3-admin": "node --experimental-strip-types --test src/integrations/lynx-otp/admin-control-read.test.mjs src/integrations/lynx-otp/gateway.test.mjs src/integrations/lynx-otp/superadmin-policy.test.mjs",
     "test:sdrtl": "node --experimental-strip-types --test src/integrations/lynx-otp/sdrtl-management.test.mjs",
     "test:sdrtl-v2": "node --experimental-strip-types --test src/integrations/lynx-otp/sdrtl-v2.test.mjs src/features/sdrtl-control/org-access.test.mjs",
-    "test:operations": "node --experimental-strip-types --test src/integrations/operations/*.test.mjs operations/tests/*.test.mjs src/features/operations/*.test.mjs"
+    "test:operations": "node --experimental-strip-types --test src/integrations/operations/*.test.mjs operations/tests/*.test.mjs src/features/operations/*.test.mjs src/integrations/lynx-otp/pm-workspace.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

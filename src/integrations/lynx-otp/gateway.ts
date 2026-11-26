@@ -23,6 +23,7 @@ import {issueQboIntent,readQboIntent} from './qbo-intent.ts'
 import {loadQboEditOptions} from './qbo-field-options.ts'
 import {issueFullAdminIntent,readFullAdminIntent,type FullInput} from './admin-full-intent.ts'
 import {SUPER_ADMIN_OWNER_SLACK_ID} from './superadmin-policy.ts'
+import {listPmMeetings,getPmMeeting,recordPmOutcome,requestPmReschedule} from './pm-workspace.ts'
 export {SUPER_ADMIN_OWNER_SLACK_ID,APPROVED_SUPER_ADMIN_SLACK_IDS} from './superadmin-policy.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
@@ -43,6 +44,9 @@ export type OtpEnv={
  LYNX_SDRTL_PLAN_WRITES_ENABLED?:string
  CHUCK_CANONICAL_OPS_READS_ENABLED?:string
  LYNX_ADMIN_FULL_WRITES_ENABLED?:string
+ LYNX_PM_WORKSPACE_ENABLED?:string
+ LYNX_PM_WORKSPACE_WRITES_ENABLED?:string
+ LYNX_PM_TEST_CHANNEL_ID?:string
  LYNX_ADMIN_BRIDGE_TOKEN?:string
  LYNX_OTP_HASH_SECRET?:string
  LYNX_OTP_DISPATCH_TOKEN?:string
@@ -301,6 +305,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/championship/race-control',
   '/api/lynx-auth/championship/race-control/action',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
+  '/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
+  '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/outcome',
+  '/api/lynx-auth/pm/reschedule',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
    '/api/lynx-auth/admin/control/audit',
     '/api/lynx-auth/admin/control/preview',
@@ -341,6 +348,9 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  // Championship APIs until a separate scoped department-access rollout.
  // Their ordinary login and explicitly granted Admin APIs remain available.
  const internalOrgRoutes=new Set([
+  '/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
+  '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/outcome',
+  '/api/lynx-auth/pm/reschedule',
   '/api/lynx-auth/session','/api/lynx-auth/activity','/api/lynx-auth/logout',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
   '/api/lynx-auth/admin/control/audit','/api/lynx-auth/admin/control/preview',
@@ -391,6 +401,81 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     reply({ok:false},401)
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
  }
+ // Dedicated PM/APM operational workspace, strictly protected by an active
+ // verified employee OTP session and the current CHUCK organization role.
+ // No Management, SDR, ATL, COE or administrator role inherits these writes.
+ const pmPaths=new Set(['/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
+  '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/outcome','/api/lynx-auth/pm/reschedule'])
+ if(pmPaths.has(path)){
+  if(env.LYNX_PM_WORKSPACE_ENABLED!=='true')return reply({ok:false},404)
+  const saving=path.endsWith('/outcome')||path.endsWith('/reschedule')
+  if(request.method!==(saving?'POST':'GET'))return reply({ok:false,error:'Method not allowed'},405)
+  if(saving&&!secureOrigin(request))return reply({ok:false,error:'Same-origin request required'},403)
+  if(saving&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED!=='true')
+   return reply({ok:false,error:'PM updates are not enabled'},403)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Slack OTP sign-in required'},401)
+   if(!['pm','apm'].includes(found.row.role))
+    return reply({ok:false,error:'PM/APM workspace permission required'},403)
+   // The storage-compatible OTP role alone never establishes department access.
+   const verified=await db.prepare("SELECT 1 AS active FROM org_people "+
+    "WHERE member_id=? AND active=1 AND role IN ('PM','APM') LIMIT 1")
+    .bind(found.row.slack_member_id).first<{active:number}>()
+   if(verified?.active!==1)return reply({ok:false,error:'Active PM/APM directory role required'},403)
+   const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({
+    key:'lynx-pm-'+(saving?'write:':'read:')+found.hash.slice(0,24)
+   })
+   if(!limited.success)return reply({ok:false,error:'Too many requests'},429)
+   const params=new URL(request.url).searchParams
+   const queryKeys=[...params.keys()]
+   const allowed=path.endsWith('/meetings')?['from','to','search','offset']:
+    path.endsWith('/meeting')?['id']:[]
+   if(queryKeys.some(x=>!allowed.includes(x))||queryKeys.some(x=>params.getAll(x).length!==1))
+    return reply({ok:false,error:'Invalid query parameters'},400)
+   let result:{status:number;body:Record<string,unknown>}
+   if(path.endsWith('/access')){
+    result={status:200,body:{ok:true,allowed:true,readOnly:false,
+     canWrite:env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true',
+     role:found.row.role,timezone:'America/Chicago',source:'qbo_records+qbo_activity'}}
+   }else if(path.endsWith('/meetings')){
+    result=await listPmMeetings(db,{
+     from:params.get('from')||'',to:params.get('to')||'',
+     search:params.get('search')||'',offset:Number(params.get('offset')||0)
+    },env)
+   }else if(path.endsWith('/meeting')){
+    result=await getPmMeeting(db,params.get('id')||'',env)
+   }else{
+    if(!(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
+     return reply({ok:false,error:'JSON required'},415)
+    const raw=await request.text()
+    if(raw.length>5000)return reply({ok:false,error:'PM update too large'},413)
+    let input:Record<string,unknown>
+    try{
+     const data:unknown=JSON.parse(raw)
+     if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Invalid JSON')
+     input=data as Record<string,unknown>
+    }catch{return reply({ok:false,error:'Invalid JSON'},400)}
+    const keys=path.endsWith('/outcome')?
+     ['id','expectedVersion','expectedUpdatedAt','requestId',
+      'prospectShowed','clientShowed','rating','notes']:
+     ['id','expectedVersion','expectedUpdatedAt','requestId','newDate','newTimeCt','reason']
+    if(Object.keys(input).length!==keys.length||Object.keys(input).some(x=>!keys.includes(x)))
+     return reply({ok:false,error:'Unexpected PM update fields'},400)
+    result=path.endsWith('/outcome')?
+     await recordPmOutcome(db,input,found.row.slack_member_id,env):
+     await requestPmReschedule(db,input,found.row.slack_member_id,env)
+   }
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now)
+   if(!cookie)return reply({ok:false,error:'Session expired'},401)
+   return reply(result.body,200,{'Set-Cookie':cookie})
+  }catch(error){
+   console.error('LYNX PM workspace error',{reason:String((error as Error)?.message||error).slice(0,200)})
+   return reply({ok:false,error:'PM workspace temporarily unavailable'},503)
+  }
+ }
+
  // Championship self-context: browser never chooses its role or team.
  // Entirely unavailable until both Worker feature flags are enabled.
  if(path==='/api/lynx-auth/championship/context'){
