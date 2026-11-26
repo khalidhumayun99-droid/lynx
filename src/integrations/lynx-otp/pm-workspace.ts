@@ -126,8 +126,8 @@ export async function listPmMeetings(db:D1Database,input:{
 },env:PmWorkspaceEnv={}){
  const start=dateKey(input.from),end=dateKey(input.to)
  if(!start||!end||start>end||
-  (Date.parse(end+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))>31*86400000)
-  return response(400,'Choose a valid Central Time date range of at most 31 days.')
+  (Date.parse(end+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))>365*86400000)
+  return response(400,'Choose a valid Central Time date range of at most 366 calendar days.')
  if([input.search,input.client,input.prospect,input.responseId].some(x=>clean(x).length>100))
   return response(400,'A filter is too long.')
  const offset=Math.min(20000,Math.max(0,Math.trunc(Number(input.offset)||0)))
