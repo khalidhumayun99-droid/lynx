@@ -459,7 +459,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(!found)return reply({ok:false,error:'Slack OTP sign-in required'},401)
    const role=found.row.role
    const teamRoles:Record<string,{role:string;team:string}>={
-    sdr:{role:'SDR',team:'SDR'},atl:{role:'ATL',team:'SDR'},
+    atl:{role:'ATL',team:'SDR'},
     tl:{role:'TL',team:'SDR'},pm:{role:'PM',team:'APM'},
     apm:{role:'APM',team:'APM'}
    }

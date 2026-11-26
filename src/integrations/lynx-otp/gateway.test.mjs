@@ -180,6 +180,37 @@ test('wrong code burns one attempt; correct single-use code creates scoped sessi
  assert.equal(session.status,200)
  assert.equal((await session.json()).user.name,'Example SDR')
 })
+test('signed-in SDR receives 403 on every /PM read and write API without loading meeting data',async()=>{
+ const m=mock()
+ m.env.LYNX_PM_WORKSPACE_ENABLED='true'
+ m.env.LYNX_PM_WORKSPACE_WRITES_ENABLED='true'
+ const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ assert.equal(login.status,200)
+ const cookie=login.headers.get('Set-Cookie')
+ for(const path of [
+  '/api/lynx-auth/pm/access',
+  '/api/lynx-auth/pm/meetings?from=2026-11-26&to=2026-11-27',
+  '/api/lynx-auth/pm/meeting?id=1087',
+  '/api/lynx-auth/pm/atls'
+ ]){
+  const res=await handleLynxOtp(get(path,cookie),m.env,{now:clock+1000})
+  assert.equal(res.status,403,path)
+  assert.match((await res.json()).error,/Meeting workspace permission/)
+ }
+ for(const path of [
+  '/api/lynx-auth/pm/outcome',
+  '/api/lynx-auth/pm/reschedule',
+  '/api/lynx-auth/pm/invite-accepted'
+ ]){
+  const res=await handleLynxOtp(request(path,{},cookie),m.env,{now:clock+1000})
+  assert.equal(res.status,403,path)
+ }
+ assert.equal(m.sql.filter(q=>q.includes('qbo_records')||q.includes('qbo_activity')).length,0,
+  'no meeting SQL runs when the user is an SDR')
+ const ordinarySession=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+2000})
+ assert.equal(ordinarySession.status,200,'SDR can still use their normal authenticated tools')
+})
 test('OTP expires at five minutes and cannot create a session',async()=>{
  const m=mock();const {data,delivered}=await start(m)
  const res=await verify(m,data.challengeId,delivered[0].code,clock+OTP_TTL_MS)
