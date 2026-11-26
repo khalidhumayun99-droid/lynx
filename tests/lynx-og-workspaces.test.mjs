@@ -86,7 +86,13 @@ test('core-work rebuild has native workflow sections and preserves the original 
  assert.match(ops,/fetchOperations\(\)/)
  assert.match(ops,/window\.setInterval\(\(\) => \{ void reload\(true\) \}, 30000\)/)
  assert.match(ops,/aria-pressed=\{tab===id\}/)
- assert.match(ops,/setSearch\(''\);setSir\(''\);setAtl\(''\);setShare\(''\);setVerification\(''\)/)
+ // Cleaned and verification workbooks have independent read-only views.
+ // The legacy tracking-status filters are intentionally absent from the UI.
+ assert.match(ops,/setSearch\(''\);setSir\(''\);setAtl\(''\)/)
+ assert.match(ops,/fetchVerifications\(\)/)
+ assert.match(ops,/\['all','Cleaned workbooks'\]/)
+ assert.match(ops,/\['verification','Client verification'\]/)
+ assert.doesNotMatch(ops,/setShare\(|setVerification\(/)
  const mi=file(paths[2])
  assert.match(mi,/INTELLIGENCE_VIEWS\.map/)
  assert.match(mi,/invalidateSharedPrivate\(\)/)
