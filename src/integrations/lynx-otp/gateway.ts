@@ -23,7 +23,7 @@ import {issueQboIntent,readQboIntent} from './qbo-intent.ts'
 import {loadQboEditOptions} from './qbo-field-options.ts'
 import {issueFullAdminIntent,readFullAdminIntent,type FullInput} from './admin-full-intent.ts'
 import {SUPER_ADMIN_OWNER_SLACK_ID} from './superadmin-policy.ts'
-import {listPmMeetings,getPmMeeting,submitPmAction} from './pm-workspace.ts'
+import {listPmMeetings,listPmAtlOptions,getPmMeeting,submitPmAction,updatePmInviteAccepted} from './pm-workspace.ts'
 export {SUPER_ADMIN_OWNER_SLACK_ID,APPROVED_SUPER_ADMIN_SLACK_IDS} from './superadmin-policy.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
@@ -345,8 +345,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/championship/race-control/action',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
   '/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
-  '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/outcome',
-  '/api/lynx-auth/pm/reschedule',
+  '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/atls','/api/lynx-auth/pm/outcome',
+  '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/invite-accepted',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
    '/api/lynx-auth/admin/control/audit',
     '/api/lynx-auth/admin/control/preview',
@@ -388,8 +388,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  // Their ordinary login and explicitly granted Admin APIs remain available.
  const internalOrgRoutes=new Set([
   '/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
-  '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/outcome',
-  '/api/lynx-auth/pm/reschedule',
+  '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/atls','/api/lynx-auth/pm/outcome',
+  '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/invite-accepted',
   '/api/lynx-auth/session','/api/lynx-auth/activity','/api/lynx-auth/logout',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
   '/api/lynx-auth/admin/control/audit','/api/lynx-auth/admin/control/preview',
@@ -444,24 +444,42 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  // verified employee OTP session and the current CHUCK organization role.
  // No Management, SDR, ATL, COE or administrator role inherits these writes.
  const pmPaths=new Set(['/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
-  '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/outcome','/api/lynx-auth/pm/reschedule'])
+  '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/atls','/api/lynx-auth/pm/outcome',
+  '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/invite-accepted'])
  if(pmPaths.has(path)){
   if(env.LYNX_PM_WORKSPACE_ENABLED!=='true')return reply({ok:false},404)
-  const saving=path.endsWith('/outcome')||path.endsWith('/reschedule')
+  const saving=path.endsWith('/outcome')||path.endsWith('/reschedule')||
+   path.endsWith('/invite-accepted')
   if(request.method!==(saving?'POST':'GET'))return reply({ok:false,error:'Method not allowed'},405)
   if(saving&&!secureOrigin(request))return reply({ok:false,error:'Same-origin request required'},403)
   if(saving&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED!=='true')
-   return reply({ok:false,error:'PM updates are not enabled'},403)
+   return reply({ok:false,error:'Meeting updates are not enabled'},403)
   try{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false,error:'Slack OTP sign-in required'},401)
-   if(!['pm','apm'].includes(found.row.role))
-    return reply({ok:false,error:'PM/APM workspace permission required'},403)
-   // The storage-compatible OTP role alone never establishes department access.
+   const role=found.row.role
+   const teamRoles:Record<string,{role:string;team:string}>={
+    sdr:{role:'SDR',team:'SDR'},atl:{role:'ATL',team:'SDR'},
+    tl:{role:'TL',team:'SDR'},pm:{role:'PM',team:'APM'},
+    apm:{role:'APM',team:'APM'}
+   }
+   const verifiedRole=teamRoles[role]
+   if(!verifiedRole)return reply({ok:false,error:'Meeting workspace permission required'},403)
+   // The verified session is necessary but not sufficient: every request checks
+   // the active CHUCK org role and team. A browser cannot assert a role.
    const verified=await db.prepare("SELECT 1 AS active FROM org_people "+
-    "WHERE member_id=? AND active=1 AND role IN ('PM','APM') LIMIT 1")
-    .bind(found.row.slack_member_id).first<{active:number}>()
-   if(verified?.active!==1)return reply({ok:false,error:'Active PM/APM directory role required'},403)
+    "WHERE member_id=? AND active=1 AND role=? AND team=? LIMIT 1")
+    .bind(found.row.slack_member_id,verifiedRole.role,verifiedRole.team)
+    .first<{active:number}>()
+   if(verified?.active!==1)return reply({ok:false,error:'Active department role required'},403)
+   const canPmWrite=['pm','apm'].includes(role)&&
+    env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
+   const canInviteWrite=['atl','tl'].includes(role)&&
+    env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
+   if((path.endsWith('/outcome')||path.endsWith('/reschedule'))&&!canPmWrite)
+    return reply({ok:false,error:'PM/APM-only meeting outcome or rescheduling permission'},403)
+   if(path.endsWith('/invite-accepted')&&!canInviteWrite)
+    return reply({ok:false,error:'ATL/TL-only invitation acceptance permission'},403)
    const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({
     key:'lynx-pm-'+(saving?'write:':'read:')+found.hash.slice(0,24)
    })
@@ -469,24 +487,27 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const params=new URL(request.url).searchParams
    const queryKeys=[...params.keys()]
    const allowed=path.endsWith('/meetings')?['from','to','search','offset','pageSize',
-    'client','prospect','responseId','followup','status','origin','sort','direction']:
+    'client','prospect','responseId','atl','followup','status','origin','sort','direction']:
     path.endsWith('/meeting')?['id']:[]
    if(queryKeys.some(x=>!allowed.includes(x))||queryKeys.some(x=>params.getAll(x).length!==1))
     return reply({ok:false,error:'Invalid query parameters'},400)
    let result:{status:number;body:Record<string,unknown>}
    if(path.endsWith('/access')){
-    result={status:200,body:{ok:true,allowed:true,readOnly:false,
-     canWrite:env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true',
-     role:found.row.role,timezone:'America/Chicago',source:'qbo_records+qbo_activity'}}
+    result={status:200,body:{ok:true,allowed:true,
+     readOnly:!canPmWrite&&!canInviteWrite,canWrite:canPmWrite||canInviteWrite,
+     canOutcome:canPmWrite,canReschedule:canPmWrite,canUpdateInvite:canInviteWrite,
+     role,timezone:'America/Chicago',source:'qbo_records+qbo_activity'}}
+   }else if(path.endsWith('/atls')){
+    result=await listPmAtlOptions(db,env)
    }else if(path.endsWith('/meetings')){
     result=await listPmMeetings(db,{
      from:params.get('from')||'',to:params.get('to')||'',
      search:params.get('search')||'',offset:Number(params.get('offset')||0),
      pageSize:Number(params.get('pageSize')||100),client:params.get('client')||'',
      prospect:params.get('prospect')||'',responseId:params.get('responseId')||'',
-     followup:params.get('followup')||'',status:params.get('status')||'',
-     origin:params.get('origin')||'',sort:params.get('sort')||'date',
-     direction:params.get('direction')||'asc'
+     atl:params.get('atl')||'',followup:params.get('followup')||'',
+     status:params.get('status')||'',origin:params.get('origin')||'',
+     sort:params.get('sort')||'date',direction:params.get('direction')||'asc'
     },env)
    }else if(path.endsWith('/meeting')){
     result=await getPmMeeting(db,params.get('id')||'',env)
@@ -494,22 +515,26 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     if(!(request.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))
      return reply({ok:false,error:'JSON required'},415)
     const raw=await request.text()
-    if(raw.length>5000)return reply({ok:false,error:'PM update too large'},413)
+    if(raw.length>5000)return reply({ok:false,error:'Meeting update too large'},413)
     let input:Record<string,unknown>
     try{
      const data:unknown=JSON.parse(raw)
      if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Invalid JSON')
      input=data as Record<string,unknown>
     }catch{return reply({ok:false,error:'Invalid JSON'},400)}
-    const keys=path.endsWith('/outcome')?
-     ['id','expectedVersion','expectedUpdatedAt','requestId',
-      'prospectShowed','clientShowed','rating','notes']:
-     ['id','expectedVersion','expectedUpdatedAt','requestId','newDate','newClock',
-      'newAmpm','newZone','prospectName','prospectEmail']
-    if(Object.keys(input).length!==keys.length||Object.keys(input).some(x=>!keys.includes(x)))
-     return reply({ok:false,error:'Unexpected PM update fields'},400)
-    result=await submitPmAction(db,input,found.row.slack_member_id,
-     path.endsWith('/outcome')?'outcome':'reschedule',env)
+    if(path.endsWith('/invite-accepted')){
+     result=await updatePmInviteAccepted(db,input,found.row.slack_member_id,role,env)
+    }else{
+     const keys=path.endsWith('/outcome')?
+      ['id','expectedVersion','expectedUpdatedAt','requestId',
+       'prospectShowed','clientShowed','rating','notes']:
+      ['id','expectedVersion','expectedUpdatedAt','requestId','newDate','newClock',
+       'newAmpm','newZone','prospectName','prospectEmail']
+     if(Object.keys(input).length!==keys.length||Object.keys(input).some(x=>!keys.includes(x)))
+      return reply({ok:false,error:'Unexpected meeting update fields'},400)
+     result=await submitPmAction(db,input,found.row.slack_member_id,
+      path.endsWith('/outcome')?'outcome':'reschedule',env)
+    }
    }
    if(result.status!==200)return reply(result.body,result.status)
    const cookie=await refresh(found,env,now)
@@ -517,7 +542,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    return reply(result.body,200,{'Set-Cookie':cookie})
   }catch(error){
    console.error('LYNX PM workspace error',{reason:String((error as Error)?.message||error).slice(0,200)})
-   return reply({ok:false,error:'PM workspace temporarily unavailable'},503)
+   return reply({ok:false,error:'Meeting workspace temporarily unavailable'},503)
   }
  }
 
