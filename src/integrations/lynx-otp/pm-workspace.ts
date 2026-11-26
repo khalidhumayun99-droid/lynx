@@ -50,7 +50,7 @@ const fields=[
  'a.sdr_reschedule_1','a.sdr_reschedule_2','a.sdr_reschedule_3',
  'a.pm_prospect_showed','a.pm_client_showed','a.pm_rating','a.pm_notes',
  'a.pm_update_date_utc','a.pm_attempt_key','a.pm_actor_member_id',
- 'a.pm_latest_event_id','a.journey_events_json'
+ 'a.pm_latest_event_id','a.pm_outcome_history','a.journey_events_json'
 ].join(',')
 const from=' FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type=\'Meeting\' '
 const base="q.qbo='Meeting' AND q.record_type='Meeting' "
