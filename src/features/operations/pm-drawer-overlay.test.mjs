@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {employeeDestinations} from '../lynx-og/navigation.ts'
 
 const page=readFileSync(new URL('../pm-workspace/page.tsx',import.meta.url),'utf8')
 const shellStyles=readFileSync(new URL('../lynx-og/og.css',import.meta.url),'utf8')
@@ -47,4 +48,27 @@ test('Response ID and Action are the only horizontally frozen /PM table columns'
  assert.match(page,/const tableWidth=visibleCols\.reduce\(\(sum,key\)=>sum\+columnWidths\[key\],0\)/)
  assert.match(page,/header\?'bg-\[#f8f9fc\]':'bg-inherit group-hover:bg-indigo-50'/)
  assert.match(page,/key==='meeting'\?'Required':'Frozen'/)
+})
+
+test('standard PM/APM identities can navigate only to their PM workspace',()=>{
+ for(const role of ['pm','apm']){
+  const person={id:'emp-test',name:'Verified PM',role,admin:false,readOnly:false}
+  const destinations=employeeDestinations(person,false,false)
+  assert.deepEqual(destinations.map(d=>d.href),['/MyWorkspace','/PM'])
+  // Navigation stays minimal even when an unrelated insights flag is present.
+  assert.deepEqual(employeeDestinations(person,false,true).map(d=>d.href),['/MyWorkspace','/PM'])
+ }
+})
+
+test('owner PM with a separate verified admin grant retains administrative navigation',()=>{
+ const destinations=employeeDestinations({id:'owner',name:'Owner',role:'pm',admin:true,readOnly:false},false,false)
+ assert.ok(destinations.some(x=>x.href==='/PM'))
+ assert.ok(destinations.some(x=>x.href==='/AdminControl'))
+ assert.ok(destinations.some(x=>x.href==='/Workspaces'))
+})
+
+test('PM/APM profile menu does not offer the legacy workspace selector',()=>{
+ const shell=readFileSync(new URL('../lynx-og/shell.tsx',import.meta.url),'utf8')
+ assert.match(shell,/\['pm','apm'\]\.includes\(identity\.role\)/)
+ assert.match(shell,/!identity\.admin&&!identity\.readOnly\)\?null:<Link to="\/Workspaces">/)
 })
