@@ -25,7 +25,7 @@ export const rangeForPreset=(preset:PmPreset,today:string=currentCtDate())=>{
 export const rangeLength=(from:string,to:string)=>{
  const start=Date.parse(from+'T12:00:00Z'),end=Date.parse(to+'T12:00:00Z')
  if(!Number.isFinite(start)||!Number.isFinite(end))return 1
- return Math.min(32,Math.max(1,Math.round((end-start)/86400000)+1))
+ return Math.min(366,Math.max(1,Math.round((end-start)/86400000)+1))
 }
 export const shiftRange=(from:string,to:string,days:number)=>({
  from:shiftDate(from,days),to:shiftDate(to,days)
