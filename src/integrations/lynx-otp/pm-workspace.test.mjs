@@ -53,6 +53,7 @@ test('CT calendar presets and range arrows handle weekdays and DST correctly',()
  assert.deepEqual(rangeForPreset('next_week','2026-11-26'),{from:'2026-11-30',to:'2026-12-06'})
  assert.deepEqual(shiftRange('2026-11-23','2026-11-29',7),{from:'2026-11-30',to:'2026-12-06'})
  assert.equal(rangeLength('2026-11-23','2026-11-29'),7)
+ assert.equal(rangeLength('2026-01-01','2026-12-31'),365)
 })
 test('Meeting grid joins qbo_records and qbo_activity using scheduled CT date, column filters and pagination',async()=>{
  const f=fixture()
@@ -116,6 +117,13 @@ test('stale master/activity revisions cannot be submitted',async()=>{
   rating:null,notes:''},actor,'outcome',f.env)
  assert.equal(out.status,409)
  assert.equal(f.requests.length,0)
+})
+test('custom meeting date range supports yearly historical browsing with pagination',async()=>{
+ const f=fixture()
+ const r=await listPmMeetings(f.db,{from:'2026-01-01',to:'2026-12-31',pageSize:25},f.env)
+ assert.equal(r.status,200)
+ const invalid=await listPmMeetings(f.db,{from:'2025-01-01',to:'2026-12-31'},f.env)
+ assert.equal(invalid.status,400)
 })
 test('meeting details show history and original follow-ups',async()=>{
  const f=fixture()
