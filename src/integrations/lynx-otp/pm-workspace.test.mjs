@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {listPmMeetings,listPmAtlOptions,getPmMeeting,submitPmAction,updatePmInviteAccepted} from './pm-workspace.ts'
+import {listPmMeetings,listPmAtlOptions,getPmMeeting,submitPmAction,updatePmInviteAccepted,listPmAssignmentOptions,submitPmAssignment} from './pm-workspace.ts'
 import {currentCtDate,rangeForPreset,rangeLength,shiftRange} from '../../features/pm-workspace/date-range.ts'
 
 const base=(id='1087',origin='QFR')=>({
@@ -322,4 +322,48 @@ test('server enforces role-specific workspace capabilities, not just frontend bu
  assert.match(gateway,/path\.endsWith\('\/outcome'\)\|\|path\.endsWith\('\/reschedule'\)/)
  assert.match(gateway,/saving&&!secureOrigin\(request\)/)
  assert.match(gateway,/WHERE member_id=\? AND active=1 AND role=\? AND team=\? LIMIT 1/)
+})
+
+test('assigned PM appears in the meeting row from canonical QBO activity and directory',async()=>{
+ const f=fixture({...base(),assigned_pm_member_id:'U0B07Q1JREX',assigned_pm_name:'Pedro Palacios'})
+ const rows=await listPmMeetings(f.db,{from:'2026-11-25',to:'2026-11-30'},f.env)
+ assert.equal(rows.body.rows[0].assignedPmMemberId,'U0B07Q1JREX')
+ assert.equal(rows.body.rows[0].assignedPmName,'Pedro Palacios')
+ assert.match(f.calls.find(c=>c.sql.includes('ORDER BY'))?.sql||'',/org_people pm/)
+})
+test('PM picker is restricted to active exact PM role by SQL',async()=>{
+ const f=fixture()
+ const options=await listPmAssignmentOptions(f.db)
+ assert.equal(options.status,200)
+ const sql=f.calls.find(c=>c.sql.includes("role='PM'")&&c.sql.includes("team='APM'"))
+ assert.ok(sql)
+ assert.match(sql.sql,/active=1/)
+})
+test('PM assignment delegates the exact verified actor and payload to CHUCK',async()=>{
+ const f=fixture()
+ const out=await submitPmAssignment(f.db,{...common,assignedPmMemberId:'U0B07Q1JREX'},
+  'U0BFWF3T0H5',f.env)
+ assert.equal(out.status,200)
+ assert.equal(f.requests.length,1)
+ assert.match(f.requests[0].url,/\/internal\/lynx-pm\/assign$/)
+ assert.equal(f.requests[0].actor,'U0BFWF3T0H5')
+ assert.ok(f.requests[0].keys.includes('assignedPmMemberId'))
+ assert.equal(f.calls.filter(c=>/^UPDATE|^INSERT/.test(c.sql)).length,0)
+})
+test('other PMs and APMs cannot assign and produce no upstream calls',async()=>{
+ const f=fixture()
+ const payload={...common,assignedPmMemberId:'U0B07Q1JREX'}
+ for(const actor of ['U0CJZUQH7AN','U0BH0RG8DHU']){
+  const out=await submitPmAssignment(f.db,payload,actor,f.env)
+  assert.equal(out.status,403)
+ }
+ assert.equal(f.requests.length,0)
+})
+test('server gateway restricts PM assignment and excludes SDR or APM recipient role',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const gateway=readFileSync(new URL('./gateway.ts',import.meta.url),'utf8')
+ assert.match(gateway,/canAssignPm=role==='pm'&&found\.row\.slack_member_id==='U0BFWF3T0H5'/)
+ assert.match(gateway,/path\.endsWith\('\/assign'\)\|\|path\.endsWith\('\/pms'\)/)
+ assert.match(gateway,/if\(\(path\.endsWith\('\/assign'\)/)
+ assert.doesNotMatch(gateway,/apm.*canAssignPm/)
 })
