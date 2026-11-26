@@ -341,7 +341,7 @@ test('PM picker is restricted to active exact PM role by SQL',async()=>{
 })
 test('PM assignment delegates the exact verified actor and payload to CHUCK',async()=>{
  const f=fixture()
- const out=await submitPmAssignment(f.db,{...common,assignedPmMemberId:'U0B07Q1JREX'},
+ const out=await submitPmAssignment({...common,assignedPmMemberId:'U0B07Q1JREX'},
   'U0BFWF3T0H5',f.env)
  assert.equal(out.status,200)
  assert.equal(f.requests.length,1)
