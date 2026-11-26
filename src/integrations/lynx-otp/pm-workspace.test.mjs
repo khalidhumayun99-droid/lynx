@@ -199,7 +199,10 @@ test('each recorded SDR follow-up is preserved DNP then Confirmed; obsolete plan
  assert.deepEqual(detail.body.timeline.map(x=>x.attempt),[2,1])
  const lookup=f.calls.filter(x=>x.sql.startsWith('SELECT member_id,name FROM org_people'))
  assert.equal(lookup.length,1,'actor lookup is batched, not one query per event')
- assert.match(f.calls.find(x=>x.sql.startsWith('SELECT q.id')).sql,/a\.scheduled_actions_json/,
+ const meetingReads=f.calls.filter(x=>x.sql.startsWith('SELECT q.id'))
+ assert.equal(meetingReads.length,2,'one grid read and one selected-meeting read')
+ assert.doesNotMatch(meetingReads[0].sql,/a\.scheduled_actions_json/,'grid does not transfer task JSON')
+ assert.match(meetingReads[1].sql,/a\.scheduled_actions_json/,
   'single-meeting detail includes task statuses for suppressing stale plans')
  assert.deepEqual(lookup[0].args,[member2,member1])
 })
