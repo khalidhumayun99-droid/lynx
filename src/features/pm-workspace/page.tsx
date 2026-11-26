@@ -358,10 +358,18 @@ export function PmWorkspacePage(){
   </div>
   if(key==='id')return <button type="button" onClick={()=>void open(row.id)}
    className="font-mono text-xs font-semibold text-indigo-700 hover:underline">{row.id}</button>
-  if(key==='followup')return <div>
-   <div className="whitespace-nowrap text-xs font-semibold">{row.followupCount?row.followupCount+' update(s)':'No update'}</div>
-   <div className="mt-1 max-w-[200px] truncate text-[11px] text-slate-500"
-    title={row.latestFollowup?.notes}>{row.latestFollowup?.status||'No confirmation'}</div>
+  if(key==='clientInvited')return <span className={badge+' '+(row.clientInvited===true?'border-emerald-200 bg-emerald-50 text-emerald-800':row.clientInvited===false?'border-slate-200 bg-slate-100 text-slate-700':'border-slate-200 bg-white text-slate-500')}>{inviteLabel(row.clientInvited)}</span>
+  if(key==='inviteAccepted')return <span title="Imported Invite Accepted field; not proof of attendance" className={badge+' '+(row.inviteAccepted===true?'border-emerald-200 bg-emerald-50 text-emerald-800':row.inviteAccepted===false?'border-rose-200 bg-rose-50 text-rose-800':'border-slate-200 bg-white text-slate-500')}>{inviteLabel(row.inviteAccepted)}</span>
+  if(key==='followup')return <div className="space-y-1">
+   <div className="text-xs font-semibold">{row.followupCount?row.followupCount+' recorded':'No update'}</div>
+   {(row.followupResults||[]).length?
+    (row.followupResults||[]).map(result=><div key={result.attempt} className="flex items-center gap-1.5 text-[11px]">
+     <span className="shrink-0 font-semibold text-slate-500">F{result.attempt}</span>
+     <span className={'truncate rounded-md border px-1.5 py-0.5 '+followupTint(result.status)}
+      title={followupLabel(result.status)}>{followupLabel(result.status)}</span>
+    </div>):
+    <div className="text-[11px] text-slate-500">No confirmation</div>}
+   {row.followupConfirmed&&<div className="text-[10px] font-semibold text-emerald-800">Confirmed · no next follow-up</div>}
   </div>
   if(key==='outcome')return <div className="whitespace-nowrap">
    <span className={badge+' '+tone(row.status)}>{row.status}</span>
@@ -538,8 +546,11 @@ export function PmWorkspacePage(){
       <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
        <div><p className="text-slate-500">Central Time meeting</p><p className="mt-1 font-semibold">{short(selected.meeting.meetingDateCt)} · {clock(selected.meeting.meetingTimeCt)}</p></div>
        <div><p className="text-slate-500">Original prospect time</p><p className="mt-1 font-semibold">{short(selected.meeting.meetingDateLocal)} · {selected.meeting.meetingTimeLocal} · {selected.meeting.meetingTimezone}</p></div>
-       <div><p className="text-slate-500">SDR follow-ups</p><p className="mt-1 font-semibold">{selected.meeting.followupCount}</p></div>
-       <div><p className="text-slate-500">PM rating</p><p className="mt-1 font-semibold">{selected.meeting.pmOutcome?.rating?selected.meeting.pmOutcome.rating+'/10':'Not recorded'}</p></div>
+       <div><p className="text-slate-500">SDR follow-ups</p><p className="mt-1 font-semibold">{selected.meeting.followupCount} recorded</p></div>
+       <div><p className="text-slate-500">PM rating</p><p className="mt-1 font-semibold">{selected.meeting.pmOutcome?.rating?selected.meeting.pmOutcome.rating+'/10':'Not recorded'}</p>
+        {selected.meeting.pmOutcome?.actor&&<p className="mt-1 text-[11px] text-slate-500">Recorded by {selected.meeting.pmOutcome.actor}</p>}</div>
+       <div><p className="text-slate-500">Client invited</p><p className="mt-1 font-semibold">{inviteLabel(selected.meeting.clientInvited)}</p></div>
+       <div><p className="text-slate-500">Invite accepted</p><p className="mt-1 font-semibold" title="Imported QFR Invite Accepted field; separate from actual attendance">{inviteLabel(selected.meeting.inviteAccepted)}</p></div>
       </div>
       {selected.meeting.proposal&&<p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
        Prior request for {short(selected.meeting.proposal.requestedDate)} is pending QFR source confirmation. The original schedule remains authoritative.</p>}
@@ -551,7 +562,7 @@ export function PmWorkspacePage(){
       </div>
       {!selected.meeting.writable&&<p className="mt-3 text-xs text-amber-700">Only approved production Meetings can be updated.</p>}
       {selected.meeting.origin==='QFR'&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
-       Numeric QFR rescheduling is read-only in CHUCK's original form. Edit the official Microsoft/QFR record and calendar to change the date. PM outcomes can still be recorded here.</p>}
+       CHUCK can update the operational schedule for approved numeric QFR meetings. The source workbook and external calendar still require separate reconciliation.</p>}
      </section>
      {notice&&<p role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">{notice}</p>}
      {action!=='none'&&<form onSubmit={e=>void save(e)} className={card+' p-4'}>
@@ -597,15 +608,22 @@ export function PmWorkspacePage(){
        <CheckCircle2 className="size-4"/>{saving?'Saving through CHUCK…':action==='outcome'?'Save original Ops outcome':'Submit original CHUCK reschedule'}</button>
      </form>}
      <section className={card+' p-4'}><div className="mb-3 flex items-center gap-2"><MessageSquareText className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">SDR follow-up updates</h3></div>
+      {selected.meeting.followupConfirmed&&<p role="status" className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+       Prospect confirmed · No additional follow-up is planned for this meeting schedule.</p>}
       {!selected.followups.length?<p className="text-xs text-slate-500">No SDR follow-ups recorded for this meeting.</p>:
-       <div className="space-y-2">{selected.followups.map((f,i)=><div key={i} className="rounded-lg bg-slate-50 p-3">
-        <div className="flex justify-between gap-2 text-xs"><strong>{f.status||'Updated'}</strong><span className="text-slate-500">{f.at?new Date(f.at).toLocaleString():'Date unavailable'}</span></div>
-        <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">{f.notes||'No notes recorded'}</p></div>)}</div>}
+       <div className="space-y-2">{selected.followups.map((f,i)=><div key={f.taskId||i} className="rounded-lg border border-slate-100 bg-slate-50 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs"><div className="flex items-center gap-2"><strong>Follow-up {f.number||i+1}</strong>
+         <span className={'rounded-md border px-2 py-1 text-[11px] font-semibold '+followupTint(f.status)}>{followupLabel(f.status)}</span></div>
+         <span className="text-slate-500">{f.at?new Date(f.at).toLocaleString():'Date unavailable'}</span></div>
+        {f.actor&&<p className="mt-1 text-[11px] text-slate-500">Updated by {f.actor}</p>}
+        <p className="mt-2 whitespace-pre-wrap text-xs text-slate-600">{f.notes||'No notes recorded'}</p></div>)}</div>}
      </section>
      <section className={card+' p-4'}><div className="mb-3 flex items-center gap-2"><UsersRound className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">Meeting event history</h3></div>
       {!selected.timeline.length?<p className="text-xs text-slate-500">No journey events recorded.</p>:
        <ol className="space-y-2">{selected.timeline.map((ev,i)=><li key={ev.eventId||i} className="border-l-2 border-slate-200 pl-3">
-        <p className="text-xs font-semibold">{ev.type.replaceAll('_',' ')} {ev.verdict?'· '+ev.verdict:''}</p>
+        <p className="text-xs font-semibold">{ev.type==='SDR_FOLLOWUP_UPDATE'?
+         'SDR follow-up'+(ev.attempt?' '+ev.attempt:'')+' · '+followupLabel(ev.status):
+         ev.type.replaceAll('_',' ')+(ev.verdict?' · '+ev.verdict:'')}</p>
         <p className="mt-0.5 text-[11px] text-slate-500">{ev.at?new Date(ev.at).toLocaleString():''}{ev.actor?' · '+ev.actor:''}</p>
         {ev.notes&&<p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">{ev.notes}</p>}
        </li>)}</ol>}
