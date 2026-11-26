@@ -34,7 +34,7 @@ test('PM toolbar keeps one pair of navigation arrows and an on-demand date popov
 })
 
 test('Response ID and Action are the only horizontally frozen /PM table columns',()=>{
- assert.match(page,/const columns:ColumnKey\[\]=\['id','meeting','client','prospect','followup','outcome',/)
+ assert.match(page,/const columns:ColumnKey\[\]=\['id','meeting','client','prospect','clientInvited','inviteAccepted','followup','outcome',/)
  assert.match(page,/const mandatory=new Set<ColumnKey>\(\['id','meeting','action'\]\)/)
  assert.match(page,/const visibleCols=columns\.filter\(x=>visible\.includes\(x\)\)/)
  assert.match(page,/if\(key==='id'\)return 'sticky left-0 '/)
@@ -71,4 +71,19 @@ test('PM/APM profile menu does not offer the legacy workspace selector',()=>{
  const shell=readFileSync(new URL('../lynx-og/shell.tsx',import.meta.url),'utf8')
  assert.match(shell,/\['pm','apm'\]\.includes\(identity\.role\)/)
  assert.match(shell,/!identity\.admin&&!identity\.readOnly\)\?null:<Link to="\/Workspaces">/)
+})
+
+test('PM table exposes invitation columns and complete per-attempt follow-up outcome badges',()=>{
+ assert.match(page,/clientInvited:'Client invited',inviteAccepted:'Invite accepted'/)
+ assert.match(page,/clientInvited:140,inviteAccepted:145/)
+ assert.match(page,/followupResults\|\|\[\]/)
+ assert.match(page,/Follow-up \{f.number\|\|i\+1\}/)
+ assert.match(page,/NO_ANSWER:'DNP \/ No Answer'/)
+ assert.match(page,/Confirmed · no next follow-up/)
+ assert.match(page,/Prospect confirmed · No additional follow-up is planned/)
+ assert.match(page,/Updated by \{f.actor\}/)
+ assert.match(page,/ev.type==='SDR_FOLLOWUP_UPDATE'/)
+ assert.match(page,/inviteLabel\(selected.meeting.clientInvited\)/)
+ assert.match(page,/inviteLabel\(selected.meeting.inviteAccepted\)/)
+ assert.match(page,/const previousStorageKey='lynx-pm-visible-columns-v2'/)
 })

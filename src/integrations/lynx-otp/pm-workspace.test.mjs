@@ -6,6 +6,7 @@ import {currentCtDate,rangeForPreset,rangeLength,shiftRange} from '../../feature
 const base=(id='1087',origin='QFR')=>({
  id,account:'Sigma',company_name:'SEW-Eurodrive',prospect_name:'David Ramirez',
  prospect_email:'prospect@example.org',sdr_email:'sdr@example.org',
+ client_invited:'true',invite_accepted:'false',
  actual_date:'2026-11-25',meeting_datetime_ct:'2026-11-25T09:00:00',
  meeting_datetime_ist:'2026-11-25T20:30:00',meeting_time:'10:00 AM',
  time_zone:'America/New_York',verdict:null,canonical_status:'Pending',is_approved:1,
@@ -19,18 +20,22 @@ const base=(id='1087',origin='QFR')=>({
  reschedule_count:0,sdr_reschedule_1:null,sdr_reschedule_2:null,sdr_reschedule_3:null,
  pm_prospect_showed:null,pm_client_showed:null,pm_rating:null,pm_notes:null,pm_update_date_utc:null,
  pm_attempt_key:null,pm_actor_member_id:null,pm_latest_event_id:null,
- pm_outcome_history:'[]',journey_events_json:'[]',
+ pm_outcome_history:'[]',journey_events_json:'[]',scheduled_actions_json:'[]',
  workflow_last_reschedule_json:null,workflow_qfr_source_schedule_json:null
 })
 const actor='U0C0FJBDRGC'
 const common={id:'1087',expectedVersion:4,expectedUpdatedAt:'2026-11-26T08:00:00Z',
  requestId:'12345678-1234-4123-8123-123456789abc'}
-function fixture(row=base()){
+function fixture(row=base(),actorNames={}){
  const calls=[],requests=[]
  const db={prepare(sql){
   const query={sql,args:[],bind(...args){this.args=args;return this},
    async first(){calls.push(this);return sql.includes('COUNT(*)')?{total:1}:row},
-   async all(){calls.push(this);return {results:[row]}},
+   async all(){calls.push(this);
+    if(sql.startsWith('SELECT member_id,name FROM org_people'))return {results:this.args
+     .filter(memberId=>Object.hasOwn(actorNames,memberId))
+     .map(memberId=>({member_id:memberId,name:actorNames[memberId]}))};
+    return {results:[row]}},
    async run(){throw Error('PM route must NOT directly mutate D1')}
   }
   return query
@@ -69,12 +74,19 @@ test('Meeting grid joins qbo_records and qbo_activity using scheduled CT date, c
  assert.equal(result.body.rows[0].meetingDateCt,'2026-11-25')
  assert.equal(result.body.rows[0].rescheduleAllowed,true)
  assert.equal(result.body.rows[0].latestFollowup.status,'CONFIRMED')
+ assert.equal(result.body.rows[0].clientInvited,true)
+ assert.equal(result.body.rows[0].inviteAccepted,false)
+ assert.deepEqual(result.body.rows[0].followupResults.map(x=>x.status),['CONFIRMED'])
+ assert.equal(result.body.rows[0].followupConfirmed,true)
  const sql=f.calls.find(x=>x.sql.startsWith('SELECT q.id'))
  assert.match(sql.sql,/q\.qbo='Meeting'/)
  assert.match(sql.sql,/meeting_datetime_ct/)
  assert.doesNotMatch(sql.sql,/booked_date/)
  assert.match(sql.sql,/ORDER BY LOWER\(q\.account\) DESC/)
  assert.match(sql.sql,/sdr_followup_count/)
+ assert.match(sql.sql,/q\.client_invited/)
+ assert.match(sql.sql,/q\.invite_accepted/)
+ assert.doesNotMatch(sql.sql,/a\.scheduled_actions_json/,'grid must not load full scheduling tasks for 200 rows')
  assert.equal(sql.args.at(-2),201,'Limit-plus-one returns 200 rows with a hasMore sentinel')
 })
 test('QFR PM reschedule delegates to central CHUCK operational workflow',async()=>{
@@ -145,4 +157,75 @@ test('QFR operational schedule survives workbook divergence and is visible as so
  assert.equal(view.body.meeting.meetingDateCt,'2026-12-03')
  assert.equal(view.body.meeting.sourceSync.sourceDiffers,true)
  assert.equal(view.body.meeting.sourceSync.sourceDate,'2026-11-25')
+})
+
+test('each recorded SDR follow-up is preserved DNP then Confirmed; obsolete planned entries are hidden',async()=>{
+ const member1='U0B0APEV3S9',member2='U0BKAFFDQLE'
+ const event=(type,taskId,actor,status='',at='2026-11-25T15:30:00Z')=>({
+  origin:'CHUCK_RUNTIME',data:{event_id:'ev:'+taskId,event_type:type,related_task_id:taskId,
+   actor_member_id:actor,happened_at_utc:at,status}
+ })
+ const row={...base('1087'),sdr_followup_count:2,
+  sdr_followup_1:JSON.stringify({date:'2026-11-25T14:00:00Z',
+   outcome:'NO_ANSWER',notes:'Did not pick up',actor_member_id:member1,task_id:'sdr-update:1'}),
+  sdr_followup_2:JSON.stringify({date:'2026-11-25T15:45:00Z',
+   outcome:'CONFIRMED',notes:'Confirmed appointment',actor_member_id:member2,task_id:'sdr-update:2'}),
+  scheduled_actions_json:JSON.stringify([
+   {data:{task_id:'sdr-sop:D1',task_status:'SKIPPED'}},
+   {data:{task_id:'sdr-sop:H1',task_status:'SKIPPED'}}
+  ]),
+  journey_events_json:JSON.stringify([
+   event('FOLLOWUP_PLANNED','sdr-sop:D1','CHUCK'),
+   event('SDR_FOLLOWUP_UPDATE','sdr-update:1',member1,'NO_ANSWER','2026-11-25T14:00:00Z'),
+   event('FOLLOWUP_PLANNED','sdr-sop:H1','CHUCK'),
+   event('SDR_FOLLOWUP_UPDATE','sdr-update:2',member2,'CONFIRMED','2026-11-25T15:45:00Z')
+  ]),
+  pm_prospect_showed:1,pm_client_showed:1,pm_attempt_key:'qfr|2026-11-25|10:00 AM|America/New_York',
+  pm_actor_member_id:member1
+ }
+ const f=fixture(row,{[member1]:'Abhishek Jadhav',[member2]:'Recorded SDR'})
+ const grid=await listPmMeetings(f.db,{from:'2026-11-25',to:'2026-11-30'},f.env)
+ assert.deepEqual(grid.body.rows[0].followupResults.map(x=>x.status),['NO_ANSWER','CONFIRMED'])
+ assert.equal(grid.body.rows[0].followupConfirmed,true)
+ const detail=await getPmMeeting(f.db,row.id,f.env)
+ assert.equal(detail.status,200)
+ assert.deepEqual(detail.body.followups.map(x=>x.number),[1,2])
+ assert.deepEqual(detail.body.followups.map(x=>x.status),['NO_ANSWER','CONFIRMED'])
+ assert.deepEqual(detail.body.followups.map(x=>x.actor),['Abhishek Jadhav','Recorded SDR'])
+ assert.deepEqual(detail.body.timeline.map(x=>x.type),['SDR_FOLLOWUP_UPDATE','SDR_FOLLOWUP_UPDATE'])
+ assert.deepEqual(detail.body.timeline.map(x=>x.status),['CONFIRMED','NO_ANSWER'])
+ assert.deepEqual(detail.body.timeline.map(x=>x.actor),['Recorded SDR','Abhishek Jadhav'])
+ assert.equal(detail.body.meeting.pmOutcome.actor,'Abhishek Jadhav')
+ assert.deepEqual(detail.body.timeline.map(x=>x.attempt),[2,1])
+ const lookup=f.calls.filter(x=>x.sql.startsWith('SELECT member_id,name FROM org_people'))
+ assert.equal(lookup.length,1,'actor lookup is batched, not one query per event')
+ const meetingReads=f.calls.filter(x=>x.sql.startsWith('SELECT q.id'))
+ assert.equal(meetingReads.length,2,'one grid read and one selected-meeting read')
+ assert.doesNotMatch(meetingReads[0].sql,/a\.scheduled_actions_json/,'grid does not transfer task JSON')
+ assert.match(meetingReads[1].sql,/a\.scheduled_actions_json/,
+  'single-meeting detail includes task statuses for suppressing stale plans')
+ assert.deepEqual(lookup[0].args,[member2,member1])
+})
+test('active planned follow-up remains visible until confirmed; unknown member IDs are not exposed',async()=>{
+ const row={...base(),sdr_followup_count:0,sdr_followup_1:null,
+  scheduled_actions_json:JSON.stringify([{data:{task_id:'future-task',task_status:'PLANNED'}}]),
+  journey_events_json:JSON.stringify([{data:{event_id:'event-future',event_type:'FOLLOWUP_PLANNED',
+   related_task_id:'future-task',actor_member_id:'CHUCK',happened_at_utc:'2026-11-25T00:00:00Z'}},
+   {data:{event_id:'event-unknown',event_type:'OPS_MEETING_OUTCOME',
+    actor_member_id:'U0ZZZZZZZZZ',happened_at_utc:'2026-11-25T01:00:00Z'}}])
+ }
+ const f=fixture(row)
+ const detail=await getPmMeeting(f.db,row.id,f.env)
+ assert.deepEqual(detail.body.timeline.map(x=>x.type),['OPS_MEETING_OUTCOME','FOLLOWUP_PLANNED'])
+ assert.deepEqual(detail.body.timeline.map(x=>x.actor),['Team member','CHUCK automation'])
+ assert.equal(detail.body.meeting.followupConfirmed,false)
+})
+test('invitation values remain distinct from actual PM show/no-show and never infer missing answers',async()=>{
+ const f=fixture({...base(),client_invited:'yes',invite_accepted:null,
+  pm_prospect_showed:0,pm_client_showed:1,pm_attempt_key:'qfr|2026-11-25|10:00 AM|America/New_York'})
+ const rows=await listPmMeetings(f.db,{from:'2026-11-25',to:'2026-11-30'},f.env)
+ assert.equal(rows.body.rows[0].clientInvited,true)
+ assert.equal(rows.body.rows[0].inviteAccepted,null)
+ assert.equal(rows.body.rows[0].pmOutcome.prospectShowed,false)
+ assert.equal(rows.body.rows[0].status,'No Show')
 })
