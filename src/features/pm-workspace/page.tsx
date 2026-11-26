@@ -4,9 +4,9 @@ import {createPortal} from 'react-dom'
 import {
  ArrowDown,ArrowLeft as BackArrow,ArrowRight,ArrowUpDown,
  CalendarDays,CheckCircle2,ChevronLeft,ChevronRight,Clock3,Columns3,
- Filter,MessageSquareText,RefreshCcw,Search,ShieldCheck,UsersRound,X
+ Filter,MessageSquareText,RefreshCcw,Search,ShieldCheck,UsersRound,X,ChevronDown
 } from 'lucide-react'
-import {rangeForPreset,rangeLength,shiftDate,shiftRange,type PmPreset} from './date-range'
+import {rangeForPreset,rangeLength,shiftRange,type PmPreset} from './date-range'
 
 type Followup={at:string;status:string;notes:string;actor?:string}
 type Proposal={requestedDate:string;requestedTimeCt:string;reason:string;requestedAt:string;awaitingSourceConfirmation:boolean}
@@ -17,6 +17,8 @@ type Meeting={
  meetingTimeLocal:string;meetingTimezone:string;meetingDatetimeIst:string
  approved:boolean;approval:string;status:string;origin:'CHUCK'|'QFR'
  writable:boolean;rescheduleAllowed:boolean;proposal:Proposal|null
+ sourceSync?:{workbookSyncRequired:boolean;sourceDiffers:boolean;observedAt:string;
+  sourceDate:string;sourceTime:string;sourceTimezone:string}
  followupCount:number;latestFollowup:Followup|null;rescheduleCount:number
  pmOutcome:Outcome|null;activityVersion:number;masterUpdatedAt:string
 }
@@ -83,21 +85,14 @@ function savedColumns():ColumnKey[]{
   return [...new Set([...mandatory,...allowed])].filter(c=>columns.includes(c))
  }catch{return defaults}
 }
-function DateAdjust({value,onChange,label}:{value:string;onChange:(value:string)=>void;label:string}){
- return <div className="flex min-w-0 items-center gap-1">
-  <button type="button" className={control+' px-2'} title={'Previous '+label+' day'}
-   aria-label={'Previous '+label+' day'} onClick={()=>onChange(shiftDate(value,-1))}><ChevronLeft className="size-4"/></button>
-  <input aria-label={label} className={input+' w-[148px]'} type="date" value={value}
-   onChange={e=>onChange(e.target.value)}
-   onKeyDown={e=>{if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)){
-    e.preventDefault();onChange(shiftDate(value,e.key==='ArrowUp'?1:-1))}}}/>
-  <button type="button" className={control+' px-2'} title={'Next '+label+' day'}
-   aria-label={'Next '+label+' day'} onClick={()=>onChange(shiftDate(value,1))}><ChevronRight className="size-4"/></button>
- </div>
-}
 export function PmWorkspacePage(){
  const [preset,setPreset]=useState<PmPreset>('this_week')
  const [range,setRange]=useState(()=>rangeForPreset('this_week'))
+ const [dateMenuOpen,setDateMenuOpen]=useState(false)
+ const [draftFrom,setDraftFrom]=useState(()=>rangeForPreset('this_week').from)
+ const [draftTo,setDraftTo]=useState(()=>rangeForPreset('this_week').to)
+ const [calendarError,setCalendarError]=useState('')
+ const [advancedFilters,setAdvancedFilters]=useState(false)
  const [searchInput,setSearchInput]=useState('')
  const [clientInput,setClientInput]=useState('')
  const [prospectInput,setProspectInput]=useState('')
@@ -151,8 +146,17 @@ export function PmWorkspacePage(){
   setRange(prev=>shiftRange(prev.from,prev.to,delta*amount))
   setPreset('custom');setOffset(0)
  },[preset,range])
- const setCustom=(key:'from'|'to',value:string)=>{
-  setRange(prev=>({...prev,[key]:value}));setPreset('custom');setOffset(0)
+ const openDateMenu=()=>{
+  setDraftFrom(range.from);setDraftTo(range.to);setCalendarError('')
+  setDateMenuOpen(open=>!open)
+ }
+ const applyCustomRange=()=>{
+  const start=Date.parse(draftFrom+'T12:00:00Z'),end=Date.parse(draftTo+'T12:00:00Z')
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start>end||end-start>365*86400000){
+   setCalendarError('Choose a valid range of up to 366 calendar days.');return
+  }
+  setRange({from:draftFrom,to:draftTo});setPreset('custom');setOffset(0)
+  setCalendarError('');setDateMenuOpen(false)
  }
  const selectPreset=(next:PmPreset)=>{
   setPreset(next)
@@ -238,7 +242,7 @@ export function PmWorkspacePage(){
    })
    setAction('none')
    const msg=action==='outcome'?'Outcome recorded through CHUCK Ops Meeting Update.':
-    'Schedule recorded through CHUCK’s original rescheduling workflow.'
+    'Operational meeting schedule updated through CHUCK.'
    setNotice([msg,result.identityReviewRequired?'Prospect identity change awaits ATL/TL approval.':'',
     clean(result.warning)].filter(Boolean).join(' '))
    await load()
@@ -259,6 +263,14 @@ export function PmWorkspacePage(){
   else{setSort(key);setDirection('asc')}
   setOffset(0)
  }
+ const presetNames:Record<PmPreset,string>={today:'Today',tomorrow:'Tomorrow',yesterday:'Yesterday',
+  this_week:'This week',last_week:'Last week',next_week:'Next week',custom:'Custom'}
+ const calendarLabel=preset==='custom'?(range.from===range.to?short(range.from):
+  short(range.from)+' – '+short(range.to)):
+  presetNames[preset]+' · '+(range.from===range.to?short(range.from):
+   short(range.from)+' – '+short(range.to))
+ const activeFilterCount=[clientInput,prospectInput,idInput,outcomeFilter,followupFilter,originFilter]
+  .filter(Boolean).length
  const clearFilters=()=>{
   setSearchInput('');setClientInput('');setProspectInput('');setIdInput('')
   setSearch('');setClient('');setProspect('');setResponseId('')
@@ -313,6 +325,7 @@ export function PmWorkspacePage(){
   </div>
   if(key==='outcome')return <div className="whitespace-nowrap">
    <span className={badge+' '+tone(row.status)}>{row.status}</span>
+   {row.sourceSync?.sourceDiffers&&<p className="mt-1 text-[10px] text-amber-700">QFR source differs</p>}
    {row.proposal&&<p className="mt-1 text-[11px] text-amber-800">Requested {short(row.proposal.requestedDate)}</p>}
   </div>
   if(key==='sdr')return <span className="text-xs">{row.sdrEmail||'Not recorded'}</span>
@@ -416,7 +429,7 @@ export function PmWorkspacePage(){
           title={'Sort by '+labels[key]} onClick={()=>selectSort(columnSort[key]!)}>
           {labels[key]}{sort===columnSort[key]?(direction==='asc'?<ArrowDown className="size-3 rotate-180 text-indigo-600"/>:<ArrowDown className="size-3 text-indigo-600"/>):<ArrowUpDown className="size-3.5 text-slate-400"/>}
          </button>:<span>{labels[key]}</span>}
-         <div className="mt-2">{filterFor(key)}</div>
+         {advancedFilters&&<div className="mt-2">{filterFor(key)}</div>}
         </th>)}
        </tr>
       </thead>
