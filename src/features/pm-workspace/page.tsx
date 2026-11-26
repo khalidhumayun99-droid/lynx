@@ -267,13 +267,20 @@ export function PmWorkspacePage(){
   }catch(e){setError(e instanceof Error?e.message:'Meeting details unavailable')}
  }
  const beginOutcome=()=>{
-  if(!selected)return
+  if(!selected||!access?.canOutcome)return
   const prior=selected.meeting.pmOutcome
   setProspectShowed(prior?(prior.prospectShowed?'YES':'NO'):'')
   setClientShowed(prior?(prior.clientShowed?'YES':'NO'):'')
   setRating(prior?.rating?String(prior.rating):'')
   setNotes(prior?.notes||'')
   setNotice('');setAction('outcome')
+ }
+ const beginInvite=()=>{
+  if(!selected||!access?.canUpdateInvite)return
+  const v=selected.meeting.inviteAccepted
+  setInviteChoice(v===null?'NOT_RECORDED':v?'YES':'NO')
+  setInviteReason('')
+  setNotice('');setAction('invite')
  }
  const beginReschedule=()=>{
   if(!selected||!selected.meeting.rescheduleAllowed||!access?.canReschedule)return
@@ -287,23 +294,30 @@ export function PmWorkspacePage(){
  }
  const save=async(e:FormEvent)=>{
   e.preventDefault()
-  if(!selected||!selected.meeting.writable||saving||action==='none')return
+  if(!selected||saving||action==='none')return
+  if(action==='invite'&&!access?.canUpdateInvite)return
+  if(action==='outcome'&&(!access?.canOutcome||!selected.meeting.writable))return
+  if(action==='reschedule'&&(!access?.canReschedule||!selected.meeting.rescheduleAllowed))return
   setSaving(true);setNotice('')
   const m=selected.meeting
   try{
    const common={id:m.id,expectedVersion:m.activityVersion,
     expectedUpdatedAt:m.masterUpdatedAt,requestId:crypto.randomUUID()}
-   const payload=action==='outcome'?{...common,prospectShowed:prospectShowed==='YES',
-    clientShowed:clientShowed==='YES',rating:rating?Number(rating):null,notes}:
+   const payload=action==='invite'?{...common,
+    accepted:inviteChoice==='NOT_RECORDED'?null:inviteChoice==='YES',
+    reason:inviteReason.trim()}:action==='outcome'?{
+    ...common,prospectShowed:prospectShowed==='YES',clientShowed:clientShowed==='YES',
+    rating:rating?Number(rating):null,notes}:
     {...common,newDate,newClock,newAmpm,newZone,prospectName,prospectEmail}
-   const result=await call('/api/lynx-auth/pm/'+action,{
+   const result=await call('/api/lynx-auth/pm/'+(action==='invite'?'invite-accepted':action),{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
    })
    setAction('none')
-   const msg=action==='outcome'?'Outcome recorded through CHUCK Ops Meeting Update.':
+   const msg=action==='invite'?'Invite Accepted updated with an audited ATL/TL record.':
+    action==='outcome'?'Outcome recorded through CHUCK Ops Meeting Update.':
     'Operational meeting schedule updated through CHUCK.'
    setNotice([msg,result.identityReviewRequired?'Prospect identity change awaits ATL/TL approval.':'',
-    clean(result.warning)].filter(Boolean).join(' '))
+    clean(result.warning),clean(result.sourceNote)].filter(Boolean).join(' '))
    await load()
    const detail=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(m.id))
    setSelected(detail as unknown as Detail)
@@ -385,7 +399,7 @@ export function PmWorkspacePage(){
   if(key==='id')return <button type="button" onClick={()=>void open(row.id)}
    className="font-mono text-xs font-semibold text-indigo-700 hover:underline">{row.id}</button>
   if(key==='clientInvited')return <span className={badge+' '+(row.clientInvited===true?'border-emerald-200 bg-emerald-50 text-emerald-800':row.clientInvited===false?'border-slate-200 bg-slate-100 text-slate-700':'border-slate-200 bg-white text-slate-500')}>{inviteLabel(row.clientInvited)}</span>
-  if(key==='inviteAccepted')return <span title="Imported Invite Accepted field; not proof of attendance" className={badge+' '+(row.inviteAccepted===true?'border-emerald-200 bg-emerald-50 text-emerald-800':row.inviteAccepted===false?'border-rose-200 bg-rose-50 text-rose-800':'border-slate-200 bg-white text-slate-500')}>{inviteLabel(row.inviteAccepted)}</span>
+  if(key==='inviteAccepted')return <span title={row.inviteAcceptedSource==='LYNX_VERIFIED_UPDATE'?'Verified ATL/TL operational update; external workbook not edited':'QFR source field; not proof of attendance'} className={badge+' '+(row.inviteAccepted===true?'border-emerald-200 bg-emerald-50 text-emerald-800':row.inviteAccepted===false?'border-rose-200 bg-rose-50 text-rose-800':'border-slate-200 bg-white text-slate-500')}>{inviteLabel(row.inviteAccepted)}</span>
   if(key==='followup')return <div className="space-y-1">
    <div className="text-xs font-semibold">{row.followupCount?row.followupCount+' recorded':'No update'}</div>
    {(row.followupResults||[]).length?
@@ -576,26 +590,41 @@ export function PmWorkspacePage(){
        <div><p className="text-slate-500">PM rating</p><p className="mt-1 font-semibold">{selected.meeting.pmOutcome?.rating?selected.meeting.pmOutcome.rating+'/10':'Not recorded'}</p>
         {selected.meeting.pmOutcome?.actor&&<p className="mt-1 text-[11px] text-slate-500">Recorded by {selected.meeting.pmOutcome.actor}</p>}</div>
        <div><p className="text-slate-500">Client invited</p><p className="mt-1 font-semibold">{inviteLabel(selected.meeting.clientInvited)}</p></div>
-       <div><p className="text-slate-500">Invite accepted</p><p className="mt-1 font-semibold" title="Imported QFR Invite Accepted field; separate from actual attendance">{inviteLabel(selected.meeting.inviteAccepted)}</p></div>
+       <div><p className="text-slate-500">Invite accepted</p><p className="mt-1 font-semibold" title="Invite acceptance is separate from actual meeting attendance">{inviteLabel(selected.meeting.inviteAccepted)}</p>
+        {selected.meeting.inviteAcceptedSource==='LYNX_VERIFIED_UPDATE'&&<p className="mt-1 text-[11px] text-slate-500">
+         Updated by {selected.meeting.inviteAcceptedUpdatedBy||'ATL/TL'}{selected.meeting.inviteAcceptedUpdatedAt?' · '+new Date(selected.meeting.inviteAcceptedUpdatedAt).toLocaleString():''}</p>}</div>
       </div>
       {selected.meeting.proposal&&<p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
        Prior request for {short(selected.meeting.proposal.requestedDate)} is pending QFR source confirmation. The original schedule remains authoritative.</p>}
       <div className="mt-4 flex flex-wrap gap-2">
-       <button type="button" onClick={beginOutcome} disabled={!selected.meeting.writable||saving}
-        className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Record Show / No Show</button>
-       <button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving}
-        className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">Reschedule meeting</button>
+       {access?.canOutcome&&<button type="button" onClick={beginOutcome} disabled={!selected.meeting.writable||saving}
+        className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Record Show / No Show</button>}
+       {access?.canReschedule&&<button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving}
+        className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">Reschedule meeting</button>}
+       {access?.canUpdateInvite&&<button type="button" onClick={beginInvite} disabled={saving}
+        className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Update Invite Accepted</button>}
       </div>
-      {!selected.meeting.writable&&<p className="mt-3 text-xs text-amber-700">Only approved production Meetings can be updated.</p>}
-      {selected.meeting.origin==='QFR'&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+      {access?.readOnly&&<p className="mt-3 text-xs text-slate-600">View only: this role cannot modify meeting outcomes, rescheduling, or invitation acceptance here.</p>}
+      {access?.canOutcome&&!selected.meeting.writable&&<p className="mt-3 text-xs text-amber-700">Only approved production Meetings can be updated.</p>}
+      {access?.canReschedule&&selected.meeting.origin==='QFR'&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
        CHUCK can update the operational schedule for approved numeric QFR meetings. The source workbook and external calendar still require separate reconciliation.</p>}
      </section>
      {notice&&<p role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">{notice}</p>}
      {action!=='none'&&<form onSubmit={e=>void save(e)} className={card+' p-4'}>
-      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
+      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='invite'?'Update invitation acceptance':action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
        <button type="button" onClick={()=>setAction('none')} className="text-xs font-semibold text-slate-500">Cancel</button>
       </div>
-      {action==='outcome'?<div className="grid gap-3 sm:grid-cols-2">
+      {action==='invite'?<div className="grid gap-3 sm:grid-cols-2">
+       <p className="rounded-lg bg-indigo-50 p-3 text-xs leading-5 text-indigo-800 sm:col-span-2">Only verified SDR ATLs/TLs can change this field here. Updates are audited and retained across QFR imports; the original workbook and calendar are not edited.</p>
+       <label className="text-xs font-semibold">Invite accepted
+        <select required className={input+' mt-1'} value={inviteChoice} onChange={e=>setInviteChoice(e.target.value)}>
+         <option value="YES">Yes</option><option value="NO">No</option><option value="NOT_RECORDED">Not recorded</option>
+        </select></label>
+       <label className="text-xs font-semibold sm:col-span-2">Reason / verification evidence
+        <textarea required minLength={3} maxLength={240} className={input+' mt-1 min-h-[72px]'}
+         value={inviteReason} onChange={e=>setInviteReason(e.target.value)}
+         placeholder="How was the acceptance status verified?"/></label>
+      </div>:action==='outcome'?<div className="grid gap-3 sm:grid-cols-2">
        <label className="block text-xs font-semibold">Prospect showed?
         <select required className={input+' mt-1'} value={prospectShowed} onChange={e=>setProspectShowed(e.target.value)}>
          <option value="">Choose</option><option value="YES">Yes</option><option value="NO">No</option></select>
@@ -631,7 +660,7 @@ export function PmWorkspacePage(){
         <input required type="email" maxLength={254} readOnly={selected.meeting.origin==='QFR'} className={input+' mt-1'} value={prospectEmail} onChange={e=>setProspectEmail(e.target.value)}/></label>
       </div>}
       <button type="submit" disabled={saving} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-indigo-700 px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-40">
-       <CheckCircle2 className="size-4"/>{saving?'Saving through CHUCK…':action==='outcome'?'Save original Ops outcome':'Submit original CHUCK reschedule'}</button>
+       <CheckCircle2 className="size-4"/>{saving?'Saving…':action==='invite'?'Save Invite Accepted':action==='outcome'?'Save original Ops outcome':'Submit original CHUCK reschedule'}</button>
      </form>}
      <section className={card+' p-4'}><div className="mb-3 flex items-center gap-2"><MessageSquareText className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">SDR follow-up updates</h3></div>
       {selected.meeting.followupConfirmed&&<p role="status" className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
