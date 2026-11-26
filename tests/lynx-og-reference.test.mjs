@@ -115,8 +115,14 @@ test('Stage 3B defers workspace modules without replacing verified authenticatio
  const file=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
  const app=file('src/App.tsx'),status=file('src/features/lynx-og/route-status.tsx')
  const lazyRoutes=[...app.matchAll(/^const (\w+)=lazy\(\(\)=>import\('([^']+)'\)\.then\(m=>\(\{default:m\.(\w+)\}\)\)\)/gm)]
- assert.equal(lazyRoutes.length,27)
- assert.equal(new Set(lazyRoutes.map(r=>r[2])).size,21)
+ // All 27 original OG lazy routes remain untouched. One isolated PM module
+ // is allowed; it must not replace an existing shell, login, or workspace.
+ const originalRoutes=lazyRoutes.filter(r=>r[1]!=='PmWorkspacePage')
+ assert.equal(originalRoutes.length,27)
+ assert.equal(new Set(originalRoutes.map(r=>r[2])).size,21)
+ assert.equal(lazyRoutes.filter(r=>r[1]==='PmWorkspacePage').length,1)
+ assert.match(app,/if\(route==='\/pm'\)\{/)
+ assert.match(app,/<SlackOtpGate allowedRoles=\{\['pm','apm'\]\}>/)
  for(const [,name,,exportName] of lazyRoutes)assert.equal(name,exportName)
  for(const name of ['DomainEngineLivePage','OperationsHubPage','MarketIntelligencePage','AdminControlPage','SdrTlControlCenterPage','SdrChat','SagiCallingInsightsPage','ChampionshipDashboardPage'])assert.ok(lazyRoutes.some(r=>r[1]===name),name)
  assert.match(app,/<OgRouteBoundary path=\{pathname\}><Suspense fallback=\{<OgRouteLoading\/>\}>/)
