@@ -27,7 +27,7 @@ test('stored paths cannot add destinations',()=>{
  assert.deepEqual(visibleSavedPaths(['/AdminControl','/SDRTL','/MyWorkspace','/MyWorkspace',42],d),['/MyWorkspace'])
  assert.deepEqual(visibleSavedPaths(null,d),[])
  assert.ok(searchDestinations(d,'sdr workspace').some(item=>item.href==='/SDR/Workspaces'))
- assert.ok(searchDestinations(d,'meeting workspace').some(item=>item.href==='/PM'))
+ assert.equal(searchDestinations(d,'meeting workspace').some(item=>item.href==='/PM'),false)
  assert.equal(searchDestinations(d,'admin control').length,0)
 })
 test('legacy domain and record routes remain present without adding private controls',()=>{
@@ -88,4 +88,17 @@ test('private Insights destinations follow live access, not operational role or 
  for(const p of ['/Insights/management','/Insights/compare','/Insights/clients','/Insights/sdrs'])assert(granted.some(x=>x.href===p))
  const viewer=employeeDestinations({...person,role:'management',readOnly:true},false,true)
  assert(viewer.some(x=>x.href==='/Insights/clients'))
+})
+
+test('SDR cannot discover /PM; ATL, TL, PM and APM can find only their existing scoped meeting tools',()=>{
+ for(const role of ['sdr','coe','management']){
+  const destinations=employeeDestinations({...person,role},false,true)
+  assert.equal(destinations.some(item=>item.href==='/PM'),false,role)
+ }
+ for(const role of ['atl','tl','pm','apm']){
+  const destinations=employeeDestinations({...person,role},false,false)
+  assert.equal(destinations.filter(item=>item.href==='/PM').length,1,role)
+ }
+ assert.equal(employeeDestinations({...person,role:'sdr',admin:true},true,true)
+  .some(item=>item.href==='/PM'),false,'admin UI grants do not implicitly create PM operational access')
 })
