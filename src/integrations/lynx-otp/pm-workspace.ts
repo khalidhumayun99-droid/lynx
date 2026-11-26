@@ -53,7 +53,8 @@ const atlExpression="COALESCE(NULLIF(TRIM(q.atl),''),"+
 const fields=[
  'q.id','q.account','q.company_name','q.prospect_name','q.prospect_email',
  'q.client_invited','q.invite_accepted',
- atlExpression+' AS atl_name',
+ 'ia.modified_at AS invite_updated_at','ia.actor_member_id AS invite_update_actor',
+ 'ia.reason AS invite_update_reason',atlExpression+' AS atl_name',
  'q.email AS sdr_email','q.actual_date','q.meeting_time','q.time_zone',
  'q.meeting_datetime_ct','q.meeting_datetime_ist','q.verdict','q.canonical_status',
  'q.is_approved','q.is_show','q.is_no_show','q.is_cancelled','q.is_rescheduled',
@@ -70,7 +71,8 @@ const fields=[
 // Full scheduled-task JSON is only read for one selected meeting, never for a
 // paginated grid of 200 rows. This keeps Worker memory and D1 reads bounded.
 const detailFields=fields+',a.scheduled_actions_json'
-const from=' FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type=\'Meeting\' '
+const from=' FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type=\'Meeting\' '+
+ "LEFT JOIN qbo_admin_field_overrides ia ON ia.record_id=q.id AND ia.field_name='invite_accepted' AND ia.active=1 "
 const base="q.qbo='Meeting' AND q.record_type='Meeting' "
 const dateExpression="SUBSTR(COALESCE(NULLIF(q.meeting_datetime_ct,''),q.actual_date),1,10)"
 const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
@@ -121,6 +123,9 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
   atl:clean(row.atl_name),
   prospect:clean(row.prospect_name),prospectEmail:clean(row.prospect_email),sdrEmail:clean(row.sdr_email),
   clientInvited:yesNo(row.client_invited),inviteAccepted:yesNo(row.invite_accepted),
+  inviteAcceptedSource:row.invite_updated_at?'LYNX_VERIFIED_UPDATE':'QFR_SOURCE',
+  inviteAcceptedUpdatedAt:clean(row.invite_updated_at),
+  inviteAcceptedUpdatedBy:'',inviteAcceptedReason:clean(row.invite_update_reason),
   meetingDateLocal:clean(row.actual_date),
   meetingDateCt:currentCt,meetingTimeCt:clean(row.meeting_datetime_ct).slice(11,16),
   meetingTimeLocal:clean(row.meeting_time),meetingTimezone:clean(row.time_zone),
@@ -299,7 +304,7 @@ export async function getPmMeeting(db:D1Database,id:string,env:PmWorkspaceEnv={}
  // lookup serves the full detail view, avoiding per-event queries and clients
  // receiving opaque Slack identifiers as visible actor names.
  const actorIds=[...new Set([...timeline.map(x=>x.actor),
-  ...followups.map(x=>x.actor),clean(row.pm_actor_member_id)])]
+  ...followups.map(x=>x.actor),clean(row.pm_actor_member_id),clean(row.invite_update_actor)])]
   .filter(memberId).slice(0,70)
  const names=new Map<string,string>()
  if(actorIds.length){
@@ -319,7 +324,8 @@ export async function getPmMeeting(db:D1Database,id:string,env:PmWorkspaceEnv={}
  }
  const pmOutcome=meeting.pmOutcome?{...meeting.pmOutcome,
   actor:displayActor(row.pm_actor_member_id)}:null
- return success({meeting:{...meeting,pmOutcome},
+ return success({meeting:{...meeting,pmOutcome,
+  inviteAcceptedUpdatedBy:displayActor(row.invite_update_actor)},
   timeline:timeline.map(x=>({...x,actor:displayActor(x.actor)})),
   followups:followups.map(x=>({...x,actor:displayActor(x.actor)}))})
 }
