@@ -305,7 +305,7 @@ export async function requestPmReschedule(db:D1Database,input:ActionInput,actor:
   const updatedAt=new Date(Math.max(Date.now(),Date.parse(clean(row.updated_at))+1||0)).toISOString()
   const audit={event_id:eventId,event_type:'RESCHEDULED',happened_at_utc:updatedAt,
    actor_member_id:actor,source:'LYNX_PM_WORKSPACE',request_id:clean(input.requestId),
-   old_meeting_utc:oldUtc,old,new,reason}
+   old_meeting_utc:oldUtc,old,new:next,reason}
   const out=await db.prepare(
    "UPDATE qbo_records SET actual_date=?,meeting_time=?,time_zone='America/Chicago',"+
    "meeting_datetime_ct=?,meeting_datetime_ist=?,slot_ct=?,"+
