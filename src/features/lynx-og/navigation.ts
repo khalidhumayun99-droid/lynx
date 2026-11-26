@@ -45,10 +45,17 @@ export const CHAMPIONSHIP_TOOLS:Destination[]=[
 const byPath=(path:string)=>[...LEGACY_TOOLS,...INSIGHT_TOOLS,...CHAMPIONSHIP_TOOLS].find(d=>d.href===path)!
 export function uniqueDestinations(list:Destination[]):Destination[]{return [...new Map(list.map(d=>[d.href,d])).values()]}
 export function employeeDestinations(person:Identity,sdrtlAccess:boolean,insightsAccess=false):Destination[]{
+ const isPmTeam=['pm','apm'].includes(person.role)
+ const pmWorkspace:Destination={href:'/PM',title:'PM Meeting Workspace',
+  description:'Meeting-date schedule, SDR follow-ups, attendance and audited rescheduling.',category:'Core Work'}
+ // Ordinary verified PM/APM staff use only their dedicated operational
+ // workspace (plus personal home). Preserve separately authorized owner
+ // administration and never treat navigation as a replacement for API gates.
+ if(isPmTeam&&!person.admin&&!person.readOnly)return [HOME,pmWorkspace]
  const list:Destination[]=[HOME,LEGACY_SELECTOR]
  // These links already exist in the workspace selectors. Keep the existing
  // server-enforced permissions and do not infer admin or business write access.
- if(['pm','apm'].includes(person.role))list.push({href:'/PM',title:'PM Meeting Workspace',description:'Meeting-date schedule, SDR follow-ups, attendance and audited rescheduling.',category:'Core Work'})
+ if(isPmTeam)list.push(pmWorkspace)
  if(person.role==='sdr')list.push(SDR_HUB,byPath('/SDRChat'),...INSIGHT_TOOLS,byPath('/Championship'),byPath('/Performance'))
  if(person.role==='atl'||person.role==='tl')list.push(...INSIGHT_TOOLS,byPath('/Championship'),byPath('/Performance'))
  if(['coe','coe_atl','coe_tl'].includes(person.role))list.push(byPath('/DomainEngine'),byPath('/MarketIntelligence'),byPath('/market-analytics'))
