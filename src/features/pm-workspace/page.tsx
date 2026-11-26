@@ -120,7 +120,7 @@ function savedColumns():ColumnKey[]{
   if(!Array.isArray(items))return defaults
   const allowed=items.filter((item):item is ColumnKey=>
    typeof item==='string'&&columns.includes(item as ColumnKey))
-  const upgraded=existing===null?[...allowed,'clientInvited','inviteAccepted']:allowed
+  const upgraded:ColumnKey[]=existing===null?[...allowed,'clientInvited','inviteAccepted']:allowed
   return [...new Set([...mandatory,...upgraded])].filter(c=>columns.includes(c))
  }catch{return defaults}
 }
