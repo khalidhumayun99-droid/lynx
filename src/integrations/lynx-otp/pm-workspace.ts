@@ -45,9 +45,15 @@ const writeable=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>
 const response=(status:number,error:string)=>({status,body:{ok:false,error}})
 const success=(body:Record<string,unknown>)=>({status:200,body:{ok:true,...body}})
 const results=<T>(out:D1Result<T>)=>out.results||[]
+// Prefer the ATL recorded on the Meeting; if absent, use the verified active
+// SDR reporting directory. Never infer ownership without either source.
+const atlExpression="COALESCE(NULLIF(TRIM(q.atl),''),"+
+ "(SELECT NULLIF(TRIM(m.atl_name),'') FROM sdr_reporting_mapping m "+
+ "WHERE m.active=1 AND LOWER(m.sdr_email)=LOWER(q.email) LIMIT 1),'')"
 const fields=[
  'q.id','q.account','q.company_name','q.prospect_name','q.prospect_email',
  'q.client_invited','q.invite_accepted',
+ atlExpression+' AS atl_name',
  'q.email AS sdr_email','q.actual_date','q.meeting_time','q.time_zone',
  'q.meeting_datetime_ct','q.meeting_datetime_ist','q.verdict','q.canonical_status',
  'q.is_approved','q.is_show','q.is_no_show','q.is_cancelled','q.is_rescheduled',
@@ -112,6 +118,7 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
  if(proposal)status='Reschedule requested'
  return {
   id:clean(row.id),account:clean(row.account),company:clean(row.company_name),
+  atl:clean(row.atl_name),
   prospect:clean(row.prospect_name),prospectEmail:clean(row.prospect_email),sdrEmail:clean(row.sdr_email),
   clientInvited:yesNo(row.client_invited),inviteAccepted:yesNo(row.invite_accepted),
   meetingDateLocal:clean(row.actual_date),
@@ -157,18 +164,19 @@ const textSearch=(value:unknown,max=80)=>clean(value).replace(/[%_\\]/g,'').slic
 const sortColumns:Record<string,string>={
  date:dateExpression,client:"LOWER(q.account)",company:"LOWER(q.company_name)",
  prospect:"LOWER(q.prospect_name)",id:"q.id",followup:"COALESCE(a.sdr_followup_count,0)",
- outcome:"LOWER(COALESCE(q.verdict,q.canonical_status,''))",sdr:"LOWER(q.email)"
+ outcome:"LOWER(COALESCE(q.verdict,q.canonical_status,''))",sdr:"LOWER(q.email)",
+ atl:"LOWER("+atlExpression+")"
 }
 export async function listPmMeetings(db:D1Database,input:{
  from:string;to:string;search?:string;offset?:number;pageSize?:number;
- client?:string;prospect?:string;responseId?:string;followup?:string;
+ client?:string;prospect?:string;responseId?:string;atl?:string;followup?:string;
  status?:string;origin?:string;sort?:string;direction?:string
 },env:PmWorkspaceEnv={}){
  const start=dateKey(input.from),end=dateKey(input.to)
  if(!start||!end||start>end||
   (Date.parse(end+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))>365*86400000)
   return response(400,'Choose a valid Central Time date range of at most 366 calendar days.')
- if([input.search,input.client,input.prospect,input.responseId].some(x=>clean(x).length>100))
+ if([input.search,input.client,input.prospect,input.responseId,input.atl].some(x=>clean(x).length>100))
   return response(400,'A filter is too long.')
  const offset=Math.min(20000,Math.max(0,Math.trunc(Number(input.offset)||0)))
  const allowedSizes=[25,50,100,200]
@@ -207,6 +215,13 @@ export async function listPmMeetings(db:D1Database,input:{
   where+="AND LOWER(q.id) LIKE ? "
   args.push(pattern(input.responseId))
  }
+ if(clean(input.atl)){
+  if(input.atl==='__unassigned__')where+="AND "+atlExpression+"='' "
+  else{
+   where+="AND LOWER("+atlExpression+")=LOWER(?) "
+   args.push(clean(input.atl))
+  }
+ }
  if(origin){
   where+=origin==='CHUCK'?"AND q.refresh_run_id='CHUCK_SLACK' ":
    "AND COALESCE(q.refresh_run_id,'')<>'CHUCK_SLACK' "
@@ -233,6 +248,22 @@ export async function listPmMeetings(db:D1Database,input:{
  return success({rows:all.slice(0,size).map(row=>safeRecord(row,env)),
   hasMore:all.length>size,total:Number(count?.total||0),
   from:start,to:end,offset,pageSize:size,nextOffset:offset+size})
+}
+export async function listPmAtlOptions(db:D1Database,env:PmWorkspaceEnv={}){
+ const where=env.LYNX_PM_TEST_CHANNEL_ID?
+  " AND (COALESCE(q.refresh_run_id,'')<>'CHUCK_SLACK' OR "+
+  "(q.workflow_source_channel_id IS NOT NULL AND q.workflow_submission_id IS NOT NULL "+
+  "AND q.workflow_source_channel_id<>?))":""
+ const query="SELECT "+atlExpression+" AS atl_name,COUNT(*) AS meetings "+
+  "FROM qbo_records q WHERE "+base+where+" GROUP BY "+atlExpression+
+  " ORDER BY LOWER(atl_name) ASC LIMIT 80"
+ const r=await db.prepare(query).bind(...(env.LYNX_PM_TEST_CHANNEL_ID?
+  [env.LYNX_PM_TEST_CHANNEL_ID]:[])).all<{atl_name:string;meetings:number}>()
+ return success({options:(r.results||[]).map(row=>({
+  value:clean(row.atl_name)||'__unassigned__',
+  label:clean(row.atl_name)||'Unassigned',
+  meetings:Number(row.meetings||0)
+ }))})
 }
 export async function getPmMeeting(db:D1Database,id:string,env:PmWorkspaceEnv={}){
  if(!/^[A-Za-z0-9][A-Za-z0-9-]{0,24}$/.test(clean(id)))return response(400,'Invalid Response ID.')
