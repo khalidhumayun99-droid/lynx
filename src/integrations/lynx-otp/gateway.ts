@@ -535,7 +535,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     if(path.endsWith('/invite-accepted')){
      result=await updatePmInviteAccepted(db,input,found.row.slack_member_id,role,env)
     }else if(path.endsWith('/assign')){
-     result=await submitPmAssignment(db,input,found.row.slack_member_id,env)
+     result=await submitPmAssignment(input,found.row.slack_member_id,env)
     }else{
      const keys=path.endsWith('/outcome')?
       ['id','expectedVersion','expectedUpdatedAt','requestId',
