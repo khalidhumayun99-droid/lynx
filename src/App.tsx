@@ -60,6 +60,8 @@ const ChampionshipPerformancePage=lazy(()=>import('@/features/championship/perfo
 const Client360Page=lazy(()=>import('@/features/championship/client360-page').then(m=>({default:m.Client360Page})))
 const OperationsControlPage=lazy(()=>import('@/features/championship/ops-control-page').then(m=>({default:m.OperationsControlPage})))
 const RaceControlPage=lazy(()=>import('@/features/championship/race-control-page').then(m=>({default:m.RaceControlPage})))
+// PM is a standalone, OTP-gated route; do not touch OG shell or legacy routing.
+const PmWorkspacePage=lazy(()=>import('@/features/pm-workspace/page').then(m=>({default:m.PmWorkspacePage})))
 
 function SdrChatPreview({onBack}:{onBack:()=>void}){
   return <main className="flex min-h-screen items-center justify-center bg-[#f6f8fc] px-6"><section className="max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-wider text-indigo-500">SDR WORKSPACE · SAFE PREVIEW</p><h1 className="mt-3 text-2xl font-bold text-[#20304c]">SDR Chat</h1><p className="mt-3 text-sm leading-6 text-slate-600">The existing SDR Chat is preserved in production. This isolated example-data preview does not call live chat, CHUCK or Circleback services.</p><div className="mt-6 flex flex-wrap gap-3"><Link to="/Insights" className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Open Insights</Link><button type="button" onClick={onBack} className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold">Back to workspaces</button></div></section></main>
@@ -298,6 +300,17 @@ function AppRoutes(){
   if(otpMode==='loading')return <OgLoginStatus message="Checking LYNX access…"/>
   if(otpMode!=='enabled')return <OgLoginStatus message="Secure employee sign-in is unavailable. No access was granted." error/>
   return <SlackOtpGate><EmployeeHomePage/></SlackOtpGate>
+ }
+ // Dedicated PM-only entry. The original OG login, shell, and every other
+ // route remain untouched; their presentation stays on the restored baseline.
+ if(route==='/pm'){
+  if(otpMode==='loading')return <OgLoginStatus message="Checking PM access…"/>
+  if(otpMode!=='enabled')return <OgLoginStatus message="Secure PM sign-in is unavailable." error/>
+  return <SlackOtpGate allowedRoles={['pm','apm']}>
+   <OgRouteBoundary path={pathname}><Suspense fallback={<OgRouteLoading/>}>
+    <PmWorkspacePage/>
+   </Suspense></OgRouteBoundary>
+  </SlackOtpGate>
  }
  if(!needsOtp)return <LegacyApp/>
  if(otpMode==='loading')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-slate-600">Checking LYNX access…</main>
