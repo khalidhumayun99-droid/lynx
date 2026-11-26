@@ -1,0 +1,11 @@
+# LYNX OG Stage 4 — Living Identity
+
+One adaptive vector logo is now rendered by the shared LynxLogo component. Its geometry is traced from the owner-supplied transparent 813 x 307 PNG (alpha bounds x28–772/y36–290); no alternate logo images are generated. The original neutral LYN and two white X segments, colored chevron, tagline and slash use independently controlled paths inside the same SVG. The silhouette is simplified by about 1.2 source pixels for the main mark and 0.65 pixels for the tagline. Its material gradients are recreated, not an exact reproduction of the original raster shading.
+
+- Neutral face adjusts to actual OG background contrast, with pure white face at 100% darkness. Dark graphite in light mode. The internal reflective edge, metallic shading and external glow are always rendered, regardless of motion setting, darkness, or cursor-glow preference.
+- Colored X and slash use 180-degree OKLCH complementary hue, with gamut fitting and contrast-adjusted lightness; neutral accents use cyan hue 205 as the brand fallback. Core chromatic/shade targets 3:1 and neutral face 4.5:1 against tested surfaces; edge highlights are decorative and not covered by these thresholds.
+- Full original lockup on Magnetic Identity sign-in/loading and larger legacy chooser. Compact crop of the same SVG in the main shell and existing shared LynxLogo placements. Unique gradient IDs prevent multi-instance collisions.
+- Local Node 22 tests: three tests passed (462 darkness/accent/tint combinations, complementary hue, permanent glow independence and 100% white); standalone strict TypeScript checks of palette/theme passed. Full integrated build and desktop/mobile browser visual QA still required.
+- No authentication, backend, release flag, Worker, data, permission or deployment changes. Original Stage 1/2 PR remains draft; Stage 3/4 branch is source-only until validation.
+
+Trace QA: rendered the locally generated outline and compared its alpha mask to the original, yielding 94.78% intersection-over-union at source resolution. The vector retains the recognizable original wordmark and full tagline; small antialiasing and contour differences remain. Corrected a transcription error in one tagline contour. Palette and test Git blob hashes match the locally executed sources exactly.

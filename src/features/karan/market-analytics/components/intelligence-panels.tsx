@@ -40,7 +40,7 @@ export function IntelligenceOverview(){
    {SECTIONS.map(item=>{
     const Icon=item.icon
     return <Link key={item.href} to={item.href}
-     className="group flex min-h-48 flex-col justify-between gap-5 rounded-2xl border border-border bg-card p-5 shadow-sm transition-colors hover:border-primary/40 hover:bg-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+     className="og-mi-overview-card group flex min-h-48 flex-col justify-between gap-5 rounded-2xl border border-border bg-card p-5 shadow-sm transition-colors hover:border-primary/40 hover:bg-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
      <div className="flex items-start justify-between gap-3">
       <span className="flex size-10 items-center justify-center rounded-xl bg-muted text-foreground"><Icon className="size-5" aria-hidden="true"/></span>
       <StatusLabel value={item.status}/>

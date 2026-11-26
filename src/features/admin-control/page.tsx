@@ -1,3 +1,4 @@
+import {OgPageLead,OgMetricStrip,OgMetric,OgFocusLine} from '@/features/lynx-og/core-work'
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {AdminChangePreview} from './change-preview'
@@ -44,7 +45,7 @@ type Audit={
  historyTruncated:boolean;events:Event[]
 }
 type Tab='accounts'|'sdrs'|'people'|'audit'|'qbo'
-const panel='rounded-2xl border border-slate-200 bg-white shadow-sm'
+const panel='og-performance-card rounded-2xl border border-slate-200 bg-white shadow-sm'
 const button='inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-indigo-200 hover:text-indigo-700 disabled:opacity-50'
 const tabs:[Tab,string][]=[['accounts','Clients & Accounts'],['sdrs','SDR Assignments'],['people','Organization'],['audit','Change History'],['qbo','QBO Records']]
 const date=(raw:string|null|undefined)=>{
@@ -123,55 +124,32 @@ export function AdminControlPage(){
   {label:'Unassigned SDRs',count:snapshot.stats.unmappedSdrs,icon:UserRoundCheck},
   {label:'Logged mapping changes',count:(snapshot.stats.auditEvents||0)+(snapshot.stats.mappingHistoryEvents||0),icon:History}
  ]:[]
- return <main className="min-h-screen bg-[#f6f8fc] text-slate-900">
-  <header className="border-b border-slate-200 bg-white">
-   <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-8">
-    <div className="flex items-center gap-4">
-     <Link to="/SDR" className={button}><ArrowLeft className="size-4"/>LYNX</Link>
-     <div>
-      <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-indigo-600">CHUCK · GOVERNANCE</p>
-      <h1 className="text-2xl font-bold tracking-tight">Admin Control</h1>
-     </div>
-    </div>
-    <div className="flex flex-wrap items-center gap-2">
-     <span className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">{snapshot?.viewerMode?'Verified management viewer':snapshot?'Verified Slack OTP admin':'Administrator verification required'}</span>
-     <span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">{snapshot?.viewerMode?'Read-only management access':'Edits require verified Admin privileges and a signed audit'}</span>
-    </div>
-   </div>
-  </header>
+ return <main className="og-governance-main min-h-screen bg-[#f6f8fc] text-slate-900">
+  <div className="og-control-top">
+   <Link to="/MyWorkspace" className="inline-flex items-center gap-2 text-xs font-semibold text-indigo-700"><ArrowLeft className="size-4"/>Employee workspace</Link>
+   <OgPageLead eyebrow="CHUCK / Governance" title="Admin Control" description="Manage verified employee identities, account ownership, QBO records and audited organizational changes."
+    actions={<button type="button" onClick={()=>void doRefresh()} className={button} disabled={refreshing||loading||!snapshot}><RefreshCw className={'size-4 '+(refreshing?'animate-spin':'')}/>Refresh live data</button>}>
+    <div className="mt-4 flex flex-wrap gap-2"><span className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">{snapshot?.viewerMode?'Verified management viewer':snapshot?'Verified Slack OTP admin':'Administrator verification required'}</span><span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">{snapshot?.viewerMode?'Read-only management access':'Edits require verified privileges and a signed audit'}</span></div>
+   </OgPageLead>
+  </div>
   <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8">
    {loading&&<div className={panel+' p-12 text-center text-sm text-slate-500'} role="status">Verifying administrator session and loading CHUCK records…</div>}
    {error&&<div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800" role="alert">{error}
     <p className="mt-2"><Link className="font-semibold underline" to="/Insights/admin">Open your verified employee admin profile</Link></p>
    </div>}
    {!loading&&snapshot&&<>
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-     <div>
-      <h2 className="text-xl font-bold tracking-tight">Accounts, people and ownership</h2>
-      <p className="mt-1 max-w-3xl text-sm text-slate-500">Live CHUCK D1 mapping data, accessed through your verified LYNX administrator session. No separate Admin Control password.</p>
-      <p className="mt-1 text-xs text-slate-400">Session: {snapshot.operatorId} · Source: {snapshot.source}</p>
-     </div>
-     <button type="button" onClick={()=>void doRefresh()} className={button} disabled={refreshing}>
-      <RefreshCw className={'size-4 '+(refreshing?'animate-spin':'')}/>Refresh live data
-     </button>
-    </div>
-    <section className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Admin Control metrics">
-     {statCards.map(item=><div key={item.label} className={panel+' p-5'}>
-      <div className="flex items-center justify-between gap-3 text-slate-500">
-       <h3 className="text-xs font-semibold">{item.label}</h3><item.icon className="size-4"/>
-      </div>
-      <p className="mt-3 text-3xl font-bold tabular-nums">{item.count.toLocaleString('en-IN')}</p>
-     </div>)}
-    </section>
-    <div className="mb-5 flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs leading-5 text-slate-600">
+    <OgFocusLine aside={'Source: '+snapshot.source}>Accounts, people & ownership</OgFocusLine>
+    <p className="mb-4 text-xs og-core-muted">Live CHUCK D1 mapping data · Session: {snapshot.operatorId}</p>
+    <OgMetricStrip label="Admin Control metrics">{statCards.map(item=><OgMetric key={item.label} label={item.label} value={item.count.toLocaleString('en-IN')} icon={<item.icon className="size-4"/>}/>)}</OgMetricStrip>
+    <div className="mt-5 mb-5 flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs leading-5 text-slate-600">
      <LockKeyhole className="mt-0.5 size-4 shrink-0 text-indigo-600"/>
      <p><strong className="text-slate-800">Two roles maximum: one operational plus one optional Admin or Super Admin.</strong> TL/ATL retain only their operational privileges. Operational role and business-record edits require verified Admin or Super Admin access, fresh OTP, signed preview, reason, CHUCK validation and immutable audit. Only Super Admin may manage administrator privileges. Unapproved deployments remain read-only.</p>
     </div>
-    {!snapshot.viewerMode&&<><AdminFullEditor people={snapshot.people} accountRows={snapshot.accounts} onCommitted={refresh}/>
+    {!snapshot.viewerMode&&<><OgFocusLine>Audited business changes</OgFocusLine><AdminFullEditor people={snapshot.people} accountRows={snapshot.accounts} onCommitted={refresh}/>
     <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls||[]}/></>}
-    <section className={panel+' overflow-hidden'}>
+    <OgFocusLine>Governance registers</OgFocusLine><section className={panel+' overflow-hidden'}>
      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Admin Control sections">
+      <div className="og-control-tabs flex flex-wrap gap-2" role="tablist" aria-label="Admin Control sections">
        {tabs.map(([key,label])=><button key={key} type="button" role="tab" aria-selected={tab===key}
         onClick={()=>{setTab(key);setSearch('')}} className={'rounded-lg px-3.5 py-2 text-xs font-semibold transition '+(tab===key?'bg-indigo-600 text-white':'bg-slate-100 text-slate-600 hover:bg-slate-200')}>{label}</button>)}
       </div>

@@ -1,5 +1,8 @@
+import {handleOgPreview} from './integrations/og-preview/gateway.ts'
+import {isPreviewPath} from './integrations/og-preview/policy.ts'
 import { checkCqiConnection } from './integrations/cqi/diagnostics.ts'
-import { handleInsightsGateway, type InsightsEnv } from './integrations/chuck-insights/gateway.ts'
+import type { InsightsEnv } from './integrations/chuck-insights/gateway.ts'
+import {handleIdentityInsightsGateway as handleInsightsGateway} from './integrations/chuck-insights/identity-gateway.ts'
 import {handlePublicLeaderboard} from './integrations/chuck-leaderboard/public-gateway.ts'
 import {handleSagiGateway} from './integrations/sagi/gateway.ts'
 import { handleAdminGateway, type AdminGatewayEnv } from './integrations/admin-control/gateway.ts'
@@ -36,8 +39,7 @@ const DOMAIN_ENGINE_ROUTES = new Set([
   '/api/health',
 ])
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+async function dispatch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url)
 
     if (DOMAIN_ENGINE_ROUTES.has(pathname) ||
@@ -103,5 +105,22 @@ export default {
     }
 
     return env.ASSETS.fetch(request)
-  },
+}
+
+export default {
+ async fetch(request:Request,env:Env):Promise<Response>{
+  const url=new URL(request.url)
+  if(isPreviewPath(url.pathname))return handleOgPreview(request,env,dispatch)
+  // Prevent accidental calls from the preview into unprefixed APIs. The actual
+  // preview gateway is independently owner-checked and method allowlisted.
+  if(url.pathname.startsWith('/api/')){
+   const referer=request.headers.get('Referer')
+   if(referer){
+    try{const ref=new URL(referer);if(ref.origin===url.origin&&isPreviewPath(ref.pathname))
+     return Response.json({ok:false,error:'Use the scoped OG preview API.'},{status:403,headers:{'Cache-Control':'no-store'}})
+    }catch{/* original API retains its own authorization */}
+   }
+  }
+  return dispatch(request,env)
+ }
 }

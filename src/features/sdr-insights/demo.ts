@@ -10,7 +10,7 @@ import type {CrossClusterDaily} from './compare-model'
  */
 export type InsightsSnapshot={
  people:StaffMember[];records:QboInsightRecord[];asOf:string;source:string;demo:boolean
- crossClusterDaily?:CrossClusterDaily[];privacy?:{scope:string;ownAtl?:string|null;crossClusterAggregatesOnly?:boolean}
+ crossClusterDaily?:CrossClusterDaily[];privacy?:{scope:string;ownAtl?:string|null;ownAtls?:string[];crossClusterAggregatesOnly?:boolean}
  dataQuality?:{forecastReady?:boolean;freshnessReason?:string|null;lastSuccessfulRefreshAt?:string|null;latestRefreshStatus?:string|null;recordLimitReached?:boolean}
 }
 const people:StaffMember[]=[

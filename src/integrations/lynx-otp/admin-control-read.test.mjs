@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 
-function fakeDb({auditTable=true,mappingTable=true,roleTables=false,viewReady=true}={}){
+function fakeDb({auditTable=true,mappingTable=true,roleTables=false,viewReady=true,insightsTable=false}={}){
  const observed=[]
  const accounts=[{
   account:'Client Alpha',coe_member_id:'U012345678A',apm_member_id:null,
@@ -48,8 +48,9 @@ function fakeDb({auditTable=true,mappingTable=true,roleTables=false,viewReady=tr
      let results
      if(sql.includes('FROM v_canonical_org_people_current p')||sql.includes('FROM org_people p')){
       results=people.map(p=>({member_id:p.member_id,accessRole:'ADMIN',
-       accessVersion:'2026-11-16T08:00:00.000Z',otpReady:1}))
+       accessVersion:'2026-11-16T08:00:00.000Z',otpReady:1,loginIdentityStatus:'PRESENT'}))
      }
+     else if(sql.includes('FROM lynx_insights_access_overrides'))results=[{member_id:people[0].member_id,scope:'CLUSTER',atl_member_id:people[0].member_id,updated_at_utc:'2026-11-25T10:00:00Z'}]
      else if(sql.includes('FROM v_canonical_admin_account_display_only')||sql.includes('FROM account_team_mapping'))results=accounts
      else if(sql.includes('FROM v_canonical_org_people_current')||sql.includes('FROM org_people'))results=people
      else if(sql.includes('FROM v_canonical_sdr_reporting_current')||sql.includes('FROM sdr_reporting_mapping'))results=sdrs
@@ -63,6 +64,7 @@ function fakeDb({auditTable=true,mappingTable=true,roleTables=false,viewReady=tr
       if(sql.includes("type='view'"))return viewReady?{name:'v_admin_history_unified_v1'}:null
       const present=values[0]==='admin_event_log_v1'?auditTable:
        values[0]==='mapping_audit_log'?mappingTable:
+       values[0]==='lynx_insights_access_overrides'?insightsTable:
        ['lynx_otp_identities','lynx_otp_access_grants','lynx_admin_full_grants',
         'lynx_admin_role_versions'].includes(values[0])?roleTables:false
       return present?{name:values[0]}:null
@@ -128,6 +130,7 @@ test('dual-role snapshot shows one operational + one Admin role without mutating
  assert.equal(snapshot.dualRoleSchemaReady,true)
  assert.equal(snapshot.people[0].role,'ATL')
  assert.equal(snapshot.people[0].accessRole,'ADMIN')
+ assert.equal(snapshot.people[0].loginIdentityStatus,'PRESENT')
  assert.deepEqual(snapshot.people[0].roles,['ATL','ADMIN'])
  assert.equal(snapshot.people[0].accessVersion,'2026-11-16T08:00:00.000Z')
  assert(observed.every(sql=>/^\s*SELECT /.test(sql)))
@@ -137,6 +140,7 @@ test('missing role migration never fabricates an ADMIN or SUPER_ADMIN role',asyn
  const snapshot=await getAdminControlSnapshot(db,'slack:U0A00000001')
  assert.equal(snapshot.dualRoleSchemaReady,false)
  assert.equal(snapshot.people[0].accessRole,'UNAVAILABLE')
+ assert.equal(snapshot.people[0].loginIdentityStatus,'UNKNOWN')
  assert.deepEqual(snapshot.people[0].roles,['ATL'])
 })
 
@@ -188,3 +192,15 @@ test('Stage 3: audit history uses the unified view without legacy direct query r
  assert(!observed.some(sql=>sql.includes('FROM admin_control_audit_log')));
  assert(!observed.some(sql=>sql.includes('FROM mapping_audit_log ')));
 });
+
+test('Insights override version is visible without changing operational or administrative roles',async()=>{
+ const {db}=fakeDb({roleTables:true,insightsTable:true})
+ const s=await getAdminControlSnapshot(db,'synthetic',{canonical:true})
+ assert.equal(s.people[0].insightsScope,'CLUSTER')
+ assert.equal(s.people[0].insightsAtlMemberId,s.people[0].member_id)
+ assert.equal(s.people[0].insightsAccessVersion,'2026-11-25T10:00:00Z')
+ assert.deepEqual(s.people[0].roles,['ATL','ADMIN'])
+ const absent=await getAdminControlSnapshot(fakeDb({roleTables:true}).db,'synthetic')
+ assert.equal(absent.people[0].insightsScope,'UNAVAILABLE')
+ assert.equal(absent.people[0].accessRole,'ADMIN')
+})

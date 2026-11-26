@@ -1,3 +1,4 @@
+import {OgFocusLine,OgToolbar} from '@/features/lynx-og/core-work'
 import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react'
 import {Archive,ChevronLeft,ChevronRight,Database,Eye,FileSearch,LockKeyhole,Pencil,RefreshCw,RotateCcw,ShieldAlert,Trash2} from 'lucide-react'
 type Field={name:string;type:'text'|'integer'|'real';mode:'standard'|'advanced'|'system';nullable:boolean;description:string}
@@ -281,7 +282,7 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
    </div>
   </section>
  }
- return <section aria-label="QBO Records administrator" className="space-y-5">
+ return <section aria-label="QBO Records administrator" className="og-qbo-editor space-y-5">
   <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4 text-xs leading-5 text-indigo-900">
    <p className="flex items-center gap-2 font-bold"><Database className="h-4 w-4"/>Canonical QBO Records · {viewerMode?'management read only':'action-first editor'}</p>
    <p className="mt-1">{viewerMode?'Search and inspect QBO records. All edits, approvals, archive and restore actions are disabled.':'Search all 51 QBO fields, preview corrections, and review archive impact. Saving requires a separate current grant, source-sync protection and a recent CHUCK OTP login.'}</p>
@@ -289,7 +290,7 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
   {!viewerMode&&<section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Choose QBO action">
    <h3 className="text-sm font-bold text-slate-900">What would you like to do?</h3>
    <p className="mt-1 text-xs text-slate-600">Choose an action first, then select a QBO record below. Delete is a recoverable archive, not an irreversible purge.</p>
-   <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+   <div className="og-action-grid mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
     {([
      {key:'view' as const,label:'View record',Icon:Eye},
      {key:'edit' as const,label:'Edit details',Icon:Pencil},
@@ -309,11 +310,11 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
     <p className="mt-3 text-xs font-medium text-amber-800">Write operations are currently locked by deployment policy. You can inspect or preview permitted changes.</p>}
    {action==='edit'&&choiceError&&<p role="status" className="mt-2 text-xs text-amber-800">Choice catalog unavailable: {choiceError}. Client and employee reassignment controls are locked until verified options load.</p>}
   </section>}
-  <form onSubmit={submitSearch} className="flex flex-wrap gap-2">
+  <OgFocusLine>Find a source record</OgFocusLine><OgToolbar label="Search QBO records"><form onSubmit={submitSearch} className="flex flex-wrap gap-2">
    <input className={input+' min-w-0 flex-1'} value={search} maxLength={40} placeholder="Response ID, account, company or prospect"
     aria-label="Search QBO records" onChange={e=>setSearch(e.target.value)}/>
    <button className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white">Search</button>
-  </form>
+  </form></OgToolbar>
   <div className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-700" role="status">
    {capabilities?.canEdit||capabilities?.canArchive?
     'Audited write access available for currently granted actions; each change requires explicit confirmation.':
@@ -344,7 +345,7 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
     </table>
    </div>
   </div>
-  {detail&&<div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+  {detail&&<div className="og-control-record-detail rounded-xl border border-slate-200 bg-slate-50 p-4">
    <div className="flex flex-wrap items-center justify-between gap-3">
     <div><h3 className="flex items-center gap-2 font-bold"><FileSearch className="h-4 w-4"/>{detail.record.id}</h3>
      <p className="mt-1 text-xs text-slate-500">Source: {source} · Version: {format(detail.record.updated_at)}</p>

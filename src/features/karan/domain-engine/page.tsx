@@ -17,7 +17,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react'
-import { PageHeader } from '@/components/page-header'
+import {OgPageLead,OgStepRail,OgSectionTitle,OgMetricStrip,OgMetric} from '@/features/lynx-og/core-work'
 import {
   exportCoeMasterContacts,
   getCoeMasterFields,
@@ -569,23 +569,18 @@ export function DomainEngineLivePage() {
 
   return (
     <>
-      <PageHeader section="SIR" title="Domain Engine">
-        <span className="hidden items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 text-[11px] text-muted-foreground sm:inline-flex">
-          <span className="size-1.5 rounded-full bg-status-new" aria-hidden="true" />
-          Live company + COE data
-        </span>
-      </PageHeader>
-
-      <main className="flex flex-col gap-5 px-4 py-5 md:px-6 md:py-6">
-        <section className="rounded-xl border bg-card p-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-[13px] font-semibold">Named Prospecting Lists</h2>
-              <p className="mt-1 text-[11px] text-muted-foreground">Save selected COE leads to D1, reopen them later, or create a new list.</p>
-            </div>
-            <button type="button" onClick={startNewList} className="rounded-md border px-3 py-2 text-[11px] hover:bg-accent">New List</button>
-          </div>
-          <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+      <main className="og-domain-main flex flex-col gap-5 px-4 py-5 md:px-6 md:py-6">
+        <OgPageLead eyebrow="Core work / Prospecting" title="Domain Engine" description="Check company intelligence, exclude QBO-flagged leads, select ranked COE contacts, and prepare an SDR-ready export." actions={<span className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-2 text-xs text-muted-foreground"><span className="size-1.5 rounded-full bg-status-new"/>Company intelligence + COE data</span>}/>
+        <OgStepRail label="Prospecting workflow" steps={[
+          {id:'og-domain-lists',title:'Saved lists',detail:currentList?'Saved list open':'Create or reopen a list',complete:!!currentList},
+          {id:'og-domain-input',title:'Check domains',detail:parsed.valid+' valid domains'},
+          {id:'og-domain-results',title:'Review & select',detail:summary.selected+' selected leads',complete:summary.selected>0},
+          {id:'og-domain-export',title:'Prepare workbook',detail:exportMode==='custom'?'Custom CSV':seamlessUpload&&domainMappingUpload?'Both files attached':'Seamless + domain mapping',complete:exportMode==='default'&&!!seamlessUpload&&!!domainMappingUpload}
+        ]}/>
+        <section id="og-domain-lists" tabIndex={-1} className="og-core-card">
+          <OgSectionTitle number="01" title="Named Prospecting Lists" description="Save selected COE leads to D1, reopen them later, or create a new list." actions={<button type="button" onClick={startNewList} className="rounded-md border px-3 py-2 text-[11px] hover:bg-accent">New List</button>}/>
+          <div className="og-domain-controls">
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
             <input value={listName} onChange={(event)=>setListName(event.target.value)}
               maxLength={150} aria-label="Prospecting list name" placeholder="List name, e.g. Eaton November Prospecting"
               className="h-9 min-w-0 rounded-md border bg-background px-3 text-[12px]" />
@@ -602,32 +597,11 @@ export function DomainEngineLivePage() {
           </div>
           {listsError && <p role="alert" className="mt-2 text-[11px] text-destructive">{listsError}</p>}
           {listsNotice && <p className="mt-2 text-[11px] text-muted-foreground">{listsNotice}</p>}
-        </section>
-        <section>
-          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-foreground md:text-[22px]">
-            Domain Check
-          </h1>
-          <p className="mt-1 max-w-2xl text-[12px] leading-5 text-muted-foreground md:text-[13px]">
-            Check company intelligence, exclude individually QBO-flagged leads, choose the COE leads you want,
-            and export either custom COE_MASTER fields or the final SDR workbook format.
-          </p>
-        </section>
-
-        <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
-          <div className="border-b px-5 py-3.5">
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <h2 className="text-[13px] font-semibold">Domains</h2>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  Paste domains, URLs, or email addresses.
-                </p>
-              </div>
-              <span className="rounded-md border bg-muted/40 px-2 py-1 font-mono text-[10px] text-muted-foreground">
-                max {MAX_LIVE_DOMAINS}
-              </span>
-            </div>
           </div>
+        </section>
 
+        <section id="og-domain-input" tabIndex={-1} className="og-core-card overflow-hidden">
+          <OgSectionTitle number="02" title="Check domains" description="Paste domains, URLs, or email addresses." actions={<span className="rounded-md border bg-muted/40 px-2 py-1 font-mono text-[10px] text-muted-foreground">max {MAX_LIVE_DOMAINS}</span>}/>
           <div className="px-5 pt-4">
             <textarea
               value={text}
@@ -710,24 +684,15 @@ export function DomainEngineLivePage() {
           </div>
         )}
 
-        <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Kpi label="Domains checked" value={results.length} />
-          <Kpi label="Verified intel" value={summary.verified} />
-          <Kpi label="QBO leads excluded" value={summary.dnp} />
-          <Kpi label="Leads selected" value={summary.selected} detail={summary.contacts ? summary.contacts.toLocaleString() + ' available' : undefined} />
-        </section>
+        <OgMetricStrip label="Domain check results">
+          <OgMetric label="Domains checked" value={results.length.toLocaleString()}/>
+          <OgMetric label="Verified intel" value={summary.verified.toLocaleString()}/>
+          <OgMetric label="QBO leads excluded" value={summary.dnp.toLocaleString()}/>
+          <OgMetric label="Leads selected" value={summary.selected.toLocaleString()} detail={summary.contacts?summary.contacts.toLocaleString()+' available':undefined}/>
+        </OgMetricStrip>
 
-        <section className="overflow-visible rounded-xl border bg-card shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
-            <div>
-              <h2 className="text-[14px] font-semibold">Results</h2>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Commodity Dictionary and COE_MASTER stay separate. COE leads are already ordered by the internal ranking.
-              </p>
-            </div>
-
-          </div>
-
+        <section id="og-domain-results" tabIndex={-1} className="og-core-card overflow-visible">
+          <OgSectionTitle number="03" title="Review & select leads" description="Commodity Dictionary and COE_MASTER stay separate. COE leads are already ordered by the internal ranking."/>
           {results.length === 0 ? (
             <div className="flex min-h-52 flex-col items-center justify-center px-6 py-12 text-center">
               <Users className="mb-3 size-6 text-muted-foreground" aria-hidden="true" />
@@ -744,7 +709,7 @@ export function DomainEngineLivePage() {
 
                 return (
                   <article key={result.website}>
-                    <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 hover:bg-accent/20 md:grid-cols-[minmax(150px,1.2fr)_auto_auto_auto_auto_auto]">
+                    <div className="og-domain-result-row grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 hover:bg-accent/20 md:grid-cols-[minmax(150px,1.2fr)_auto_auto_auto_auto_auto]">
                       <button
                         type="button"
                         onClick={() => setExpanded(isOpen ? null : result.website)}
@@ -891,15 +856,8 @@ export function DomainEngineLivePage() {
         )}
 
 
-        <section className="overflow-visible rounded-xl border bg-card shadow-sm">
-          <div className="border-b px-4 py-3.5">
-            <h2 className="text-[14px] font-semibold">Final SDR Workbook Preparation</h2>
-            <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-              After reviewing results and selecting leads above, add the cleaned Seamless workbook
-              and completed domain mapping to prepare the final SDR export.
-            </p>
-          </div>
-
+        <section id="og-domain-export" tabIndex={-1} className="og-core-card overflow-visible">
+          <OgSectionTitle number="04" title="Final SDR Workbook Preparation" description="After reviewing results and selecting leads, attach the cleaned Seamless workbook and completed domain mapping to prepare the final SDR export."/>
           <div className="grid gap-0 bg-muted/10 md:grid-cols-2 md:divide-x">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div>
@@ -1411,16 +1369,6 @@ function InputStat({ label, value }: { label: string; value: number }) {
     <div className="border-r border-border/60 px-3 py-2.5 last:border-r-0">
       <dt className="text-[9.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 font-mono text-[15px] font-semibold tabular-nums">{value}</dd>
-    </div>
-  )
-}
-
-function Kpi({ label, value, detail }: { label: string; value: number; detail?: string }) {
-  return (
-    <div className="rounded-xl border bg-card px-4 py-3 shadow-sm">
-      <div className="text-[10px] font-semibold uppercase tracking-[0.07em] text-muted-foreground">{label}</div>
-      <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums">{value.toLocaleString()}</div>
-      {detail && <div className="mt-1 text-[10.5px] text-muted-foreground">{detail}</div>}
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import {OgPageLead,OgMetricStrip,OgMetric,OgFocusLine,OgSectionTitle} from '@/features/lynx-og/core-work'
 import {useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {
@@ -21,7 +22,7 @@ type Dashboard={
 }
 type State='loading'|'ready'|'disabled'|'login'|'denied'|'unavailable'
 type Selection={kind:'SDR'|'ATL';memberId:string}|null
-const card='rounded-[22px] border border-[#e5eaf2] bg-white shadow-[0_10px_34px_rgba(20,34,63,.035)]'
+const card='og-performance-card rounded-[22px] border border-[#e5eaf2] bg-white shadow-[0_10px_34px_rgba(20,34,63,.035)]'
 const firstMonth='2026-11'
 function chicagoMonth(){
  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit'}).formatToParts(new Date())
@@ -48,20 +49,11 @@ function failureMessage(s:State){
  return ['Championship data unavailable','The verified ledger cannot be read safely. No fallback to unverified QBO counts will be displayed.']
 }
 function Metric({icon:Icon,title,value,detail}:{icon:typeof Trophy;title:string;value:string;detail:string}){
- return <article className={card+' p-5'}>
-  <div className="flex items-center justify-between"><span className="text-xs text-slate-500">{title}</span><span className="rounded-xl bg-indigo-50 p-2 text-indigo-600"><Icon className="h-4 w-4"/></span></div>
-  <strong className="mt-3 block text-3xl tracking-tight text-[#172743]">{value}</strong>
-  <p className="mt-1 text-[11px] leading-5 text-slate-500">{detail}</p>
- </article>
+ return <OgMetric label={title} value={value} detail={detail} icon={<Icon className="h-4 w-4"/>}/>
 }
 function Ranking({kind,rows,selected,onSelect}:{kind:'SDR'|'ATL';rows:Rank[];selected:Selection;onSelect:(x:Selection)=>void}){
  return <section className={card+' overflow-hidden'}>
-  <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-5">
-   <div><h3 className="flex items-center gap-2 text-base font-semibold text-[#20304b]"><Trophy className="h-[18px] w-[18px] text-indigo-600"/>{kind==='SDR'?'Driver standings':'Constructor standings'}</h3>
-    <p className="mt-1 text-xs text-slate-500">{kind==='SDR'?'Verified SDR achievements':'Historically attributed ATL production'}</p>
-   </div>
-   <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600">{rows.length} ranked</span>
-  </div>
+  <OgSectionTitle title={kind==='SDR'?'Driver standings':'Constructor standings'} description={kind==='SDR'?'Verified SDR achievements':'Historically attributed ATL production'} actions={<span className="rounded-full border px-3 py-1 text-xs og-core-muted">{rows.length} ranked</span>}/>
   <div className="overflow-x-auto">
    <table className="w-full min-w-[455px] text-left">
     <thead><tr className="border-b border-slate-100 bg-[#fafbfe] text-[10px] uppercase tracking-wide text-slate-400">
@@ -69,10 +61,10 @@ function Ranking({kind,rows,selected,onSelect}:{kind:'SDR'|'ATL';rows:Rank[];sel
     </tr></thead>
     <tbody className="divide-y divide-slate-100">
      {rows.map(r=><tr key={r.memberId} className="hover:bg-indigo-50/40">
-      <td className="px-5 py-3.5 text-sm font-bold text-indigo-700">#{r.rank}{r.sharedRank&&<span className="ml-1 text-[9px] text-slate-400">TIE</span>}</td>
+      <td className="px-5 py-3.5 text-sm font-bold text-indigo-700"><span className="og-rank-marker" data-rank={r.rank}>#{r.rank}</span>{r.sharedRank&&<span className="ml-1 text-[9px] text-slate-400">TIE</span>}</td>
       <td className="px-3 py-3.5"><strong className="block max-w-[180px] truncate text-[13px] text-[#263651]">{r.name}</strong></td>
       <td className="px-3 py-3.5 text-right text-xs text-slate-600">{r.verifiedQbos}</td>
-      <td className="px-3 py-3.5 text-right text-sm font-bold text-indigo-700">{r.productionPoints}</td>
+      <td className="og-rank-points px-3 py-3.5 text-right text-sm font-bold text-indigo-700">{r.productionPoints}</td>
       <td className="px-4 py-3.5 text-right"><button type="button" aria-label={'View target for '+r.name}
        onClick={()=>onSelect({kind,memberId:r.memberId})}
        className={'rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition '+
@@ -320,21 +312,13 @@ export function ChampionshipDashboardPage(){
  const driverRows=week?.drivers||dashboard?.standings.drivers||[]
  const constructorRows=week?.constructors||dashboard?.standings.constructors||[]
  const clear=()=>{setSelection(null);setTargetSelection(null)}
- return <main className="min-h-dvh bg-[#f6f8fc] text-[#253450]">
+ return <main className="og-championship-main og-performance-main min-h-dvh bg-[#f6f8fc] text-[#253450]">
   <div className="mx-auto max-w-[1400px] px-4 py-7 sm:px-8 sm:py-10">
    <nav className="mb-6 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
     <Link to="/SDR/Workspaces" className="inline-flex items-center gap-2 text-indigo-700 hover:underline"><ArrowLeft className="h-4 w-4"/>SDR workspace</Link>
     <div className="flex flex-wrap items-center gap-5"><Link to="/Performance" className="inline-flex items-center gap-2 text-indigo-700 hover:underline">Performance &amp; SAGI <ArrowRight className="h-4 w-4"/></Link><Link to="/Insights" className="inline-flex items-center gap-2 text-slate-500 hover:text-indigo-700">Existing QBO insights <ArrowRight className="h-4 w-4"/></Link></div>
    </nav>
-   <header className="relative overflow-hidden rounded-[28px] bg-[#111d38] px-6 py-8 text-white sm:px-9 sm:py-9">
-    <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full border border-white/10"/>
-    <div className="relative flex flex-wrap items-end justify-between gap-5">
-     <div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-[#a5b8ff]">CHUCK · VERIFIED PERFORMANCE</p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-[38px]">Championship</h1>
-      <p className="mt-3 max-w-2xl text-sm leading-6 text-[#bdc9e2]">Drivers and Constructors. Every point originates from an auditable, verified QBO event.</p>
-      {dashboard&&<p className="mt-4 text-xs text-[#c6d2ea]">Signed in as <strong className="text-white">{dashboard.subject.name}</strong> · {dashboard.subject.role} · {dashboard.visibility.replaceAll('_',' ').toLowerCase()}</p>}
-     </div>
-     <div className="flex flex-wrap items-end gap-3"><label className="text-[11px] font-semibold text-[#c4d2f4]">Season month
+   <OgPageLead eyebrow="CHUCK / Verified performance" title="Championship" description="Drivers and Constructors. Every point originates from an auditable, verified QBO event." actions={<div className="flex flex-wrap items-end gap-3"><label className="text-[11px] font-semibold text-[#c4d2f4]">Season month
        <select aria-label="Championship season month" value={month} onChange={e=>{
         if(!monthChoices.includes(e.target.value))return
         setDashboard(null);setMonth(e.target.value);setRace(0);setSelection(null);setTargetSelection(null)
@@ -343,9 +327,10 @@ export function ChampionshipDashboardPage(){
        </select></label>
        <button type="button" onClick={()=>setRevision(x=>x+1)} className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/20">
         <RefreshCw className="h-4 w-4"/>Refresh</button>
-     </div>
-    </div>
-   </header>
+     </div>}>
+    {dashboard&&<p className="mt-3 text-xs og-core-muted">Signed in as <strong>{dashboard.subject.name}</strong> · {dashboard.subject.role} · {dashboard.visibility.replaceAll('_',' ').toLowerCase()}</p>}
+   </OgPageLead>
+
    {state==='loading'&&<div role="status" className={card+' mt-6 flex items-center gap-3 p-7 text-sm text-slate-600'}><Clock3 className="h-5 w-5 animate-pulse text-indigo-600"/>Checking verified standings and permissions…</div>}
    {state!=='loading'&&state!=='ready'&&<section role="alert" className={card+' mt-6 p-7'}><div className="flex gap-4">
     <span className="h-fit rounded-xl bg-amber-50 p-3 text-amber-700"><LockKeyhole className="h-6 w-6"/></span>
@@ -376,18 +361,20 @@ export function ChampionshipDashboardPage(){
       <div className="grid gap-3 text-xs sm:grid-cols-2"><div><p className="text-slate-400">Leading Drivers</p><strong className="mt-1 block max-w-[210px] text-slate-700">{currentRace.drivers.filter(x=>x.rank===1).map(x=>x.name).join(' · ')||'No verified result yet'}</strong></div>
        <div><p className="text-slate-400">Leading Constructors</p><strong className="mt-1 block max-w-[210px] text-slate-700">{currentRace.constructors.filter(x=>x.rank===1).map(x=>x.name).join(' · ')||'No verified result yet'}</strong></div></div>
      </section>}
-    <section className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Championship production summary">
+    <OgFocusLine aside={monthLabel(month)}>Verified season production</OgFocusLine>
+    <OgMetricStrip label="Championship production summary">
      <Metric icon={Trophy} title="Driver production points" value={fmt(dashboard.overview.driverProductionPoints)} detail="10 points per verified Driver QBO"/>
      <Metric icon={UsersRound} title="Constructor production points" value={fmt(dashboard.overview.constructorProductionPoints)} detail="Historical ATL cluster attribution"/>
      <Metric icon={BarChart3} title="Verified meeting QBOs" value={fmt(dashboard.overview.sourceMix.meetings)} detail="Approved source and verified identity"/>
      <Metric icon={TrendingUp} title="Verified NDA + RFQ" value={fmt(dashboard.overview.sourceMix.ndas+dashboard.overview.sourceMix.rfqs)}
       detail={String(dashboard.overview.sourceMix.ndas)+' NDA · '+String(dashboard.overview.sourceMix.rfqs)+' RFQ'}/>
-    </section>
-    <section className={card+' mt-6 p-5'} aria-label="Weekly race selection">
+    </OgMetricStrip>
+    <OgFocusLine>Race calendar</OgFocusLine>
+    <section className={card+' og-race-selector p-5'} aria-label="Weekly race selection">
      <div className="flex flex-wrap items-start justify-between gap-4"><div className="flex items-center gap-2"><CalendarDays className="h-4 w-4 text-indigo-600"/>
       <div><h2 className="text-sm font-semibold">Championship races</h2><p className="mt-1 text-xs text-slate-500">Sunday–Saturday, clipped to the selected month.</p></div></div>
       <span className="rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-semibold text-indigo-700">{dashboard.races.length} weekly races</span></div>
-     <div className="mt-5 flex gap-2 overflow-x-auto pb-2" role="group" aria-label="Choose monthly or weekly standings">
+     <div className="og-race-rail mt-5 flex gap-2 overflow-x-auto pb-2" role="group" aria-label="Choose monthly or weekly standings">
       <button type="button" aria-pressed={race===0} onClick={()=>setRace(0)} className={'min-w-[115px] rounded-xl border px-4 py-3 text-left '+(race===0?'border-indigo-600 bg-[#242b67] text-white':'border-slate-200 text-slate-700 hover:border-indigo-300')}>
        <span className="block text-xs font-semibold">Full month</span><span className="mt-1 block text-[10px] opacity-75">Season total</span></button>
       {dashboard.races.map(r=><button type="button" key={r.raceNumber} aria-pressed={race===r.raceNumber}
@@ -397,15 +384,18 @@ export function ChampionshipDashboardPage(){
      <p className="mt-3 text-[11px] text-slate-500">{week?'Race '+String(week.raceNumber)+': '+week.displayState.replaceAll('_',' ').toLowerCase()+'. ':'Monthly cumulative standings. '}
       Tied point totals share a rank. Targets do not break ties.</p>
     </section>
-    <section className="mt-6 grid gap-5 xl:grid-cols-2" aria-label="Championship standings">
+    <OgFocusLine aside={week?'Race '+week.raceNumber:'Full month'}>Driver & Constructor standings</OgFocusLine>
+    <section className="og-standings-grid grid gap-4 xl:grid-cols-2" aria-label="Championship standings">
      <Ranking kind="SDR" rows={driverRows} selected={selection} onSelect={setSelection}/>
      <Ranking kind="ATL" rows={constructorRows} selected={selection} onSelect={setSelection}/>
     </section>
+    <OgFocusLine>Participant & evidence review</OgFocusLine>
     <ParticipantProfile d={dashboard} selection={selection} onTarget={setTargetSelection}/>
     <div className="mt-6 grid gap-5 xl:grid-cols-[1.2fr_.8fr]">
      <TargetPanel target={dashboard.selectedTarget} reason={dashboard.targetUnavailableReason} selected={targetSelection} onClear={clear}/>
      <Evidence d={dashboard}/>
     </div>
+    <OgFocusLine>Reconciled race analytics</OgFocusLine>
     {seriesReconciled(dashboard)?
      <section className="mt-6 grid gap-5 xl:grid-cols-2" aria-label="Reconciled Championship graphs">
       <WeeklyProduction d={dashboard}/>
@@ -416,7 +406,7 @@ export function ChampionshipDashboardPage(){
      <Contribution d={dashboard}/>
      <TargetTrajectory d={dashboard} target={dashboard.selectedTarget}/>
     </section>
-    <div className="mt-6"><Podiums d={dashboard}/></div>
+    <OgFocusLine>Historical results</OgFocusLine><div className="mt-6"><Podiums d={dashboard}/></div>
     <footer className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 text-[11px] text-slate-500">
      <span>CHUCK Championship v1 · Verified production ledger · No Challenge bonus inflation</span>
      <span>Generated: {dashboard.generatedAtUtc?new Date(dashboard.generatedAtUtc).toLocaleString('en-US'):'Unavailable'}</span>

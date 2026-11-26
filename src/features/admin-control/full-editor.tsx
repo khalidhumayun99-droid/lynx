@@ -1,13 +1,16 @@
+import {OgSectionTitle,OgFocusLine} from '@/features/lynx-og/core-work'
 import {useEffect,useMemo,useState} from 'react'
-import {LockKeyhole,ShieldCheck,RefreshCw} from 'lucide-react'
+import {LockKeyhole,RefreshCw} from 'lucide-react'
 import {isApprovedSuperAdminSlackIdentity} from '../../integrations/lynx-otp/superadmin-policy'
 import {SdrOnboardingPanel} from '../sdrtl-control/sdr-onboarding'
+import {LoginRepairPanel} from './login-repair'
+import {InsightsAccessPanel} from './insights-access'
 
 type Kind='person.update'|'person.access'|'account.update'|'account.create'
 type Cell=string|number|null
 type Person={member_id:string;name:string;email:string|null;role:string;team:string|null;
  manager_member_id:string|null;active:number;updated_at:string|null;
- accessRole?:string;accessVersion?:string|null;roles?:string[];otpReady?:boolean}
+ accessRole?:string;accessVersion?:string|null;roles?:string[];otpReady?:boolean;loginIdentityStatus?:string;insightsScope?:string;insightsAtlMemberId?:string|null;insightsAccessVersion?:string|null}
 type Account={account:string;coe_member_id:string|null;sdr_member_id:string|null;
  apm_member_id:string|null;pm_member_id:string|null;sagi_workspace_label:string|null;
  active:number;updated_at:string|null}
@@ -194,16 +197,8 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
  // Base Admin may inspect and preview. Only the verified owner Super Admin
  // can apply privileged business writes or change administrative roles.
  if(capError)return null
- return <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-  aria-label="Full-access granular Admin Control">
-  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-   <div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-indigo-600"/>
-    <h2 className="text-sm font-bold text-slate-900">Admin Control · Audited business editor</h2>
-   </div>
-   <span className="rounded-lg border border-slate-200 px-3 py-1 text-[11px] font-semibold text-slate-600">
-    {caps?.canApply?'Audited changes available':'Read / preview by default'}
-   </span>
-  </div>
+ return <section className="og-control-editor og-performance-card mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-label="Full-access granular Admin Control">
+  <OgSectionTitle number="01" title="Audited business editor" description="Choose an operation, review the affected identity or account, and validate the change." actions={<span className="rounded-lg border px-3 py-1 text-[11px] font-semibold og-core-muted">{caps?.canApply?'Audited changes available':'Read / preview by default'}</span>}/>
   <p className="mb-3 text-xs leading-5 text-slate-600">
    Edit operational roles, employee details, reporting managers, account owners and statuses.
    Only the verified owner Super Admin may apply changes or modify administrative privileges; CHUCK validates reporting dependencies.
@@ -213,7 +208,7 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
   {caps&&<p className="mb-4 text-xs text-slate-600">{caps.reason}
    {caps.requiresFreshOtp&&' A recent CHUCK OTP login is required to apply changes.'}
   </p>}
-  <div className="grid gap-3 sm:grid-cols-2">
+  <OgFocusLine>Operation & target</OgFocusLine><div className="grid gap-3 sm:grid-cols-2">
    <label className="text-xs font-semibold">Edit operation
     <select className={input+' mt-2'} value={kind}
      onChange={e=>reset(e.target.value as Kind,'',null)}>
@@ -259,7 +254,7 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
   {(kind==='account.create'||base)&&<div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
    {fieldSet.map(field)}
   </div>}
-  <label className="mt-4 block text-xs font-semibold text-slate-800">
+  <OgFocusLine>Change justification</OgFocusLine><label className="mt-4 block text-xs font-semibold text-slate-800">
    Mandatory change reason (12–500 characters)
    <textarea className={input+' mt-2'} rows={2} minLength={12} maxLength={500}
     value={reason} onChange={e=>{
@@ -279,7 +274,7 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
   </div>
   {error&&<p role="alert" className="mt-3 text-xs text-rose-700">{error}</p>}
   {success&&<p role="status" className="mt-3 text-xs text-emerald-800">{success}</p>}
-  {preview&&<div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 p-4">
+  {preview&&<div className="og-control-signed-preview mt-4 rounded-lg border border-indigo-200 bg-indigo-50 p-4">
    <h3 className="text-xs font-bold">Verified before → after preview</h3>
    {Object.entries(preview.differences).map(([name,change])=>
     <p key={name} className="mt-2 break-words text-xs">
@@ -305,6 +300,8 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
    <SdrOnboardingPanel mode="admin" onCommitted={onCommitted}
     atls={people.filter(p=>p.role==='ATL'&&p.active===1)
      .map(p=>({memberId:p.member_id,name:p.name}))}/>
+   <InsightsAccessPanel people={people} canApply={caps.canApply} onCommitted={onCommitted}/>
+   <LoginRepairPanel people={people} canApply={caps.canApply} onCommitted={onCommitted}/>
   </div>}
  </section>
 }

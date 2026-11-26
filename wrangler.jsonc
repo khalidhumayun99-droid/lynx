@@ -14,7 +14,7 @@
     "CHUCK_INSIGHTS_ENABLED": "true",
     "LYNX_ADMIN_CONTROL_ENABLED": "false",
     "LYNX_SLACK_OTP_ENABLED": "true",
-    // PM-only scope: scheduled Meeting records; no NDA/RFQ or booking-date filtering.
+    // Isolated PM-only meeting workspace. The OG site shell is unchanged.
     "LYNX_PM_WORKSPACE_ENABLED": "true",
     "LYNX_PM_WORKSPACE_WRITES_ENABLED": "true",
     "LYNX_PM_TEST_CHANNEL_ID": "C0CGFMA9E4E",
@@ -43,7 +43,9 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": [
-      "/api/*"
+      "/api/*",
+      "/preview",
+      "/preview/*"
     ]
   },
   "services": [

@@ -1,10 +1,11 @@
 import {useState,useEffect,type ReactNode} from 'react'
 import {Link,useLocation,useSearchParams} from 'react-router-dom'
-import {Activity,ArrowLeft,ArrowLeftRight,Building2,CalendarDays,ChevronDown,LayoutDashboard,
- MessageCircleMore,ShieldCheck,UsersRound,PhoneCall,LockKeyhole,X} from 'lucide-react'
+import {Activity,ArrowLeftRight,Building2,CalendarDays,ChevronDown,LayoutDashboard,
+ ShieldCheck,UsersRound,PhoneCall,X} from 'lucide-react'
 import type {LucideIcon} from 'lucide-react'
 import {normalizeApproval,normalizeMeetingOutcome,type QboInsightRecord,type StaffMember} from './model'
 import {useInsightsSnapshot,invalidateInsightsCache} from './data'
+import {useOgShell} from '../lynx-og/shell'
 import {InsightsLogin} from './login'
 import {readPilotScope,clearPilotScope} from './pilot-workspace'
 import {SAGI_CALLING_ROUTE,isSagiCallingRoute,isPeopleClusterRoute} from '../sagi/route'
@@ -41,7 +42,7 @@ export function Avatar({person,size='md'}:{person:StaffMember;size?:'sm'|'md'|'l
 export const fmt=(n:number)=>n.toLocaleString('en-IN')
 export const pct=(n:number|null)=>n===null?'N/A':n+'%'
 export const asDay=(v:string|null|undefined)=>v?new Date(v+'T12:00:00Z').toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}):'Not recorded'
-export const card='rounded-2xl border border-[#e6e9f2] bg-white shadow-[0_4px_20px_rgba(20,31,61,0.035)]'
+export const card='og-performance-card rounded-2xl border border-[#e6e9f2] bg-white shadow-[0_4px_20px_rgba(20,31,61,0.035)]'
 export const heading='text-[#1b2742]'
 export function StatusPill({kind,text}:{kind:'approved'|'rejected'|'unrecorded'|'show'|'no_show'|'cancelled'|'rescheduled'|'unresolved'|'meeting'|'nda'|'rfq';text?:string}){
  const themes:Record<string,string>={
@@ -70,40 +71,35 @@ export function MetricCard({title,value,subtitle,icon:Icon,accent='indigo'}:{tit
  return <article className={card+' p-5 sm:p-6'}><div className="flex items-start justify-between gap-3"><p className="text-xs font-medium text-slate-500">{title}</p><span className={'rounded-xl p-2.5 '+bg[accent]}><Icon className="h-[18px] w-[18px]"/></span></div><p className="mt-1 text-[32px] font-bold tracking-tight text-[#192440]">{value}</p><p className="mt-1 text-[11px] leading-5 text-slate-500">{subtitle}</p></article>
 }
 export function PanelHeading({title,subtitle,action}:{title:string;subtitle?:string;action?:ReactNode}){
- return <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-[16px] font-bold tracking-tight text-[#1c2742]">{title}</h2>{subtitle&&<p className="mt-1 text-xs leading-5 text-slate-500">{subtitle}</p>}</div>{action}</div>
+ return <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="og-report-panel-heading text-[16px] font-bold tracking-tight text-[#1c2742]">{title}</h2>{subtitle&&<p className="mt-1 text-xs leading-5 text-slate-500">{subtitle}</p>}</div>{action}</div>
 }
 export function InsightsShell({children,title='Insights',eyebrow='WORKFORCE INTELLIGENCE'}:{children:ReactNode;title?:string;eyebrow?:string}){
  const location=useLocation(), {month,label,setMonth,link,sample}=useInsightsPeriod()
  const pilotScope=sample?readPilotScope():null
+ const shell=useOgShell()
+ const nav=sample?navigation:navigation.filter(item=>item.to==='/Insights'||item.to===SAGI_CALLING_ROUTE||shell?.destinations.some(d=>d.href===item.to))
  const publicBoard=location.pathname.toLowerCase()==='/insights'&&!sample
  const sagiBoard=isSagiCallingRoute(location.pathname)
  const hasOwnDates=publicBoard||sagiBoard||/^\/insights\/(?:compare|pace|clients|client\/)/i.test(location.pathname)
- return <div className="min-h-screen bg-[#f6f8fc] font-sans text-[#24304b] lg:flex">
-  <aside className="relative hidden min-h-screen w-[252px] shrink-0 flex-col bg-[#121b31] px-4 pb-8 pt-6 text-slate-300 lg:flex">
-   <Link to="/" className="flex items-center gap-3 px-3" aria-label="Return to LYNX workspace selector"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#6b67e9] font-black text-white">C</div><div><p className="text-[17px] font-bold tracking-tight text-white">CHUCK<span className="text-indigo-400">.</span></p><p className="text-[9px] font-semibold uppercase tracking-[.2em] text-slate-400">insidejob intelligence</p></div></Link>
-   <div className="mt-11 px-3 text-[10px] font-bold uppercase tracking-[.2em] text-slate-500">SDR Workspace</div>
-   <nav className="mt-4 flex flex-col gap-1.5" aria-label="Insights navigation">{navigation.map(item=>{
-    const Icon=item.icon,active=item.match(location.pathname.toLowerCase())
-    return <Link key={item.to} to={item.to===SAGI_CALLING_ROUTE?item.to:link(item.to)} className={'group flex items-center gap-3 rounded-xl px-3 py-3 text-[13px] transition '+(active?'bg-[#393a7c] font-semibold text-white':'text-slate-400 hover:bg-white/10 hover:text-white')}><Icon className="h-[17px] w-[17px]"/>{item.label}{active&&<span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#a9a8ff]"/>}</Link>
-   })}</nav>
-   <div className="mt-9 px-3 text-[10px] font-bold uppercase tracking-[.2em] text-slate-500">Workspace tools</div>
-   <Link to="/SDRChat" className="mt-3 flex items-center gap-3 rounded-xl px-3 py-3 text-[13px] text-slate-400 transition hover:bg-white/10 hover:text-white"><MessageCircleMore className="h-[17px] w-[17px]"/>SDR Chat</Link>
-   <div className="mt-auto rounded-2xl border border-white/10 bg-white/[.045] p-4"><div className="flex items-center gap-2 text-xs font-semibold text-white"><LockKeyhole className="h-4 w-4 text-[#a9a8ff]"/>Read-only workspace</div><p className="mt-2 text-[11px] leading-[1.6] text-slate-400">Read-only QBO scorecards. Management details require a separate workspace code.</p><Link to="/" className="mt-4 inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-300 hover:text-white"><ArrowLeft className="h-3.5 w-3.5"/>Switch workspace</Link></div>
-  </aside>
+ return <div className="og-insights-root min-h-screen bg-[#f6f8fc] font-sans text-[#24304b] lg:flex">
   <div className="min-w-0 flex-1">
    <header className="sticky top-0 z-20 border-b border-[#e9edf4] bg-white/95 px-5 py-4 backdrop-blur sm:px-8">
-    <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4">
-     <div><p className="text-[10px] font-semibold uppercase tracking-[.18em] text-[#7576a8]">{eyebrow}</p><h1 className="mt-1 text-lg font-bold tracking-tight text-[#1d2945]">{title}</h1></div>
-     <div className="flex flex-wrap items-center gap-2"><div className="rounded-lg border border-[#d8dbff] bg-[#f3f2ff] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#5653b9]">{sagiBoard?'SAGI · SAMPLE CALLS':publicBoard?'LIVE QBO AGGREGATES':sample?(pilotScope?(pilotScope.role==='admin'?'Admin/TL sample':'ATL '+pilotScope.atl+' sample'):'Sample data'):'CHUCK private source'}</div>{sample&&pilotScope&&<button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600" onClick={()=>{clearPilotScope();invalidateInsightsCache();window.location.assign('/Insights')}}>Switch pilot workspace</button>}{!sample&&!publicBoard&&!sagiBoard&&<button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600" onClick={async()=>{await fetch('/api/chuck-insights/logout',{method:'POST',credentials:'same-origin'});invalidateInsightsCache();window.location.assign('/Insights')}}>Sign out</button>}{!hasOwnDates&&<label className="relative flex items-center gap-2 rounded-xl border border-[#e4e8f0] bg-white px-3 py-2 text-xs font-semibold text-slate-600"><CalendarDays className="h-4 w-4 text-slate-400"/><span className="sr-only">Reporting period</span><select aria-label="Reporting period" value={month} onChange={e=>setMonth(e.target.value)} className="appearance-none bg-transparent pr-5 outline-none"><option value="2026-11">November 2026</option><option value="2026-10">October 2026</option></select><ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400"/></label>}</div>
+    <div className="og-insights-heading mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4">
+     <div><p className="og-core-kicker">{eyebrow}</p><h1 className="og-insights-main-title mt-1 text-lg font-bold tracking-tight text-[#1d2945]">{title}</h1></div>
+     <div className="flex flex-wrap items-center gap-2"><div className="rounded-lg border border-[#d8dbff] bg-[#f3f2ff] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#5653b9]">{sagiBoard?'SAGI · AGGREGATE CALL DATA':publicBoard?'LIVE QBO AGGREGATES':sample?(pilotScope?(pilotScope.role==='admin'?'Admin/TL sample':'ATL '+pilotScope.atl+' sample'):'Sample data'):'CHUCK private source'}</div>{sample&&pilotScope&&<button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600" onClick={()=>{clearPilotScope();invalidateInsightsCache();window.location.assign(import.meta.env.BASE_URL+'Insights')}}>Switch pilot workspace</button>}{!sample&&!publicBoard&&!sagiBoard&&<Link to="/MyWorkspace" className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600">My Workspace</Link>}{!hasOwnDates&&<label className="relative flex items-center gap-2 rounded-xl border border-[#e4e8f0] bg-white px-3 py-2 text-xs font-semibold text-slate-600"><CalendarDays className="h-4 w-4 text-slate-400"/><span className="sr-only">Reporting period</span><select aria-label="Reporting period" value={month} onChange={e=>setMonth(e.target.value)} className="appearance-none bg-transparent pr-5 outline-none"><option value="2026-11">November 2026</option><option value="2026-10">October 2026</option></select><ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400"/></label>}</div>
     </div>
    </header>
-   <nav aria-label="Mobile insights navigation" className="flex gap-1 overflow-x-auto border-b border-[#e6eaf2] bg-white px-4 py-2 lg:hidden">{navigation.map(item=><Link key={item.to} to={item.to===SAGI_CALLING_ROUTE?item.to:link(item.to)} className={'whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold '+(item.match(location.pathname.toLowerCase())?'bg-indigo-50 text-indigo-700':'text-slate-500')}>{item.label}</Link>)}<Link to="/SDRChat" className="whitespace-nowrap px-3 py-2 text-xs font-semibold text-slate-500">SDR Chat</Link></nav>
+   <nav aria-label="Mobile insights navigation" className="og-report-nav flex gap-1 overflow-x-auto border-b border-[#e6eaf2] bg-white px-4 py-2 lg:hidden">
+    {nav.map(item=>{const active=item.match(location.pathname.toLowerCase()),Icon=item.icon;return <Link key={item.to} to={item.to===SAGI_CALLING_ROUTE?item.to:link(item.to)} aria-current={active?'page':undefined} className="og-report-nav-link"><Icon size={15} aria-hidden="true"/>{item.label}</Link>})}
+    <Link to="/SDRChat" className="og-report-nav-link">SDR Chat</Link>
+    <Link to="/Workspaces" className="og-report-nav-link">Workspaces</Link>
+   </nav>
    <main className="mx-auto max-w-[1440px] px-5 pb-16 pt-7 sm:px-8 sm:pt-9">
     {(location.pathname.toLowerCase()==='/insights/compare'||location.pathname.toLowerCase()==='/insights/pace')&&<div className="mb-5 flex flex-wrap gap-2 text-xs font-semibold"><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/compare')}>Compare entities</Link><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/pace')}>Pace & forecast</Link></div>}
     {(isPeopleClusterRoute(location.pathname))&&<div className="mb-5 flex flex-wrap gap-2 text-xs font-semibold"><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/sdrs')}>SDR performance</Link><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/clusters')}>ATL clusters</Link><Link className="rounded-lg border border-indigo-100 bg-white px-3 py-2 text-indigo-700" to={link('/Insights/meetings')}>Meeting register</Link></div>}
-    {sagiBoard?null:publicBoard?<p className="mb-6 rounded-xl border border-indigo-100 bg-[#efefff] px-4 py-3 text-[11px] text-indigo-700">Public, aggregate-only QBO results. Unmapped historical ATL credit stays unattributed, never reassigned. Detailed client and SDR records remain in the password-protected workspace.</p>:sample?<p className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-indigo-100 bg-[#efefff] px-4 py-3 text-[11px] leading-5 text-[#4b5188]"><ShieldCheck className="h-4 w-4 shrink-0"/><strong>Design preview:</strong> all people, companies, meetings and conversations are fictional. Real QFR/CHUCK access remains disabled until employee authentication is verified.</p>:<p className="mb-6 rounded-xl border border-indigo-100 bg-[#efefff] px-4 py-3 text-[11px] text-indigo-700">Restricted QBO insights are served by CHUCK Data Engine. Historical ATL mapping remains incomplete; unattributed QBOs are not assigned to a cluster.</p>}
+    {sagiBoard?null:publicBoard?<p className="mb-6 rounded-xl border border-indigo-100 bg-[#efefff] px-4 py-3 text-[11px] text-indigo-700">Public, aggregate-only QBO results. Unmapped historical ATL credit stays unattributed, never reassigned. Detailed client and SDR records require verified LYNX Insights access.</p>:sample?<p className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-indigo-100 bg-[#efefff] px-4 py-3 text-[11px] leading-5 text-[#4b5188]"><ShieldCheck className="h-4 w-4 shrink-0"/><strong>Design preview:</strong> all people, companies, meetings and conversations are fictional. Real QFR/CHUCK access remains disabled until employee authentication is verified.</p>:<p className="mb-6 rounded-xl border border-indigo-100 bg-[#efefff] px-4 py-3 text-[11px] text-indigo-700">Restricted QBO insights are served by CHUCK Data Engine. Historical ATL mapping remains incomplete; unattributed QBOs are not assigned to a cluster.</p>}
     {children}
-    <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-[#e4e7ee] pt-5 text-[11px] text-slate-400">{sagiBoard?<><span>SAGI Calling Insights · Fictional call sample or browser-local CSV</span><span>Read-only · No SAGI API connected · No password</span></>:<><span>CHUCK Insights · {publicBoard?'Current production QBO scoreboard':label+' · '+(sample?'Fictional QBO demo':'CHUCK Data Engine')}</span><span>Read-only · No edits · {publicBoard?'Public aggregates only':sample?'No live employee data':'Restricted employee data'}</span></>}</footer>
+    <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-[#e4e7ee] pt-5 text-[11px] text-slate-400">{sagiBoard?<><span>SAGI Calling Insights · CHUCK aggregate source or browser-local CSV</span><span>Read-only · Aggregate-only source</span></>:<><span>CHUCK Insights · {publicBoard?'Current production QBO scoreboard':label+' · '+(sample?'Fictional QBO demo':'CHUCK Data Engine')}</span><span>Read-only · No edits · {publicBoard?'Public aggregates only':sample?'No live employee data':'Restricted employee data'}</span></>}</footer>
    </main>
   </div>
  </div>
@@ -120,6 +116,7 @@ export function DataGuard({children}:{children:(snapshot:NonNullable<ReturnType<
  const demoLink=useDemoLink()
  if(loading)return <InsightsShell><div className={card+' p-10 text-center text-sm text-slate-500'}>Loading intelligence…</div></InsightsShell>
  if(error==='LOGIN_REQUIRED'||error==='PILOT_LOGIN')return <InsightsShell><InsightsLogin onSuccess={reload}/></InsightsShell>
+ if(error==='ACCESS_DENIED')return <InsightsShell><section role="alert" className={card+' p-8'}><p className="text-sm font-semibold text-slate-800">Private Insights access is not assigned to your LYNX identity.</p><p className="mt-3 text-xs text-slate-600">Ask Super Admin to assign the appropriate scope in Workspace Access Management. No extra password is required.</p><Link to="/Insights" className="mt-4 inline-flex rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Return to General Leaderboard</Link></section></InsightsShell>
  if(error||!snapshot)return <InsightsShell><section role="alert" className={card+' p-8'}><p className="text-sm text-slate-700">{error||'No verified data source'}</p><p className="mt-3 text-xs leading-5 text-slate-500">Live CHUCK data requires an authorized account. You can explore this same LYNX dashboard with explicitly fictional example data instead.</p><Link to={demoLink} className="mt-4 inline-flex rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white">Explore fictional sample dashboards</Link></section></InsightsShell>
  return <>{children(snapshot)}</>
 }

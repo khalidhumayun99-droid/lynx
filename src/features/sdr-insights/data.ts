@@ -32,6 +32,7 @@ export function useInsightsSnapshot(){
     }
     const session=await fetch('/api/chuck-insights/session',{credentials:'same-origin',cache:'no-store'})
     if(session.status===401)throw Error('LOGIN_REQUIRED')
+    if(session.status===403)throw Error('ACCESS_DENIED')
     if(session.status===404)throw Error('PILOT_LOGIN')
     if(session.status===503)throw Error('The live CHUCK workspace is temporarily unavailable; no fictional data has been substituted.')
     if(!session.ok)throw Error('The secure CHUCK workspace is not enabled yet.')
@@ -44,6 +45,7 @@ export function useInsightsSnapshot(){
      body:JSON.stringify({start:from,end,asOf:end})
     })
     if(res.status===401)throw Error('LOGIN_REQUIRED')
+    if(res.status===403)throw Error('ACCESS_DENIED')
     if(!res.ok)throw Error('Unable to retrieve authorized QBO data from CHUCK.')
     const result:unknown=await res.json()
     if(!result||typeof result!=='object'||Array.isArray(result))throw Error('Invalid data response')

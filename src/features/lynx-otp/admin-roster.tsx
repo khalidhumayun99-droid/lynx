@@ -1,3 +1,4 @@
+import {OgPageLead,OgMetricStrip,OgMetric,OgFocusLine,OgSectionTitle} from '@/features/lynx-og/core-work'
 import {useEffect,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {ShieldCheck,Users,ArrowLeft} from 'lucide-react'
@@ -29,7 +30,7 @@ export function LynxAdminRosterPage(){
    }).catch(()=>{if(active)setStatus('error')})
   return ()=>{active=false}
  },[])
- return <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-800 md:px-10">
+ return <main className="og-governance-main min-h-screen bg-slate-50 px-4 py-8 text-slate-800 md:px-10">
   <div className="mx-auto max-w-6xl">
    <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
    <Link to="/SDR" className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline">
@@ -37,33 +38,19 @@ export function LynxAdminRosterPage(){
    </Link>
    <Link to="/AdminControl" className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100">Open Admin Control</Link>
   </div>
-   <header className="mb-7 flex items-start gap-4">
-    <div className="rounded-2xl bg-indigo-50 p-3 text-indigo-700"><ShieldCheck className="h-7 w-7"/></div>
-    <div>
-     <h1 className="text-2xl font-bold tracking-tight text-slate-900">LYNX administration</h1>
-     <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Authorized employee-directory overview. Administrator access is verified on the server, independently from SDR, ATL and TL reporting roles.</p>
-    </div>
-   </header>
+   <OgPageLead eyebrow="LYNX / Identity governance" title="Employee administration" description="Authorized employee directory. Administrator access is verified independently from SDR, ATL and TL reporting roles." actions={<span className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs og-core-muted"><ShieldCheck className="h-4 w-4"/>Read-only overview</span>}/>
    {status==='loading'&&<p role="status" className="rounded-xl bg-white p-6 text-sm">Verifying administrator permission…</p>}
    {status==='denied'&&<p role="alert" className="rounded-xl border border-slate-200 bg-white p-6 text-sm">Administrator permission is required. Sign in with your authorized CHUCK account.</p>}
    {status==='error'&&<p role="alert" className="rounded-xl border border-slate-200 bg-white p-6 text-sm">Administration data is temporarily unavailable.</p>}
    {status==='ready'&&data&&<>
-    <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-     {[
-      ['Active identities',data.activeEmployees],
-      ['SDRs',data.roles.sdr],
-      ['ATLs',data.roles.atl],
-      ['TLs',data.roles.tl]
-     ].map(([title,value])=><div key={title} className="rounded-2xl border border-slate-200 bg-white p-6">
-      <div className="flex items-center gap-2 text-sm font-medium text-slate-500"><Users className="h-4 w-4"/>{title}</div>
-      <p className="mt-3 text-3xl font-bold text-slate-900">{value}</p>
-     </div>)}
-    </section>
+    <OgFocusLine>Verified identities</OgFocusLine><OgMetricStrip label="Employee directory metrics">
+     <OgMetric label="Active identities" value={data.activeEmployees} icon={<Users className="h-4 w-4"/>}/>
+     <OgMetric label="SDRs" value={data.roles.sdr}/>
+     <OgMetric label="ATLs" value={data.roles.atl}/>
+     <OgMetric label="TLs" value={data.roles.tl}/>
+    </OgMetricStrip>
     <section className="mt-7 rounded-2xl border border-slate-200 bg-white">
-     <div className="border-b border-slate-100 p-6">
-      <h2 className="text-lg font-semibold">Verified employee directory</h2>
-      <p className="mt-1 text-sm text-slate-500">Original reporting roles remain unchanged. Editing identity permissions requires a separately audited authorization workflow.</p>
-     </div>
+     <OgSectionTitle title="Verified employee directory" description="Original reporting roles remain unchanged. Editing identity permissions requires a separately audited authorization workflow."/>
      <div className="overflow-x-auto"><table className="min-w-full text-left text-sm">
       <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
        <tr><th className="px-6 py-3">Employee</th><th className="px-6 py-3">Reporting role</th><th className="px-6 py-3">Account</th></tr>

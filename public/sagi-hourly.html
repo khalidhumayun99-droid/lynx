@@ -22,16 +22,80 @@
 .break-table{width:100%;border-collapse:collapse;font-size:11px;min-width:760px}.break-table th{text-align:right;background:#f8faff;color:#8492aa;text-transform:uppercase;font-size:9px;letter-spacing:.45px;font-weight:800;padding:12px 10px;white-space:nowrap}.break-table th:first-child{text-align:left}.break-table td{border-bottom:1px solid #edf1f7;padding:12px 10px;text-align:right;color:#5b6a81;white-space:nowrap;font-variant-numeric:tabular-nums}.break-table td:first-child{text-align:left}.break-table tr:last-child td{border-bottom:0}.break-table tr.group{background:#f0f3fd}.break-table tr.group td{color:#324a86;font-weight:820}.sdr-name{padding-left:20px!important;color:#31425d!important;font-weight:680}.strong{font-weight:800;color:#253654!important}.small-pill{display:inline-block;border-radius:13px;background:#edf2ff;color:#5f72b5;padding:4px 8px;font-size:10px;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.break-table tr:hover:not(.group){background:#fafbfe}.footer{border-top:1px solid #dfe6f0;margin-top:24px;padding-top:16px;color:#8d9bad;font-size:10.5px;display:flex;justify-content:space-between;gap:15px;line-height:1.6}.blank{padding:44px 10px;text-align:center;color:#8b98ae;font-size:12px}.metric-dim{color:#97a2b3}.tablecard{margin-bottom:17px}.entry{display:flex;gap:8px;flex-wrap:wrap}.entry button{border:1px solid #dfe5f3;border-radius:8px;background:#fff;color:#51617e;font-size:11px;font-weight:710;padding:8px 10px}.entry button.active{background:#eef1ff;border-color:#c6d0ff;color:#3e50aa}
 @media(max-width:1300px){.fields{grid-template-columns:repeat(3,minmax(0,1fr)) 80px}.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.panels{grid-template-columns:1fr}.mix-row{grid-template-columns:180px 1fr 70px}}
 @media(max-width:750px){.top{padding:14px 16px;align-items:flex-start}.brand{min-width:0}.top-tag{display:none}.wrap{padding:19px 14px 45px}.intro{display:block}.intro .status{display:inline-block;margin-top:12px}.fields{grid-template-columns:repeat(2,minmax(0,1fr))}.fields .reset{grid-column:span 2}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:15px}.page-title{font-size:25px}.mix-row{grid-template-columns:115px minmax(55px,1fr) 55px}.topright{justify-content:flex-end}.btn.on-dark{font-size:10px}}
+
+/* LYNX OG: optional theme-only parent message, no changes to aggregate calculations. */
+html[data-og-theme]{color-scheme:light;--shadow:0 4px 16px #0001}
+html[data-og-theme="dark"]{color-scheme:dark;--shadow:0 4px 16px #0002}
+html[data-og-theme] :is(.top,.filters-box,.card,.kpi,.status,.btn,.btn.on-dark,.entry button){background:var(--white);border-color:var(--line);color:var(--ink)}
+html[data-og-theme] .mark{background:var(--blue);color:var(--og-on-accent)}
+html[data-og-theme] :is(.top-tag,.brand-cap,.filter-meta,.field label,.kpi-title,.kpi-foot,.card-desc,.mini,.lg-item,.selectnote,.mix-label,.mix-num,.mix-share,.mix-hint,.footer,.blank,.metric-dim,.muted-zero){color:var(--muted);border-color:var(--line)}
+html[data-og-theme] :is(.notice,.icon-info,.small-pill,.entry button.active,.matrix tfoot th,.break-table tr.group){background:var(--og-soft);border-color:var(--line);color:var(--ink)}
+html[data-og-theme] :is(.notice strong,.eyebrow,.active-hours,.clear-hour,.entry button.active){color:var(--og-accent-read)}
+html[data-og-theme] :is(.btn:hover,.btn.on-dark:hover,.matrix tbody tr:hover,.break-table tr:hover:not(.group)){background:var(--og-soft);border-color:var(--line);color:var(--ink)}
+html[data-og-theme] .btn.primary{background:var(--blue);border-color:var(--blue);color:var(--og-on-accent)}
+html[data-og-theme] .btn.primary:hover{background:var(--blue);color:var(--og-on-accent);opacity:.9}
+html[data-og-theme] :is(.field select,.field input,.field select:disabled,.matrix th,.break-table th,.mini,.mix-track){background:var(--og-paper2);border-color:var(--line);color:var(--ink)}
+html[data-og-theme] :is(.matrix td,.matrix .hour-cell,.break-table td,.break-table tr.group td){color:var(--ink);border-color:var(--line)}
+html[data-og-theme] :is(.sdr-name,.strong){color:var(--ink)!important}
+html[data-og-theme] .chartgrid,html[data-og-theme] .chartbase{stroke:var(--line)}
+html[data-og-theme] .axis{fill:var(--muted)}
+html[data-og-theme] .heat{background:color-mix(in srgb,var(--og-soft) calc(var(--heat-level,0)*200%),var(--white))!important}
+html[data-og-theme] .mix-num span{color:var(--muted)!important}
+html[data-og-theme] :focus-visible{outline-color:var(--og-accent-read)}
+html[data-og-quiet] *,html[data-og-quiet] *::before,html[data-og-quiet] *::after{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){html[data-og-theme] *,html[data-og-theme] *::before,html[data-og-theme] *::after{animation:none!important;transition:none!important}}
+
+/* Native OG calling workspace. Keep the sandbox, source aggregation,
+   filter event handlers and exact disposition names unchanged. */
+html[data-og-theme],html[data-og-theme] body{background:transparent}
+html[data-og-theme] .top{min-height:0;padding:0 0 14px;gap:12px;background:transparent;border-bottom:1px solid var(--line);margin-bottom:20px;flex-wrap:wrap}
+html[data-og-theme] .brand{min-width:0}
+html[data-og-theme] .brand-cap{margin:0;color:var(--og-accent-read);font-size:11px;font-weight:800;letter-spacing:.11em}
+html[data-og-theme] .wrap{max-width:1360px;padding:0 0 24px}
+html[data-og-theme] .intro{margin:0 0 20px}
+html[data-og-theme] h1{font-size:clamp(29px,3.2vw,49px);letter-spacing:-.055em;font-weight:780;line-height:1.12}
+html[data-og-theme] .sub{font-size:14px;line-height:1.7;max-width:680px}
+html[data-og-theme] .btn,html[data-og-theme] .field input,html[data-og-theme] .field select{min-height:38px;border-radius:10px}
+html[data-og-theme] .og-sagi-focus{display:flex;align-items:center;gap:16px;margin:27px 0 17px;color:var(--og-accent-read);font-size:11px;text-transform:uppercase;font-weight:800;letter-spacing:.09em}
+html[data-og-theme] .og-sagi-focus span{height:1px;flex:1;background:var(--line)}
+html[data-og-theme] .filters-box,html[data-og-theme] .card{border-radius:16px;padding:20px 23px;box-shadow:0 3px 14px rgba(18,24,29,.025)}
+html[data-og-theme] .kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:16px;background:var(--white);overflow:hidden}
+html[data-og-theme] .kpi{border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;padding:18px 23px;min-width:0}
+html[data-og-theme] .kpi:nth-child(3n){border-right:0}
+html[data-og-theme] .kpi:nth-last-child(-n+3){border-bottom:0}
+html[data-og-theme] .kpi:before{display:none}
+html[data-og-theme] .kpi-n{font-size:33px;letter-spacing:-.055em;font-weight:760;color:var(--ink);overflow-wrap:anywhere}
+html[data-og-theme] .kpi-title,html[data-og-theme] .kpi-foot{font-size:11px;line-height:1.5}
+html[data-og-theme] .card h2{font-size:17px;letter-spacing:-.025em;line-height:1.4;font-weight:750;color:var(--ink)}
+html[data-og-theme] .panels{grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr);gap:16px}
+html[data-og-theme] .chartwrap{height:290px}
+html[data-og-theme] .tablecard{margin-bottom:16px}
+html[data-og-theme] .filters-heading{font-size:14px}
+html[data-og-theme] .notice{border-radius:10px;background:var(--og-soft)}
+@media(max-width:1000px){html[data-og-theme] .panels{grid-template-columns:1fr}html[data-og-theme] .kpi-n{font-size:29px}}
+@media(max-width:760px){
+ html[data-og-theme] .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ html[data-og-theme] .kpi{padding:16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+ html[data-og-theme] .kpi:nth-child(3n){border-right:1px solid var(--line)}
+ html[data-og-theme] .kpi:nth-child(2n){border-right:0}
+ html[data-og-theme] .kpi:nth-last-child(-n+3){border-bottom:1px solid var(--line)}
+ html[data-og-theme] .kpi:nth-last-child(-n+2){border-bottom:0}
+ html[data-og-theme] .filters-box,html[data-og-theme] .card{padding:16px}
+ html[data-og-theme] .kpi-n{font-size:28px}
+ html[data-og-theme] .topright{gap:6px}
+}
+
 </style>
 </head>
 <body>
 <header class="top">
- <div class="brand"><div class="mark">S</div><div><div class="brand-name">SAGI <span style="font-weight:500;color:#9cb0d4">/ Call Analytics</span></div><div class="brand-cap">Operations intelligence · One-page view</div></div></div>
+ <div class="brand"><div class="brand-cap">SAGI / Outbound call analytics</div></div>
  <div class="topright"><span class="top-tag">OUTBOUND ONLY</span><button class="btn on-dark" id="uploadBtn" type="button">Import SAGI CSV</button><button class="btn on-dark" id="exportBtn" type="button">Export Summary</button><input type="file" id="csvInput" accept=".csv,text/csv" hidden /></div>
 </header>
 <main class="wrap">
  <div class="intro"><div><p class="eyebrow">Calling activity overview</p><h1>Hourly calls & dispositions</h1><p class="sub">One consolidated view of calling volume, hourly disposition outcomes, and performance by client and SDR. All calculations use outbound calls only.</p></div><div class="status" id="dateRange">SAGI · Connecting</div></div>
  <div class="notice"><span class="icon-info">i</span><div id="sourceNotice"><strong>Source-data conventions:</strong> SAGI calls are loaded from CHUCK's aggregate database. No fictional records are shown. CSV import is browser-local. Hour labels follow SAGI's source clock until its timezone is verified.</div></div>
+ <div class="og-sagi-focus">Reporting scope <span></span></div>
  <section class="filters-box" aria-label="Dashboard filters"><div class="filters-heading"><span>Filters</span><span class="filter-meta" id="filterMeta">Loading data...</span></div>
  <div class="fields">
   <div class="field"><label for="fromDate">From</label><input id="fromDate" type="date" /></div>
@@ -43,18 +107,21 @@
   <button class="btn reset" id="resetBtn" type="button">Reset</button>
  </div><div class="active-hours" id="hourSelected" aria-live="polite"></div>
  </section>
+ <div class="og-sagi-focus">Calling activity <span></span></div>
  <section class="kpis" aria-label="Headline metrics">
   <div class="kpi"><div class="kpi-title">Outbound calls</div><div class="kpi-n" id="kTotal">—</div><div class="kpi-foot">Selected period & filters</div></div>
   <div class="kpi green"><div class="kpi-title">Dispositioned calls</div><div class="kpi-n" id="kMarked">—</div><div class="kpi-foot">Disposition is not blank</div></div>
   <div class="kpi"><div class="kpi-title">Disposition coverage</div><div class="kpi-n" id="kCoverage">—</div><div class="kpi-foot">Marked / outbound calls</div></div>
   <div class="kpi"><div class="kpi-title">Active SDRs</div><div class="kpi-n" id="kSdr">—</div><div class="kpi-foot">Excludes unassigned records</div></div>
   <div class="kpi amber"><div class="kpi-title">Busiest hour</div><div class="kpi-n" id="kHour">—</div><div class="kpi-foot" id="kHourFoot">Source-clock hour</div></div>
-  <div class="kpi"><div class="kpi-title">Active clients</div><div class="kpi-n" id="kClients">—</div><div class="kpi-foot">Demo client · live mapping pending</div></div>
+  <div class="kpi"><div class="kpi-title">Active clients</div><div class="kpi-n" id="kClients">—</div><div class="kpi-foot">Distinct client / workspace labels</div></div>
  </section>
+ <div class="og-sagi-focus">Hourly activity &amp; outcomes <span></span></div>
  <div class="panels">
   <section class="card" aria-label="Hourly call chart"><div class="card-top"><div><h2>Hourly calls by disposition</h2><div class="card-desc">Select an hour to focus all metrics and tables. Colors show call outcomes, not call status.</div></div><span class="mini">Source hour · 24h</span></div><div id="hourLegend" class="legend"></div><div class="chartscroll"><div id="hourChart" class="chartwrap"></div></div><div id="chartHint" class="selectnote"></div></section>
   <section class="card" aria-label="Disposition breakdown"><div class="card-top"><div><h2>Disposition breakdown</h2><div class="card-desc">Exact SAGI dispositions, with unmarked calls separated.</div></div><span class="mini" id="dispCount">—</span></div><div id="dispMix" class="mix"></div><div class="mix-hint">A recorded disposition describes an outcome; it does not automatically prove that a human answered. The dashboard does not infer an answer rate.</div></section>
  </div>
+ <div class="og-sagi-focus">Source detail <span></span></div>
  <section class="card tablecard" aria-label="Hour by disposition matrix"><div class="card-top"><div><h2>Hour × disposition matrix</h2><div class="card-desc">Exact counts of outbound calls for each disposition by source-clock hour. Select any hour to drill in.</div></div><span class="mini">Counts · All disposition categories</span></div><div id="hourMatrix" class="table-scroll"></div></section>
  <section class="card tablecard" aria-label="Client and SDR segregation"><div class="card-top"><div><h2>Client & SDR breakdown</h2><div class="card-desc">Every client group expands into its contributing SDRs. All rows respond to the same date, hour and disposition filters.</div></div><div class="entry"><button class="active" id="groupClient" type="button">Client → SDR</button><button id="groupSdr" type="button">SDR → Client</button></div></div><div id="breakdown" class="table-scroll"></div></section>
  <footer class="footer"><span id="sourceFooter">Connecting to CHUCK · no sample data</span><span>No API keys or prospect contact details are embedded. CSV import stays local. SAGI source timezone is unverified.</span></footer>
@@ -90,7 +157,7 @@ function dispositionOrder(t){return [...t.dispositions].sort((a,b)=>b[1]-a[1]||a
 function colorByName(names){return new Map(names.map((n,i)=>[n,PALETTE[i%PALETTE.length]]))}
 function renderChart(rows,t){const allNames=dispositionOrder(t);let plotted=allNames.slice(0,5);if(allNames.length>5)plotted.push('Other');const color=colorByName(plotted);$('hourLegend').innerHTML=plotted.map(n=>`<span class="lg-item"><span class="lg-dot" style="background:${color.get(n)}"></span>${safe(n)}</span>`).join('');let data=Array.from({length:24},()=>new Map());for(const r of rows){let name=plotted.includes(r.p)?r.p:'Other';data[r.h].set(name,(data[r.h].get(name)||0)+r.n)}const max=Math.max(1,...t.byHour);let W=910,H=290,margin={l:48,r:13,t:20,b:42},ybase=H-margin.b,usable=ybase-margin.t,step=(W-margin.l-margin.r)/24,bar=step*.68;let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Stacked hourly outbound calls by disposition">`;for(let tick=0;tick<=4;tick++){let val=max*tick/4,y=ybase-usable*tick/4;s+=`<line x1="${margin.l}" y1="${y}" x2="${W-margin.r}" y2="${y}" class="chartgrid"/><text class="axis" x="${margin.l-9}" y="${y+3}" text-anchor="end">${fmt(val)}</text>`}for(let h=0;h<24;h++){let x=margin.l+h*step+(step-bar)/2;let bottom=ybase;for(const n of plotted){let v=data[h].get(n)||0;if(!v)continue;let hh=Math.max(.65,v/max*usable);bottom-=hh;s+=`<rect class="chartbar" data-hour="${h}" x="${x.toFixed(2)}" y="${bottom.toFixed(2)}" width="${bar.toFixed(2)}" height="${hh.toFixed(2)}" rx="1.5" fill="${color.get(n)}" ${focusedHour===null?'':focusedHour===h?'':'opacity=".38"'}><title>${humanHour(h)} · ${safe(n)}: ${fmt(v)} calls</title></rect>`}s+=`<rect data-hour="${h}" x="${(margin.l+h*step).toFixed(1)}" y="${margin.t}" width="${step.toFixed(1)}" height="${usable}" fill="transparent" style="cursor:pointer"><title>${humanHour(h)}: ${fmt(t.byHour[h])} outbound calls. Click to filter.</title></rect>`;if(h%2===0)s+=`<text x="${(x+bar/2).toFixed(2)}" y="${ybase+17}" text-anchor="middle" class="axis">${String(h).padStart(2,'0')}</text>`}s+=`<text x="${margin.l+(W-margin.l-margin.r)/2}" y="${H-4}" text-anchor="middle" class="axis">SOURCE CALL HOUR · TIMEZONE UNVERIFIED</text></svg>`;$('hourChart').innerHTML=s; $('hourChart').querySelectorAll('[data-hour]').forEach(el=>el.addEventListener('click',()=>{let h=Number(el.dataset.hour);focusedHour=focusedHour===h?null:h;render()}));$('chartHint').textContent=focusedHour===null?'Click any hourly bar to see only that hour. Swipe horizontally on narrow screens.':'Click the selected hour again, or use Clear hour, to return to all hours.';if(window.innerWidth<750){let chartScroll=$('hourChart').parentElement,peak=focusedHour===null?t.byHour.indexOf(Math.max(...t.byHour)):focusedHour;chartScroll.scrollLeft=Math.max(0,((peak+.5)/24)*chartScroll.scrollWidth-chartScroll.clientWidth/2)}}
 function renderMix(t){$('dispCount').textContent=fmt(t.dispositions.size)+' categories';const names=dispositionOrder(t),max=Math.max(1,...t.dispositions.values()),color=colorByName(names);$('dispMix').innerHTML=names.length?names.map(n=>{let count=t.dispositions.get(n),p=t.total?count/t.total*100:0;return `<div class="mix-row" title="${safe(n)} · ${fmt(count)} calls"><span class="mix-label">${safe(n)}</span><div class="mix-track"><div class="mix-bar" style="width:${Math.max(.5,count/max*100)}%;background:${color.get(n)}"></div></div><span class="mix-num">${fmt(count)} <span style="font-weight:560;color:#9aa7b9">· ${p.toFixed(1)}%</span></span></div>`}).join(''):'<div class="blank">No calls match these filters.</div>'}
-function renderMatrix(rows,t){let names=dispositionOrder(t),max=Math.max(1,...rows.map(r=>r.n));let hourly=Array.from({length:24},()=>new Map());for(const r of rows)hourly[r.h].set(r.p,(hourly[r.h].get(r.p)||0)+r.n);let peakCell=Math.max(1,...hourly.flatMap(map=>[...map.values()]));let html=`<table class="matrix"><thead><tr><th>Hour</th><th>Total</th>${names.map(n=>`<th>${safe(n)}</th>`).join('')}</tr></thead><tbody>`;for(let h=0;h<24;h++){let total=t.byHour[h];html+=`<tr class="hour-row" data-hour="${h}" title="Select ${humanHour(h)}"><td class="hour-cell">${humanHour(h)}</td><td style="font-weight:790">${fmt(total)}</td>`;for(const n of names){let v=hourly[h].get(n)||0,alpha=v?(.08+.4*v/peakCell).toFixed(3):0;html+=`<td><span class="heat" style="background:rgba(83,104,217,${alpha})">${v?fmt(v):'<span class="muted-zero">—</span>'}</span></td>`}html+='</tr>'}html+=`</tbody><tfoot><tr><th>Total</th><th>${fmt(t.total)}</th>${names.map(n=>`<th>${fmt(t.dispositions.get(n)||0)}</th>`).join('')}</tr></tfoot></table>`;$('hourMatrix').innerHTML=html;$('hourMatrix').querySelectorAll('.hour-row').forEach(tr=>{tr.style.cursor='pointer';tr.onclick=()=>{let h=Number(tr.dataset.hour);focusedHour=focusedHour===h?null:h;render()}})}
+function renderMatrix(rows,t){let names=dispositionOrder(t),max=Math.max(1,...rows.map(r=>r.n));let hourly=Array.from({length:24},()=>new Map());for(const r of rows)hourly[r.h].set(r.p,(hourly[r.h].get(r.p)||0)+r.n);let peakCell=Math.max(1,...hourly.flatMap(map=>[...map.values()]));let html=`<table class="matrix"><thead><tr><th>Hour</th><th>Total</th>${names.map(n=>`<th>${safe(n)}</th>`).join('')}</tr></thead><tbody>`;for(let h=0;h<24;h++){let total=t.byHour[h];html+=`<tr class="hour-row" data-hour="${h}" title="Select ${humanHour(h)}"><td class="hour-cell">${humanHour(h)}</td><td style="font-weight:790">${fmt(total)}</td>`;for(const n of names){let v=hourly[h].get(n)||0,alpha=v?(.08+.4*v/peakCell).toFixed(3):0;html+=`<td><span class="heat" style="--heat-level:${alpha};background:rgba(83,104,217,${alpha})">${v?fmt(v):'<span class="muted-zero">—</span>'}</span></td>`}html+='</tr>'}html+=`</tbody><tfoot><tr><th>Total</th><th>${fmt(t.total)}</th>${names.map(n=>`<th>${fmt(t.dispositions.get(n)||0)}</th>`).join('')}</tr></tfoot></table>`;$('hourMatrix').innerHTML=html;$('hourMatrix').querySelectorAll('.hour-row').forEach(tr=>{tr.style.cursor='pointer';tr.onclick=()=>{let h=Number(tr.dataset.hour);focusedHour=focusedHour===h?null:h;render()}})}
 function rollup(rows, keyOf){let map=new Map();for(const r of rows){let k=keyOf(r);if(!map.has(k))map.set(k,{calls:0,marked:0,hours:Array(24).fill(0),disps:new Map()});let o=map.get(k);o.calls+=r.n;o.marked+=r.p==='Unmarked'?0:r.n;o.hours[r.h]+=r.n;o.disps.set(r.p,(o.disps.get(r.p)||0)+r.n)}return map}
 function cellsFor(o,share){let peak=Math.max(...o.hours),i=peak?o.hours.indexOf(peak):-1;let top=[...o.disps].sort((a,b)=>b[1]-a[1])[0];return `<td class="strong">${fmt(o.calls)}</td><td>${pct(o.calls,share)}</td><td>${fmt(o.marked)}</td><td>${pct(o.marked,o.calls)}</td><td>${i<0?'—':humanHour(i)}</td><td><span class="small-pill" title="${safe(top?.[0]||'—')}">${safe(top?.[0]||'—')}</span></td>`}
 function renderBreakdown(rows,t){let first=groupMode==='client' ? r=>clientOf(r) : r=>r.s;let second=groupMode==='client' ? r=>r.s : r=>clientOf(r);let parents=rollup(rows,first);let sorted=[...parents].sort((a,b)=>b[1].calls-a[1].calls);let html=`<table class="break-table"><thead><tr><th>${groupMode==='client'?'Client / workspace → SDR':'SDR → Client / workspace'}</th><th>Calls</th><th>Share</th><th>Dispositioned</th><th>Coverage</th><th>Peak hour</th><th>Top disposition</th></tr></thead><tbody>`;for(const [name,stats] of sorted){html+=`<tr class="group"><td>${safe(name)}</td>${cellsFor(stats,t.total)}</tr>`;let child=rollup(rows.filter(r=>first(r)===name),second);for(const [sub,childStats] of [...child].sort((a,b)=>b[1].calls-a[1].calls)){html+=`<tr><td class="sdr-name">↳ ${safe(sub)}</td>${cellsFor(childStats,t.total)}</tr>`}}html+=`</tbody></table>`;$('breakdown').innerHTML=rows.length?html:'<div class="blank">No calls match these filters.</div>'}
@@ -133,6 +200,20 @@ window.addEventListener('message',event=>{
  initSelectors();
  render();
  requestAnimationFrame(sendHeightToParent);
+});
+// Accept only a complete, fixed palette from the actual embedding parent.
+window.addEventListener('message',event=>{
+ if(window.parent===window||event.source!==window.parent||event.data?.kind!=='SAGI_OG_THEME')return;
+ const msg=event.data,c=msg.colors;
+ const keys=['bg','paper','paper2','text','muted','line','accent','accentRead','onAccent','soft'];
+ if(!c||typeof c!=='object'||keys.some(k=>typeof c[k]!=='string'||!/^#[0-9a-f]{6}$/i.test(c[k])))return;
+ if(typeof msg.dark!=='boolean'||typeof msg.quiet!=='boolean')return;
+ const root=document.documentElement;
+ const vars={bg:'--bg',paper:'--white',paper2:'--og-paper2',text:'--ink',muted:'--muted',line:'--line',accent:'--blue',accentRead:'--og-accent-read',onAccent:'--og-on-accent',soft:'--og-soft'};
+ for(const k of keys)root.style.setProperty(vars[k],c[k]);
+ root.style.setProperty('--navy',c.paper);root.style.setProperty('--navy2',c.paper2);root.style.setProperty('--blue2',c.accentRead);
+ root.dataset.ogTheme=msg.dark?'dark':'light';
+ root.toggleAttribute('data-og-quiet',msg.quiet);
 });
 window.parent.postMessage({kind:'SAGI_FRAME_READY'},'*');
 

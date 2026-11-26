@@ -1,22 +1,16 @@
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Compass } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { PageHeader } from '@/components/page-header'
+import { OgPageLead } from '@/features/lynx-og/core-work'
 
 export function NotFoundPage() {
-  return (
-    <>
-      <PageHeader section="Domain Engine" title="Not found" />
-      <main className="flex flex-col items-center justify-center gap-3 px-6 py-24 text-center">
-        <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-muted-foreground">404</p>
-        <h2 className="text-sm font-semibold">This page doesn&apos;t exist</h2>
-        <Link
-          to="/"
-          className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[13px] font-semibold text-primary-foreground hover:bg-primary/90"
-        >
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          Back to New Run
-        </Link>
-      </main>
-    </>
-  )
+  return <main className="og-utility-main">
+    <OgPageLead eyebrow="LYNX / Navigation" title="Page not found" description="This destination may have moved or may not exist."/>
+    <section className="og-utility-empty og-core-card">
+      <span className="og-utility-icon"><Compass size={24} aria-hidden="true"/></span>
+      <p className="og-core-kicker">404</p>
+      <h2>Find your next destination.</h2>
+      <p>Return to your workspace or use Navigate to locate an existing tool.</p>
+      <Link to="/MyWorkspace" className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"><ArrowLeft size={15}/>My Workspace</Link>
+    </section>
+  </main>
 }

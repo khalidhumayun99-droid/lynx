@@ -1,3 +1,4 @@
+import {OgPageLead,OgMetricStrip,OgMetric,OgFocusLine} from '@/features/lynx-og/core-work'
 import {useEffect,useMemo,useState,type FormEvent} from 'react'
 import {Link} from 'react-router-dom'
 import {ArrowLeft,ArrowRight,BarChart3,ClipboardCheck,Clock3,FileCheck2,
@@ -39,7 +40,7 @@ const CATEGORIES:[Kind,string][]=[
  ['DATA_RECONCILIATION','Source reconciliation'],['COACHING_PLAN','Coaching plan'],['OTHER','Other evidence review']
 ]
 const PRIORITIES:Priority[]=['LOW','MEDIUM','HIGH','CRITICAL']
-const card='rounded-[22px] border border-[#e3e9f2] bg-white p-5 shadow-[0_8px_26px_rgba(20,35,68,.04)]'
+const card='og-performance-card rounded-[22px] border border-[#e3e9f2] bg-white p-5 shadow-[0_8px_26px_rgba(20,35,68,.04)]'
 const pretty=(s:string)=>s.replaceAll('_',' ').toLowerCase()
 const display=(n:number|null|undefined)=>n===null||n===undefined?'Unverified':n.toLocaleString('en-US')
 function chicagoMonth(){
@@ -58,16 +59,12 @@ const dateText=(s:string)=>new Date(s+'T00:00:00Z').toLocaleDateString('en-US',{
 const timeText=(s:string)=>new Date(s).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'})
 const scopeKey=(s:Scope)=>s.kind+':'+s.ref
 function Kpi({title,value,footnote}:{title:string;value:string;footnote:string}){
- return <section className={card}>
-  <p className="text-xs text-slate-500">{title}</p>
-  <strong className="mt-3 block text-3xl tracking-tight text-[#1b2945]">{value}</strong>
-  <p className="mt-2 text-[11px] leading-5 text-slate-500">{footnote}</p>
- </section>
+ return <OgMetric label={title} value={value} detail={footnote}/>
 }
 function Progress({stage}:{stage:Stage}){
  const index=STAGES.indexOf(stage)
- return <ol className="mt-4 grid grid-cols-5 gap-1" aria-label="Intervention lifecycle">
-  {STAGES.map((s,i)=><li key={s} title={s} className={'rounded-lg py-2 text-center text-[9px] font-bold tracking-wide '+
+ return <ol className="og-intervention-stages mt-4 grid grid-cols-5 gap-1" aria-label="Intervention lifecycle">
+  {STAGES.map((s,i)=><li key={s} title={s} aria-current={i===index?'step':undefined} data-complete={i<=index} className={'rounded-lg py-2 text-center text-[9px] font-bold tracking-wide '+
    (i<=index?'bg-indigo-600 text-white':'bg-slate-100 text-slate-400')}>
    {s==='DETECTED'?'Detect':s==='REVIEWED'?'Review':s==='ASSIGNED'?'Assign':s==='ACTIONED'?'Act':'Resolve'}</li>)}
  </ol>
@@ -310,22 +307,13 @@ export function OperationsControlPage(){
   state==='login'?'Sign in through your verified Slack OTP session.':
   state==='denied'?'This user does not have verified ATL, TL or account-owner management access.':
   'The signed operational source is unavailable; no sample performance or cases are substituted.'
- return <main className="min-h-dvh bg-[#f6f8fc] px-4 py-8 text-[#26344f] sm:px-8">
+ return <main className="og-governance-main og-performance-main min-h-dvh bg-[#f6f8fc] px-4 py-8 text-[#26344f] sm:px-8">
   <div className="mx-auto max-w-[1410px]">
    <nav className="mb-5 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
     <Link to="/COEOps" className="inline-flex items-center gap-2 text-indigo-700"><ArrowLeft className="h-4 w-4"/>Operations Hub</Link>
     <span className="text-slate-500">CHUCK Championship · Step 09</span>
    </nav>
-   <header className="rounded-[28px] bg-[#142643] p-7 text-white sm:p-9">
-    <div className="flex flex-wrap items-end justify-between gap-5">
-     <div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-indigo-300">CHUCK · ACCOUNTABLE OPERATIONS</p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-[38px]">
-       {data?.subject.role==='ATL'?'Team Principal':data?.subject.role==='TL'?'TL · COO Operations Control':'COO Operations Control'}</h1>
-      <p className="mt-3 max-w-3xl text-sm leading-6 text-[#c5d1e9]">
-       Turn source-verified findings into owned interventions. Record observations, review evidence, assign owners, action tasks and verify results.</p>
-      <p className="mt-3 text-xs text-indigo-200">{data?.subject.role||'Verified identity required'} · Evidence-led · {data?.operations.writeEnabled?'Audited actions enabled':'Read-only release'}</p>
-     </div>
-     <div className="flex flex-wrap gap-3">
+   <OgPageLead eyebrow="CHUCK / Accountable operations" title={data?.subject.role==='ATL'?'Team Principal':data?.subject.role==='TL'?'TL · COO Operations Control':'COO Operations Control'} description="Turn source-verified findings into owned interventions. Record observations, review evidence, assign owners, action tasks and verify results." actions={<div className="flex flex-wrap gap-3">
       <label className="text-[11px] font-semibold text-indigo-200">Evidence month
        <select value={month} onChange={e=>setMonth(e.target.value)}
         className="mt-2 block rounded-xl bg-white px-3 py-2.5 text-sm text-[#182946]">
@@ -333,9 +321,10 @@ export function OperationsControlPage(){
       <button type="button" onClick={()=>setRefresh(v=>v+1)}
        className="mt-auto inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-2.5 text-xs font-semibold hover:bg-white/10">
        <RefreshCw className="h-4 w-4"/>Refresh</button>
-     </div>
-    </div>
-   </header>
+     </div>}>
+    <p className="mt-3 text-xs og-core-muted">{data?.subject.role||'Verified identity required'} · Evidence-led · {data?.operations.writeEnabled?'Audited actions enabled':'Read-only release'}</p>
+   </OgPageLead>
+
    {state==='loading'&&<div role="status" className={card+' mt-6 text-sm text-slate-600'}>
     <Clock3 className="mr-2 inline h-4 w-4 animate-pulse"/>Checking authenticated management scope and signed operations evidence…</div>}
    {state!=='loading'&&state!=='ready'&&<div role="alert" className={card+' mt-6 flex gap-3'}>
@@ -350,14 +339,14 @@ export function OperationsControlPage(){
       <b>Verified management scope</b><span className="text-slate-500">· {data.operations.scopeCount} authorized domains</span></p>
      <span className="text-slate-500">Audit source generated {timeText(data.generatedAtUtc)}</span>
     </div>
-    <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <OgFocusLine>Intervention status</OgFocusLine><OgMetricStrip label="Verified intervention status">
      <Kpi title="Open interventions" value={display(n?.open)} footnote="Cases awaiting reviewed follow-through"/>
      <Kpi title="Assigned" value={display(n?.assigned)} footnote="Owner and due date confirmed"/>
      <Kpi title="Overdue" value={display(n?.overdue)} footnote="Unresolved cases past a verified due date"/>
      <Kpi title="Resolved" value={display(n?.resolved)} footnote="Independent closeout evidence recorded"/>
-    </div>
-    <SourcePanel data={data}/>
-    <section className={card+' mt-6'}>
+    </OgMetricStrip>
+    <OgFocusLine>Source evidence</OgFocusLine><SourcePanel data={data}/>
+    <OgFocusLine>Accountable action queue</OgFocusLine><section className={card+' mt-6'}>
      <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="flex items-center gap-2 text-base font-semibold"><ClipboardCheck className="h-4 w-4 text-indigo-700"/>Accountable intervention queue</h2>
        <p className="mt-2 max-w-3xl text-xs leading-5 text-slate-500">

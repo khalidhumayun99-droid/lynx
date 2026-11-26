@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS,SUPER_ADMIN_OWNER_SLACK_ID,APPROVED_SUPER_ADMIN_SLACK_IDS} from './gateway.ts'
+import {handleIdentityInsightsGateway} from '../chuck-insights/identity-gateway.ts'
 import {QBO_ADMIN_COLUMNS} from '../admin-control/qbo-field-contract.ts'
 
 const origin='https://lynx.test',who='e0000000000000A',slack='U012345678A'
@@ -587,4 +588,145 @@ test('read-only Admin alone never has QBO write capability, even when write flag
  const ownerCaps=await owner.json()
  assert.equal(ownerCaps.canEdit,true)
  assert.equal(ownerCaps.canArchive,true)
+})
+
+
+test('authorized owner onboarding preview sends a separate enrollment confirmation and apply requires it',async()=>{
+ const m=mock(),calls=[]
+ m.identities.get(who).slack_member_id=SUPER_ADMIN_OWNER_SLACK_ID
+ m.grants.add(who);m.fullGrants.add(who)
+ m.env.LYNX_ADMIN_FULL_WRITES_ENABLED='true'
+ m.env.LYNX_ADMIN_BRIDGE_TOKEN='synthetic-enrollment-test-'.repeat(3)
+ m.env.CHUCK_OTP_DELIVERY={fetch:async req=>{
+  const path=new URL(req.url).pathname,body=await req.json()
+  calls.push({path,body})
+  if(path.endsWith('/status'))return Response.json({ok:true,ready:true,writesEnabled:true})
+  if(path.endsWith('/preview'))return Response.json({ok:true,after:{role:'SDR'},applied:false})
+  if(path.endsWith('/enrollment-start'))return Response.json({ok:true,enrollmentCodeSent:true})
+  if(path.endsWith('/apply'))return Response.json({ok:true,applied:true,employeeEnrollmentConfirmed:true})
+  return Response.json({ok:false},{status:404})
+ }}
+ const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=login.headers.get('Set-Cookie')
+ const change={kind:'person.create',key:'U012345678C',patch:{name:'Synthetic SDR',email:'synthetic@example.test',manager_member_id:'U012345678B',joining_date:'2026-11-25'},expectedUpdatedAt:null,reason:'Verified SDR onboarding'}
+ const res=await handleLynxOtp(request('/api/lynx-auth/admin/full/preview',change,cookie),m.env,{now:clock+1000})
+ assert.equal(res.status,200)
+ const preview=await res.json()
+ assert.equal(preview.enrollmentCodeSent,true)
+ const issued=calls.find(x=>x.path.endsWith('/enrollment-start'))
+ assert.ok(issued);assert.equal(issued.body.input.key,change.key)
+ const payload={ticket:preview.ticket,confirmation:'APPLY'}
+ for(const body of [payload,{...payload,enrollmentCode:'12345678'}]){
+  const rejected=await handleLynxOtp(request('/api/lynx-auth/admin/full/apply',body,cookie),m.env,{now:clock+2000})
+  assert.equal(rejected.status,400)
+ }
+ assert.equal(calls.filter(x=>x.path.endsWith('/apply')).length,0)
+ const confirmed=await handleLynxOtp(request('/api/lynx-auth/admin/full/apply',{...payload,enrollmentCode:'ENR-ABCDEFGH'},cookie),m.env,{now:clock+3000})
+ assert.equal(confirmed.status,200)
+ assert.equal(calls.at(-1).body.requestId,issued.body.requestId)
+ assert.equal(calls.at(-1).body.input.key,change.key)
+ assert.equal((await confirmed.json()).employeeEnrollmentConfirmed,true)
+})
+
+
+test('repair is a distinct owner-only signed operation requiring a repair confirmation, not a sign-in or enrollment OTP',async()=>{
+ const m=mock(),calls=[]
+ m.identities.get(who).slack_member_id=SUPER_ADMIN_OWNER_SLACK_ID
+ m.grants.add(who);m.fullGrants.add(who)
+ m.env.LYNX_ADMIN_FULL_WRITES_ENABLED='true'
+ m.env.LYNX_ADMIN_BRIDGE_TOKEN='synthetic-repair-test-'.repeat(3)
+ m.env.CHUCK_OTP_DELIVERY={fetch:async req=>{
+  const path=new URL(req.url).pathname,body=await req.json()
+  calls.push({path,body})
+  if(path.endsWith('/status'))return Response.json({ok:true,ready:true,writesEnabled:true})
+  if(path.endsWith('/preview'))return Response.json({ok:true,after:{loginStatus:'ACTIVE'},applied:false})
+  if(path.endsWith('/enrollment-start'))return Response.json({ok:true,repairCodeSent:true})
+  if(path.endsWith('/apply'))return Response.json({ok:true,applied:true,loginRepaired:true})
+  return Response.json({ok:false},{status:404})
+ }}
+ const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=login.headers.get('Set-Cookie')
+ const input={kind:'person.login.repair',key:'U012345678C',patch:{},expectedUpdatedAt:'2026-11-25T10:00:00Z',reason:'Repair missing login with employee confirmation'}
+ m.fullGrants.delete(who)
+ const denied=await handleLynxOtp(request('/api/lynx-auth/admin/full/preview',input,cookie),m.env,{now:clock+1000})
+ assert.equal(denied.status,403)
+ assert.equal(calls.filter(x=>x.path.endsWith('/enrollment-start')).length,0)
+ m.fullGrants.add(who)
+ const response=await handleLynxOtp(request('/api/lynx-auth/admin/full/preview',input,cookie),m.env,{now:clock+2000})
+ assert.equal(response.status,200)
+ const preview=await response.json()
+ assert.equal(preview.repairCodeSent,true);assert.equal(preview.enrollmentCodeSent,false)
+ const issued=calls.find(x=>x.path.endsWith('/enrollment-start'))
+ assert.equal(issued.body.input.kind,'person.login.repair')
+ const payload={ticket:preview.ticket,confirmation:'APPLY'}
+ for(const body of [payload,{...payload,enrollmentCode:'12345678'},{...payload,enrollmentCode:'ENR-ABCDEFGH'}]){
+  assert.equal((await handleLynxOtp(request('/api/lynx-auth/admin/full/apply',body,cookie),m.env,{now:clock+3000})).status,400)
+ }
+ assert.equal(calls.filter(x=>x.path.endsWith('/apply')).length,0)
+ const confirmed=await handleLynxOtp(request('/api/lynx-auth/admin/full/apply',{...payload,enrollmentCode:'RPR-ABCDEFGH'},cookie),m.env,{now:clock+4000})
+ assert.equal(confirmed.status,200)
+ assert.equal(calls.at(-1).body.requestId,issued.body.requestId)
+ assert.equal(calls.at(-1).body.input.kind,'person.login.repair')
+ assert.equal((await confirmed.json()).loginRepaired,true)
+})
+
+test('private Insights uses verified LYNX session only, rejects password cookies and browser-supplied scopes',async()=>{
+ const m=mock(),calls=[]
+ m.env.CHUCK_INSIGHTS_ENABLED='true'
+ m.env.CHUCK_INSIGHTS_INTERNAL_TOKEN='synthetic-insights-token-'.repeat(3)
+ m.env.CHUCK_DATA_ENGINE={fetch:async req=>{
+  const body=await req.json();calls.push(body)
+  assert.equal(req.headers.get('x-chuck-insights-token'),m.env.CHUCK_INSIGHTS_INTERNAL_TOKEN)
+  assert.match(body.sessionHash,/^[a-f0-9]{64}$/)
+  assert.ok(m.sessions.has(body.sessionHash));assert.ok(!('scope' in body))
+  if(body.mode==='access')return Response.json({ok:true,role:'atl',ownAtl:'Test ATL',ownAtls:['Test ATL']})
+  if(body.mode==='record')return Response.json({ok:false},{status:404})
+  return Response.json({ok:true,schema:'CHUCK_QBO_INSIGHTS/v1',records:[],people:[],crossClusters:[]})
+ }}
+ const call=(path,body,cookie,method='POST')=>handleIdentityInsightsGateway(request('/api/chuck-insights/'+path,body,cookie,method),m.env,{now:clock+2000})
+ assert.equal((await call('login',{password:'synthetic-old-password'})).status,410)
+ assert.equal((await call('session',null,'__Host-chuck-insights=synthetic-legacy-cookie','GET')).status,401)
+ assert.equal(calls.length,0)
+ const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=login.headers.get('Set-Cookie')
+ const access=await call('session',null,cookie,'GET')
+ assert.equal(access.status,200);assert.equal((await access.json()).ownAtl,'Test ATL')
+ const period={start:'2026-11-01',end:'2026-11-10',asOf:'2026-11-10'}
+ assert.equal((await call('snapshot',{...period,scope:{role:'admin'}},cookie)).status,400)
+ assert.equal((await call('snapshot',period,cookie)).status,200)
+ assert.equal((await call('record',{id:'outside'},cookie)).status,404)
+ m.env.CHUCK_DATA_ENGINE={fetch:async()=>Response.json({ok:false},{status:403})}
+ assert.equal((await call('session',null,cookie,'GET')).status,403)
+ assert.equal((await call('snapshot',period,cookie)).status,403)
+ for(const s of m.sessions.values())s.revoked_ms=clock+1000
+ assert.equal((await call('session',null,cookie,'GET')).status,401)
+})
+test('Insights access grant preview and apply remain Super Admin only',async()=>{
+ const m=mock(),calls=[]
+ m.identities.get(who).slack_member_id=SUPER_ADMIN_OWNER_SLACK_ID
+ m.grants.add(who);m.fullGrants.add(who)
+ m.env.LYNX_ADMIN_FULL_WRITES_ENABLED='true';m.env.LYNX_ADMIN_BRIDGE_TOKEN='synthetic-owner-insights-'.repeat(3)
+ m.env.CHUCK_OTP_DELIVERY={fetch:async req=>{
+  const body=await req.json(),path=new URL(req.url).pathname;calls.push({body,path})
+  if(path.endsWith('/status'))return Response.json({ok:true,ready:true,writesEnabled:true})
+  if(path.endsWith('/preview'))return Response.json({ok:true,applied:false,before:{scope:'DEFAULT'},after:{scope:'CLUSTER'}})
+  if(path.endsWith('/apply'))return Response.json({ok:true,applied:true})
+  return Response.json({ok:false},{status:404})
+ }}
+ const {data,delivered}=await start(m),login=await verify(m,data.challengeId,delivered[0].code),cookie=login.headers.get('Set-Cookie')
+ const input={kind:'person.insights.access',key:'U012345678C',patch:{scope:'CLUSTER',atl_member_id:'U012345678D'},expectedUpdatedAt:null,reason:'Owner approved employee cluster visibility'}
+ m.fullGrants.delete(who)
+ assert.equal((await handleLynxOtp(request('/api/lynx-auth/admin/full/preview',input,cookie),m.env,{now:clock+1000})).status,403)
+ m.fullGrants.add(who)
+ const preview=await handleLynxOtp(request('/api/lynx-auth/admin/full/preview',input,cookie),m.env,{now:clock+2000})
+ assert.equal(preview.status,200)
+ const body=await preview.json()
+ assert.equal(calls.filter(x=>x.path.endsWith('enrollment-start')).length,0)
+ const applied=await handleLynxOtp(request('/api/lynx-auth/admin/full/apply',{ticket:body.ticket,confirmation:'APPLY'},cookie),m.env,{now:clock+3000})
+ assert.equal(applied.status,200)
+ assert.equal(calls.at(-1).body.input.kind,input.kind)
+ assert.equal(calls.at(-1).body.input.patch.atl_member_id,input.patch.atl_member_id)
 })

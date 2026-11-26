@@ -196,8 +196,10 @@ async function grantedFullAdmin(db:D1Database,publicId:string,canonical=false):P
   return grant?.allowed===1
  }catch{return false}
 }
-async function adminBridge(env:OtpEnv,endpoint:'status'|'preview'|'apply'|'sdrtl-status'|'sdrtl-preview'|'sdrtl-apply',
- publicId:string,slackMemberId:string,input?:FullInput,requestId?:string):
+const isEnrollmentCode=(value:unknown):value is string=>typeof value==='string'&&/^ENR-[A-HJ-NP-Z2-9]{8}$/.test(value)
+const isRepairCode=(value:unknown):value is string=>typeof value==='string'&&/^RPR-[A-HJ-NP-Z2-9]{8}$/.test(value)
+async function adminBridge(env:OtpEnv,endpoint:'status'|'preview'|'apply'|'sdrtl-status'|'sdrtl-preview'|'sdrtl-apply'|'enrollment-start'|'sdrtl-enrollment-start',
+ publicId:string,slackMemberId:string,input?:FullInput,requestId?:string,enrollmentCode?:string):
  Promise<{status:number;body:Record<string,unknown>}>{
  if(!env.CHUCK_OTP_DELIVERY?.fetch||
   typeof env.LYNX_ADMIN_BRIDGE_TOKEN!=='string'||env.LYNX_ADMIN_BRIDGE_TOKEN.length<32)
@@ -208,7 +210,7 @@ async function adminBridge(env:OtpEnv,endpoint:'status'|'preview'|'apply'|'sdrtl
     method:'POST',headers:{'Content-Type':'application/json',
      'x-lynx-admin-internal':env.LYNX_ADMIN_BRIDGE_TOKEN},
     body:JSON.stringify({publicId,actorMemberId:slackMemberId,
-     ...(input?{input}:{}),...(requestId?{requestId}:{})})
+     ...(input?{input}:{}),...(requestId?{requestId}:{}),...(enrollmentCode?{enrollmentCode}:{})})
    }))
   const value:unknown=await upstream.json()
   if(!value||typeof value!=='object'||Array.isArray(value))
@@ -281,8 +283,45 @@ export async function currentLynxOrgRole(request:Request,env:OtpEnv):Promise<Ide
  try{return (await session(request,env,Date.now()))?.row.role??null}
  catch{return null}
 }
+/** Server-only credential for the private Insights Data Engine binding.
+ * The hash is never returned to the browser. The Data Engine independently
+ * checks the live session, employee, grants and scope on every request. */
+export async function currentLynxInsightsSession(request:Request,env:OtpEnv,now=Date.now()):Promise<string|null>{
+ if(env.LYNX_SLACK_OTP_ENABLED!=='true'||!configReady(env))return null
+ try{return (await session(request,env,now))?.hash??null}
+ catch{return null}
+}
+/** Existing server-verified owner policy; read only, no new grant or role. */
+export async function currentLynxPreviewOwner(request:Request,env:OtpEnv):Promise<{id:string;name:string}|null>{
+ if(env.LYNX_SLACK_OTP_ENABLED!=='true'||!configReady(env)||!env.injcoedb)return null
+ try{
+  const found=await session(request,env,Date.now())
+  if(!found||found.row.slack_member_id!==SUPER_ADMIN_OWNER_SLACK_ID||
+   !await grantedFullAdmin(env.injcoedb,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))return null
+  return {id:found.row.public_id,name:found.row.display_name}
+ }catch{return null}
+}
+/** Private preview-only directory. Reuse the exact existing OTP eligibility conditions;
+ * caller must already pass currentLynxPreviewOwner. Never returns Slack IDs, email or roles.
+ */
+export async function readLynxPreviewDirectory(env:OtpEnv,ownerId:string):Promise<{id:string;name:string;previewAllowed:boolean}[]>{
+ if(!env.injcoedb||!configReady(env))throw Error('Directory unavailable')
+ const db=env.injcoedb
+ const rows=await db.prepare('SELECT i.public_id,i.slack_member_id,i.display_name,'+effectiveRoleSql+' AS role,i.active '+
+  'FROM lynx_otp_identities i LEFT JOIN org_people p ON p.member_id=i.slack_member_id '+
+  'WHERE i.active=1 AND i.verified_at_utc IS NOT NULL AND (p.member_id IS NULL OR p.active=1) ORDER BY i.display_name,i.public_id LIMIT 500').all<Identity>()
+ const people:{id:string;name:string;previewAllowed:boolean}[]=[]
+ for(const p of rows.results||[]){
+  if(!/^[UW][A-Z0-9]{8,16}$/.test(p.slack_member_id))continue
+  if(!['sdr','atl','tl','coe','coe_atl','coe_tl','apm','pm','management'].includes(p.role))continue
+  if(p.role==='management'&&!await grantedManagementRead(db,p.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))continue
+  people.push({id:p.public_id,name:p.display_name,previewAllowed:p.public_id===ownerId})
+ }
+ return people
+}
 export async function handleLynxOtp(request:Request,env:OtpEnv,{
  now=Date.now(),
+ previewOwnerPublicId=undefined as string|undefined,
  send=async (memberId:string,otp:string)=>{
   const upstream=new Request('https://chuck-automation.internal/internal/lynx-otp/deliver',{
    method:'POST',headers:{
@@ -907,27 +946,40 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const ctx={publicId:found.row.public_id,sessionHash:found.hash}
    if(path.endsWith('/preview')){
     if(Object.keys(obj).length!==5||!['kind','key','patch','expectedUpdatedAt','reason'].every(k=>k in obj)||
-     obj.kind==='person.access')
+     (obj.kind==='person.access'||obj.kind==='person.login.repair'||obj.kind==='person.insights.access'))
      return reply({ok:false,error:'Only SDR/ATL and SDR client changes allowed'},400)
     const input=obj as FullInput
     const proposed=await adminBridge(env,'sdrtl-preview',
      found.row.public_id,found.row.slack_member_id,input)
     if(proposed.status!==200)return reply(proposed.body,proposed.status)
     const ticket=await issueFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,input,now)
+    let enrollmentCodeSent=false
+    if(input.kind==='person.create'&&canOnboard&&fresh){
+     const intent=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,ticket,now)
+     if(!intent)return reply({ok:false,error:'Enrollment preview unavailable'},503)
+     const enrollment=await adminBridge(env,'sdrtl-enrollment-start',found.row.public_id,found.row.slack_member_id,input,intent.requestId)
+     if(enrollment.status!==200)return reply(enrollment.body,enrollment.status)
+     if(enrollment.body.enrollmentCodeSent!==true)return reply({ok:false,error:'Enrollment delivery not confirmed'},503)
+     enrollmentCodeSent=true
+    }
     const cookie=await refresh(found,env,now)
     if(!cookie)return reply({ok:false,error:'Session expired'},401)
-    return reply({...proposed.body,ticket,expiresInSeconds:180,
+    return reply({...proposed.body,ticket,expiresInSeconds:180,enrollmentCodeSent,
      canApply:(input.kind==='person.create'?canOnboard:canWrite)&&fresh},200,{'Set-Cookie':cookie})
    }
    if(!fresh)return reply({ok:false,error:'Fresh Slack OTP required before apply'},403)
-   if(Object.keys(obj).length!==2||obj.confirmation!=='APPLY'||typeof obj.ticket!=='string')
+   if(Object.keys(obj).some(k=>!['ticket','confirmation','enrollmentCode'].includes(k))||obj.confirmation!=='APPLY'||typeof obj.ticket!=='string')
     return reply({ok:false,error:'Signed preview and APPLY required'},400)
    const verified=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,obj.ticket,now)
    if(!verified)return reply({ok:false,error:'Preview expired or changed'},403)
+   if(['person.access','person.login.repair','person.insights.access'].includes(verified.input.kind))return reply({ok:false,error:'This permission operation requires Super Admin'},403)
+   const enrollmentCode=verified.input.kind==='person.create'&&isEnrollmentCode(obj.enrollmentCode)?obj.enrollmentCode:undefined
+   if(verified.input.kind==='person.create'?!enrollmentCode:Object.hasOwn(obj,'enrollmentCode'))
+    return reply({ok:false,error:'Use only the enrollment confirmation code for Add SDR'},400)
    if(verified.input.kind==='person.create'?!canOnboard:!canWrite)
     return reply({ok:false,error:'Department operation is not enabled'},403)
    const changed=await adminBridge(env,'sdrtl-apply',
-    found.row.public_id,found.row.slack_member_id,verified.input,verified.requestId)
+    found.row.public_id,found.row.slack_member_id,verified.input,verified.requestId,enrollmentCode)
    if(changed.status!==200)return reply(changed.body,changed.status)
    const cookie=await refresh(found,env,now)
    if(!cookie)return reply({ok:false,error:'Session expired'},401)
@@ -1034,27 +1086,47 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      !['kind','key','patch','expectedUpdatedAt','reason'].every(x=>x in obj))
      return reply({ok:false,error:'Invalid change request'},400)
     const input=obj as FullInput
-    if(input.kind==='person.access'&&!canManageGrants)
-     return reply({ok:false,error:'Only Super Admin may manage administrator privileges'},403)
+    if(['person.access','person.login.repair','person.insights.access'].includes(input.kind)&&!canManageGrants)
+     return reply({ok:false,error:'Only Super Admin may perform this operation'},403)
+    if(['person.login.repair','person.insights.access'].includes(input.kind)&&(!canWrite||!fresh))return reply({ok:false,error:'This operation requires a fresh Super Admin login and enabled writes'},403)
     const result=await adminBridge(env,'preview',found.row.public_id,found.row.slack_member_id,input)
     if(result.status!==200)return reply(result.body,result.status)
     const ticket=await issueFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,input,now)
+    let enrollmentCodeSent=false,repairCodeSent=false
+    if((input.kind==='person.create'||input.kind==='person.login.repair')&&canWrite&&fresh){
+     const intent=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,ticket,now)
+     if(!intent)return reply({ok:false,error:'Enrollment preview unavailable'},503)
+     const enrollment=await adminBridge(env,'enrollment-start',found.row.public_id,found.row.slack_member_id,input,intent.requestId)
+     if(enrollment.status!==200)return reply(enrollment.body,enrollment.status)
+     if(input.kind==='person.login.repair'){
+      if(enrollment.body.repairCodeSent!==true)return reply({ok:false,error:'Repair delivery not confirmed'},503)
+      repairCodeSent=true
+     }else{
+      if(enrollment.body.enrollmentCodeSent!==true)return reply({ok:false,error:'Enrollment delivery not confirmed'},503)
+      enrollmentCodeSent=true
+     }
+    }
     const cookie=await refresh(found,env,now)
     if(!cookie)return reply({ok:false,error:'Session expired'},401)
-    return reply({...result.body,ticket,expiresInSeconds:180,
+    return reply({...result.body,ticket,expiresInSeconds:180,enrollmentCodeSent,repairCodeSent,
      canApply:canWrite&&fresh,requiresConfirmation:true},200,{'Set-Cookie':cookie})
    }
    if(!canManageGrants)return reply({ok:false,error:'Only the verified owner may apply administrative changes'},403)
    if(!canWrite)return reply({ok:false,error:'Full-admin changes are disabled'},503)
    if(!fresh)return reply({ok:false,error:'Fresh CHUCK OTP login required within ten minutes'},403)
-   if(Object.keys(obj).length!==2||obj.confirmation!=='APPLY'||typeof obj.ticket!=='string')
+   if(Object.keys(obj).some(k=>!['ticket','confirmation','enrollmentCode'].includes(k))||obj.confirmation!=='APPLY'||typeof obj.ticket!=='string')
     return reply({ok:false,error:'Signed preview and APPLY confirmation required'},400)
    const verified=await readFullAdminIntent(env.LYNX_OTP_HASH_SECRET!,ctx,obj.ticket,now)
    if(!verified)return reply({ok:false,error:'Preview expired or session changed; preview again'},403)
+   const repair=verified.input.kind==='person.login.repair'
+   const needsCode=repair||verified.input.kind==='person.create'
+   const enrollmentCode=repair&&isRepairCode(obj.enrollmentCode)||verified.input.kind==='person.create'&&isEnrollmentCode(obj.enrollmentCode)?obj.enrollmentCode as string:undefined
+   if(needsCode?!enrollmentCode:Object.hasOwn(obj,'enrollmentCode'))
+    return reply({ok:false,error:repair?'Use only the repair confirmation code for this employee':'Use only the enrollment confirmation code for Add SDR'},400)
    if(verified.input.kind==='person.access'&&!canManageGrants)
     return reply({ok:false,error:'Only Super Admin may manage administrator privileges'},403)
    const applied=await adminBridge(env,'apply',found.row.public_id,found.row.slack_member_id,
-    verified.input,verified.requestId)
+    verified.input,verified.requestId,enrollmentCode)
    if(applied.status!==200)return reply(applied.body,applied.status)
    // Self-deactivation revokes this OTP session transactionally in CHUCK.
    // Report the successful mutation while clearing the now-invalid cookie.
@@ -1299,6 +1371,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   catch{return reply({ok:false,error:'Invalid request'},400)}
   if(typeof input.employeeId!=='string'||input.employeeId.length<12||
      input.employeeId.length>100)return reply({ok:false,error:'Invalid request'},400)
+  if(previewOwnerPublicId&&input.employeeId!==previewOwnerPublicId)return reply({ok:false,error:'Preview owner required'},403)
   // Uniform response avoids signaling which named employees are eligible.
   const publicChallenge=rand(24)
   const started=()=>reply({ok:true,challengeId:publicChallenge,expiresInSeconds:300})
@@ -1352,6 +1425,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     attempts_left:number;active:number;slack_member_id:string
     display_name:string;role:'sdr'|'atl'|'tl'|'coe'|'coe_atl'|'coe_tl'|'apm'|'pm'|'management'
    }>()
+   if(previewOwnerPublicId&&challenge?.public_id!==previewOwnerPublicId)return reply({ok:false,error:'Invalid code'},401)
    if(challenge?.role==='management'&&!await grantedManagementRead(db,challenge.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))
     return reply({ok:false,error:'Access revoked'},403)
    if(!challenge||challenge.active!==1||challenge.expires_ms<=now||

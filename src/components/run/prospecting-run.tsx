@@ -1,3 +1,4 @@
+import {OgFocusLine} from '@/features/lynx-og/core-work'
 import { useMemo, useState, useTransition } from 'react'
 import { runDomainCheck } from '@/lib/api'
 import { KpiCards, type StatusFilter } from '@/components/run/kpi-cards'
@@ -76,20 +77,9 @@ export function ProspectingRun({
   }
 
   return (
-    <div className="flex flex-col gap-6 px-4 py-5 md:px-6 md:py-6">
+    <div className="og-prospecting-preview flex flex-col gap-4">
 
-      {/* Page intro */}
-      <section className="flex flex-col gap-1">
-        <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-foreground md:text-[22px]">
-          New Prospecting Run
-        </h1>
-
-        <p className="max-w-2xl text-[12px] leading-5 text-muted-foreground md:text-[13px]">
-          Paste today's prospected domains and classify them against client
-          history, suppression, QBO, and enrichment sources.
-        </p>
-      </section>
-
+      <OgFocusLine>Input & classification context</OgFocusLine>
       {/* Input workspace */}
       <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
         <RunInputPanel
@@ -118,6 +108,7 @@ export function ProspectingRun({
         />
       </section>
 
+      <OgFocusLine>Review classification results</OgFocusLine>
       {/* Results heading */}
       <section className="flex items-end justify-between gap-4 border-t pt-5">
         <div>

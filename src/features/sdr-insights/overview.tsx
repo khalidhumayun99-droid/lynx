@@ -1,9 +1,10 @@
+import {OgMetricStrip,OgMetric,OgFocusLine} from '@/features/lynx-og/core-work'
 import {useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {ArrowRight,BarChart3,CalendarDays,CheckCircle2,Search,ShieldAlert,TrendingUp} from 'lucide-react'
 import {buildInsightsOverview,monthRecords,normalizeApproval,weeklyTrend,type QboInsightRecord} from './model'
 import type {InsightsSnapshot} from './demo'
-import {Avatar,DataGuard,InsightsShell,MetricCard,PanelHeading,RecordDrawer,StatusPill,card,fmt,pct,asDay,useInsightsPeriod} from './shell'
+import {Avatar,DataGuard,InsightsShell,PanelHeading,RecordDrawer,StatusPill,card,fmt,pct,asDay,useInsightsPeriod} from './shell'
 const todayFor=(month:string)=>month==='2026-11'?'2026-11-10':'2026-10-31'
 
 function TrendPanel({records,month}:{records:QboInsightRecord[];month:string}){
@@ -49,16 +50,16 @@ function Dashboard({snapshot}:{snapshot:InsightsSnapshot}){
  const all=useMemo(()=>monthRecords(snapshot.records,month),[snapshot,month])
  const [active,setActive]=useState<QboInsightRecord|null>(null)
  const recent=all.filter(x=>x.qbo==='Meeting').sort((a,b)=>(b.achievement_date||'').localeCompare(a.achievement_date||'')).slice(0,5)
- return <InsightsShell title="Intelligence Overview"><div className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-[11px] font-bold uppercase tracking-[.18em] text-indigo-500">THE PULSE OF YOUR TEAM</p><h2 className="mt-2 text-2xl font-bold tracking-tight text-[#1d2945] sm:text-[30px]">Performance, with the story behind it.</h2><p className="mt-2 max-w-[740px] text-sm leading-6 text-slate-500">See how QBOs move across SDRs and ATL clusters. Open a person or Response ID to inspect verified approval decisions and meeting outcomes. Private call notes remain disabled until stronger authentication is available.</p></div><p className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-500">{label} · Through {asDay(today)}</p></div>
- <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-  <MetricCard title="Total QBOs" value={fmt(view.totalQbo)} subtitle={view.unattributed+' unattributed · '+view.ndas+' NDAs · '+view.rfqs+' RFQs'} icon={BarChart3}/>
-  <MetricCard title="Meeting QBOs" value={fmt(view.meetings)} subtitle="Counted by achievement date" icon={CalendarDays} accent="sky"/>
-  <MetricCard title="Meeting approval rate" value={pct(view.approvalRate)} subtitle={view.approved+' approved / '+view.rejected+' rejected · '+view.unrecorded+' unrecorded'} icon={CheckCircle2} accent="emerald"/>
-  <MetricCard title="Completed-meeting show rate" value={pct(view.showRate)} subtitle="Show / (Show + No Show); others excluded" icon={TrendingUp} accent="orange"/>
- </div>
- <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]"><TrendPanel records={all} month={month}/><DecisionPanel view={view}/></div>
- <div className="mt-6"><TeamTable view={view} link={link} compact/></div>
- <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
+ return <InsightsShell title="Intelligence Overview"><div className="og-report-intro flex flex-wrap items-end justify-between gap-4"><div><p className="text-[11px] font-bold uppercase tracking-[.18em] text-indigo-500">THE PULSE OF YOUR TEAM</p><h2 className="mt-2 text-2xl font-bold tracking-tight text-[#1d2945] sm:text-[30px]">Performance, with the story behind it.</h2><p className="mt-2 max-w-[740px] text-sm leading-6 text-slate-500">See how QBOs move across SDRs and ATL clusters. Open a person or Response ID to inspect verified approval decisions and meeting outcomes. Private call notes remain disabled until stronger authentication is available.</p></div><p className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-500">{label} · Through {asDay(today)}</p></div>
+ <OgFocusLine aside={label}>Production & verified outcomes</OgFocusLine><OgMetricStrip label="Team production and meeting outcomes">
+  <OgMetric label="Total QBOs" value={fmt(view.totalQbo)} detail={view.unattributed+' unattributed · '+view.ndas+' NDAs · '+view.rfqs+' RFQs'} icon={<BarChart3 className="h-4 w-4"/>}/>
+  <OgMetric label="Meeting QBOs" value={fmt(view.meetings)} detail="Counted by achievement date" icon={<CalendarDays className="h-4 w-4"/>}/>
+  <OgMetric label="Meeting approval rate" value={pct(view.approvalRate)} detail={view.approved+' approved / '+view.rejected+' rejected · '+view.unrecorded+' unrecorded'} icon={<CheckCircle2 className="h-4 w-4"/>}/>
+  <OgMetric label="Completed-meeting show rate" value={pct(view.showRate)} detail="Show / (Show + No Show); others excluded" icon={<TrendingUp className="h-4 w-4"/>}/>
+ </OgMetricStrip>
+ <OgFocusLine>Trend & approval decisions</OgFocusLine><div className="og-performance-grid grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]"><TrendPanel records={all} month={month}/><DecisionPanel view={view}/></div>
+ <OgFocusLine>Team performance</OgFocusLine><div className="mt-6"><TeamTable view={view} link={link} compact/></div>
+ <OgFocusLine>Evidence & follow-up</OgFocusLine><div className="og-performance-grid grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]">
   <section className={card+' overflow-hidden'}><div className="p-6"><PanelHeading title="Recent meeting records" subtitle="Click a row to inspect the authorized QBO record." action={<Link to={link('/Insights/meetings')} className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600">All meetings <ArrowRight className="h-4 w-4"/></Link>}/></div>
    <div className="divide-y divide-slate-100">{recent.map(r=><button key={r.id} onClick={()=>setActive(r)} className="flex w-full flex-wrap items-center gap-3 px-6 py-3.5 text-left transition hover:bg-indigo-50/40"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-500"><CalendarDays className="h-4 w-4"/></span><div className="min-w-0 flex-1"><strong className="block truncate text-xs text-slate-800">{r.company_name}</strong><span className="mt-1 block truncate text-[11px] text-slate-400">{r.account} · {asDay(r.actual_date)} · {r.id}</span></div><StatusPill kind={normalizeApproval(r.approved)}/><ArrowRight className="h-4 w-4 text-slate-300"/></button>)}</div>
   </section>
@@ -73,5 +74,5 @@ export function SdrDirectoryPage(){
 }
 function SdrDirectory({snapshot}:{snapshot:InsightsSnapshot}){
  const {month,link}=useInsightsPeriod(),view=buildInsightsOverview(snapshot.people,snapshot.records,month,todayFor(month))
- return <InsightsShell title="SDR Performance"><div className="mb-6"><p className="text-[11px] font-bold uppercase tracking-widest text-indigo-500">PEOPLE & PERFORMANCE</p><h2 className="mt-2 text-3xl font-bold tracking-tight text-[#1d2945]">SDR directory</h2><p className="mt-2 text-sm text-slate-500">Open a person to inspect their work at record level. Rankings show QBO volume, not a hidden composite score.</p></div><TeamTable view={view} link={link}/><div className="mt-5 rounded-2xl border border-[#e6e9f2] bg-white p-5 text-xs leading-6 text-slate-500">Approval rates exclude unrecorded decisions. Show rates use only recorded Show and No Show outcomes, excluding cancellations, reschedules and unresolved future meetings. Historical ATL ownership uses only the ATL recorded on each QBO. Older unmapped records remain unattributed, even when an SDR has a current reporting line.</div></InsightsShell>
+ return <InsightsShell title="SDR Performance"><div className="og-report-intro mb-6"><p className="text-[11px] font-bold uppercase tracking-widest text-indigo-500">PEOPLE & PERFORMANCE</p><h2 className="mt-2 text-3xl font-bold tracking-tight text-[#1d2945]">SDR directory</h2><p className="mt-2 text-sm text-slate-500">Open a person to inspect their work at record level. Rankings show QBO volume, not a hidden composite score.</p></div><TeamTable view={view} link={link}/><div className="mt-5 rounded-2xl border border-[#e6e9f2] bg-white p-5 text-xs leading-6 text-slate-500">Approval rates exclude unrecorded decisions. Show rates use only recorded Show and No Show outcomes, excluding cancellations, reschedules and unresolved future meetings. Historical ATL ownership uses only the ATL recorded on each QBO. Older unmapped records remain unattributed, even when an SDR has a current reporting line.</div></InsightsShell>
 }

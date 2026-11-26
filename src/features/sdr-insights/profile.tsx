@@ -1,10 +1,11 @@
+import {OgMetricStrip,OgMetric,OgFocusLine} from '@/features/lynx-og/core-work'
 import {useMemo,useState} from 'react'
 import {Link,useParams} from 'react-router-dom'
 import {ArrowLeft,ArrowRight,BarChart3,BookOpenText,CalendarDays,CheckCircle2,ShieldAlert,Target} from 'lucide-react'
 import {normalizeApproval,normalizeMeetingOutcome,recordsForSdr,summarizeSdr,
  type QboInsightRecord,type StaffMember} from './model'
 import type {InsightsSnapshot} from './demo'
-import {Avatar,DataGuard,InsightsShell,MetricCard,PanelHeading,RecordDrawer,StatusPill,
+import {Avatar,DataGuard,InsightsShell,PanelHeading,RecordDrawer,StatusPill,
  card,pct,asDay,useInsightsPeriod} from './shell'
 type Tab='records'|'approvals'|'conversations'
 const sampleToday=(month:string)=>month==='2026-11'?'2026-11-10':'2026-10-31'
@@ -42,15 +43,15 @@ function Profile({snapshot,person}:{snapshot:InsightsSnapshot;person:StaffMember
  const accountStats=[...new Set(records.map(r=>r.account).filter(Boolean))].map(name=>({name:name!,count:records.filter(r=>r.account===name).length})).sort((a,b)=>b.count-a.count).slice(0,5)
  return <InsightsShell title={'SDR Profile / '+person.name} eyebrow="SDR WORKSPACE / PERSON INTELLIGENCE">
   <div className="flex flex-wrap items-center justify-between gap-2"><Link to={link('/Insights/sdrs')} className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:underline"><ArrowLeft className="h-4 w-4"/> Back to SDR directory</Link><span className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-1.5 text-[11px] font-semibold text-indigo-700">Source-level inspection · Read only</span></div>
-  <section className={card+' mt-5 overflow-hidden'}><div className="h-20 bg-[linear-gradient(100deg,#242e60_0%,#494b9d_54%,#8b84ed_100%)]"/><div className="flex flex-wrap items-center gap-5 px-6 pb-6"><div className="-mt-6 rounded-[22px] border-4 border-white bg-white"><Avatar person={person} size="lg"/></div><div className="min-w-0 flex-1 pt-4"><h2 className="text-[26px] font-bold tracking-tight text-[#1a2744]">{person.name}</h2><p className="mt-1 text-xs text-slate-500">Sales Development Representative · {person.email}</p><div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-600"><span className="rounded-lg bg-slate-100 px-2.5 py-1.5">ATL: <strong>{person.atl}</strong></span><span className="rounded-lg bg-slate-100 px-2.5 py-1.5">{person.teamLead||'Team lead not mapped'}</span><span className="rounded-lg bg-emerald-50 px-2.5 py-1.5 font-semibold text-emerald-700">Active (example)</span></div></div>
+  <section className={card+' og-person-summary mt-5 overflow-hidden'}><div className="og-person-band" aria-hidden="true"/><div className="flex flex-wrap items-center gap-5 px-6 pb-6"><div className="-mt-6 rounded-[22px] border-4 border-white bg-white"><Avatar person={person} size="lg"/></div><div className="min-w-0 flex-1 pt-4"><h2 className="text-[26px] font-bold tracking-tight text-[#1a2744]">{person.name}</h2><p className="mt-1 text-xs text-slate-500">Sales Development Representative · {person.email}</p><div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-600"><span className="rounded-lg bg-slate-100 px-2.5 py-1.5">ATL: <strong>{person.atl}</strong></span><span className="rounded-lg bg-slate-100 px-2.5 py-1.5">{person.teamLead||'Team lead not mapped'}</span><span className="rounded-lg bg-emerald-50 px-2.5 py-1.5 font-semibold text-emerald-700">Active (example)</span></div></div>
    <div className="pt-4 text-right"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Clients with QBO activity</p><strong className="mt-1 block text-3xl text-[#1c2945]">{stats.accounts}</strong></div></div></section>
-  <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-   <MetricCard title="Total QBOs" value={String(stats.total)} subtitle={stats.meetings+' meetings · '+stats.ndas+' NDAs · '+stats.rfqs+' RFQs'} icon={BarChart3}/>
-   <MetricCard title="Approval decisions" value={pct(stats.approvalRate)} subtitle={stats.approved+' approved · '+stats.rejected+' rejected · '+stats.unrecorded+' unrecorded'} icon={CheckCircle2} accent="emerald"/>
-   <MetricCard title="Meeting show rate" value={pct(stats.showRate)} subtitle={stats.show+' shows · '+stats.noShow+' no shows (known outcomes only)'} icon={CalendarDays} accent="sky"/>
-   <MetricCard title="Review attention" value={String(stats.rejected+stats.unrecorded)} subtitle={stats.rejected+' rejected · '+stats.unrecorded+' unrecorded; no reason inferred'} icon={ShieldAlert} accent="orange"/>
-  </div>
-  <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(300px,.7fr)]">
+  <OgFocusLine>Individual production</OgFocusLine><OgMetricStrip label="SDR performance and outcomes">
+  <OgMetric label="Total QBOs" value={String(stats.total)} detail={stats.meetings+' meetings · '+stats.ndas+' NDAs · '+stats.rfqs+' RFQs'} icon={<BarChart3 className="h-4 w-4"/>}/>
+   <OgMetric label="Approval decisions" value={pct(stats.approvalRate)} detail={stats.approved+' approved · '+stats.rejected+' rejected · '+stats.unrecorded+' unrecorded'} icon={<CheckCircle2 className="h-4 w-4"/>}/>
+   <OgMetric label="Meeting show rate" value={pct(stats.showRate)} detail={stats.show+' shows · '+stats.noShow+' no shows (known outcomes only)'} icon={<CalendarDays className="h-4 w-4"/>}/>
+   <OgMetric label="Review attention" value={String(stats.rejected+stats.unrecorded)} detail={stats.rejected+' rejected · '+stats.unrecorded+' unrecorded; no reason inferred'} icon={<ShieldAlert className="h-4 w-4"/>}/>
+  </OgMetricStrip>
+  <OgFocusLine>Activity & targets</OgFocusLine><div className="og-performance-grid grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(300px,.7fr)]">
    <section className={card+' p-6'}><PanelHeading title="Activity & outcome breakdown" subtitle="Independent record and attendance measures"/>
     <div className="mt-6 grid grid-cols-2 gap-5 sm:grid-cols-4">{[
      ['Meeting QBOs',stats.meetings,'text-indigo-700'],['Approved',stats.approved,'text-emerald-700'],

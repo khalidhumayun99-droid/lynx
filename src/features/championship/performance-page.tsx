@@ -1,3 +1,4 @@
+import {OgPageLead,OgMetricStrip,OgMetric,OgFocusLine} from '@/features/lynx-og/core-work'
 import {useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {
@@ -39,7 +40,7 @@ type Data={
  diagnostics:{code:string;severity:string}[]
 }
 type State='loading'|'ready'|'disabled'|'login'|'denied'|'unavailable'
-const box='rounded-[22px] border border-[#e4e9f2] bg-white p-5 shadow-[0_10px_30px_rgba(15,30,60,.04)]'
+const box='og-performance-card rounded-[22px] border border-[#e4e9f2] bg-white p-5 shadow-[0_10px_30px_rgba(15,30,60,.04)]'
 const f=(v:number|null|undefined,suffix='')=>v===null||v===undefined?'Not certified':v.toLocaleString('en-US')+suffix
 function chicagoMonth(){
  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit'}).formatToParts(new Date())
@@ -58,16 +59,8 @@ function months(){
 function monthLabel(m:string){
  return new Date(m+'-01T00:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',month:'long',year:'numeric'})
 }
-function Metric({icon:Icon,label,amount,detail}:{
- icon:typeof Target;label:string;amount:string;detail:string
-}){
- return <div className={box}>
-  <div className="flex items-center justify-between text-xs text-slate-500"><span>{label}</span>
-   <span className="rounded-xl bg-indigo-50 p-2 text-indigo-700"><Icon className="h-4 w-4"/></span>
-  </div>
-  <p className="mt-3 text-3xl font-semibold tracking-tight text-[#1b2a49]">{amount}</p>
-  <p className="mt-2 text-[11px] leading-5 text-slate-500">{detail}</p>
- </div>
+function Metric({icon:Icon,label,amount,detail}:{icon:typeof Target;label:string;amount:string;detail:string}){
+ return <OgMetric label={label} value={amount} detail={detail} icon={<Icon className="h-4 w-4"/>}/>
 }
 function QboChart({d}:{d:Data}){
  const days=d.production.days
@@ -308,29 +301,22 @@ export function ChampionshipPerformancePage(){
   status==='login'?'Sign in with CHUCK Slack OTP to view performance intelligence.':
   status==='denied'?'The selected member or organization reporting scope is not verified.':
   'The verified performance source is unavailable. No sample data is displayed.'
- return <main className="min-h-dvh bg-[#f6f8fc] px-4 py-8 text-[#23324c] sm:px-8">
+ return <main className="og-performance-main min-h-dvh bg-[#f6f8fc] px-4 py-8 text-[#23324c] sm:px-8">
   <div className="mx-auto max-w-[1390px]">
    <nav className="mb-6 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
     <Link to="/Championship" className="inline-flex items-center gap-2 text-indigo-700 hover:underline"><ArrowLeft className="h-4 w-4"/>Championship</Link>
     <Link to="/Insights" className="inline-flex items-center gap-2 text-slate-500 hover:text-indigo-700">Existing QBO Insights <ArrowRight className="h-4 w-4"/></Link>
    </nav>
-   <header className="relative overflow-hidden rounded-[28px] bg-[#172642] px-6 py-8 text-white sm:px-9">
-    <div className="pointer-events-none absolute -right-14 -top-16 h-60 w-60 rounded-full border border-white/10"/>
-    <div className="relative flex flex-wrap items-end justify-between gap-6">
-     <div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-indigo-300">CHUCK · OPERATIONAL INTELLIGENCE</p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-[38px]">Performance & SAGI</h1>
-      <p className="mt-3 max-w-2xl text-sm leading-6 text-[#c8d2e7]">Verified QBO production, reviewed targets, source-quality coverage and role-scoped calling diagnostics.</p>
-      {data&&<p className="mt-4 text-xs text-indigo-200">Verified {data.subject.role} reporting scope · {data.visibility.replaceAll('_',' ').toLowerCase()}{data.selectedMemberName?' · '+data.selectedMemberName:''}</p>}
-     </div>
-     <div className="flex items-end gap-3"><label className="text-[11px] font-semibold text-[#c6d5f4]">Reporting month
+   <OgPageLead eyebrow="CHUCK / Verified operational intelligence" title="Performance & SAGI" description="Verified QBO production, reviewed targets, source-quality coverage and role-scoped calling diagnostics." actions={<div className="flex items-end gap-3"><label className="text-[11px] font-semibold text-[#c6d5f4]">Reporting month
       <select aria-label="Reporting month" className="mt-2 block min-w-[175px] rounded-xl bg-white px-3 py-2.5 text-sm font-semibold text-[#1f2c47]"
        value={month} onChange={e=>{if(opts.includes(e.target.value)){setMonth(e.target.value);setMember(null)}}}>
        {opts.map(x=><option key={x} value={x}>{monthLabel(x)}</option>)}
       </select></label>
       <button type="button" onClick={()=>setRevision(x=>x+1)} className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/10"><RefreshCw className="h-4 w-4"/>Refresh</button>
-     </div>
-    </div>
-   </header>
+     </div>}>
+    {data&&<p className="mt-3 text-xs og-core-muted">Verified {data.subject.role} reporting scope · {data.visibility.replaceAll('_',' ').toLowerCase()}{data.selectedMemberName?' · '+data.selectedMemberName:''}</p>}
+   </OgPageLead>
+
    {status==='loading'&&<div role="status" className={box+' mt-6 flex items-center gap-3 text-sm'}><Clock3 className="h-5 w-5 animate-pulse text-indigo-600"/>Checking signed event evidence and scoped permissions…</div>}
    {status!=='loading'&&status!=='ready'&&<section role="alert" className={box+' mt-6'}>
     <div className="flex gap-3"><LockKeyhole className="h-6 w-6 shrink-0 text-amber-600"/>
@@ -344,17 +330,17 @@ export function ChampionshipPerformancePage(){
      <span><CalendarDays className="mr-1 inline h-4 w-4"/>QBO calendar: America/Chicago</span>
     </div>
     {member&&<button type="button" onClick={()=>setMember(null)} className="mt-4 inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">Clear individual filter <ArrowLeft className="h-3.5 w-3.5"/></button>}
-    <section className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Verified performance metrics">
+    <OgFocusLine aside={monthLabel(month)}>Verified production</OgFocusLine><OgMetricStrip label="Verified performance metrics">
      <Metric icon={Target} label="Verified QBOs" amount={f(data.production.verifiedQbos)} detail="Immutable signed Driver production events"/>
      <Metric icon={BarChart3} label="Driver production points" amount={f(data.production.productionPoints)} detail="10 points per eligible QBO"/>
      <Metric icon={CalendarDays} label="Productive QBO days" amount={f(data.production.productiveDays)} detail="Distinct Chicago dates with at least one net qualifying QBO"/>
      <Metric icon={Gauge} label="Remaining approved target" amount={f(data.production.target?.remainingQbos)} detail="Not calculated without verified target, person and current roster"/>
-    </section>
-    <section className="mt-6 grid gap-5 xl:grid-cols-2"><QboChart d={data}/><Mix d={data}/></section>
-    <section className="mt-6 grid gap-5 xl:grid-cols-2"><Quality d={data}/><Team d={data} onSelect={setMember}/></section>
-    <section className="mt-6 grid gap-5 xl:grid-cols-2"><SagiPanel d={data}/></section>
+    </OgMetricStrip>
+    <OgFocusLine>Production & target attainment</OgFocusLine><section className="og-performance-grid grid gap-4 xl:grid-cols-2"><QboChart d={data}/><Mix d={data}/></section>
+    <OgFocusLine>Approval quality & team production</OgFocusLine><section className="og-performance-grid grid gap-4 xl:grid-cols-2"><Quality d={data}/><Team d={data} onSelect={setMember}/></section>
+    <OgFocusLine>Calling activity — separate from QBO production</OgFocusLine><section className="og-performance-grid grid gap-4 xl:grid-cols-2"><SagiPanel d={data}/></section>
     <div className="mt-6"><Parallel d={data}/></div>
-    <section className={box+' mt-6'}>
+    <OgFocusLine>Source coverage & investigation</OgFocusLine><section className={box+' mt-6'}>
      <h2 className="flex items-center gap-2 text-sm font-semibold"><ShieldCheck className="h-5 w-5 text-indigo-600"/>Data quality & coaching investigation prompts</h2>
      <p className="mt-2 text-xs text-slate-500">Diagnostics are evidence-backed investigation prompts, not automated employee performance judgements.</p>
      {data.diagnostics.length?<div className="mt-4 space-y-3">{data.diagnostics.map(d=><div key={d.code} className="rounded-xl bg-[#f8f9fd] p-4 text-xs">

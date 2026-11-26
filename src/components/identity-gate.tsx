@@ -23,72 +23,7 @@ export type UserRole = 'sir' | 'sdr'
 export type SirDestination = 'domain-engine' | 'market-intelligence' | 'operations'
 
 function ManufacturingBackdrop() {
-  return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-      <div className="absolute inset-0 bg-[linear-gradient(135deg,#f8fafc_0%,#ffffff_42%,#f3f4f6_100%)] dark:bg-[linear-gradient(135deg,#111827_0%,#0f172a_44%,#111827_100%)]" />
-
-      <div
-        className="absolute inset-0 opacity-[0.34] dark:opacity-[0.12]"
-        style={{
-          backgroundImage:
-            'linear-gradient(rgba(71,85,105,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(71,85,105,0.12) 1px, transparent 1px)',
-          backgroundSize: '34px 34px',
-        }}
-      />
-
-      <div className="absolute left-[-12rem] top-[-14rem] size-[36rem] rounded-full border border-slate-300/55 dark:border-slate-600/30" />
-      <div className="absolute left-[-8rem] top-[-10rem] size-[28rem] rounded-full border border-slate-300/45 dark:border-slate-600/25" />
-      <div className="absolute bottom-[-16rem] right-[-10rem] size-[38rem] rounded-full border border-slate-300/55 dark:border-slate-600/30" />
-      <div className="absolute bottom-[-10rem] right-[-5rem] size-[28rem] rounded-full border border-slate-300/45 dark:border-slate-600/25" />
-
-      <svg
-        className="absolute inset-0 h-full w-full text-slate-500/30 dark:text-slate-400/15"
-        viewBox="0 0 1440 900"
-        preserveAspectRatio="none"
-      >
-        <g fill="none" stroke="currentColor" strokeWidth="1">
-          <path d="M0 635H210V560H278V635H372V505H448V635H525" />
-          <path d="M915 210H1038V162H1098V210H1195V118H1275V210H1440" />
-          <path d="M0 670H162V618H232V670H315V590H382V670H470" />
-          <path d="M970 754H1078V703H1146V754H1225V675H1302V754H1440" />
-          <circle cx="215" cy="245" r="58" />
-          <circle cx="215" cy="245" r="32" />
-          <circle cx="1210" cy="630" r="74" />
-          <circle cx="1210" cy="630" r="43" />
-          <path d="M215 187V126M215 303V364M157 245H96M273 245H334" />
-          <path d="M1210 556V495M1210 704V765M1136 630H1075M1284 630H1345" />
-          <path d="M76 120H325" strokeDasharray="4 8" />
-          <path d="M1110 318H1370" strokeDasharray="4 8" />
-          <path d="M104 405C210 355 298 360 395 400" strokeDasharray="3 10" />
-          <path d="M1040 450C1148 410 1250 414 1365 470" strokeDasharray="3 10" />
-        </g>
-
-        <g fill="currentColor">
-          <circle cx="215" cy="126" r="4" />
-          <circle cx="334" cy="245" r="4" />
-          <circle cx="1210" cy="495" r="4" />
-          <circle cx="1345" cy="630" r="4" />
-          <circle cx="396" cy="400" r="3" />
-          <circle cx="1040" cy="450" r="3" />
-        </g>
-      </svg>
-
-      <div className="absolute left-[7%] top-[16%] hidden font-mono text-[10px] uppercase tracking-[0.16em] text-slate-500/40 lg:block dark:text-slate-400/20">
-        <div>R 0.8</div>
-        <div className="mt-1">G120</div>
-        <div className="mt-1">CNC / MFG</div>
-      </div>
-
-      <div className="absolute bottom-[15%] right-[8%] hidden text-right font-mono text-[10px] uppercase tracking-[0.16em] text-slate-500/40 lg:block dark:text-slate-400/20">
-        <div>Production Intelligence</div>
-        <div className="mt-1">Accounts / Buyers / Markets</div>
-      </div>
-
-      <div className="absolute left-1/2 top-1/2 h-[38rem] w-[64rem] max-w-[90vw] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/80 blur-3xl dark:bg-slate-950/55" />
-      <div className="absolute left-[18%] top-[20%] size-40 rounded-full bg-blue-500/5 blur-3xl" />
-      <div className="absolute bottom-[18%] right-[18%] size-44 rounded-full bg-slate-500/10 blur-3xl dark:bg-blue-400/5" />
-    </div>
-  )
+  return <div className="og-chooser-backdrop" aria-hidden="true"/>
 }
 
 const SIR_DESTINATIONS = [
@@ -132,7 +67,7 @@ export function IdentityGate({
       <section className="relative z-10 w-full max-w-3xl">
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex justify-center text-foreground">
-            <LynxLogo className="h-8 w-auto sm:h-9" />
+            <LynxLogo full className="h-14 w-auto sm:h-16" />
           </div>
 
           <div className="mx-auto mb-7 max-w-lg rounded-2xl border border-indigo-200 bg-white p-5 text-center shadow-[0_12px_38px_rgba(15,23,42,0.08)]">
@@ -214,7 +149,7 @@ export function IdentityGate({
             <div className="min-w-0 flex-1">
               <div className="text-sm font-semibold tracking-tight">OPERATIONS HUB</div>
               <p className="mt-1 text-[12px] leading-5 text-muted-foreground">Shared SIR and ATL workspace for cleaned sheets, approvals and delivery dates.</p>
-              <p className="mt-2 text-[10px] font-medium text-muted-foreground">No employee login during the network-restricted pilot.</p>
+              <p className="mt-2 text-[10px] font-medium text-muted-foreground">Verified employee access and existing role checks apply.</p>
             </div>
             <ChevronRight className="mt-2 size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-1"/>
           </button>
@@ -225,7 +160,7 @@ export function IdentityGate({
             <div className="min-w-0 flex-1">
               <div className="text-sm font-semibold tracking-tight">ADMIN CONTROL</div>
               <p className="mt-1 text-[12px] leading-5 text-muted-foreground">Manage accounts, SDR assignments and ATL ownership with a complete change history.</p>
-              <p className="mt-2 text-[10px] font-medium text-indigo-600">Private operator password required · Changes audited</p>
+              <p className="mt-2 text-[10px] font-medium text-indigo-600">Verified administrator access · Changes audited</p>
             </div>
             <ChevronRight className="mt-2 size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-1"/>
           </Link>
@@ -340,9 +275,9 @@ export function SdrWorkspaceHub({onBack}:{onBack:()=>void}) {
               </button>
             </div>
             <div>
-              <a href={overview} className="inline-flex items-center gap-2 text-lg font-semibold tracking-tight hover:text-indigo-700 focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Link to={overview} className="inline-flex items-center gap-2 text-lg font-semibold tracking-tight hover:text-indigo-700 focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 Insights <ChevronRight className="size-4" aria-hidden="true"/>
-              </a>
+              </Link>
               <p className="mt-1 text-xs text-muted-foreground">
                 CHUCK QBO performance, comparisons, clients and people.
               </p>

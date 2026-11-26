@@ -1,7 +1,8 @@
+import {OgPageLead,OgMetricStrip,OgMetric,OgFocusLine} from '@/features/lynx-og/core-work'
 import {useEffect,useMemo,useState,type FormEvent} from 'react'
 import {Link} from 'react-router-dom'
 import {ArrowLeft,ArrowRight,CheckCircle2,Clock3,
- Flag,LockKeyhole,RefreshCw,ShieldCheck,Trophy,UsersRound} from 'lucide-react'
+ LockKeyhole,RefreshCw,ShieldCheck,Trophy,UsersRound} from 'lucide-react'
 
 type Subject={memberId:string;role:string;administrativeRole:string}
 type Race={raceNumber:number;weekStart:string;from:string;to:string;lockStatus:string;isPartialWeek:boolean}
@@ -29,7 +30,7 @@ type ActionName='CAP_APPROVE'|'INVITE'|'ACCEPT'|'DECLINE'|'CANCEL'|'SETTLE'|
  'SEASON_OPEN'|'SEASON_FINALIZE'|'SEASON_REOPEN'|'HALL_PUBLISH'
 type Draft={requestId:string;action:ActionName;weekStart:string;challengeId:string
  opponentId:string;capPoints:string;outcome:string;evidenceRef:string;reason:string}
-const shell='rounded-[22px] border border-[#e2e8f2] bg-white p-5 shadow-[0_12px_30px_rgba(19,34,70,.045)]'
+const shell='og-performance-card rounded-[22px] border border-[#e2e8f2] bg-white p-5 shadow-[0_12px_30px_rgba(19,34,70,.045)]'
 const actionStyle='rounded-xl bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40 hover:bg-indigo-800'
 const pretty=(x:string)=>x.toLowerCase().replaceAll('_',' ')
 const count=(x:number|null|undefined)=>x==null?'Not certified':x.toLocaleString('en-US')
@@ -62,18 +63,14 @@ function newDraft(action:ActionName,options:Partial<Draft>={}):Draft{
   evidenceRef:'',reason:'',...options}
 }
 function Metrics({v}:{v:View}){
- return <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+ return <OgMetricStrip label="Verified race governance">
   {[
    ['Season control',pretty(v.seasonState),'Official only after signed finalization and Hall publication'],
    ['Weekly race windows',String(v.races.length),'Monthly partial weeks are respected'],
    ['Accepted challenges',String(v.challenges.filter(x=>x.decision==='ACCEPT').length),'Scoped accepted-before-start opt-ins'],
    ['Constructor bonus points',count(v.bonuses.reduce((s,b)=>s+b.bonusPoints,0)),'Distinct from Driver and Constructor QBO production']
-  ].map(([title,value,detail])=><article key={title} className={shell}>
-   <p className="text-xs text-slate-500">{title}</p>
-   <strong className="mt-3 block text-2xl text-[#182a49]">{value}</strong>
-   <p className="mt-3 text-[11px] leading-5 text-slate-500">{detail}</p>
-  </article>)}
- </section>
+  ].map(([title,value,detail])=><OgMetric key={title} label={title} value={value} detail={detail}/>)}
+ </OgMetricStrip>
 }
 function RowButton({label,onClick,disabled=false}:{label:string;onClick:()=>void;disabled?:boolean}){
  return <button type="button" onClick={onClick} disabled={disabled}
@@ -236,28 +233,22 @@ export function RaceControlPage(){
  const owner=view?.governance.ownerOnly===true,canWrite=view?.governance.writeFlag===true,
   canControl=owner&&view?.governance.raceControlFlag===true
  const future=view?.races.find(r=>r.from>chicagoDay())||null
- return <main className="min-h-dvh bg-[#f6f8fc] px-4 py-8 text-[#25354f] sm:px-8">
+ return <main className="og-governance-main og-performance-main min-h-dvh bg-[#f6f8fc] px-4 py-8 text-[#25354f] sm:px-8">
   <div className="mx-auto max-w-[1390px]">
    <nav className="mb-6 flex flex-wrap justify-between gap-3 text-xs font-semibold">
     <Link to="/Championship" className="inline-flex items-center gap-2 text-indigo-700"><ArrowLeft className="h-4 w-4"/>Championship</Link>
     <Link to="/COOControl" className="text-slate-500 hover:text-indigo-700">COO Operations Control</Link>
    </nav>
-   <header className="rounded-[28px] bg-[#132744] px-6 py-8 text-white sm:px-9">
-    <div className="flex flex-wrap items-end justify-between gap-5">
-     <div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-indigo-300">CHUCK · CHAMPIONSHIP · STEP 10</p>
-      <h1 className="mt-2 flex items-center gap-3 text-3xl font-semibold tracking-tight sm:text-[38px]"><Flag className="h-8 w-8 text-indigo-300"/>Race Control</h1>
-      <p className="mt-3 max-w-3xl text-sm leading-6 text-indigo-100">Verified weekly challenges, bounded Constructor bonuses, evidence-led disputes and immutable Championship records.</p>
-      <p className="mt-3 text-xs text-indigo-300">Opt-in before start · +2 cross-team Constructor bonus · tie = 0 · audited locks</p>
-     </div>
-     <div className="flex items-end gap-3"><label className="text-[11px] font-semibold text-indigo-200">
+   <OgPageLead eyebrow="CHUCK / Championship governance" title="Race Control" description="Verified weekly challenges, bounded Constructor bonuses, evidence-led disputes and immutable Championship records." actions={<div className="flex items-end gap-3"><label className="text-[11px] font-semibold text-indigo-200">
       Season <select value={month} onChange={e=>setMonth(e.target.value)}
        className="mt-2 block rounded-xl bg-white px-3 py-2.5 text-sm text-[#1a2b46]">
        {choices.map(m=><option value={m} key={m}>{m}</option>)}</select></label>
       <button type="button" onClick={()=>setRevision(x=>x+1)}
        className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-2.5 text-xs font-semibold"><RefreshCw className="h-4 w-4"/>Refresh</button>
-     </div>
-    </div>
-   </header>
+     </div>}>
+    <p className="mt-3 text-xs og-core-muted">Opt-in before start · +2 cross-team Constructor bonus · tie = 0 · audited locks</p>
+   </OgPageLead>
+
    {state==='loading'&&<div role="status" className={shell+' mt-6 flex items-center gap-2 text-sm'}>
     <Clock3 className="h-4 w-4 animate-pulse"/>Validating signed races and member scope…</div>}
    {state!=='ready'&&state!=='loading'&&<section role="alert" className={shell+' mt-6 flex gap-3'}>
@@ -270,7 +261,7 @@ export function RaceControlPage(){
       <b>Authenticated {view.subject.role}</b><span className="text-slate-500">· {view.official?'Official finalized results':'Provisional, not official'}</span></p>
      <p className="text-slate-500">One SDR slot per weekly race; no retroactive acceptance.</p>
     </div>
-    <Metrics v={view}/>
+    <OgFocusLine>Race governance</OgFocusLine><Metrics v={view}/><OgFocusLine>Weekly race windows</OgFocusLine>
     <section className={shell+' mt-6'}>
      <div className="flex flex-wrap justify-between gap-3">
       <div><h2 className="text-sm font-semibold">Weekly Race Calendar</h2>
@@ -279,7 +270,7 @@ export function RaceControlPage(){
        <RowButton label="Approve monthly bonus cap" onClick={()=>show('CAP_APPROVE')}/>}
      </div>
      <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {view.races.map(r=><div key={r.weekStart} className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
+      {view.races.map(r=><div key={r.weekStart} className="og-control-race rounded-2xl border border-slate-100 bg-slate-50 p-4">
        <div className="flex justify-between gap-3"><span className="text-xs font-semibold">Race {r.raceNumber}</span>
         <span className={'text-[11px] font-semibold '+(r.lockStatus==='LOCK'?'text-emerald-700':'text-slate-500')}>{pretty(r.lockStatus)}</span></div>
        <p className="mt-3 text-sm font-semibold">{format(r.from)} – {format(r.to)}</p>
@@ -300,7 +291,7 @@ export function RaceControlPage(){
       <button type="button" className={actionStyle}
        onClick={()=>show('INVITE',{weekStart:future.weekStart})}>Create challenge invitation</button>
      </section>}
-    <div className="mt-6 flex flex-wrap justify-between gap-3">
+    <OgFocusLine>Challenges & signed actions</OgFocusLine><div className="mt-6 flex flex-wrap justify-between gap-3">
      <h2 className="flex items-center gap-2 text-base font-semibold"><UsersRound className="h-5 w-5 text-indigo-700"/>Scoped weekly challenges</h2>
      <span className="text-xs text-slate-500">{view.challenges.length} verified challenge records</span>
     </div>
@@ -314,7 +305,7 @@ export function RaceControlPage(){
     {draft&&<ActionEditor key={draft.requestId} d={draft} set={setDraft}
      onCancel={()=>setDraft(null)} onDone={()=>{setDraft(null);setRevision(x=>x+1)}}
      month={month} opponents={view.potentialOpponents}/>}
-    <section className={shell+' mt-6'}>
+    <OgFocusLine>Certified honors</OgFocusLine><section className={shell+' mt-6'}>
      <div className="flex flex-wrap justify-between gap-3">
       <div><h2 className="flex items-center gap-2 text-sm font-semibold"><Trophy className="h-5 w-5 text-indigo-700"/>Hall of Fame</h2>
        <p className="mt-2 text-xs text-slate-500">Official Driver and Constructor honors use signed production only; Constructors also display the separate capped challenge bonus.</p></div>

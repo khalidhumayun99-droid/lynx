@@ -1,3 +1,4 @@
+import {OgPageLead,OgMetricStrip,OgMetric,OgFocusLine} from '@/features/lynx-og/core-work'
 import {useCallback,useEffect,useMemo,useState} from 'react'
 import {Link} from 'react-router-dom'
 import {Activity,ArrowLeft,BarChart3,BriefcaseBusiness,FileSearch,
@@ -98,12 +99,8 @@ async function api<T,>(route:string,request?:RequestInit):Promise<T>{
  return v as T
 }
 function Metric({label,value,subtitle,onClick}:{label:string;value:number|string;subtitle?:string;onClick?:()=>void}){
- return <button type="button" disabled={!onClick} onClick={onClick}
-  className={'rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm '+(onClick?'hover:border-indigo-400':'cursor-default')}>
-  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</p>
-  <p className="mt-2 text-2xl font-bold text-slate-900">{value}</p>
-  {subtitle&&<p className="mt-1 text-[11px] text-slate-500">{subtitle}</p>}
- </button>
+ const metric=<OgMetric label={label} value={value} detail={subtitle}/>
+ return onClick?<button type="button" onClick={onClick} className="og-control-metric-action text-left">{metric}</button>:metric
 }
 
 export function SdrTlControlCenterPage(){
@@ -428,25 +425,17 @@ export function SdrTlControlCenterPage(){
   <div className="text-sm text-rose-800"><LockKeyhole className="mx-auto mb-3 size-8"/>
    <strong>Private SDR TL Control Center</strong><p className="mt-2">A verified Pranil TL or owner-only authorized session is required.</p>
    <Link to="/Login" className="mt-3 inline-block underline">Employee sign-in</Link></div></main>
- return <main className="min-h-dvh bg-[#f6f8fc] px-4 py-6 text-slate-900 sm:px-7">
+ return <main className="og-governance-main og-sdrtl-main min-h-dvh bg-[#f6f8fc] px-4 py-6 text-slate-900 sm:px-7">
   <div className="mx-auto max-w-[1520px] space-y-5">
-   <header className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-    <div className="flex flex-wrap items-start justify-between gap-4">
-     <div><Link to="/MyWorkspace" className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700"><ArrowLeft className="size-4"/>Employee workspace</Link>
-      <p className="mt-3 text-[11px] font-bold uppercase tracking-wide text-indigo-700">Private · SDR leadership</p>
-      <h1 className="mt-1 text-2xl font-bold">SDR TL Control Center</h1>
-      <p className="mt-2 max-w-2xl text-sm text-slate-500">Edit management details directly in the tables. Employee and client assignments use CHUCK's verified organizational controls. Performance figures are computed, not manually entered.</p>
-     </div>
-     <div className="flex flex-wrap items-end gap-2">
+   <Link to="/MyWorkspace" className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700"><ArrowLeft className="size-4"/>Employee workspace</Link>
+   <OgPageLead eyebrow="Private / SDR leadership" title="SDR TL Control Center" description="Manage employee and client assignments through verified organizational controls. Performance figures are computed, not manually entered." actions={<div className="flex flex-wrap items-end gap-2">
       <label className="text-xs font-semibold text-slate-600">Performance month
        <input className={control+' mt-1 block'} type="month" value={month} onChange={e=>setMonth(e.target.value)}/>
       </label>
       <button type="button" onClick={()=>void Promise.all([fetchDashboard(),reloadOrg()])} disabled={busy}
        className={control+' flex items-center gap-2'}><RefreshCw className="size-4"/>Refresh</button>
-     </div>
-    </div>
-   </header>
-   <nav aria-label="Control Center sections" className="flex flex-wrap gap-2">
+     </div>}/>
+   <nav aria-label="Control Center sections" className="og-control-tabs og-control-tabbar flex flex-wrap gap-2">
     {TABS.map(item=><button key={item.key} type="button" onClick={()=>{setTab(item.key);setAtlId(null);setFilter('');setSortField('')}}
      aria-pressed={tab===item.key}
      className={'inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold '+
@@ -465,7 +454,7 @@ export function SdrTlControlCenterPage(){
       <h2 className="mt-1 text-2xl font-bold">{currentAtl.atl_name}</h2>
       <p className="mt-1 text-xs text-slate-500">Team Lead: {fmt(currentAtl.tl_name)} · Account ownership is the current canonical mapping, not historical SDR achievement credit.</p>
      </div>
-     <section className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+     <OgFocusLine>ATL capacity & coverage</OgFocusLine><OgMetricStrip label="ATL capacity and coverage">
       <Metric label="Reporting SDRs" value={currentAtl.reporting_sdr_count}/>
       <Metric label="Combined capacity" value={currentAtl.combined_capacity}/>
       <Metric label="Mapped clients" value={currentAtl.mapped_client_count}/>
@@ -473,8 +462,8 @@ export function SdrTlControlCenterPage(){
       <Metric label="High priority" value={currentAtl.high_priority_count}/>
       <Metric label="High risk" value={currentAtl.high_risk_count}/>
       <Metric label="QBOs for mapped accounts" value={currentAtl.qbo_on_mapped_accounts} subtitle="Selected month"/>
-     </section>
-     <div className="rounded-xl border border-slate-200 bg-white p-4">
+     </OgMetricStrip>
+     <OgFocusLine>Reporting SDRs & current assignments</OgFocusLine><div className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="mb-3 flex flex-wrap justify-between gap-2"><h3 className="text-base font-bold">Reporting SDRs</h3>
        <ColumnsMenu available={EMP_COLS} visible={(prefs.employees?.columns||EMP_DEFAULT)}
         widths={prefs.employees?.sort?.widths}
@@ -491,7 +480,7 @@ export function SdrTlControlCenterPage(){
      </div>
     </div>:
     tab==='overview'?<div className="space-y-4">
-     <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+     <OgFocusLine aside={month}>Department production & capacity</OgFocusLine><OgMetricStrip label="Department production and capacity">
       <Metric label="Active SDRs" value={summary.counts.activeSdrs}/>
       <Metric label="ATLs" value={summary.counts.activeAtls}/>
       <Metric label="Combined SDR capacity" value={summary.counts.totalSdrCapacity}/>
@@ -504,13 +493,13 @@ export function SdrTlControlCenterPage(){
       <Metric label="Clients lacking ATL" value={summary.counts.missingAtl}/>
       <Metric label="Overdue client reviews" value={summary.counts.overdueReviews}/>
       <Metric label="Shows / no-shows" value={summary.counts.shows+' / '+summary.counts.noShows}/>
-     </section>
-     <section className="rounded-xl border border-slate-200 bg-white p-5">
+     </OgMetricStrip>
+     <OgFocusLine>ATL teams</OgFocusLine><section className="rounded-xl border border-slate-200 bg-white p-5">
       <h2 className="text-base font-bold">ATL teams — open a team to view its entire account mapping</h2>
       <p className="mt-1 text-xs text-slate-500">The four reporting teams are pulled from the current employee hierarchy; client counts come from verified canonical ATL assignments.</p>
       <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
        {summary.atlSummaries.map(a=><button type="button" onClick={()=>{setTab('employees');setAtlId(a.atl_user_id)}}
-        key={a.atl_user_id} className="rounded-xl border border-slate-200 p-4 text-left hover:border-indigo-500 hover:bg-indigo-50">
+        key={a.atl_user_id} className="og-control-team rounded-xl border border-slate-200 p-4 text-left hover:border-indigo-500 hover:bg-indigo-50">
         <strong className="text-sm text-indigo-800">{a.atl_name}</strong>
         <p className="mt-3 text-xs text-slate-600">{a.reporting_sdr_count} SDRs · Capacity {a.combined_capacity}</p>
         <p className="mt-1 text-xs text-slate-600">{a.mapped_client_count} mapped clients · {a.email_only_count} email-only</p>
@@ -519,7 +508,7 @@ export function SdrTlControlCenterPage(){
        </button>)}
       </div>
      </section>
-     <section className="grid gap-4 lg:grid-cols-2">
+     <OgFocusLine>Production mix & assignment evidence</OgFocusLine><section className="og-performance-grid grid gap-4 lg:grid-cols-2">
       <div className="rounded-xl border border-slate-200 bg-white p-5"><h3 className="text-sm font-bold">QBO activity by type</h3>
        {summary.qboKinds.map(x=><div className="flex justify-between border-b py-3 text-xs" key={x.qbo}><span>{fmt(x.qbo)}</span><strong>{x.count}</strong></div>)}
        <p className="mt-2 text-xs text-slate-500">Cancelled {summary.counts.cancelled}; rescheduled {summary.counts.rescheduled}. These are status flags, not necessarily mutually exclusive.</p>
@@ -533,7 +522,7 @@ export function SdrTlControlCenterPage(){
      </section>
     </div>:
     (tab==='employees'||tab==='clients')?<div className="space-y-3">
-     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+     <div className="og-report-toolbar flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
       <div><h2 className="text-base font-bold">{tab==='employees'?'SDR teams and employee details':'Client management'}</h2>
        <p className="mt-1 text-xs text-slate-500">Click an editable cell to update it. Successful changes are recorded automatically; computed values are read-only.</p></div>
       <div className="flex flex-wrap items-center gap-2">
