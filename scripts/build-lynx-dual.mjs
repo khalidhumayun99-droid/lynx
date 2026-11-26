@@ -3,6 +3,7 @@ import {tmpdir} from 'node:os'
 import {dirname,join,resolve} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
+import {stampRelease} from './lynx-release-integrity.mjs'
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..')
 const tmp=mkdtempSync(join(tmpdir(),'lynx-release-'))
@@ -37,5 +38,7 @@ try{
  }
  // Legacy snapshots remain in Git. Rollback restores the exact deployed
  // version, not an approximate reconstruction or another database.
+ const stamped=stampRelease(root)
+ console.log('LYNX release integrity: source='+stamped.sourceSha256.slice(0,16)+' assets='+stamped.assetSha256.slice(0,16))
  console.log('LYNX OG release: production / and owner-only /preview/')
 }finally{rmSync(tmp,{recursive:true,force:true})}
