@@ -23,7 +23,7 @@ import {issueQboIntent,readQboIntent} from './qbo-intent.ts'
 import {loadQboEditOptions} from './qbo-field-options.ts'
 import {issueFullAdminIntent,readFullAdminIntent,type FullInput} from './admin-full-intent.ts'
 import {SUPER_ADMIN_OWNER_SLACK_ID} from './superadmin-policy.ts'
-import {listPmMeetings,getPmMeeting,recordPmOutcome,requestPmReschedule} from './pm-workspace.ts'
+import {listPmMeetings,getPmMeeting,submitPmAction} from './pm-workspace.ts'
 export {SUPER_ADMIN_OWNER_SLACK_ID,APPROVED_SUPER_ADMIN_SLACK_IDS} from './superadmin-policy.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
@@ -468,7 +468,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(!limited.success)return reply({ok:false,error:'Too many requests'},429)
    const params=new URL(request.url).searchParams
    const queryKeys=[...params.keys()]
-   const allowed=path.endsWith('/meetings')?['from','to','search','offset']:
+   const allowed=path.endsWith('/meetings')?['from','to','search','offset','pageSize',
+    'client','prospect','responseId','followup','status','origin','sort','direction']:
     path.endsWith('/meeting')?['id']:[]
    if(queryKeys.some(x=>!allowed.includes(x))||queryKeys.some(x=>params.getAll(x).length!==1))
     return reply({ok:false,error:'Invalid query parameters'},400)
@@ -480,7 +481,12 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    }else if(path.endsWith('/meetings')){
     result=await listPmMeetings(db,{
      from:params.get('from')||'',to:params.get('to')||'',
-     search:params.get('search')||'',offset:Number(params.get('offset')||0)
+     search:params.get('search')||'',offset:Number(params.get('offset')||0),
+     pageSize:Number(params.get('pageSize')||100),client:params.get('client')||'',
+     prospect:params.get('prospect')||'',responseId:params.get('responseId')||'',
+     followup:params.get('followup')||'',status:params.get('status')||'',
+     origin:params.get('origin')||'',sort:params.get('sort')||'date',
+     direction:params.get('direction')||'asc'
     },env)
    }else if(path.endsWith('/meeting')){
     result=await getPmMeeting(db,params.get('id')||'',env)
@@ -498,12 +504,12 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     const keys=path.endsWith('/outcome')?
      ['id','expectedVersion','expectedUpdatedAt','requestId',
       'prospectShowed','clientShowed','rating','notes']:
-     ['id','expectedVersion','expectedUpdatedAt','requestId','newDate','newTimeCt','reason']
+     ['id','expectedVersion','expectedUpdatedAt','requestId','newDate','newClock',
+      'newAmpm','newZone','prospectName','prospectEmail']
     if(Object.keys(input).length!==keys.length||Object.keys(input).some(x=>!keys.includes(x)))
      return reply({ok:false,error:'Unexpected PM update fields'},400)
-    result=path.endsWith('/outcome')?
-     await recordPmOutcome(db,input,found.row.slack_member_id,env):
-     await requestPmReschedule(db,input,found.row.slack_member_id,env)
+    result=await submitPmAction(db,input,found.row.slack_member_id,
+     path.endsWith('/outcome')?'outcome':'reschedule',env)
    }
    if(result.status!==200)return reply(result.body,result.status)
    const cookie=await refresh(found,env,now)
