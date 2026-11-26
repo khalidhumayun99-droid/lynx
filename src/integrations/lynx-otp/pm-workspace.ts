@@ -50,7 +50,8 @@ const fields=[
  'a.sdr_reschedule_1','a.sdr_reschedule_2','a.sdr_reschedule_3',
  'a.pm_prospect_showed','a.pm_client_showed','a.pm_rating','a.pm_notes',
  'a.pm_update_date_utc','a.pm_attempt_key','a.pm_actor_member_id',
- 'a.pm_latest_event_id','a.pm_outcome_history','a.journey_events_json'
+ 'a.pm_latest_event_id','a.pm_outcome_history','a.journey_events_json',
+ 'q.workflow_last_reschedule_json','q.workflow_qfr_source_schedule_json'
 ].join(',')
 const from=' FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type=\'Meeting\' '
 const base="q.qbo='Meeting' AND q.record_type='Meeting' "
@@ -71,6 +72,14 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
   .filter((x:any)=>x&&typeof x==='object')
   .sort((a:any,b:any)=>clean(a.date).localeCompare(clean(b.date)))
  const latestFollowup=follows[follows.length-1]||null
+ const lastOpsReschedule=json(row.workflow_last_reschedule_json,null)
+ const sourceSchedule=json(row.workflow_qfr_source_schedule_json,null)
+ const sourceCt=clean(sourceSchedule?.ct)
+ const sourceDiffers=Boolean(rowSource(row)==='QFR'&&
+   lastOpsReschedule?.event_type==='RESCHEDULED'&&
+   sourceSchedule&&(sourceCt!==clean(row.meeting_datetime_ct)||
+    clean(sourceSchedule.time)!==clean(row.meeting_time)||
+    clean(sourceSchedule.timezone)!==clean(row.time_zone)))
  const attemptKey=rowSource(row)==='QFR'
   ?['qfr',clean(row.actual_date),clean(row.meeting_time),clean(row.time_zone)].join('|')
   :null
@@ -89,7 +98,13 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
   meetingDatetimeIst:clean(row.meeting_datetime_ist),
   approved:recordApproved(row),approval:clean(row.approval_status)||'UNVERIFIED',
   status,origin:rowSource(row),writable:writeable(row,env),
-  rescheduleAllowed:writeable(row,env)&&rowSource(row)==='CHUCK'&&Number(row.is_show)!==1,proposal,
+  rescheduleAllowed:writeable(row,env)&&Number(row.is_show)!==1&&
+   !/^(show|showed|attended|completed)$/i.test(clean(row.verdict))&&
+   !(hasCurrentOutcome&&Number(row.pm_prospect_showed)===1&&Number(row.pm_client_showed)===1),
+  sourceSync:{workbookSyncRequired:rowSource(row)==='QFR'&&lastOpsReschedule?.event_type==='RESCHEDULED',
+   sourceDiffers,observedAt:clean(sourceSchedule?.observed_at_utc),
+   sourceDate:clean(sourceSchedule?.date),sourceTime:clean(sourceSchedule?.time),
+   sourceTimezone:clean(sourceSchedule?.timezone)},proposal,
   followupCount:Number(row.sdr_followup_count||0),
   latestFollowup:latestFollowup?{
    at:clean(latestFollowup.date),status:clean(latestFollowup.outcome),
@@ -237,8 +252,6 @@ export async function submitPmAction(db:D1Database,input:PmActionInput,actor:str
  const row=await readRow(db,clean(input.id),env)
  if(!row)return response(404,'Meeting not found.')
  if(!writeable(row,env))return response(403,'Approved production Meeting required.')
- if(mode==='reschedule'&&rowSource(row)==='QFR')
-  return response(422,'QFR meetings remain read-only in the original CHUCK rescheduling workflow. Edit the Microsoft/QFR source.')
  if(Number(row.activity_version)!==Number(input.expectedVersion)||
   clean(row.updated_at)!==clean(input.expectedUpdatedAt))
   return response(409,'Meeting changed. Refresh before saving.')
