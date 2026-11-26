@@ -312,7 +312,8 @@ test('Invite Accepted updates reject unauthorized fields, stale revisions and no
 test('server enforces role-specific workspace capabilities, not just frontend buttons',async()=>{
  const fs=await import('node:fs')
  const gateway=fs.readFileSync(new URL('./gateway.ts',import.meta.url),'utf8')
- assert.match(gateway,/sdr:\{role:'SDR',team:'SDR'\}/)
+ assert.doesNotMatch(gateway,/sdr:\{role:'SDR',team:'SDR'\}/)
+ assert.match(gateway,/if\(!verifiedRole\)return reply\(\{ok:false,error:'Meeting workspace permission required'\},403\)/)
  assert.match(gateway,/atl:\{role:'ATL',team:'SDR'\}/)
  assert.match(gateway,/tl:\{role:'TL',team:'SDR'\}/)
  assert.match(gateway,/canPmWrite=\['pm','apm'\]/)
