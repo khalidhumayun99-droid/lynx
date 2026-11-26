@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useMemo,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {Link} from 'react-router-dom'
+import {createPortal} from 'react-dom'
 import {
  ArrowDown,ArrowLeft as BackArrow,ArrowRight,ArrowUpDown,
  CalendarDays,CheckCircle2,ChevronLeft,ChevronRight,Clock3,Columns3,
@@ -133,6 +134,17 @@ export function PmWorkspacePage(){
  const [prospectName,setProspectName]=useState('')
  const [prospectEmail,setProspectEmail]=useState('')
  const latestRequest=useRef(0)
+ // The drawer is modal: keep the underlying meeting table from scrolling.
+ useEffect(()=>{
+  if(!selected)return
+  const previous=document.body.style.overflow
+  document.body.style.overflow='hidden'
+  const onEscape=(event:KeyboardEvent)=>{
+   if(event.key==='Escape'){setSelected(null);setAction('none')}
+  }
+  document.addEventListener('keydown',onEscape)
+  return ()=>{document.body.style.overflow=previous;document.removeEventListener('keydown',onEscape)}
+ },[selected?.meeting.id])
  const rangeStep=useCallback((delta:number)=>{
   const amount=preset==='custom'?rangeLength(range.from,range.to):
    preset.endsWith('week')?7:1
@@ -429,10 +441,10 @@ export function PmWorkspacePage(){
     </footer>
    </section>
   </div>
-  {selected&&<div className="fixed inset-0 z-50 flex justify-end bg-slate-900/35"
+  {selected&&createPortal(<div className="fixed inset-0 z-[100] flex justify-end bg-slate-900/35"
    onMouseDown={e=>{if(e.target===e.currentTarget){setSelected(null);setAction('none')}}}>
    <section role="dialog" aria-modal="true" aria-label="Meeting details and PM actions"
-    className="flex h-full w-full max-w-[720px] flex-col overflow-y-auto bg-[#f7f8fb] shadow-2xl">
+    className="flex h-full w-full max-w-[720px] flex-col overflow-y-auto overscroll-y-contain bg-[#f7f8fb] shadow-2xl">
     <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4">
      <div><p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Meeting · {selected.meeting.id}</p>
       <h2 className="mt-1 text-xl font-semibold">{selected.meeting.account} ↔ {selected.meeting.company}</h2>
@@ -524,6 +536,6 @@ export function PmWorkspacePage(){
      </section>
     </div>
    </section>
-  </div>}
+  </div>,document.querySelector('.og-shell')??document.body)}
  </main>
 }
