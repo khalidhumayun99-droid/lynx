@@ -8,6 +8,11 @@ page.on('pageerror', error => errors.push(error.message))
 const base = 'http://127.0.0.1:4173'
 const account = { account_id:'acct_sample_a', client_name:'Sample A', sir_name:'SIR Example', atl_name:'ATL Example',
   next_delivery_due_date:null,delivery_schedule_note:null,record_version:1 }
+const verificationFile = { workbook_id:'verification-123',client_name:'Sample B',assigned_member_id:'U123',
+  uploaded_by:'U456',original_filename:'Original Domain File.xlsx',stored_filename:'stored-file.xlsx',
+  size_bytes:1000,uploaded_at_utc:'2026-11-26T11:00:00Z',expires_at_utc:'2026-12-26T11:00:00Z',
+  notification_channel:'C01',notification_ts:'111.222',sent_at_utc:'2026-11-26T12:00:00Z',
+  followup_at_utc:'2026-11-29T11:00:00Z' }
 let sheet = { workbook_id:'8f5b2486-ea85-46e8-8d33-64a876c87118',
   workbook_name:'Sample A_2026_November_1_Industry.csv', processed_at:'2026-11-02T16:00:00Z',
   total_leads:398,account_id:'acct_sample_a',client_name:'Sample A',sir_name:'SIR Example',atl_name:'ATL Example',
@@ -30,15 +35,21 @@ await page.route('**/api/operations/**',async route=>{
     cleaned_today:1,total_leads_today:398,shared:0,not_shared:0,
     unrecorded:1,awaiting_reply:0,scan_truncated:false})
   if(url.pathname==='/api/operations/sheets')return json({ok:true,total:1,sheets:[sheet],scan_truncated:false})
+  if(url.pathname==='/api/operations/verifications')return json({ok:true,total:1,verifications:[verificationFile],scan_truncated:false})
   return route.fulfill({status:404,body:'Not found'})
 })
 try {
   await page.goto(base+'/COEOps',{waitUntil:'domcontentloaded'})
   await page.getByRole('heading',{name:'Operations Hub'}).waitFor()
   await page.getByText('398',{exact:true}).first().waitFor()
-  await page.getByRole('button',{name:'All sheets'}).click()
+  await page.getByRole('button',{name:'Cleaned workbooks'}).click()
   await page.getByText('Sample A',{exact:true}).first().waitFor()
   assert.equal(await page.getByRole('button',{name:/Update Sample A/i}).count(),0)
+  assert.equal(await page.getByText('Sample B',{exact:true}).count(),0)
+  await page.getByRole('button',{name:'Client verification'}).click()
+  await page.getByText('Sample B',{exact:true}).first().waitFor()
+  await page.getByText('Original Domain File.xlsx',{exact:true}).first().waitFor()
+  assert.equal(await page.getByText('Sample A',{exact:true}).count(),0)
   await page.getByRole('button',{name:'Accounts & due dates'}).click()
   assert.equal(await page.getByRole('button',{name:'Set date'}).count(),0)
   await page.screenshot({path:'operations/tests/operations-preview.png',fullPage:true})
