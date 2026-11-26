@@ -22,6 +22,13 @@ const json=(value:unknown,fallback:unknown=[]):any=>{
  }catch{return fallback}
 }
 const event=(entry:any)=>entry?.data&&typeof entry.data==='object'?entry.data:null
+const yesNo=(value:unknown):boolean|null=>{
+ const valueText=clean(value).toLowerCase()
+ if(['true','yes','y','1'].includes(valueText))return true
+ if(['false','no','n','0'].includes(valueText))return false
+ return null
+}
+const memberId=(value:unknown)=>/^[UW][A-Z0-9]{8,16}$/.test(clean(value))
 const eventsFor=(row:any):any[]=>{
  const values=json(row.journey_events_json,[])
  return Array.isArray(values)?values:[]
@@ -40,6 +47,7 @@ const success=(body:Record<string,unknown>)=>({status:200,body:{ok:true,...body}
 const results=<T>(out:D1Result<T>)=>out.results||[]
 const fields=[
  'q.id','q.account','q.company_name','q.prospect_name','q.prospect_email',
+ 'q.client_invited','q.invite_accepted',
  'q.email AS sdr_email','q.actual_date','q.meeting_time','q.time_zone',
  'q.meeting_datetime_ct','q.meeting_datetime_ist','q.verdict','q.canonical_status',
  'q.is_approved','q.is_show','q.is_no_show','q.is_cancelled','q.is_rescheduled',
@@ -50,7 +58,7 @@ const fields=[
  'a.sdr_reschedule_1','a.sdr_reschedule_2','a.sdr_reschedule_3',
  'a.pm_prospect_showed','a.pm_client_showed','a.pm_rating','a.pm_notes',
  'a.pm_update_date_utc','a.pm_attempt_key','a.pm_actor_member_id',
- 'a.pm_latest_event_id','a.pm_outcome_history','a.journey_events_json',
+ 'a.pm_latest_event_id','a.pm_outcome_history','a.journey_events_json','a.scheduled_actions_json',
  'q.workflow_last_reschedule_json','q.workflow_qfr_source_schedule_json'
 ].join(',')
 const from=' FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type=\'Meeting\' '
@@ -72,6 +80,16 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
   .filter((x:any)=>x&&typeof x==='object')
   .sort((a:any,b:any)=>clean(a.date).localeCompare(clean(b.date)))
  const latestFollowup=follows[follows.length-1]||null
+ // A confirmed outcome closes reminders for the current scheduled attempt.
+ // A later reschedule starts a new attempt and may require fresh follow-ups.
+ const lastRescheduleAt=[
+  ...changes.filter((x:any)=>x.event_type==='RESCHEDULED')
+   .map((x:any)=>Date.parse(clean(x.happened_at_utc))),
+  Date.parse(clean(json(row.workflow_last_reschedule_json,null)?.happened_at_utc))
+ ].filter(Number.isFinite).sort((a:number,b:number)=>b-a)[0]||0
+ const followupConfirmed=follows.some((x:any)=>
+  clean(x.outcome).toUpperCase()==='CONFIRMED'&&
+  (!lastRescheduleAt||Date.parse(clean(x.date))>=lastRescheduleAt))
  const lastOpsReschedule=json(row.workflow_last_reschedule_json,null)
  const sourceSchedule=json(row.workflow_qfr_source_schedule_json,null)
  const sourceCt=clean(sourceSchedule?.ct)
@@ -92,6 +110,7 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
  return {
   id:clean(row.id),account:clean(row.account),company:clean(row.company_name),
   prospect:clean(row.prospect_name),prospectEmail:clean(row.prospect_email),sdrEmail:clean(row.sdr_email),
+  clientInvited:yesNo(row.client_invited),inviteAccepted:yesNo(row.invite_accepted),
   meetingDateLocal:clean(row.actual_date),
   meetingDateCt:currentCt,meetingTimeCt:clean(row.meeting_datetime_ct).slice(11,16),
   meetingTimeLocal:clean(row.meeting_time),meetingTimezone:clean(row.time_zone),
@@ -105,7 +124,7 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
    sourceDiffers,observedAt:clean(sourceSchedule?.observed_at_utc),
    sourceDate:clean(sourceSchedule?.date),sourceTime:clean(sourceSchedule?.time),
    sourceTimezone:clean(sourceSchedule?.timezone)},proposal,
-  followupCount:Number(row.sdr_followup_count||0),
+  followupCount:Number(row.sdr_followup_count||0),followupConfirmed,
   latestFollowup:latestFollowup?{
    at:clean(latestFollowup.date),status:clean(latestFollowup.outcome),
    notes:clean(latestFollowup.notes).slice(0,400)
@@ -213,21 +232,59 @@ export async function getPmMeeting(db:D1Database,id:string,env:PmWorkspaceEnv={}
  if(!/^[A-Za-z0-9][A-Za-z0-9-]{0,24}$/.test(clean(id)))return response(400,'Invalid Response ID.')
  const row=await readRow(db,clean(id),env)
  if(!row)return response(404,'Meeting not found.')
- const timeline=eventsFor(row).map((x:any)=>({origin:clean(x?.origin),...event(x)}))
-  .filter((x:any)=>x.event_type).slice(-60).reverse().map((x:any)=>({
+ const meeting=safeRecord(row,env)
+ const tasks=json(row.scheduled_actions_json,[])
+ const taskList=Array.isArray(tasks)?tasks.map(event).filter(Boolean):[]
+ const activePlans=new Set(taskList.filter((x:any)=>x.task_status==='PLANNED')
+  .map((x:any)=>clean(x.task_id)).filter(Boolean))
+ const history=eventsFor(row).map((x:any)=>({origin:clean(x?.origin),...event(x)}))
+  .filter((x:any)=>x.event_type&&
+   (x.event_type!=='FOLLOWUP_PLANNED'||
+    (!meeting.followupConfirmed&&activePlans.has(clean(x.related_task_id)))))
+ const followups=[1,2,3,4,5].map(i=>({
+  number:i,record:json((row as any)['sdr_followup_'+i],null)
+ })).filter(x=>x.record&&typeof x.record==='object').map(x=>({
+  number:x.number,at:clean(x.record.date),status:clean(x.record.outcome),
+  notes:clean(x.record.notes),actor:clean(x.record.actor_member_id),
+  taskId:clean(x.record.task_id)
+ }))
+ const attemptByTask=new Map(followups.filter(x=>x.taskId).map(x=>[x.taskId,x.number]))
+ const timeline=history.slice(-60).reverse().map((x:any)=>({
    eventId:clean(x.event_id),type:clean(x.event_type),
    at:clean(x.happened_at_utc||x.recorded_at_utc||x.date),
    actor:clean(x.actor_member_id||x.recorded_by_member_id),
    notes:clean(x.notes||x.reason).slice(0,800),
    from:typeof x.old==='object'?x.old:null,to:typeof x.new==='object'?x.new:null,
-   verdict:clean(x.verdict),status:clean(x.outcome||x.event_status)
+   verdict:clean(x.verdict),status:clean(x.status||x.outcome||x.event_status),
+   attempt:attemptByTask.get(clean(x.related_task_id))||null
   }))
- const followups=[1,2,3,4,5].map(i=>json((row as any)['sdr_followup_'+i],null))
-  .filter((x:any)=>x&&typeof x==='object').map((x:any)=>({
-   at:clean(x.date),status:clean(x.outcome),notes:clean(x.notes),
-   actor:clean(x.actor_member_id),taskId:clean(x.task_id)
-  }))
- return success({meeting:safeRecord(row,env),timeline,followups})
+ // Resolve member IDs strictly from the live CHUCK directory. One bounded D1
+ // lookup serves the full detail view, avoiding per-event queries and clients
+ // receiving opaque Slack identifiers as visible actor names.
+ const actorIds=[...new Set([...timeline.map(x=>x.actor),
+  ...followups.map(x=>x.actor),clean(row.pm_actor_member_id)])]
+  .filter(memberId).slice(0,70)
+ const names=new Map<string,string>()
+ if(actorIds.length){
+  const found=await db.prepare('SELECT member_id,name FROM org_people WHERE member_id IN ('+
+   actorIds.map(()=>'?').join(',')+') LIMIT 70').bind(...actorIds)
+   .all<{member_id:string;name:string}>()
+  for(const person of found.results||[]){
+   if(memberId(person.member_id)&&clean(person.name))names.set(person.member_id,clean(person.name))
+  }
+ }
+ const displayActor=(value:unknown)=>{
+  const id=clean(value)
+  if(!id)return ''
+  if(memberId(id))return names.get(id)||'Team member'
+  if(['CHUCK','CHUCK_SYSTEM','CHUCK_RUNTIME'].includes(id))return 'CHUCK automation'
+  return id
+ }
+ const pmOutcome=meeting.pmOutcome?{...meeting.pmOutcome,
+  actor:displayActor(row.pm_actor_member_id)}:null
+ return success({meeting:{...meeting,pmOutcome},
+  timeline:timeline.map(x=>({...x,actor:displayActor(x.actor)})),
+  followups:followups.map(x=>({...x,actor:displayActor(x.actor)}))})
 }
 /** POST delegates to CHUCK's original Slack workflow services. No D1 mutation here. */
 export type PmActionInput={id?:unknown;expectedVersion?:unknown;expectedUpdatedAt?:unknown;
