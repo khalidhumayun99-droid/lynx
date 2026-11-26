@@ -59,7 +59,7 @@ const fields=[
  'q.meeting_datetime_ct','q.meeting_datetime_ist','q.verdict','q.canonical_status',
  'q.is_approved','q.is_show','q.is_no_show','q.is_cancelled','q.is_rescheduled',
  'q.updated_at','q.refresh_run_id','q.workflow_source_channel_id','q.workflow_submission_id',
- 'a.approval_status','a.version AS activity_version','a.sdr_followup_count',
+ 'a.approval_status','a.version AS activity_version','a.assigned_pm_member_id','pm.name AS assigned_pm_name','a.sdr_followup_count',
  'a.sdr_followup_1','a.sdr_followup_2','a.sdr_followup_3',
  'a.sdr_followup_4','a.sdr_followup_5','a.reschedule_count',
  'a.sdr_reschedule_1','a.sdr_reschedule_2','a.sdr_reschedule_3',
@@ -72,6 +72,7 @@ const fields=[
 // paginated grid of 200 rows. This keeps Worker memory and D1 reads bounded.
 const detailFields=fields+',a.scheduled_actions_json'
 const from=' FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type=\'Meeting\' '+
+ "LEFT JOIN org_people pm ON pm.member_id=a.assigned_pm_member_id "+
  "LEFT JOIN qbo_admin_field_overrides ia ON ia.record_id=q.id AND ia.field_name='invite_accepted' AND ia.active=1 "
 const base="q.qbo='Meeting' AND q.record_type='Meeting' "
 const dateExpression="SUBSTR(COALESCE(NULLIF(q.meeting_datetime_ct,''),q.actual_date),1,10)"
@@ -120,7 +121,8 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
  if(proposal)status='Reschedule requested'
  return {
   id:clean(row.id),account:clean(row.account),company:clean(row.company_name),
-  atl:clean(row.atl_name),
+  atl:clean(row.atl_name),assignedPmMemberId:clean(row.assigned_pm_member_id),
+  assignedPmName:clean(row.assigned_pm_name)||'Unassigned',
   prospect:clean(row.prospect_name),prospectEmail:clean(row.prospect_email),sdrEmail:clean(row.sdr_email),
   clientInvited:yesNo(row.client_invited),inviteAccepted:yesNo(row.invite_accepted),
   inviteAcceptedSource:row.invite_updated_at?'LYNX_VERIFIED_UPDATE':'QFR_SOURCE',
@@ -450,4 +452,45 @@ export async function submitPmAction(db:D1Database,input:PmActionInput,actor:str
    sourceConfirmed:true,newDate:clean(content.newDate),meetingCt:clean(content.meetingCt),
    identityReviewRequired:content.identityReviewRequired===true,
    warning:clean(content.warning)})})
+}
+
+/** Only exact active PM organizational roles are available for new assignments. */
+export async function listPmAssignmentOptions(db:D1Database){
+ const people=await db.prepare(
+  "SELECT member_id,name FROM org_people WHERE active=1 AND role='PM' AND team='APM' ORDER BY LOWER(name),member_id LIMIT 100"
+ ).all<{member_id:string;name:string}>()
+ return success({options:(people.results||[]).map(person=>({value:person.member_id,label:person.name}))})
+}
+
+export type PmAssignmentInput={id?:unknown;expectedVersion?:unknown;expectedUpdatedAt?:unknown;
+ requestId?:unknown;assignedPmMemberId?:unknown}
+/** LYNX passes verified Baruch identity to CHUCK's authoritative workflow. */
+export async function submitPmAssignment(input:PmAssignmentInput,actor:string,
+ env:PmWorkspaceEnv={}){
+ const keys=['id','expectedVersion','expectedUpdatedAt','requestId','assignedPmMemberId']
+ if(!input||typeof input!=='object'||Object.keys(input).length!==keys.length||
+  keys.some(key=>!(key in input))||
+  !/^(?:[1-9][0-9]{0,14}|A[1-9][0-9]*|[0-9]{6}-[1-9][0-9]*)$/.test(clean(input.id))||
+  !/^[UW][A-Z0-9]{8,16}$/.test(clean(input.assignedPmMemberId))||
+  !uuid.test(clean(input.requestId))||
+  !Number.isSafeInteger(input.expectedVersion)||Number(input.expectedVersion)<1||
+  typeof input.expectedUpdatedAt!=='string'||input.expectedUpdatedAt.length>79)
+  return response(400,'Invalid meeting PM assignment form.')
+ if(actor!=='U0BFWF3T0H5')return response(403,'Baruch-only meeting assignment permission required.')
+ if(!env.CHUCK_OTP_DELIVERY?.fetch||!env.LYNX_ADMIN_BRIDGE_TOKEN)
+  return response(503,'CHUCK assignment service unavailable.')
+ const upstream=await env.CHUCK_OTP_DELIVERY.fetch(new Request(
+  'https://chuck-automation.internal/internal/lynx-pm/assign',{
+   method:'POST',
+   headers:{authorization:'Bearer '+env.LYNX_ADMIN_BRIDGE_TOKEN,'content-type':'application/json'},
+   body:JSON.stringify({...input,actor})
+  })).catch(()=>null)
+ if(!upstream)return response(503,'CHUCK assignment service unreachable; refresh the meeting before retrying.')
+ let result:any
+ try{result=await upstream.json()}catch{return response(503,'CHUCK assignment response unavailable.')}
+ if(!result||result.ok!==true)return response(upstream.status>=400&&upstream.status<500?
+  upstream.status:503,clean(result?.error).slice(0,180)||'CHUCK assignment unavailable.')
+ return success({saved:result.saved===true,already:result.already===true,
+  assignedPmMemberId:clean(result.assignedPmMemberId),assignedPmName:clean(result.assignedPmName),
+  notification:clean(result.notification)})
 }
