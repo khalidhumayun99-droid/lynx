@@ -9,7 +9,7 @@ async function pilotTokenOk(request:Request,secret:string|undefined):Promise<boo
  return diff===0;
 }
 
-import {parse,indexAccounts,dateOK,dayIST,type Account} from "./core";
+import {parse,indexAccounts,norm,dateOK,dayIST,type Account} from "./core";
 type Statement={bind(...args:(string|number|null)[]):Statement;first<T>():Promise<T|null>;all<T>():Promise<{results:T[]}>;run():Promise<{meta?:{changes?:number}}>}
 type DB={prepare(sql:string):Statement};
 type Env={DB:DB;OPS_ACCESS_TEAM_DOMAIN?:string;OPS_ACCESS_AUD?:string;OPS_ALLOWED_EMAIL_DOMAIN?:string;OPS_MANAGER_EMAILS?:string;OPS_PILOT_MODE?:string;OPS_PILOT_SHARED_SECRET?:string};
@@ -17,6 +17,9 @@ type Sheet={workbook_id:string;workbook_name:string;processed_at:string|null;tot
 const ok=(x:unknown,status=200)=>Response.json(x,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const error=(msg:string,status:number)=>ok({ok:false,error:msg},status);
 const columns="w.workbook_id,w.workbook_name,w.processed_at,w.total_rows,t.sdr_sharing_status,t.sdr_shared_date,t.shared_to_atl_name,t.client_verification_status,t.client_shared_date,t.client_response_date,t.client_followup_due_date,t.campaign_focus,t.priority_notes,t.manager_notes,t.record_version";
+const cleanedColumns="w.workbook_id,w.workbook_name,w.processed_at,w.total_rows";
+type CleanedRow=Pick<Sheet,"workbook_id"|"workbook_name"|"processed_at"|"total_rows">;
+type VerificationFile={workbook_id:string;client_name:string;assigned_member_id:string;uploaded_by:string;original_filename:string;stored_filename:string;size_bytes:number;uploaded_at_utc:string;expires_at_utc:string;notification_channel:string|null;notification_ts:string|null;sent_at_utc:string|null;followup_at_utc:string|null};
 const textFields=["campaign_focus","priority_notes","manager_notes","delivery_schedule_note"];
 const dateFields=["sdr_shared_date","client_shared_date","client_response_date","client_followup_due_date","next_delivery_due_date"];
 const sheetFields=["sdr_sharing_status","sdr_shared_date","client_verification_status","client_shared_date","client_response_date","client_followup_due_date","campaign_focus","priority_notes","manager_notes"];
@@ -42,10 +45,20 @@ const visible=accounts.filter(c=>c.is_active===1&&owned(c));if(!manager&&!visibl
 const u=new URL(req.url),path=u.pathname;
 if(req.method==="GET"&&path==="/api/operations/accounts")return ok({ok:true,accounts:visible.map(c=>({account_id:c.account_id,client_name:c.client_name,sir_name:c.sir_name,atl_name:c.atl_name,next_delivery_due_date:c.next_delivery_due_date,delivery_schedule_note:c.delivery_schedule_note,record_version:c.record_version}))});
 const mapping=indexAccounts(accounts);
+// Client verification records are written by CHUCK independently of Cleaner workbooks.
+// Read the existing table directly: no join to ops_sheet_tracking or coe_workbooks.
+if(req.method==="GET"&&path==="/api/operations/verifications"){
+ const limit=Number(u.searchParams.get("limit")??100),offset=Number(u.searchParams.get("offset")??0);
+ if(!Number.isInteger(limit)||limit<1||limit>100||!Number.isInteger(offset)||offset<0)return error("Bad pagination",400);
+ const query="SELECT workbook_id,client_name,assigned_member_id,uploaded_by,original_filename,stored_filename,size_bytes,uploaded_at_utc,expires_at_utc,notification_channel,notification_ts,sent_at_utc,followup_at_utc FROM ops_client_verification_files ORDER BY uploaded_at_utc DESC,workbook_id DESC LIMIT 2000";
+ const all=(await env.DB.prepare(query).all<VerificationFile>()).results;
+ const visibleFiles=manager?all:all.filter(file=>{const account=mapping.get(norm(file.client_name));return !!account&&owned(account);});
+ return ok({ok:true,verifications:visibleFiles.slice(offset,offset+limit),total:visibleFiles.length,scan_truncated:all.length===2000});
+}
 if(req.method==="GET"&&(path==="/api/operations/sheets"||path==="/api/operations/summary")){
-const rows=(await env.DB.prepare("SELECT "+columns+" FROM coe_workbooks w LEFT JOIN ops_sheet_tracking t ON t.workbook_id=w.workbook_id WHERE w.stage=? AND w.status=? ORDER BY w.processed_at DESC,w.workbook_id DESC LIMIT 2000").bind("COMPLETED","COMPLETED").all<Sheet>()).results;
-const sheets=rows.flatMap(w=>{const p=parse(w.workbook_name),c=p?mapping.get(p.key):null;if(!manager&&(!c||!owned(c)))return [];return [{...w,total_leads:w.total_rows,account_id:c?.account_id??null,client_name:c?.client_name??p?.client??null,sir_name:c?.sir_name??null,atl_name:c?.atl_name??null,campaign:p?.campaign??null,year:p?.year??null,month:p?.month??null,week:p?.week??null,mapping_status:!p?"INVALID_NAME":!c?"UNMATCHED":"MATCHED",record_version:w.record_version??0}];});
-if(path.endsWith("/summary")){const today=dayIST(new Date().toISOString()),recent=sheets.filter(s=>s.processed_at&&dayIST(s.processed_at)===today);return ok({ok:true,today,cleaned_today:recent.length,total_leads_today:recent.reduce((n,s)=>n+s.total_leads,0),shared:sheets.filter(s=>s.sdr_sharing_status==="SHARED").length,not_shared:sheets.filter(s=>s.sdr_sharing_status==="NOT_SHARED").length,unrecorded:sheets.filter(s=>s.sdr_sharing_status===null).length,awaiting_reply:sheets.filter(s=>s.client_verification_status==="AWAITING_REPLY").length,scan_truncated:rows.length===2000});}
+const rows=(await env.DB.prepare("SELECT "+cleanedColumns+" FROM coe_workbooks w WHERE w.stage=? AND w.status=? ORDER BY w.processed_at DESC,w.workbook_id DESC LIMIT 2000").bind("COMPLETED","COMPLETED").all<CleanedRow>()).results;
+const sheets=rows.flatMap(w=>{const p=parse(w.workbook_name),c=p?mapping.get(p.key):null;if(!manager&&(!c||!owned(c)))return [];return [{...w,total_leads:w.total_rows,account_id:c?.account_id??null,client_name:c?.client_name??p?.client??null,sir_name:c?.sir_name??null,atl_name:c?.atl_name??null,campaign:p?.campaign??null,year:p?.year??null,month:p?.month??null,week:p?.week??null,mapping_status:!p?"INVALID_NAME":!c?"UNMATCHED":"MATCHED",sdr_sharing_status:null,sdr_shared_date:null,shared_to_atl_name:null,client_verification_status:null,client_shared_date:null,client_response_date:null,client_followup_due_date:null,campaign_focus:null,priority_notes:null,manager_notes:null,record_version:0}];});
+if(path.endsWith("/summary")){const today=dayIST(new Date().toISOString()),recent=sheets.filter(s=>s.processed_at&&dayIST(s.processed_at)===today);return ok({ok:true,today,cleaned_today:recent.length,total_leads_today:recent.reduce((n,s)=>n+s.total_leads,0),shared:0,not_shared:0,unrecorded:0,awaiting_reply:0,scan_truncated:rows.length===2000});}
 const limit=Number(u.searchParams.get("limit")??100),offset=Number(u.searchParams.get("offset")??0);if(!Number.isInteger(limit)||limit<1||limit>100||!Number.isInteger(offset)||offset<0)return error("Bad pagination",400);
 return ok({ok:true,sheets:sheets.slice(offset,offset+limit),total:sheets.length,scan_truncated:rows.length===2000});}
 const sm=/^\/api\/operations\/sheets\/([a-z0-9-]+)$/i.exec(path);

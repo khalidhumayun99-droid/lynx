@@ -35,6 +35,22 @@ export interface OperationsSheet {
   manager_notes: string | null
   record_version: number
 }
+// CHUCK Slack verification files are independent of cleaned workbook IDs.
+export interface OperationsVerificationFile {
+  workbook_id: string
+  client_name: string
+  assigned_member_id: string
+  uploaded_by: string
+  original_filename: string
+  stored_filename: string
+  size_bytes: number
+  uploaded_at_utc: string
+  expires_at_utc: string
+  notification_channel: string | null
+  notification_ts: string | null
+  sent_at_utc: string | null
+  followup_at_utc: string | null
+}
 export interface OperationsSummary {
   today: string
   cleaned_today: number
@@ -96,6 +112,29 @@ export async function fetchOperations(signal?: AbortSignal): Promise<{
   }
   return { accounts: accounts.accounts, sheets, summary, scanTruncated: scanTruncated || summary.scan_truncated }
 }
+export async function fetchVerifications(signal?: AbortSignal): Promise<{ verifications: OperationsVerificationFile[]; scanTruncated: boolean }> {
+  let offset = 0
+  const verifications: OperationsVerificationFile[] = []
+  let scanTruncated = false
+  for (let page = 0; page < 20; page += 1) {
+    const batch = await request<BaseResponse & { verifications: OperationsVerificationFile[]; total: number; scan_truncated: boolean }>(
+      '/api/operations/verifications?limit=100&offset=' + offset, { signal },
+    )
+    verifications.push(...batch.verifications)
+    offset += batch.verifications.length
+    scanTruncated = batch.scan_truncated
+    if (!batch.verifications.length || offset >= batch.total) break
+  }
+  return {verifications, scanTruncated}
+}
+export const verificationFileLabel = (v: Pick<OperationsVerificationFile, 'sent_at_utc'>): string =>
+  v.sent_at_utc ? 'Sent to client' : 'Not sent to client'
+export function exportVerificationRows(rows: OperationsVerificationFile[]): string {
+  const columns = ['Workbook ID','Client','Original Filename','Assigned Member','Uploaded By','Uploaded At UTC','Sent At UTC','Follow-up At UTC','R2 Expires At UTC']
+  const csv = (value: unknown) => '"' + String(value ?? '').replace(/"/g, '""') + '"'
+  return [columns, ...rows.map(r => [r.workbook_id,r.client_name,r.original_filename,r.assigned_member_id,r.uploaded_by,r.uploaded_at_utc,r.sent_at_utc,r.followup_at_utc,r.expires_at_utc])]
+    .map(row => row.map(csv).join(',')).join('\r\n')
+}
 export function patchSheet(id: string, version: number, draft: SheetDraft): Promise<{ ok: boolean; record_version: number }> {
   return request('/api/operations/sheets/' + encodeURIComponent(id), {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -135,9 +174,9 @@ export const verificationLabel = (value: VerificationStatus): string =>
   VERIFICATION_OPTIONS.find(item => item.value === value)?.label ?? 'Unrecorded'
 
 export function exportSheetRows(rows: OperationsSheet[]): string {
-  const headers = ['Workbook','Client','Campaign','SIR','ATL','Cleaned At','Total Leads','SDR Sharing','Client Verification']
+  const headers = ['Workbook','Client','Campaign','SIR','ATL','Cleaned At','Total Leads']
   const csv = (value: unknown) => '"' + String(value ?? '').replace(/"/g, '""') + '"'
   return [headers, ...rows.map(s => [s.workbook_name,s.client_name,s.campaign,s.sir_name,s.atl_name,
-    s.processed_at,s.total_leads,sharingLabel(s.sdr_sharing_status),verificationLabel(s.client_verification_status)])]
+    s.processed_at,s.total_leads])]
     .map(row => row.map(csv).join(',')).join('\r\n')
 }

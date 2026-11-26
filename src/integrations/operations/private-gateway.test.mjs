@@ -6,6 +6,7 @@ const env={OPS_PILOT_ENABLED:'true',OPS_PILOT_ALLOWED_IPS:'203.0.113.10,2001:db8
 const req=(p,ip='203.0.113.10')=>new Request('https://lynx.example'+p,{headers:{'CF-Connecting-IP':ip}})
 test('route and network gate fail closed',()=>{
  assert.equal(isOperationsPath('/api/operations/sheets'),true)
+ assert.equal(isOperationsPath('/api/operations/verifications'),true)
  assert.equal(isOperationsPath('/api/other'),false)
  assert.equal(operationsPilotAllowed(req('/api/operations/sheets'),env),true)
  assert.equal(operationsPilotAllowed(req('/api/operations/sheets','1.2.3.4'),env),false)
@@ -15,6 +16,8 @@ test('route and network gate fail closed',()=>{
  assert.equal(operationsPilotAllowed(req('/api/operations/sheets','1.2.3.4'),{...env,OPS_PILOT_ENABLED:undefined,OPS_PILOT_ALLOWED_IPS:'',OPS_TEMP_OPEN_MODE:'false'}),false)
 })
 test('private backend forwarding and method rules',async()=>{
+ const verification=await handleOperationsRequest(req('/api/operations/verifications'),env)
+ assert.equal(verification.status,200)
  const a=await handleOperationsRequest(req('/api/operations/sheets'),env)
  assert.equal(a.status,200);assert.equal((await a.json()).ok,true)
  assert.equal(a.headers.get('X-Lynx-Ops-Internal'),null)
@@ -30,7 +33,7 @@ test('cross origin edits and non-json edits are rejected',async()=>{
 
 test('role-based mode fails closed without a verified LYNX session',async()=>{
  const roleEnv={...env,OPS_ROLE_ACCESS_ENABLED:'true'}
- for(const path of ['/api/operations/accounts','/api/operations/summary','/api/operations/sheets']){
+ for(const path of ['/api/operations/accounts','/api/operations/summary','/api/operations/sheets','/api/operations/verifications']){
   const result=await handleOperationsRequest(req(path),roleEnv)
   assert.equal(result.status,401)
   assert.equal((await result.json()).error,'LYNX login required')

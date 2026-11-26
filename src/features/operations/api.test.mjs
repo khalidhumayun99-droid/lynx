@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {dueLevel,todayIST,sharingLabel,verificationLabel,exportSheetRows} from './api.ts'
+import {dueLevel,todayIST,sharingLabel,verificationLabel,exportSheetRows,exportVerificationRows,verificationFileLabel} from './api.ts'
 test('null manual states stay unrecorded, never assumed not shared',()=>{
  assert.equal(sharingLabel(null),'Unrecorded')
  assert.equal(verificationLabel(null),'Unrecorded')
@@ -19,5 +19,17 @@ test('CSV export quotes user-supplied campaign names',()=>{
    sir_name:'SIR A',atl_name:'ATL A',processed_at:'2026-11-02T10:00:00Z',total_leads:398,
    sdr_sharing_status:null,client_verification_status:null}])
  assert.match(text,/"Grid,""equipment"""/)
- assert.match(text,/"Unrecorded"/)
+ assert.doesNotMatch(text,/SDR Sharing|Client Verification|Unrecorded/)
+})
+
+test('verification records are independent of cleaned workbook IDs and exports',()=>{
+  const file={workbook_id:'verification-123',client_name:'Sample B',original_filename:'Domains, Q4.xlsx',
+    assigned_member_id:'U123',uploaded_by:'U456',uploaded_at_utc:'2026-11-26T11:00:00Z',
+    sent_at_utc:null,followup_at_utc:null,expires_at_utc:'2026-12-26T11:00:00Z'}
+  assert.equal(verificationFileLabel(file),'Not sent to client')
+  const csv=exportVerificationRows([file])
+  assert.match(csv,/verification-123/)
+  assert.match(csv,/"Domains, Q4.xlsx"/)
+  assert.match(csv,/Follow-up At UTC/)
+  assert.equal(verificationFileLabel({...file,sent_at_utc:'2026-11-26T11:30:00Z'}),'Sent to client')
 })

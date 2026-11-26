@@ -5,7 +5,7 @@ const permittedRoles=new Set(['coe_atl','coe_tl','atl','tl'])
 export const isAuthorizedOperationsRole=(role:string|null):boolean=>role!==null&&permittedRoles.has(role)
 const sheet=/^\/api\/operations\/sheets\/[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
 const account=/^\/api\/operations\/accounts\/acct_[a-z0-9_]+$/i;
-const reads=new Set(['/api/operations/sheets','/api/operations/accounts','/api/operations/summary']);
+const reads=new Set(['/api/operations/sheets','/api/operations/accounts','/api/operations/summary','/api/operations/verifications']);
 const denied=(error:string,status:number)=>Response.json({ok:false,error},{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie'}});
 export const isOperationsPath=(p:string)=>p==='/api/operations'||p.startsWith('/api/operations/');
 export function operationsPilotAllowed(request:Request,env:OperationsPilotEnv):boolean{

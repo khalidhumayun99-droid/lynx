@@ -2,18 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight, CalendarClock, CheckCircle2, Clock3, Download,
   FileSpreadsheet, LayoutDashboard, Loader2, RefreshCw,
-  Search, ShieldAlert, SlidersHorizontal, UsersRound, X,
+  Search, ShieldAlert, UsersRound, X,
 } from 'lucide-react'
 import {OgPageLead,OgSectionTitle,OgMetricStrip,OgMetric,OgToolbar,OgFocusLine} from '@/features/lynx-og/core-work'
 import {Link} from 'react-router-dom'
 import {
-  displayDate, dueLevel, exportSheetRows, fetchOperations, sharingLabel, todayIST,
-  verificationLabel, VERIFICATION_OPTIONS,
-  type OperationsAccount, type OperationsSheet, type OperationsSummary,
-  type SharingStatus, type VerificationStatus,
+  displayDate, dueLevel, exportSheetRows, exportVerificationRows,
+  fetchOperations, fetchVerifications, todayIST, verificationFileLabel,
+  type OperationsAccount, type OperationsSheet, type OperationsSummary, type OperationsVerificationFile,
 } from './api'
 
-type Tab = 'today' | 'all' | 'accounts'
+type Tab = 'today' | 'all' | 'verification' | 'accounts'
 const selectStyle = 'w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2.5 text-xs font-medium text-foreground outline-none focus:border-foreground/40'
 const softButton = 'inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground transition hover:bg-muted disabled:opacity-50'
 
@@ -26,12 +25,6 @@ function Pill({ children, tone = 'neutral' }: { children: React.ReactNode; tone?
     neutral: 'border-border bg-muted/60 text-muted-foreground',
   }
   return <span className={'inline-flex max-w-full items-center rounded-full border px-2.5 py-1 text-[10px] font-semibold whitespace-nowrap ' + tones[tone]}>{children}</span>
-}
-function SharedStatus({ value }: { value: SharingStatus }) {
-  return <Pill tone={value === 'SHARED' ? 'green' : value === 'NOT_SHARED' ? 'amber' : 'neutral'}>{sharingLabel(value)}</Pill>
-}
-function VerificationStatusBadge({ value }: { value: VerificationStatus }) {
-  return <Pill tone={value === 'APPROVED' ? 'green' : value === 'CHANGES_REQUESTED' ? 'red' : value === 'AWAITING_REPLY' ? 'amber' : 'neutral'}>{verificationLabel(value)}</Pill>
 }
 function DueBadge({ value }: { value: string | null }) {
   const level = dueLevel(value)
@@ -53,7 +46,7 @@ function SheetTable({ rows, emptyMessage }: {
   return <div className="overflow-x-auto">
     <table className="w-full min-w-[970px] border-collapse text-left">
       <thead className="border-b border-border bg-muted/30">
-        <tr>{['Client / campaign','Cleaned','Total leads','SIR · ATL','SDR sharing','Client verification',''].map(name =>
+        <tr>{['Client / campaign','Cleaned','Total leads','SIR · ATL',''].map(name =>
           <th key={name} className="px-4 py-3.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{name}</th>)}</tr>
       </thead>
       <tbody className="divide-y divide-border">
@@ -70,11 +63,42 @@ function SheetTable({ rows, emptyMessage }: {
             <p className="whitespace-nowrap text-xs font-medium">{sheet.sir_name || 'Not mapped'}</p>
             <p className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground">{sheet.atl_name || 'Not mapped'}</p>
           </td>
-          <td className="px-4 py-4"><SharedStatus value={sheet.sdr_sharing_status}/></td>
-          <td className="px-4 py-4"><VerificationStatusBadge value={sheet.client_verification_status}/></td>
           <td className="px-4 py-4 text-right">
             <span className="text-xs text-muted-foreground">View only</span>
           </td>
+        </tr>)}
+      </tbody>
+    </table>
+  </div>
+}
+function VerificationTable({ rows }: { rows: OperationsVerificationFile[] }) {
+  if (!rows.length) return <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
+    <FileSpreadsheet className="mb-3 size-7 text-muted-foreground/50"/>
+    <p className="text-sm font-semibold">No verification workbooks found</p>
+    <p className="mt-1 text-xs text-muted-foreground">Slack verification uploads will appear here automatically from the CHUCK database.</p>
+  </div>
+  return <div className="overflow-x-auto">
+    <table className="w-full min-w-[1080px] border-collapse text-left">
+      <thead className="border-b border-border bg-muted/30">
+        <tr>{['Client / file','Workbook ID','Assigned member','Uploaded by','Uploaded','Sent to client','Follow-up','R2 expiry'].map(label =>
+          <th key={label} className="px-4 py-3.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{label}</th>)}</tr>
+      </thead>
+      <tbody className="divide-y divide-border">
+        {rows.map(v => <tr key={v.workbook_id} className="transition hover:bg-muted/25">
+          <td className="max-w-[290px] px-4 py-4">
+            <p className="truncate text-sm font-semibold" title={v.client_name}>{v.client_name}</p>
+            <p className="mt-1 max-w-[290px] truncate text-xs text-muted-foreground" title={v.original_filename}>{v.original_filename}</p>
+          </td>
+          <td className="max-w-[160px] px-4 py-4 text-xs text-muted-foreground"><span className="block truncate" title={v.workbook_id}>{v.workbook_id}</span></td>
+          <td className="px-4 py-4 text-xs">{v.assigned_member_id}</td>
+          <td className="px-4 py-4 text-xs">{v.uploaded_by}</td>
+          <td className="whitespace-nowrap px-4 py-4 text-xs text-muted-foreground">{displayDate(v.uploaded_at_utc, true)}</td>
+          <td className="px-4 py-4">
+            <Pill tone={v.sent_at_utc ? 'blue' : 'amber'}>{verificationFileLabel(v)}</Pill>
+            <p className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground">{v.sent_at_utc ? displayDate(v.sent_at_utc, true) : '—'}</p>
+          </td>
+          <td className="whitespace-nowrap px-4 py-4 text-xs text-muted-foreground">{displayDate(v.followup_at_utc, true)}</td>
+          <td className="whitespace-nowrap px-4 py-4 text-xs text-muted-foreground">{displayDate(v.expires_at_utc, true)}</td>
         </tr>)}
       </tbody>
     </table>
@@ -103,6 +127,9 @@ function AccountTable({ accounts }: {
 export function OperationsHubPage() {
   const [tab, setTab] = useState<Tab>('today')
   const [sheets, setSheets] = useState<OperationsSheet[]>([])
+  const [verifications, setVerifications] = useState<OperationsVerificationFile[]>([])
+  const [verificationError, setVerificationError] = useState<string | null>(null)
+  const [verificationScanTruncated, setVerificationScanTruncated] = useState(false)
   const [accounts, setAccounts] = useState<OperationsAccount[]>([])
   const [summary, setSummary] = useState<OperationsSummary | null>(null)
   const [scanTruncated, setScanTruncated] = useState(false)
@@ -113,19 +140,24 @@ export function OperationsHubPage() {
   const [search, setSearch] = useState('')
   const [sir, setSir] = useState('')
   const [atl, setAtl] = useState('')
-  const [share, setShare] = useState('')
-  const [verification, setVerification] = useState('')
-  const [moreFilters, setMoreFilters] = useState(false)
   const reload = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
     else setRefreshing(true)
     try {
-      const result = await fetchOperations()
-      setSheets(result.sheets); setAccounts(result.accounts)
-      setSummary(result.summary); setScanTruncated(result.scanTruncated)
-      setError(null); setUpdatedAt(new Date())
-    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to load Operations Hub') }
-    finally { setLoading(false); setRefreshing(false) }
+      // One source must not hide the other when a separate API becomes unavailable.
+      const [cleaned, verificationFiles] = await Promise.allSettled([fetchOperations(), fetchVerifications()])
+      if (cleaned.status === 'fulfilled') {
+        setSheets(cleaned.value.sheets); setAccounts(cleaned.value.accounts)
+        setSummary(cleaned.value.summary); setScanTruncated(cleaned.value.scanTruncated)
+        setError(null)
+      } else setError(cleaned.reason instanceof Error ? cleaned.reason.message : 'Unable to load cleaned workbooks')
+      if (verificationFiles.status === 'fulfilled') {
+        setVerifications(verificationFiles.value.verifications)
+        setVerificationScanTruncated(verificationFiles.value.scanTruncated)
+        setVerificationError(null)
+      } else setVerificationError(verificationFiles.reason instanceof Error ? verificationFiles.reason.message : 'Unable to load client verification files')
+      setUpdatedAt(new Date())
+    } finally { setLoading(false); setRefreshing(false) }
   }, [])
   useEffect(() => {
     void reload()
@@ -141,31 +173,31 @@ export function OperationsHubPage() {
     const term = search.trim().toLowerCase()
     return base.filter(s =>
       (!term || [s.client_name,s.campaign,s.workbook_name,s.sir_name,s.atl_name].some(v => v?.toLowerCase().includes(term))) &&
-      (!sir || s.sir_name === sir) && (!atl || s.atl_name === atl) &&
-      (!share || (share === 'UNRECORDED' ? s.sdr_sharing_status === null : s.sdr_sharing_status === share)) &&
-      (!verification || (verification === 'UNRECORDED' ? s.client_verification_status === null : s.client_verification_status === verification)))
-  }, [tab,todayRows,sheets,search,sir,atl,share,verification])
+      (!sir || s.sir_name === sir) && (!atl || s.atl_name === atl))
+  }, [tab,todayRows,sheets,search,sir,atl])
+  const verificationRows = useMemo(() => {
+    const term = search.trim().toLowerCase()
+    return verifications.filter(v => !term || [v.client_name,v.original_filename,v.workbook_id,v.assigned_member_id,v.uploaded_by]
+      .some(value => value.toLowerCase().includes(term)))
+  }, [verifications,search])
   const filteredAccounts = useMemo(() => accounts.filter(a =>
     (!search || [a.client_name,a.sir_name,a.atl_name].some(v => v.toLowerCase().includes(search.toLowerCase().trim()))) &&
     (!sir || a.sir_name === sir) && (!atl || a.atl_name === atl)), [accounts,search,sir,atl])
   const upcoming = useMemo(() => accounts.filter(a => ['overdue','today','soon'].includes(dueLevel(a.next_delivery_due_date,today)))
     .sort((a,b) => (a.next_delivery_due_date || '').localeCompare(b.next_delivery_due_date || '')), [accounts,today])
-  const attention = useMemo(() => sheets.filter(s => s.sdr_sharing_status !== 'SHARED' ||
-    s.client_verification_status === 'AWAITING_REPLY' || s.client_verification_status === 'CHANGES_REQUESTED')
-    .slice(0,6), [sheets])
   function downloadCSV() {
-    const blob = new Blob(['\ufeff',exportSheetRows(rows)],{type:'text/csv;charset=utf-8'})
+    const blob = new Blob(['\ufeff',tab === 'verification' ? exportVerificationRows(verificationRows) : exportSheetRows(rows)],{type:'text/csv;charset=utf-8'})
     const url = URL.createObjectURL(blob), a = document.createElement('a')
-    a.href=url; a.download='lynx-operations-' + today + '.csv'; document.body.appendChild(a); a.click(); a.remove()
+    a.href=url; a.download=(tab === 'verification' ? 'lynx-client-verification-' : 'lynx-cleaned-workbooks-') + today + '.csv'; document.body.appendChild(a); a.click(); a.remove()
     URL.revokeObjectURL(url)
   }
   return <div className="min-h-screen bg-background text-foreground">
     <main className="og-operations-main mx-auto w-full max-w-[1540px] px-4 pb-16 pt-8 sm:px-6 lg:px-10">
-      <OgPageLead eyebrow="Core work / Delivery" title="Operations Hub" description="Track cleaned datasets, SDR handoffs, client verification and upcoming delivery deadlines in one place." actions={<>
+      <OgPageLead eyebrow="Core work / Delivery" title="Operations Hub" description="Cleaned workbooks and CHUCK client verification uploads are tracked separately, alongside account delivery dates." actions={<>
           <Link to="/Client360" className={softButton}><LayoutDashboard className="size-4"/>Verified Client 360 <ArrowRight className="size-4"/></Link>
           <Link to="/COOControl" className={softButton}><LayoutDashboard className="size-4"/>COO Operations Control <ArrowRight className="size-4"/></Link>
           <Link to="/RaceControl" className={softButton}><LayoutDashboard className="size-4"/>Championship Race Control <ArrowRight className="size-4"/></Link>
-          <button type="button" className={softButton} onClick={downloadCSV} disabled={!rows.length}><Download className="size-4"/>Export CSV</button>
+          <button type="button" className={softButton} onClick={downloadCSV} disabled={tab === 'verification' ? !verificationRows.length : !rows.length}><Download className="size-4"/>Export CSV</button>
           <button type="button" className={softButton} disabled={refreshing} onClick={() => {void reload(true)}}>
             <RefreshCw className={'size-4 ' + (refreshing ? 'animate-spin' : '')}/>Refresh
           </button>
@@ -178,47 +210,37 @@ export function OperationsHubPage() {
         <ShieldAlert className="mt-0.5 size-5 shrink-0"/>
         <div className="min-w-0"><p className="text-sm font-semibold">Operations data is not available</p><p className="mt-1 text-xs leading-5">{error}. The backend may still be disabled for this network. No data has been changed.</p></div>
       </div>}
+      {verificationScanTruncated && <div className="mt-4 rounded-xl border border-amber-300/40 bg-amber-50/60 p-3 text-xs text-amber-900 dark:bg-amber-950/20 dark:text-amber-300">More than 2,000 verification files exist. The verification list may be incomplete.</div>}
       {scanTruncated && <div className="mt-4 rounded-xl border border-amber-300/40 bg-amber-50/60 p-3 text-xs text-amber-900 dark:bg-amber-950/20 dark:text-amber-300">More than 2,000 cleaned workbooks exist. Totals may be incomplete until server pagination is extended.</div>}
       <OgFocusLine aside={today}>Delivery overview</OgFocusLine>
       <OgMetricStrip label="Delivery overview">
         <Metric title="Cleaned today" value={summary?.cleaned_today ?? '—'} caption="Completed CHUCK workbooks · India time" icon={FileSpreadsheet}/>
         <Metric title="Leads today" value={summary?.total_leads_today ?? '—'} caption="Total rows from completed workbooks" icon={UsersRound}/>
-        <Metric title="Not yet shared" value={summary?.not_shared ?? '—'} caption={(summary?.unrecorded ?? '—') + ' additional sheets unrecorded'} icon={Clock3}/>
-        <Metric title="Client replies pending" value={summary?.awaiting_reply ?? '—'} caption="Verification awaiting a reply" icon={CalendarClock}/>
+        <Metric title="Cleaned workbooks" value={sheets.length} caption="All completed Cleaner workbook records" icon={Clock3}/>
+        <Metric title="Verification files" value={verificationError ? '—' : verifications.length} caption="Uploaded through Slack / CHUCK" icon={CalendarClock}/>
       </OgMetricStrip>
-      <OgFocusLine aside={loading?'Loading…':tab==='accounts'?filteredAccounts.length+' accounts':rows.length+' workbook records'}>Delivery workspace</OgFocusLine>
+      <OgFocusLine aside={loading?'Loading…':tab==='accounts'?filteredAccounts.length+' accounts':tab==='verification'?verificationRows.length+' verification records':rows.length+' cleaned records'}>Delivery workspace</OgFocusLine>
       <OgToolbar label="Delivery views and filters">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Operations views" className="og-operations-tab">
           {([
-            ['today','Today'],['all','All sheets'],['accounts','Accounts & due dates'],
+            ['today','Today'],['all','Cleaned workbooks'],['verification','Client verification'],['accounts','Accounts & due dates'],
           ] as const).map(([id,name]) =>
             <button key={id} type="button" onClick={() => setTab(id)} aria-pressed={tab===id}>{name}</button>)}
         </nav>
-        <span className="mb-2 hidden text-[11px] text-muted-foreground sm:inline">{loading ? 'Loading…' : tab === 'accounts' ? filteredAccounts.length + ' accounts' : rows.length + ' workbook records'}</span>
+        <span className="mb-2 hidden text-[11px] text-muted-foreground sm:inline">{loading ? 'Loading…' : tab === 'accounts' ? filteredAccounts.length + ' accounts' : tab === 'verification' ? verificationRows.length + ' verification records' : rows.length + ' cleaned records'}</span>
       </div>
       <div className="og-operations-filter-row">
         <div className="relative min-w-[190px] flex-1 sm:max-w-sm">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/>
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search account, campaign or workbook…"
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search client or workbook…"
             className="w-full rounded-xl border border-border bg-card py-2.5 pl-10 pr-9 text-xs outline-none focus:border-foreground/40"/>
           {search && <button type="button" aria-label="Clear search" onClick={() => setSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"><X className="size-4"/></button>}
         </div>
-        <div className="min-w-[125px] flex-1 sm:max-w-[220px]"><select className={selectStyle} aria-label="Filter SIR" value={sir} onChange={e => setSir(e.target.value)}><option value="">All SIRs</option>{sirOptions.map(v => <option key={v} value={v}>{v}</option>)}</select></div>
-        <div className="min-w-[125px] flex-1 sm:max-w-[220px]"><select className={selectStyle} aria-label="Filter ATL" value={atl} onChange={e => setAtl(e.target.value)}><option value="">All ATLs</option>{atlOptions.map(v => <option key={v} value={v}>{v}</option>)}</select></div>
-        {tab !== 'accounts' && <button type="button" className={softButton} onClick={() => setMoreFilters(v => !v)} aria-expanded={moreFilters}><SlidersHorizontal className="size-4"/>Statuses</button>}
-        {(search||sir||atl||share||verification)&&<button type="button" className={softButton} onClick={()=>{setSearch('');setSir('');setAtl('');setShare('');setVerification('')}}>Reset filters</button>}
+        {tab !== 'verification' && <div className="min-w-[125px] flex-1 sm:max-w-[220px]"><select className={selectStyle} aria-label="Filter SIR" value={sir} onChange={e => setSir(e.target.value)}><option value="">All SIRs</option>{sirOptions.map(v => <option key={v} value={v}>{v}</option>)}</select></div>}
+        {tab !== 'verification' && <div className="min-w-[125px] flex-1 sm:max-w-[220px]"><select className={selectStyle} aria-label="Filter ATL" value={atl} onChange={e => setAtl(e.target.value)}><option value="">All ATLs</option>{atlOptions.map(v => <option key={v} value={v}>{v}</option>)}</select></div>}
+        {(search || (tab !== 'verification' && (sir || atl))) && <button type="button" className={softButton} onClick={()=>{setSearch('');setSir('');setAtl('')}}>Reset filters</button>}
       </div>
-      {moreFilters && tab !== 'accounts' && <div className="mt-3 flex flex-wrap gap-2 rounded-xl border border-border bg-muted/30 p-3">
-        <select className={selectStyle + ' max-w-[225px]'} value={share} aria-label="SDR sharing filter" onChange={e => setShare(e.target.value)}>
-          <option value="">All sharing statuses</option><option value="SHARED">Shared</option><option value="NOT_SHARED">Not shared</option><option value="UNRECORDED">Unrecorded</option>
-        </select>
-        <select className={selectStyle + ' max-w-[225px]'} value={verification} aria-label="Client verification filter" onChange={e => setVerification(e.target.value)}>
-          <option value="">All client statuses</option><option value="UNRECORDED">Unrecorded</option>
-          {VERIFICATION_OPTIONS.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}
-        </select>
-        <button type="button" className="px-3 text-xs font-semibold text-muted-foreground hover:text-foreground" onClick={() => { setShare(''); setVerification('') }}>Clear status filters</button>
-      </div>}
       </OgToolbar>
       {tab === 'today' && loading && <div role="status" className="og-core-card mt-5 flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading delivery overview…</div>}
       {tab === 'today' && !loading && !error && <div className="og-delivery-grid mt-6 grid gap-4">
@@ -230,7 +252,7 @@ export function OperationsHubPage() {
             <div className="rounded-xl bg-muted/60 p-2"><FileSpreadsheet className="size-4 text-muted-foreground"/></div>
             <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{s.client_name || 'Unmapped client'} <span className="font-normal text-muted-foreground">· {s.campaign || s.workbook_name}</span></p>
               <p className="mt-1 text-[11px] text-muted-foreground">{s.total_leads.toLocaleString('en-IN')} leads · {s.sir_name || 'Unassigned'} / {s.atl_name || 'Unassigned'}</p></div>
-            <SharedStatus value={s.sdr_sharing_status}/></div>)}
+            <span className="text-[11px] text-muted-foreground">{displayDate(s.processed_at, true)}</span></div>)}
             {!rows.length && <p className="px-5 py-10 text-center text-sm text-muted-foreground">No completed sheets today under the current filters.</p>}
           </div>
         </section>
@@ -244,11 +266,19 @@ export function OperationsHubPage() {
             </div>
           </div>
           <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-            <SectionHeader title="Needs attention" description="Unshared and verification follow-ups"/>
-            <div className="divide-y divide-border">{attention.map(s => <div key={s.workbook_id} className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-muted/40 disabled:cursor-default">
-              <div className="min-w-0"><p className="truncate text-xs font-semibold">{s.client_name || 'Unmapped client'}</p><p className="mt-1 truncate text-[10px] text-muted-foreground">{s.campaign ?? s.workbook_name}</p></div>
-              <SharedStatus value={s.sdr_sharing_status}/></div>)}
-              {!attention.length && <p className="p-6 text-xs text-muted-foreground">No pending handoffs or replies recorded.</p>}
+            <SectionHeader title="Client verification uploads" description="Latest workbooks sent through CHUCK's Slack command">
+              <button type="button" onClick={() => setTab('verification')} className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground">View all <ArrowRight className="size-3.5"/></button>
+            </SectionHeader>
+            <div className="divide-y divide-border">
+              {verifications.slice(0,6).map(v => <div key={v.workbook_id} className="flex items-center justify-between gap-2 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold">{v.client_name}</p>
+                  <p className="mt-1 truncate text-[10px] text-muted-foreground" title={v.original_filename}>{v.original_filename}</p>
+                </div>
+                <Pill tone={v.sent_at_utc ? 'blue' : 'amber'}>{verificationFileLabel(v)}</Pill>
+              </div>)}
+              {verificationError && <p role="alert" className="p-5 text-xs text-rose-700 dark:text-rose-300">Verification files could not be loaded: {verificationError}</p>}
+              {!verificationError && !verifications.length && <p className="p-6 text-xs text-muted-foreground">No verification uploads recorded yet.</p>}
             </div>
           </div>
         </section>
@@ -260,6 +290,14 @@ export function OperationsHubPage() {
         {loading && <div className="flex items-center justify-center gap-2 p-12 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading workbooks…</div>}
         {!loading && !error && <SheetTable rows={rows}/>}
       </section>}
+      {tab === 'verification' && <section className="mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+        <SectionHeader title="Client verification workbooks" description="Independent records from ops_client_verification_files, uploaded through Slack / CHUCK.">
+          <span className="text-xs text-muted-foreground">{verificationRows.length} results</span>
+        </SectionHeader>
+        {loading && <div className="flex items-center justify-center gap-2 p-12 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading verification files…</div>}
+        {!loading && verificationError && <div role="alert" className="p-6 text-sm text-rose-700 dark:text-rose-300">Client verification files are currently unavailable: {verificationError}. Cleaned workbooks remain available in their separate tab.</div>}
+        {!loading && !verificationError && <VerificationTable rows={verificationRows}/>}
+      </section>}
       {tab === 'accounts' && <section className="mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <SectionHeader title="Account ownership & delivery schedule" description="Each account has one SIR and one ATL; due dates are manually maintained.">
           <span className="text-xs text-muted-foreground">{filteredAccounts.length} accounts</span>
@@ -267,7 +305,7 @@ export function OperationsHubPage() {
         {loading && <div className="flex items-center justify-center gap-2 p-12 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading accounts…</div>}
         {!loading && !error && <AccountTable accounts={filteredAccounts}/>} 
       </section>}
-      {!loading && !error && <div className="mt-5 flex items-center gap-2 text-[11px] text-muted-foreground"><CheckCircle2 className="size-3.5 text-emerald-600"/>Account assignments and lead counts come from CHUCK and the approved mapping. Sharing and client statuses are always manual.</div>}
+      {!loading && !error && <div className="mt-5 flex items-center gap-2 text-[11px] text-muted-foreground"><CheckCircle2 className="size-3.5 text-emerald-600"/>Cleaned workbooks come from coe_workbooks; client verification uploads come independently from ops_client_verification_files. No workbook IDs are matched.</div>}
     </main>
   </div>
 }
