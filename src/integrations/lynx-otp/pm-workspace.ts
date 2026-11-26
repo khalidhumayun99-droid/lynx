@@ -113,7 +113,6 @@ async function readRow(db:D1Database,id:string,env:PmWorkspaceEnv){
   .bind(id).first<Record<string,unknown>>()
  return row&&permittedSource(row,env)?row:null
 }
-const positive=(value:unknown)=>Number.isFinite(Number(value))&&Number(value)>0?Math.trunc(Number(value)):0
 const textSearch=(value:unknown,max=80)=>clean(value).replace(/[%_\\]/g,'').slice(0,max)
 const sortColumns:Record<string,string>={
  date:dateExpression,client:"LOWER(q.account)",company:"LOWER(q.company_name)",
