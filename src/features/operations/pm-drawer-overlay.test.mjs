@@ -88,7 +88,7 @@ test('PM table exposes invitation columns and complete per-attempt follow-up out
  assert.match(page,/const previousStorageKey='lynx-pm-visible-columns-v3'/)
 })
 
-test('SDR/ATL/TL meeting grid exposes ATL filter and role-scoped acceptance controls',()=>{
+test('ATL/TL/PM/APM meeting grid exposes ATL filter and role-scoped acceptance controls',()=>{
  assert.match(page,/aria-label="Filter ATL"/)
  assert.match(page,/case 'atl'|key==='atl'/)
  assert.match(page,/canUpdateInvite/)
