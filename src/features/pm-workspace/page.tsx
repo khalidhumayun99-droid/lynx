@@ -8,41 +8,47 @@ import {
 } from 'lucide-react'
 import {rangeForPreset,rangeLength,shiftRange,type PmPreset} from './date-range'
 
-type Followup={at:string;status:string;notes:string;actor?:string}
+type Followup={at:string;status:string;notes:string;actor?:string;number?:number;taskId?:string}
+type FollowupResult={attempt:number;status:string;at:string}
 type Proposal={requestedDate:string;requestedTimeCt:string;reason:string;requestedAt:string;awaitingSourceConfirmation:boolean}
 type Outcome={prospectShowed:boolean;clientShowed:boolean;rating:number|null;notes:string;at:string;actor:string}
 type Meeting={
  id:string;account:string;company:string;prospect:string;prospectEmail:string;sdrEmail:string
+ clientInvited:boolean|null;inviteAccepted:boolean|null
  meetingDateCt:string;meetingDateLocal:string;meetingTimeCt:string
  meetingTimeLocal:string;meetingTimezone:string;meetingDatetimeIst:string
  approved:boolean;approval:string;status:string;origin:'CHUCK'|'QFR'
  writable:boolean;rescheduleAllowed:boolean;proposal:Proposal|null
  sourceSync?:{workbookSyncRequired:boolean;sourceDiffers:boolean;observedAt:string;
   sourceDate:string;sourceTime:string;sourceTimezone:string}
- followupCount:number;latestFollowup:Followup|null;rescheduleCount:number
+ followupCount:number;latestFollowup:Followup|null;followupResults?:FollowupResult[];
+ followupConfirmed:boolean;rescheduleCount:number
  pmOutcome:Outcome|null;activityVersion:number;masterUpdatedAt:string
 }
 type Timeline={eventId:string;type:string;at:string;actor:string;notes:string
- from:Record<string,unknown>|null;to:Record<string,unknown>|null;verdict:string;status:string}
+ from:Record<string,unknown>|null;to:Record<string,unknown>|null;verdict:string;status:string;attempt?:number|null}
 type Detail={meeting:Meeting;timeline:Timeline[];followups:Followup[]}
 type ColumnKey='meeting'|'client'|'prospect'|'id'|'followup'|'outcome'|'action'|
- 'sdr'|'origin'|'localTime'|'rating'|'reschedules'
+ 'sdr'|'origin'|'localTime'|'rating'|'reschedules'|'clientInvited'|'inviteAccepted'
 type SortKey='date'|'client'|'company'|'prospect'|'id'|'followup'|'outcome'|'sdr'
 const labels:Record<ColumnKey,string>={
  meeting:'Meeting (CT)',client:'Client / Company',prospect:'Prospect',
  id:'Response ID',followup:'Follow-up',outcome:'PM outcome',action:'Action',
+ clientInvited:'Client invited',inviteAccepted:'Invite accepted',
  sdr:'SDR email',origin:'Source',localTime:'Prospect local time',
  rating:'PM rating',reschedules:'Reschedules'
 }
-const columns:ColumnKey[]=['id','meeting','client','prospect','followup','outcome',
+const columns:ColumnKey[]=['id','meeting','client','prospect','clientInvited','inviteAccepted','followup','outcome',
  'sdr','origin','localTime','rating','reschedules','action']
-const defaults:ColumnKey[]=['id','meeting','client','prospect','followup','outcome','action']
+const defaults:ColumnKey[]=['id','meeting','client','prospect','clientInvited','inviteAccepted','followup','outcome','action']
 const mandatory=new Set<ColumnKey>(['id','meeting','action'])
-const storageKey='lynx-pm-visible-columns-v2'
+const storageKey='lynx-pm-visible-columns-v3'
+const previousStorageKey='lynx-pm-visible-columns-v2'
 // Response ID and Action are non-scrollable bookends; all other columns move
 // inside the same horizontal overflow container. Header and body stay aligned.
 const columnWidths:Record<ColumnKey,number>={
- id:140,meeting:170,client:220,prospect:205,followup:188,outcome:165,
+ id:140,meeting:170,client:220,prospect:205,clientInvited:140,inviteAccepted:145,
+ followup:212,outcome:165,
  sdr:205,origin:124,localTime:194,rating:126,reschedules:136,action:116
 }
 const pinnedColumnClass=(key:ColumnKey,header=false)=>{
@@ -81,6 +87,19 @@ const tone=(value:string)=>{
  return 'border-slate-200 bg-slate-100 text-slate-600'
 }
 const badge='inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold'
+const inviteLabel=(value:boolean|null)=>value===true?'Yes':value===false?'No':'Not recorded'
+const followupLabel=(value:string)=>{
+ const labels:Record<string,string>={
+  NO_ANSWER:'DNP / No Answer',CONFIRMED:'Confirmed',
+  CALLBACK_REQUESTED:'Callback requested',RESCHEDULE_REQUESTED:'Reschedule requested',
+  DECLINED:'Declined',INFORMATION_SHARED:'Information shared',OTHER:'Other'
+ }
+ return labels[value.toUpperCase()]||value.replaceAll('_',' ')||'Update recorded'
+}
+const followupTint=(value:string)=>value==='CONFIRMED'?
+ 'border-emerald-200 bg-emerald-50 text-emerald-800':
+ value==='DECLINED'?'border-rose-200 bg-rose-50 text-rose-800':
+ 'border-slate-200 bg-slate-100 text-slate-700'
 const input='w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100'
 const control='rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:bg-indigo-50'
 const card='rounded-2xl border border-slate-200 bg-white shadow-[0_8px_24px_rgba(22,34,60,0.04)]'
@@ -94,11 +113,15 @@ async function call(url:string,options?:RequestInit){
 }
 function savedColumns():ColumnKey[]{
  try{
-  const items:unknown=JSON.parse(localStorage.getItem(storageKey)||'null')
+  // Preserve existing custom columns, but reveal the two newly requested
+  // invitation fields on first upgrade. Subsequent manual choices are respected.
+  const existing=localStorage.getItem(storageKey)
+  const items:unknown=JSON.parse(existing??localStorage.getItem(previousStorageKey)??'null')
   if(!Array.isArray(items))return defaults
   const allowed=items.filter((item):item is ColumnKey=>
    typeof item==='string'&&columns.includes(item as ColumnKey))
-  return [...new Set([...mandatory,...allowed])].filter(c=>columns.includes(c))
+  const upgraded=existing===null?[...allowed,'clientInvited','inviteAccepted']:allowed
+  return [...new Set([...mandatory,...upgraded])].filter(c=>columns.includes(c))
  }catch{return defaults}
 }
 export function PmWorkspacePage(){
