@@ -83,18 +83,17 @@ function SheetTable({ rows, emptyMessage }: {
 function SectionHeader({ title, description, children }: { title: string; description?: string; children?: React.ReactNode }) {
  return <OgSectionTitle title={title} description={description} actions={children}/>
 }
-function AccountTable({ accounts, countByAccount }: {
-  accounts: OperationsAccount[]; countByAccount: Map<string, number>
+function AccountTable({ accounts }: {
+  accounts: OperationsAccount[]
 }) {
   if (!accounts.length) return <p className="p-12 text-center text-sm text-muted-foreground">No accounts match these filters.</p>
-  return <div className="overflow-x-auto"><table className="w-full min-w-[830px] text-left">
-    <thead className="border-b border-border bg-muted/30"><tr>{['Account','Assigned SIR','Assigned ATL','Cleaned workbooks','Next delivery',''].map(label =>
+  return <div className="overflow-x-auto"><table className="w-full min-w-[690px] text-left">
+    <thead className="border-b border-border bg-muted/30"><tr>{['Account','Assigned SIR','Assigned ATL','Next delivery',''].map(label =>
       <th key={label} className="px-4 py-3.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{label}</th>)}</tr></thead>
     <tbody className="divide-y divide-border">{accounts.map(a => <tr key={a.account_id} className="hover:bg-muted/25">
       <td className="px-4 py-4 text-sm font-semibold">{a.client_name}</td>
       <td className="px-4 py-4 text-xs">{a.sir_name}</td>
       <td className="px-4 py-4 text-xs">{a.atl_name}</td>
-      <td className="px-4 py-4 text-sm tabular-nums">{countByAccount.get(a.account_id) || 0}</td>
       <td className="px-4 py-4"><DueBadge value={a.next_delivery_due_date}/></td>
       <td className="px-4 py-4 text-right"><span className="text-xs text-muted-foreground">View only</span></td>
     </tr>)}</tbody>
@@ -149,11 +148,6 @@ export function OperationsHubPage() {
   const filteredAccounts = useMemo(() => accounts.filter(a =>
     (!search || [a.client_name,a.sir_name,a.atl_name].some(v => v.toLowerCase().includes(search.toLowerCase().trim()))) &&
     (!sir || a.sir_name === sir) && (!atl || a.atl_name === atl)), [accounts,search,sir,atl])
-  const countByAccount = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const sheet of sheets) if (sheet.account_id) counts.set(sheet.account_id,(counts.get(sheet.account_id)||0)+1)
-    return counts
-  }, [sheets])
   const upcoming = useMemo(() => accounts.filter(a => ['overdue','today','soon'].includes(dueLevel(a.next_delivery_due_date,today)))
     .sort((a,b) => (a.next_delivery_due_date || '').localeCompare(b.next_delivery_due_date || '')), [accounts,today])
   const attention = useMemo(() => sheets.filter(s => s.sdr_sharing_status !== 'SHARED' ||
@@ -271,7 +265,7 @@ export function OperationsHubPage() {
           <span className="text-xs text-muted-foreground">{filteredAccounts.length} accounts</span>
         </SectionHeader>
         {loading && <div className="flex items-center justify-center gap-2 p-12 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading accounts…</div>}
-        {!loading && !error && <AccountTable accounts={filteredAccounts} countByAccount={countByAccount}/>}
+        {!loading && !error && <AccountTable accounts={filteredAccounts}/>} 
       </section>}
       {!loading && !error && <div className="mt-5 flex items-center gap-2 text-[11px] text-muted-foreground"><CheckCircle2 className="size-3.5 text-emerald-600"/>Account assignments and lead counts come from CHUCK and the approved mapping. Sharing and client statuses are always manual.</div>}
     </main>
