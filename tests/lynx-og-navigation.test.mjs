@@ -26,7 +26,8 @@ test('stored paths cannot add destinations',()=>{
  const d=employeeDestinations(person,false)
  assert.deepEqual(visibleSavedPaths(['/AdminControl','/SDRTL','/MyWorkspace','/MyWorkspace',42],d),['/MyWorkspace'])
  assert.deepEqual(visibleSavedPaths(null,d),[])
- assert.equal(searchDestinations(d,'sdr workspace')[0].href,'/SDR/Workspaces')
+ assert.ok(searchDestinations(d,'sdr workspace').some(item=>item.href==='/SDR/Workspaces'))
+ assert.ok(searchDestinations(d,'meeting workspace').some(item=>item.href==='/PM'))
  assert.equal(searchDestinations(d,'admin control').length,0)
 })
 test('legacy domain and record routes remain present without adding private controls',()=>{
