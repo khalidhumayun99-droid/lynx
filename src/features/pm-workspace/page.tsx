@@ -14,6 +14,7 @@ type Proposal={requestedDate:string;requestedTimeCt:string;reason:string;request
 type Outcome={prospectShowed:boolean;clientShowed:boolean;rating:number|null;notes:string;at:string;actor:string}
 type Meeting={
  id:string;account:string;company:string;prospect:string;prospectEmail:string;sdrEmail:string;atl:string
+ assignedPmMemberId:string;assignedPmName:string
  clientInvited:boolean|null;inviteAccepted:boolean|null;
  inviteAcceptedSource:'QFR_SOURCE'|'LYNX_VERIFIED_UPDATE';inviteAcceptedUpdatedAt:string;
  inviteAcceptedUpdatedBy:string;inviteAcceptedReason:string
@@ -30,29 +31,30 @@ type Meeting={
 type Timeline={eventId:string;type:string;at:string;actor:string;notes:string
  from:Record<string,unknown>|null;to:Record<string,unknown>|null;verdict:string;status:string;attempt?:number|null}
 type Detail={meeting:Meeting;timeline:Timeline[];followups:Followup[]}
-type MeetingAccess={role:string;readOnly:boolean;canOutcome:boolean;canReschedule:boolean;canUpdateInvite:boolean}
+type MeetingAccess={role:string;readOnly:boolean;canOutcome:boolean;canReschedule:boolean;canUpdateInvite:boolean;canAssignPm:boolean}
 type AtlOption={value:string;label:string;meetings:number}
-type ColumnKey='meeting'|'client'|'prospect'|'atl'|'id'|'followup'|'outcome'|'action'|
+type PmOption={value:string;label:string}
+type ColumnKey='meeting'|'client'|'prospect'|'atl'|'assignedPm'|'id'|'followup'|'outcome'|'action'|
  'sdr'|'origin'|'localTime'|'rating'|'reschedules'|'clientInvited'|'inviteAccepted'
 type SortKey='date'|'client'|'company'|'prospect'|'atl'|'id'|'followup'|'outcome'|'sdr'
 const labels:Record<ColumnKey,string>={
- meeting:'Meeting (CT)',client:'Client / Company',prospect:'Prospect',atl:'ATL',
+ meeting:'Meeting (CT)',client:'Client / Company',prospect:'Prospect',atl:'ATL',assignedPm:'Assigned PM',
  id:'Response ID',followup:'Follow-up',outcome:'PM outcome',action:'Action',
  clientInvited:'Client invited',inviteAccepted:'Invite accepted',
  sdr:'SDR email',origin:'Source',localTime:'Prospect local time',
  rating:'PM rating',reschedules:'Reschedules'
 }
-const columns:ColumnKey[]=['id','meeting','client','prospect','atl','clientInvited','inviteAccepted','followup','outcome',
+const columns:ColumnKey[]=['id','meeting','client','prospect','atl','assignedPm','clientInvited','inviteAccepted','followup','outcome',
  'sdr','origin','localTime','rating','reschedules','action']
-const defaults:ColumnKey[]=['id','meeting','client','prospect','atl','clientInvited','inviteAccepted','followup','outcome','action']
+const defaults:ColumnKey[]=['id','meeting','client','prospect','atl','assignedPm','clientInvited','inviteAccepted','followup','outcome','action']
 const mandatory=new Set<ColumnKey>(['id','meeting','action'])
-const storageKey='lynx-pm-visible-columns-v4'
-const previousStorageKey='lynx-pm-visible-columns-v3'
-const oldestStorageKey='lynx-pm-visible-columns-v2'
+const storageKey='lynx-pm-visible-columns-v5'
+const previousStorageKey='lynx-pm-visible-columns-v4'
+const oldestStorageKey='lynx-pm-visible-columns-v3'
 // Response ID and Action are non-scrollable bookends; all other columns move
 // inside the same horizontal overflow container. Header and body stay aligned.
 const columnWidths:Record<ColumnKey,number>={
- id:140,meeting:170,client:220,prospect:205,atl:164,clientInvited:140,inviteAccepted:145,
+ id:140,meeting:170,client:220,prospect:205,atl:164,assignedPm:175,clientInvited:140,inviteAccepted:145,
  followup:212,outcome:165,
  sdr:205,origin:124,localTime:194,rating:126,reschedules:136,action:116
 }
@@ -125,7 +127,7 @@ function savedColumns():ColumnKey[]{
   if(!Array.isArray(items))return defaults
   const allowed=items.filter((item):item is ColumnKey=>
    typeof item==='string'&&columns.includes(item as ColumnKey))
-  const upgraded:ColumnKey[]=existing===null?[...allowed,'atl','clientInvited','inviteAccepted']:allowed
+  const upgraded:ColumnKey[]=existing===null?[...allowed,'atl','clientInvited','inviteAccepted','assignedPm']:allowed
   return [...new Set([...mandatory,...upgraded])].filter(c=>columns.includes(c))
  }catch{return defaults}
 }
@@ -150,6 +152,7 @@ export function PmWorkspacePage(){
  const [originFilter,setOriginFilter]=useState('')
  const [atlFilter,setAtlFilter]=useState('')
  const [atlOptions,setAtlOptions]=useState<AtlOption[]>([])
+ const [pmOptions,setPmOptions]=useState<PmOption[]>([])
  const [access,setAccess]=useState<MeetingAccess|null>(null)
  const [sort,setSort]=useState<SortKey>('date')
  const [direction,setDirection]=useState<'asc'|'desc'>('asc')
@@ -162,7 +165,7 @@ export function PmWorkspacePage(){
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
  const [selected,setSelected]=useState<Detail|null>(null)
- const [action,setAction]=useState<'none'|'outcome'|'reschedule'|'invite'>('none')
+ const [action,setAction]=useState<'none'|'outcome'|'reschedule'|'invite'|'assign'>('none')
  const [notice,setNotice]=useState('')
  const [saving,setSaving]=useState(false)
  const [prospectShowed,setProspectShowed]=useState('')
@@ -171,6 +174,7 @@ export function PmWorkspacePage(){
  const [notes,setNotes]=useState('')
  const [inviteChoice,setInviteChoice]=useState('')
  const [inviteReason,setInviteReason]=useState('')
+ const [assignedMemberId,setAssignedMemberId]=useState('')
  const [newDate,setNewDate]=useState('')
  const [newClock,setNewClock]=useState('')
  const [newAmpm,setNewAmpm]=useState('AM')
@@ -185,6 +189,9 @@ export function PmWorkspacePage(){
     if(!alive)return
     setAccess(rights as unknown as MeetingAccess)
     setAtlOptions((atlData.options as AtlOption[])||[])
+    if(rights.canAssignPm===true)void call('/api/lynx-auth/pm/pms').then(pmData=>{
+     if(alive)setPmOptions((pmData.options as PmOption[])||[])
+    }).catch(()=>{if(alive)setError('PM assignment directory unavailable.')})
    }).catch(()=>{if(alive)setError('Unable to verify your meeting workspace permissions.')})
   return ()=>{alive=false}
  },[])
@@ -282,6 +289,11 @@ export function PmWorkspacePage(){
   setInviteReason('')
   setNotice('');setAction('invite')
  }
+ const beginAssign=()=>{
+  if(!selected||!access?.canAssignPm)return
+  setAssignedMemberId(selected.meeting.assignedPmMemberId||'')
+  setNotice('');setAction('assign')
+ }
  const beginReschedule=()=>{
   if(!selected||!selected.meeting.rescheduleAllowed||!access?.canReschedule)return
   const meeting=selected.meeting,matched=meeting.meetingTimeLocal.match(/^(\d{1,2}:\d{2}) (AM|PM)$/i)
@@ -296,6 +308,7 @@ export function PmWorkspacePage(){
   e.preventDefault()
   if(!selected||saving||action==='none')return
   if(action==='invite'&&!access?.canUpdateInvite)return
+  if(action==='assign'&&(!access?.canAssignPm||!assignedMemberId))return
   if(action==='outcome'&&(!access?.canOutcome||!selected.meeting.writable))return
   if(action==='reschedule'&&(!access?.canReschedule||!selected.meeting.rescheduleAllowed))return
   setSaving(true);setNotice('')
@@ -303,7 +316,8 @@ export function PmWorkspacePage(){
   try{
    const common={id:m.id,expectedVersion:m.activityVersion,
     expectedUpdatedAt:m.masterUpdatedAt,requestId:crypto.randomUUID()}
-   const payload=action==='invite'?{...common,
+   const payload=action==='assign'?{...common,assignedPmMemberId:assignedMemberId}:
+    action==='invite'?{...common,
     accepted:inviteChoice==='NOT_RECORDED'?null:inviteChoice==='YES',
     reason:inviteReason.trim()}:action==='outcome'?{
     ...common,prospectShowed:prospectShowed==='YES',clientShowed:clientShowed==='YES',
@@ -313,7 +327,10 @@ export function PmWorkspacePage(){
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
    })
    setAction('none')
-   const msg=action==='invite'?'Invite Accepted updated with an audited ATL/TL record.':
+   const msg=action==='assign'?(result.notification==='SENT'?'Assigned PM notified by Slack DM.':
+    result.notification==='UNCHANGED'?'PM assignment is unchanged.':
+    'PM assignment saved; Slack DM pending or failed. Do not create a duplicate assignment.'):
+    action==='invite'?'Invite Accepted updated with an audited ATL/TL record.':
     action==='outcome'?'Outcome recorded through CHUCK Ops Meeting Update.':
     'Operational meeting schedule updated through CHUCK.'
    setNotice([msg,result.identityReviewRequired?'Prospect identity change awaits ATL/TL approval.':'',
@@ -396,6 +413,7 @@ export function PmWorkspacePage(){
    <div className="mt-1 text-[11px] text-slate-500">{row.prospectEmail||'Email unavailable'}</div>
   </div>
   if(key==='atl')return <span className="text-xs font-medium text-slate-700">{row.atl||'Unassigned'}</span>
+  if(key==='assignedPm')return <span className={'text-xs font-medium '+(row.assignedPmMemberId?'text-indigo-800':'text-slate-400')}>{row.assignedPmName||'Unassigned'}</span>
   if(key==='id')return <button type="button" onClick={()=>void open(row.id)}
    className="font-mono text-xs font-semibold text-indigo-700 hover:underline">{row.id}</button>
   if(key==='clientInvited')return <span className={badge+' '+(row.clientInvited===true?'border-emerald-200 bg-emerald-50 text-emerald-800':row.clientInvited===false?'border-slate-200 bg-slate-100 text-slate-700':'border-slate-200 bg-white text-slate-500')}>{inviteLabel(row.clientInvited)}</span>
@@ -589,6 +607,7 @@ export function PmWorkspacePage(){
        <div><p className="text-slate-500">SDR follow-ups</p><p className="mt-1 font-semibold">{selected.meeting.followupCount} recorded</p></div>
        <div><p className="text-slate-500">PM rating</p><p className="mt-1 font-semibold">{selected.meeting.pmOutcome?.rating?selected.meeting.pmOutcome.rating+'/10':'Not recorded'}</p>
         {selected.meeting.pmOutcome?.actor&&<p className="mt-1 text-[11px] text-slate-500">Recorded by {selected.meeting.pmOutcome.actor}</p>}</div>
+       <div><p className="text-slate-500">Assigned PM</p><p className="mt-1 font-semibold">{selected.meeting.assignedPmName||'Unassigned'}</p></div>
        <div><p className="text-slate-500">Client invited</p><p className="mt-1 font-semibold">{inviteLabel(selected.meeting.clientInvited)}</p></div>
        <div><p className="text-slate-500">Invite accepted</p><p className="mt-1 font-semibold" title="Invite acceptance is separate from actual meeting attendance">{inviteLabel(selected.meeting.inviteAccepted)}</p>
         {selected.meeting.inviteAcceptedSource==='LYNX_VERIFIED_UPDATE'&&<p className="mt-1 text-[11px] text-slate-500">
@@ -601,6 +620,8 @@ export function PmWorkspacePage(){
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Record Show / No Show</button>}
        {access?.canReschedule&&<button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving}
         className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">Reschedule meeting</button>}
+       {access?.canAssignPm&&<button type="button" onClick={beginAssign} disabled={saving}
+        className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:opacity-40">Assign PM</button>}
        {access?.canUpdateInvite&&<button type="button" onClick={beginInvite} disabled={saving}
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Update Invite Accepted</button>}
       </div>
@@ -611,10 +632,17 @@ export function PmWorkspacePage(){
      </section>
      {notice&&<p role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">{notice}</p>}
      {action!=='none'&&<form onSubmit={e=>void save(e)} className={card+' p-4'}>
-      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='invite'?'Update invitation acceptance':action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
+      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='assign'?'Assign responsible PM':action==='invite'?'Update invitation acceptance':action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
        <button type="button" onClick={()=>setAction('none')} className="text-xs font-semibold text-slate-500">Cancel</button>
       </div>
-      {action==='invite'?<div className="grid gap-3 sm:grid-cols-2">
+      {action==='assign'?<div className="grid gap-3">
+       <p className="rounded-lg bg-indigo-50 p-3 text-xs text-indigo-800">Only Baruch can assign meetings. The list contains active PM employees only; APMs are excluded.</p>
+       <label className="text-xs font-semibold">Responsible PM
+        <select required className={input+' mt-1'} value={assignedMemberId} onChange={e=>setAssignedMemberId(e.target.value)}>
+         <option value="">Choose PM</option>{pmOptions.map(pm=><option key={pm.value} value={pm.value}>{pm.label}</option>)}
+        </select>
+       </label>
+      </div>:action==='invite'?<div className="grid gap-3 sm:grid-cols-2">
        <p className="rounded-lg bg-indigo-50 p-3 text-xs leading-5 text-indigo-800 sm:col-span-2">Only verified SDR ATLs/TLs can change this field here. Updates are audited and retained across QFR imports; the original workbook and calendar are not edited.</p>
        <label className="text-xs font-semibold">Invite accepted
         <select required className={input+' mt-1'} value={inviteChoice} onChange={e=>setInviteChoice(e.target.value)}>
@@ -660,7 +688,7 @@ export function PmWorkspacePage(){
         <input required type="email" maxLength={254} readOnly={selected.meeting.origin==='QFR'} className={input+' mt-1'} value={prospectEmail} onChange={e=>setProspectEmail(e.target.value)}/></label>
       </div>}
       <button type="submit" disabled={saving} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-indigo-700 px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-40">
-       <CheckCircle2 className="size-4"/>{saving?'Saving…':action==='invite'?'Save Invite Accepted':action==='outcome'?'Save original Ops outcome':'Submit original CHUCK reschedule'}</button>
+       <CheckCircle2 className="size-4"/>{saving?'Saving…':action==='assign'?'Save PM assignment':action==='invite'?'Save Invite Accepted':action==='outcome'?'Save original Ops outcome':'Submit original CHUCK reschedule'}</button>
      </form>}
      <section className={card+' p-4'}><div className="mb-3 flex items-center gap-2"><MessageSquareText className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">SDR follow-up updates</h3></div>
       {selected.meeting.followupConfirmed&&<p role="status" className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
