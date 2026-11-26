@@ -19,3 +19,19 @@
 /docs/SDR_CHAT_HANDOFF.md @khalidhumayun99-droid @KaranBarua01
 /.github/workflows/sdr-chat-validate.yml @khalidhumayun99-droid @KaranBarua01
 /.github/workflows/sdr-chat-deploy.yml @khalidhumayun99-droid @KaranBarua01
+
+# PM Meeting Workspace is source-controlled; never replace it from an older
+# Wrangler dist or merge away its role gates and meeting update contract.
+/src/App.tsx @khalidhumayun99-droid @KaranBarua01
+/src/features/pm-workspace/ @KaranBarua01
+/src/integrations/lynx-otp/pm-workspace.ts @KaranBarua01
+/src/integrations/lynx-otp/pm-workspace.test.mjs @KaranBarua01
+/src/features/operations/pm-drawer-overlay.test.mjs @KaranBarua01
+/src/integrations/lynx-otp/gateway.ts @khalidhumayun99-droid @KaranBarua01
+/src/features/lynx-og/ @khalidhumayun99-droid @KaranBarua01
+/scripts/build-lynx-dual.mjs @khalidhumayun99-droid @KaranBarua01
+/scripts/lynx-release-integrity.mjs @khalidhumayun99-droid @KaranBarua01
+/scripts/lynx-release-integrity.test.mjs @khalidhumayun99-droid @KaranBarua01
+/.github/workflows/lynx-pm-release-integrity.yml @khalidhumayun99-droid @KaranBarua01
+/package.json @khalidhumayun99-droid @KaranBarua01
+/docs/LYNX_PM_RELEASE_POLICY.md @khalidhumayun99-droid @KaranBarua01
