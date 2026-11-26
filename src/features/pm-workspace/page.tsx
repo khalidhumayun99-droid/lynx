@@ -1,269 +1,529 @@
-import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react'
+import {useCallback,useEffect,useMemo,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {Link} from 'react-router-dom'
 import {
- ArrowLeft,ArrowRight,CalendarDays,CheckCircle2,ChevronLeft,ChevronRight,
- Clock3,MessageSquareText,RefreshCcw,Search,ShieldCheck,UsersRound
+ ArrowLeft,ArrowDown,ArrowLeft as BackArrow,ArrowRight,ArrowUp,ArrowUpDown,
+ CalendarDays,CheckCircle2,ChevronLeft,ChevronRight,Clock3,Columns3,
+ Filter,MessageSquareText,RefreshCcw,Search,ShieldCheck,UsersRound,X
 } from 'lucide-react'
+import {currentCtDate,rangeForPreset,rangeLength,shiftDate,shiftRange,type PmPreset} from './date-range'
 
 type Followup={at:string;status:string;notes:string;actor?:string}
 type Proposal={requestedDate:string;requestedTimeCt:string;reason:string;requestedAt:string;awaitingSourceConfirmation:boolean}
 type Outcome={prospectShowed:boolean;clientShowed:boolean;rating:number|null;notes:string;at:string;actor:string}
 type Meeting={
- id:string;account:string;company:string;prospect:string;sdrEmail:string
- meetingDateCt:string;meetingTimeCt:string;meetingTimeLocal:string;meetingTimezone:string
- meetingDatetimeIst:string;approved:boolean;approval:string;status:string
- origin:'CHUCK'|'QFR';writable:boolean;proposal:Proposal|null
+ id:string;account:string;company:string;prospect:string;prospectEmail:string;sdrEmail:string
+ meetingDateCt:string;meetingDateLocal:string;meetingTimeCt:string
+ meetingTimeLocal:string;meetingTimezone:string;meetingDatetimeIst:string
+ approved:boolean;approval:string;status:string;origin:'CHUCK'|'QFR'
+ writable:boolean;rescheduleAllowed:boolean;proposal:Proposal|null
  followupCount:number;latestFollowup:Followup|null;rescheduleCount:number
  pmOutcome:Outcome|null;activityVersion:number;masterUpdatedAt:string
 }
-type Timeline={
- eventId:string;type:string;at:string;actor:string;notes:string
- from:Record<string,unknown>|null;to:Record<string,unknown>|null
- verdict:string;status:string
-}
+type Timeline={eventId:string;type:string;at:string;actor:string;notes:string
+ from:Record<string,unknown>|null;to:Record<string,unknown>|null;verdict:string;status:string}
 type Detail={meeting:Meeting;timeline:Timeline[];followups:Followup[]}
-const ctDay=()=>{
- const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',
-  year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date())
- const pick=(key:string)=>parts.find(x=>x.type===key)?.value||''
- return pick('year')+'-'+pick('month')+'-'+pick('day')
+type ColumnKey='meeting'|'client'|'prospect'|'id'|'followup'|'outcome'|'action'|
+ 'sdr'|'origin'|'localTime'|'rating'|'reschedules'
+type SortKey='date'|'client'|'company'|'prospect'|'id'|'followup'|'outcome'|'sdr'
+const labels:Record<ColumnKey,string>={
+ meeting:'Meeting (CT)',client:'Client / Company',prospect:'Prospect',
+ id:'Response ID',followup:'Follow-up',outcome:'PM outcome',action:'Action',
+ sdr:'SDR email',origin:'Source',localTime:'Prospect local time',
+ rating:'PM rating',reschedules:'Reschedules'
 }
-const shift=(day:string,offset:number)=>{
- const date=new Date(day+'T12:00:00Z')
- date.setUTCDate(date.getUTCDate()+offset)
- return date.toISOString().slice(0,10)
+const columns:ColumnKey[]=['meeting','client','prospect','id','followup','outcome',
+ 'sdr','origin','localTime','rating','reschedules','action']
+const defaults:ColumnKey[]=['meeting','client','prospect','id','followup','outcome','action']
+const mandatory=new Set<ColumnKey>(['meeting','action'])
+const storageKey='lynx-pm-visible-columns-v2'
+const columnSort:Partial<Record<ColumnKey,SortKey>>={
+ meeting:'date',client:'client',prospect:'prospect',id:'id',
+ followup:'followup',outcome:'outcome',sdr:'sdr'
 }
+const zones=[
+ ['America/New_York','Eastern Time (ET)'],
+ ['America/Chicago','Central Time (CT)'],
+ ['America/Denver','Mountain Time (MT)'],
+ ['America/Los_Angeles','Pacific Time (PT)'],
+ ['America/Phoenix','Arizona Time'],
+ ['Asia/Kolkata','India Standard Time (IST)']
+] as const
+const clean=(s:unknown)=>String(s??'').trim()
 const short=(day:string)=>day?new Date(day+'T12:00:00Z').toLocaleDateString('en-US',
  {month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'Not scheduled'
-const clean=(s:unknown)=>String(s??'').trim()
-const clock=(time:string)=>time?new Date('2000-01-01T'+time+':00Z')
- .toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'UTC'}):'Time unavailable'
-const statusTone=(value:string)=>{
- const status=value.toLowerCase()
- if(status==='show')return 'bg-emerald-50 text-emerald-700 border-emerald-200'
- if(status.includes('no show')||status.includes('cancel'))return 'bg-rose-50 text-rose-700 border-rose-200'
- if(status.includes('resched'))return 'bg-amber-50 text-amber-800 border-amber-200'
- return 'bg-slate-100 text-slate-600 border-slate-200'
+const clock=(time:string)=>/^\d{2}:\d{2}$/.test(time)?new Date('2000-01-01T'+time+':00Z')
+ .toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'UTC'}):
+ time||'Time unavailable'
+const tone=(value:string)=>{
+ const text=value.toLowerCase()
+ if(text==='show')return 'border-emerald-200 bg-emerald-50 text-emerald-800'
+ if(text.includes('no show')||text.includes('cancel'))return 'border-rose-200 bg-rose-50 text-rose-800'
+ if(text.includes('resched'))return 'border-amber-200 bg-amber-50 text-amber-800'
+ return 'border-slate-200 bg-slate-100 text-slate-600'
 }
-const call=async(url:string,options?:RequestInit)=>{
- const response=await fetch(url,{credentials:'same-origin',cache:'no-store',...options})
- const body:unknown=await response.json().catch(()=>null)
- if(!body||typeof body!=='object')throw Error('Unexpected server response')
- const data=body as Record<string,unknown>
- if(!response.ok||data.ok!==true)throw Error(clean(data.error)||'Request failed')
- return data
+const badge='inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold'
+const input='w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100'
+const control='rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:bg-indigo-50'
+const card='rounded-2xl border border-slate-200 bg-white shadow-[0_8px_24px_rgba(22,34,60,0.04)]'
+async function call(url:string,options?:RequestInit){
+ const r=await fetch(url,{credentials:'same-origin',cache:'no-store',...options})
+ const raw:unknown=await r.json().catch(()=>null)
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Unexpected server response')
+ const body=raw as Record<string,unknown>
+ if(!r.ok||body.ok!==true)throw Error(clean(body.error)||'Request failed')
+ return body
 }
-const pill='rounded-full border px-3 py-1 text-[11px] font-semibold'
-const input='w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100'
-const panel='rounded-2xl border border-slate-200 bg-white shadow-[0_10px_30px_rgba(22,34,60,0.04)]'
+function savedColumns():ColumnKey[]{
+ try{
+  const items:unknown=JSON.parse(localStorage.getItem(storageKey)||'null')
+  if(!Array.isArray(items))return defaults
+  const allowed=items.filter((item):item is ColumnKey=>
+   typeof item==='string'&&columns.includes(item as ColumnKey))
+  return [...new Set([...mandatory,...allowed])].filter(c=>columns.includes(c))
+ }catch{return defaults}
+}
+function DateAdjust({value,onChange,label}:{value:string;onChange:(value:string)=>void;label:string}){
+ return <div className="flex min-w-0 items-center gap-1">
+  <button type="button" className={control+' px-2'} title={'Previous '+label+' day'}
+   aria-label={'Previous '+label+' day'} onClick={()=>onChange(shiftDate(value,-1))}><ChevronLeft className="size-4"/></button>
+  <input aria-label={label} className={input+' w-[148px]'} type="date" value={value}
+   onChange={e=>onChange(e.target.value)}
+   onKeyDown={e=>{if(e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)){
+    e.preventDefault();onChange(shiftDate(value,e.key==='ArrowUp'?1:-1))}}}/>
+  <button type="button" className={control+' px-2'} title={'Next '+label+' day'}
+   aria-label={'Next '+label+' day'} onClick={()=>onChange(shiftDate(value,1))}><ChevronRight className="size-4"/></button>
+ </div>
+}
 export function PmWorkspacePage(){
- const [from,setFrom]=useState(ctDay)
- const [to,setTo]=useState(()=>shift(ctDay(),6))
- const [query,setQuery]=useState('')
- const [rows,setRows]=useState<Meeting[]>([])
+ const [preset,setPreset]=useState<PmPreset>('this_week')
+ const [range,setRange]=useState(()=>rangeForPreset('this_week'))
+ const [searchInput,setSearchInput]=useState('')
+ const [clientInput,setClientInput]=useState('')
+ const [prospectInput,setProspectInput]=useState('')
+ const [idInput,setIdInput]=useState('')
+ const [search,setSearch]=useState('')
+ const [client,setClient]=useState('')
+ const [prospect,setProspect]=useState('')
+ const [responseId,setResponseId]=useState('')
+ const [outcomeFilter,setOutcomeFilter]=useState('')
+ const [followupFilter,setFollowupFilter]=useState('')
+ const [originFilter,setOriginFilter]=useState('')
+ const [sort,setSort]=useState<SortKey>('date')
+ const [direction,setDirection]=useState<'asc'|'desc'>('asc')
+ const [visible,setVisible]=useState<ColumnKey[]>(savedColumns)
+ const [pageSize,setPageSize]=useState(100)
  const [offset,setOffset]=useState(0)
+ const [rows,setRows]=useState<Meeting[]>([])
+ const [total,setTotal]=useState(0)
  const [hasMore,setHasMore]=useState(false)
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
  const [selected,setSelected]=useState<Detail|null>(null)
  const [action,setAction]=useState<'none'|'outcome'|'reschedule'>('none')
- const [saving,setSaving]=useState(false)
  const [notice,setNotice]=useState('')
+ const [saving,setSaving]=useState(false)
  const [prospectShowed,setProspectShowed]=useState('')
  const [clientShowed,setClientShowed]=useState('')
  const [rating,setRating]=useState('')
  const [notes,setNotes]=useState('')
  const [newDate,setNewDate]=useState('')
- const [newTime,setNewTime]=useState('')
- const [reason,setReason]=useState('')
+ const [newClock,setNewClock]=useState('')
+ const [newAmpm,setNewAmpm]=useState('AM')
+ const [newZone,setNewZone]=useState('America/New_York')
+ const [prospectName,setProspectName]=useState('')
+ const [prospectEmail,setProspectEmail]=useState('')
+ const latestRequest=useRef(0)
+ const rangeStep=useCallback((delta:number)=>{
+  const amount=preset==='custom'?rangeLength(range.from,range.to):
+   preset.endsWith('week')?7:1
+  setRange(prev=>shiftRange(prev.from,prev.to,delta*amount))
+  setPreset('custom');setOffset(0)
+ },[preset,range])
+ const setCustom=(key:'from'|'to',value:string)=>{
+  setRange(prev=>({...prev,[key]:value}));setPreset('custom');setOffset(0)
+ }
+ const selectPreset=(next:PmPreset)=>{
+  setPreset(next)
+  if(next!=='custom')setRange(rangeForPreset(next))
+  setOffset(0)
+ }
+ useEffect(()=>{
+  const handle=(e:KeyboardEvent)=>{
+   if(!e.altKey||!['ArrowLeft','ArrowRight'].includes(e.key))return
+   const target=e.target as HTMLElement|null
+   if(target?.closest('input,textarea,select,[contenteditable="true"]'))return
+   e.preventDefault();rangeStep(e.key==='ArrowRight'?1:-1)
+  }
+  window.addEventListener('keydown',handle)
+  return ()=>window.removeEventListener('keydown',handle)
+ },[rangeStep])
+ useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify(visible))}catch{/* optional user preference */}},[visible])
+ useEffect(()=>{
+  const timer=window.setTimeout(()=>{
+   setSearch(searchInput);setClient(clientInput);setProspect(prospectInput);setResponseId(idInput)
+  },420)
+  return ()=>window.clearTimeout(timer)
+ },[searchInput,clientInput,prospectInput,idInput])
  const load=useCallback(async()=>{
+  const id=++latestRequest.current
   setLoading(true);setError('')
   try{
-   const params=new URLSearchParams({from,to,offset:String(offset),search:query})
+   const params=new URLSearchParams({
+    from:range.from,to:range.to,offset:String(offset),pageSize:String(pageSize),
+    search,client,prospect,responseId,followup:followupFilter,status:outcomeFilter,
+    origin:originFilter,sort,direction
+   })
    const result=await call('/api/lynx-auth/pm/meetings?'+params)
+   if(id!==latestRequest.current)return
    setRows(result.rows as Meeting[])
    setHasMore(result.hasMore===true)
-  }catch(e){setRows([]);setError(e instanceof Error?e.message:'Meetings unavailable')}
-  finally{setLoading(false)}
- },[from,to,offset,query])
+   setTotal(Number(result.total||0))
+  }catch(e){
+   if(id!==latestRequest.current)return
+   setRows([]);setTotal(0);setError(e instanceof Error?e.message:'Meetings unavailable')
+  }finally{if(id===latestRequest.current)setLoading(false)}
+ },[range,offset,pageSize,search,client,prospect,responseId,followupFilter,outcomeFilter,originFilter,sort,direction])
  useEffect(()=>{void load()},[load])
  const open=async(id:string)=>{
-  setAction('none');setError('');setNotice('')
+  setAction('none');setNotice('');setError('')
   try{
-   const result=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(id))
-   setSelected(result as unknown as Detail)
+   const data=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(id))
+   setSelected(data as unknown as Detail)
   }catch(e){setError(e instanceof Error?e.message:'Meeting details unavailable')}
  }
  const beginOutcome=()=>{
   if(!selected)return
-  const previous=selected.meeting.pmOutcome
-  setProspectShowed(previous?(previous.prospectShowed?'YES':'NO'):'')
-  setClientShowed(previous?(previous.clientShowed?'YES':'NO'):'')
-  setRating(previous?.rating?String(previous.rating):'')
-  setNotes(previous?.notes||'')
-  setAction('outcome');setNotice('')
+  const prior=selected.meeting.pmOutcome
+  setProspectShowed(prior?(prior.prospectShowed?'YES':'NO'):'')
+  setClientShowed(prior?(prior.clientShowed?'YES':'NO'):'')
+  setRating(prior?.rating?String(prior.rating):'')
+  setNotes(prior?.notes||'')
+  setNotice('');setAction('outcome')
  }
  const beginReschedule=()=>{
-  if(!selected)return
-  setNewDate(selected.meeting.meetingDateCt)
-  setNewTime(selected.meeting.meetingTimeCt||'09:00')
-  setReason('');setAction('reschedule');setNotice('')
+  if(!selected||!selected.meeting.rescheduleAllowed)return
+  const meeting=selected.meeting,matched=meeting.meetingTimeLocal.match(/^(\d{1,2}:\d{2}) (AM|PM)$/i)
+  setNewDate(meeting.meetingDateLocal)
+  setNewClock(matched?.[1]||'9:00')
+  setNewAmpm(matched?.[2]?.toUpperCase()||'AM')
+  setNewZone(zones.some(([z])=>z===meeting.meetingTimezone)?meeting.meetingTimezone:'America/New_York')
+  setProspectName(meeting.prospect);setProspectEmail(meeting.prospectEmail)
+  setNotice('');setAction('reschedule')
  }
- const save=async(event:FormEvent)=>{
-  event.preventDefault()
-  if(!selected||!selected.meeting.writable||action==='none')return
+ const save=async(e:FormEvent)=>{
+  e.preventDefault()
+  if(!selected||!selected.meeting.writable||saving||action==='none')return
   setSaving(true);setNotice('')
-  const meeting=selected.meeting
+  const m=selected.meeting
   try{
-   const common={id:meeting.id,expectedVersion:meeting.activityVersion,
-    expectedUpdatedAt:meeting.masterUpdatedAt,requestId:crypto.randomUUID()}
-   const payload=action==='outcome'?{
-    ...common,prospectShowed:prospectShowed==='YES',clientShowed:clientShowed==='YES',
-    rating:rating?Number(rating):null,notes
-   }:{...common,newDate,newTimeCt:newTime,reason}
+   const common={id:m.id,expectedVersion:m.activityVersion,
+    expectedUpdatedAt:m.masterUpdatedAt,requestId:crypto.randomUUID()}
+   const payload=action==='outcome'?{...common,prospectShowed:prospectShowed==='YES',
+    clientShowed:clientShowed==='YES',rating:rating?Number(rating):null,notes}:
+    {...common,newDate,newClock,newAmpm,newZone,prospectName,prospectEmail}
    const result=await call('/api/lynx-auth/pm/'+action,{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
    })
-   const warning=clean(result.warning)
-   const text=action==='outcome'?'Meeting outcome saved with an audit record.':
-    result.sourceConfirmed===true?'CHUCK meeting schedule updated. Verify the external invitation.':
-    'QFR reschedule request recorded; source calendar confirmation is still required.'
-   setAction('none');setNotice(warning?text+' '+warning:text)
-   // Keep the success message visible and reload the selected row.
+   setAction('none')
+   const msg=action==='outcome'?'Outcome recorded through CHUCK Ops Meeting Update.':
+    'Schedule recorded through CHUCK’s original rescheduling workflow.'
+   setNotice([msg,result.identityReviewRequired?'Prospect identity change awaits ATL/TL approval.':'',
+    clean(result.warning)].filter(Boolean).join(' '))
    await load()
-   const detail=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(meeting.id))
+   const detail=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(m.id))
    setSelected(detail as unknown as Detail)
-  }catch(e){setNotice(e instanceof Error?e.message:'Save failed')}
+  }catch(err){setNotice(err instanceof Error?err.message:'Save failed; check the current meeting before retrying.')}
   finally{setSaving(false)}
  }
- const counts=useMemo(()=>({
-  total:rows.length,
-  shows:rows.filter(x=>x.status==='Show').length,
-  noShows:rows.filter(x=>x.status==='No Show').length,
-  pending:rows.filter(x=>!['Show','No Show'].includes(x.status)).length
- }),[rows])
- const changeWeek=(delta:number)=>{
-  setFrom(x=>shift(x,delta));setTo(x=>shift(x,delta));setOffset(0)
+ const setColumn=(key:ColumnKey,show:boolean)=>{
+  if(mandatory.has(key))return
+  setVisible(previous=>show?
+   [...new Set([...previous,key])]:
+   previous.filter(value=>value!==key))
  }
- return <main className="min-h-dvh bg-[#f4f6fa] text-[#1f2a44]">
-  <div className="mx-auto max-w-[1500px] px-5 pb-16 pt-7 md:px-9">
-   <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-    <Link to="/MyWorkspace" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-indigo-700"><ArrowLeft className="size-4"/> All workspaces</Link>
-    <span className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500"><ShieldCheck className="size-4 text-indigo-600"/> Verified PM / APM access</span>
+ const visibleCols=columns.filter(x=>visible.includes(x))
+ const selectSort=(key:SortKey)=>{
+  if(sort===key)setDirection(v=>v==='asc'?'desc':'asc')
+  else{setSort(key);setDirection('asc')}
+  setOffset(0)
+ }
+ const clearFilters=()=>{
+  setSearchInput('');setClientInput('');setProspectInput('');setIdInput('')
+  setSearch('');setClient('');setProspect('');setResponseId('')
+  setOutcomeFilter('');setFollowupFilter('');setOriginFilter('')
+  setSort('date');setDirection('asc');setOffset(0)
+ }
+ const pageCounts=useMemo(()=>({
+  shown:rows.filter(x=>x.status.toLowerCase()==='show').length,
+  noShow:rows.filter(x=>x.status.toLowerCase()==='no show').length,
+  pending:rows.filter(x=>!['show','no show'].includes(x.status.toLowerCase())).length
+ }),[rows])
+ const filterFor=(key:ColumnKey):ReactNode=>{
+  if(key==='client')return <input aria-label="Filter client or company" className={input}
+   placeholder="Filter client/company" value={clientInput} onChange={e=>{setClientInput(e.target.value);setOffset(0)}}/>
+  if(key==='prospect')return <input aria-label="Filter prospect" className={input}
+   placeholder="Filter prospect" value={prospectInput} onChange={e=>{setProspectInput(e.target.value);setOffset(0)}}/>
+  if(key==='id')return <input aria-label="Filter Response ID" className={input}
+   placeholder="Filter ID" value={idInput} onChange={e=>{setIdInput(e.target.value);setOffset(0)}}/>
+  if(key==='followup')return <select aria-label="Filter follow-ups" className={input}
+   value={followupFilter} onChange={e=>{setFollowupFilter(e.target.value);setOffset(0)}}>
+   <option value="">All follow-ups</option><option value="updated">Has update</option>
+   <option value="not_updated">No update</option></select>
+  if(key==='outcome')return <select aria-label="Filter meeting outcome" className={input}
+   value={outcomeFilter} onChange={e=>{setOutcomeFilter(e.target.value);setOffset(0)}}>
+   <option value="">All outcomes</option><option value="show">Show</option>
+   <option value="no_show">No Show</option><option value="rescheduled">Rescheduled</option>
+   <option value="pending">Pending</option></select>
+  if(key==='origin')return <select aria-label="Filter QBO source" className={input}
+   value={originFilter} onChange={e=>{setOriginFilter(e.target.value);setOffset(0)}}>
+   <option value="">All sources</option><option value="CHUCK">CHUCK</option><option value="QFR">QFR</option></select>
+  return <span className="block h-[30px]"/>
+ }
+ const cell=(key:ColumnKey,row:Meeting):ReactNode=>{
+  if(key==='meeting')return <div className="whitespace-nowrap">
+   <div className="font-semibold text-slate-800">{short(row.meetingDateCt)}</div>
+   <div className="mt-1 flex items-center gap-1 text-[11px] text-slate-500"><Clock3 className="size-3.5"/>{clock(row.meetingTimeCt)} CT</div>
+  </div>
+  if(key==='client')return <div className="min-w-[175px]">
+   <div className="font-semibold text-slate-800">{row.account||'Not recorded'}</div>
+   <div className="mt-1 text-xs text-slate-500">{row.company||'Not recorded'}</div>
+  </div>
+  if(key==='prospect')return <div className="min-w-[145px]">
+   <div className="font-medium text-slate-800">{row.prospect||'Not recorded'}</div>
+   <div className="mt-1 text-[11px] text-slate-500">{row.prospectEmail||'Email unavailable'}</div>
+  </div>
+  if(key==='id')return <button type="button" onClick={()=>void open(row.id)}
+   className="font-mono text-xs font-semibold text-indigo-700 hover:underline">{row.id}</button>
+  if(key==='followup')return <div>
+   <div className="whitespace-nowrap text-xs font-semibold">{row.followupCount?row.followupCount+' update(s)':'No update'}</div>
+   <div className="mt-1 max-w-[200px] truncate text-[11px] text-slate-500"
+    title={row.latestFollowup?.notes}>{row.latestFollowup?.status||'No confirmation'}</div>
+  </div>
+  if(key==='outcome')return <div className="whitespace-nowrap">
+   <span className={badge+' '+tone(row.status)}>{row.status}</span>
+   {row.proposal&&<p className="mt-1 text-[11px] text-amber-800">Requested {short(row.proposal.requestedDate)}</p>}
+  </div>
+  if(key==='sdr')return <span className="text-xs">{row.sdrEmail||'Not recorded'}</span>
+  if(key==='origin')return <span className={badge+' border-slate-200 bg-slate-50 text-slate-700'}>{row.origin}</span>
+  if(key==='localTime')return <div><div>{short(row.meetingDateLocal)}</div>
+   <div className="text-[11px] text-slate-500">{row.meetingTimeLocal} {row.meetingTimezone}</div></div>
+  if(key==='rating')return <span className="font-semibold">{row.pmOutcome?.rating?row.pmOutcome.rating+'/10':'—'}</span>
+  if(key==='reschedules')return <span>{row.rescheduleCount||0}</span>
+  return <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+   onClick={()=>void open(row.id)}>Open <ArrowRight className="size-3.5"/></button>
+ }
+ return <main className="min-h-dvh w-full bg-[#f4f6fa] pb-10 text-[#25324b]">
+  <div className="w-full max-w-none px-3 pt-4 sm:px-5 lg:px-7">
+   <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <Link to="/MyWorkspace" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-indigo-700"><BackArrow className="size-4"/> My Workspace</Link>
+    <span className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500"><ShieldCheck className="size-4 text-indigo-600"/> PM / APM · verified access</span>
    </div>
-   <header className="mb-6 rounded-3xl bg-[#182443] px-6 py-7 text-white shadow-lg md:px-9">
-    <div className="flex flex-wrap items-start justify-between gap-5">
-     <div><p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.22em] text-indigo-200">LYNX / PM Operations</p>
-      <h1 className="text-3xl font-semibold tracking-[-0.04em] md:text-4xl">Meeting workspace</h1>
-      <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">One place for aligned meetings, SDR follow-ups and evidence-backed PM outcomes. Schedule filters use Central Time—not booking dates.</p>
+   <div className={card+' mb-3 px-4 py-4 sm:px-6'}>
+    <div className="flex flex-wrap items-start justify-between gap-4">
+     <div><p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-indigo-600">LYNX / PM OPERATIONS</p>
+      <h1 className="mt-1 text-2xl font-semibold tracking-[-0.045em] sm:text-3xl">Meeting workspace</h1>
+      <p className="mt-1 text-xs text-slate-500">Scheduled meeting date · Central Time · QBO Meeting records only</p></div>
+     <div className="flex flex-wrap items-center gap-2 text-xs">
+      <span className="rounded-lg border border-slate-200 px-3 py-2 font-semibold">{total} matching</span>
+      <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-800">{pageCounts.shown} Show</span>
+      <span className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-800">{pageCounts.noShow} No Show</span>
+      <span className="rounded-lg border border-slate-200 px-3 py-2 text-slate-600">{pageCounts.pending} other on page</span>
+      <button type="button" className={control+' flex items-center gap-2'} onClick={()=>void load()}><RefreshCcw className="size-4"/> Refresh</button>
      </div>
-     <button className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/10" type="button" onClick={()=>void load()}><RefreshCcw className="size-4"/> Refresh data</button>
     </div>
-   </header>
-   <section className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Visible meeting totals">
-    {[
-     {label:'Aligned meetings',value:counts.total,note:'Current result page'},
-     {label:'Show',value:counts.shows,note:'Recorded attendance'},
-     {label:'No Show',value:counts.noShows,note:'Recorded absence'},
-     {label:'Other / pending',value:counts.pending,note:'Awaiting outcome or reschedule'}
-    ].map(stat=><div className={panel+' p-5'} key={stat.label}>
-     <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">{stat.label}</p>
-     <p className="mt-2 text-3xl font-semibold tracking-[-0.05em]">{stat.value}</p>
-     <p className="mt-1 text-xs text-slate-500">{stat.note}</p>
-    </div>)}
+   </div>
+   <section className={card+' mb-3 px-4 py-3'} aria-label="Scheduled meeting calendar filters">
+    <div className="flex flex-wrap items-end gap-3">
+     <label className="flex min-w-[160px] flex-col gap-1 text-[11px] font-semibold text-slate-600">
+      Meeting dates (CT)
+      <select className={input+' min-w-[166px]'} value={preset}
+       onChange={e=>selectPreset(e.target.value as PmPreset)}>
+       <option value="today">Today</option><option value="tomorrow">Tomorrow</option>
+       <option value="yesterday">Yesterday</option><option value="this_week">This week (Mon–Sun)</option>
+       <option value="last_week">Last week</option><option value="next_week">Next week</option>
+       <option value="custom">Custom date range</option>
+      </select>
+     </label>
+     <div className="flex items-end gap-1">
+      <button type="button" className={control+' flex items-center gap-1'} title="Previous date range (Alt+←)"
+       onClick={()=>rangeStep(-1)}><ChevronLeft className="size-4"/> Previous</button>
+      <button type="button" className={control+' flex items-center gap-1'} title="Next date range (Alt+→)"
+       onClick={()=>rangeStep(1)}>Next <ChevronRight className="size-4"/></button>
+     </div>
+     <div className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600">
+      From (CT)<DateAdjust label="Start date" value={range.from} onChange={v=>setCustom('from',v)}/>
+     </div>
+     <div className="flex flex-col gap-1 text-[11px] font-semibold text-slate-600">
+      Through (CT)<DateAdjust label="End date" value={range.to} onChange={v=>setCustom('to',v)}/>
+     </div>
+     <label className="min-w-[190px] max-w-[300px] flex-1 text-[11px] font-semibold text-slate-600">
+      Search all meetings
+      <span className="relative mt-1 block"><Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-slate-400"/>
+       <input className={input+' pl-9'} value={searchInput} placeholder="Client, company, prospect, ID"
+        onChange={e=>{setSearchInput(e.target.value);setOffset(0)}}/></span>
+     </label>
+    </div>
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+     <CalendarDays className="size-3.5"/> {short(range.from)} – {short(range.to)}
+     <span className="text-slate-300">•</span>
+     <span>Use the arrow buttons or Alt + ← / → to move the range. Custom dates support Alt + ↑ / ↓.</span>
+    </div>
    </section>
-   <section className={panel+' mb-5 p-4 md:p-5'}>
-    <div className="grid items-end gap-3 md:grid-cols-[1fr_1fr_1.6fr_auto]">
-     <label className="block text-xs font-semibold text-slate-600">Meeting date from (CT)<input className={input+' mt-2'} type="date" value={from} onChange={e=>{setFrom(e.target.value);setOffset(0)}}/></label>
-     <label className="block text-xs font-semibold text-slate-600">Meeting date through (CT)<input className={input+' mt-2'} type="date" value={to} onChange={e=>{setTo(e.target.value);setOffset(0)}}/></label>
-     <label className="block text-xs font-semibold text-slate-600">Find a meeting<div className="relative mt-2"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-slate-400"/><input className={input+' pl-9'} value={query} placeholder="Response ID, client, company or prospect" onChange={e=>{setQuery(e.target.value);setOffset(0)}}/></div></label>
-     <div className="flex gap-2"><button type="button" onClick={()=>changeWeek(-7)} className="rounded-xl border border-slate-200 p-3 hover:bg-slate-50" aria-label="Previous week"><ChevronLeft className="size-4"/></button><button type="button" onClick={()=>changeWeek(7)} className="rounded-xl border border-slate-200 p-3 hover:bg-slate-50" aria-label="Next week"><ChevronRight className="size-4"/></button></div>
+   {error&&<div role="alert" className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
+   <section className={card+' overflow-hidden'}>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+     <div><h2 className="flex items-center gap-2 text-sm font-semibold"><Filter className="size-4 text-indigo-600"/> Aligned meetings</h2>
+      <p className="mt-1 text-[11px] text-slate-500">Filter each column below. Click a column title to sort. Only scheduled Meeting QBOs appear.</p></div>
+     <div className="flex flex-wrap items-center gap-2">
+      <button type="button" className={control} onClick={clearFilters}>Clear filters</button>
+      <details className="relative z-30">
+       <summary className={control+' flex cursor-pointer list-none items-center gap-2'}><Columns3 className="size-4"/> Choose columns</summary>
+       <div className="absolute right-0 top-10 z-40 min-w-[220px] rounded-xl border border-slate-200 bg-white p-3 shadow-2xl">
+        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Visible columns</div>
+        {columns.map(key=><label key={key} className="flex cursor-pointer items-center gap-2 rounded-lg px-1 py-1.5 text-xs hover:bg-slate-50">
+         <input type="checkbox" checked={visible.includes(key)} disabled={mandatory.has(key)}
+          onChange={e=>setColumn(key,e.target.checked)} className="accent-indigo-600"/>
+         {labels[key]}{mandatory.has(key)&&<span className="ml-auto text-[10px] text-slate-400">Pinned</span>}
+        </label>)}
+       </div>
+      </details>
+      <label className="flex items-center gap-2 text-xs text-slate-500">Rows
+       <select className={input+' w-20'} value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setOffset(0)}}>
+        <option value={25}>25</option><option value={50}>50</option>
+        <option value={100}>100</option><option value={200}>200</option>
+       </select>
+      </label>
+     </div>
     </div>
-   </section>
-   {error&&<div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
-   <section className={panel+' overflow-hidden'}>
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-     <div><h2 className="text-base font-semibold">Aligned meeting schedule</h2><p className="text-xs text-slate-500">Meetings only. Click any row to inspect follow-ups and record outcomes.</p></div>
-     <span className="inline-flex items-center gap-2 text-xs font-medium text-slate-500"><CalendarDays className="size-4"/> {short(from)} – {short(to)}</span>
-    </div>
-    <div className="overflow-x-auto">
-     <table className="w-full min-w-[1080px] border-collapse text-left text-sm">
-      <thead><tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-500">
-       <th className="p-4">Meeting (CT)</th><th className="p-4">Client / Company</th><th className="p-4">Prospect</th><th className="p-4">Response ID</th><th className="p-4">Follow-up</th><th className="p-4">PM outcome</th><th className="p-4">Action</th>
-      </tr></thead>
+    <div className="max-h-[calc(100dvh-340px)] min-h-[420px] overflow-auto">
+     <table className="w-full border-collapse text-left text-xs" style={{minWidth:Math.max(1020,visibleCols.length*163)}}>
+      <thead className="sticky top-0 z-20 bg-[#f8f9fc] shadow-sm">
+       <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+        {visibleCols.map(key=><th key={key} scope="col" className="min-w-[125px] px-3 pt-3 pb-2 align-top">
+         {columnSort[key]?<button type="button" className="inline-flex items-center gap-1.5 whitespace-nowrap hover:text-indigo-700"
+          title={'Sort by '+labels[key]} onClick={()=>selectSort(columnSort[key]!)}>
+          {labels[key]}{sort===columnSort[key]?(direction==='asc'?<ArrowDown className="size-3 rotate-180 text-indigo-600"/>:<ArrowDown className="size-3 text-indigo-600"/>):<ArrowUpDown className="size-3.5 text-slate-400"/>}
+         </button>:<span>{labels[key]}</span>}
+         <div className="mt-2">{filterFor(key)}</div>
+        </th>)}
+       </tr>
+      </thead>
       <tbody>
-       {loading?<tr><td colSpan={7} className="px-5 py-16 text-center text-sm text-slate-500">Loading verified meeting records…</td></tr>:
-        !rows.length?<tr><td colSpan={7} className="px-5 py-16 text-center text-sm text-slate-500">No meetings match this Central Time date range.</td></tr>:
-        rows.map(meeting=><tr key={meeting.id} className="border-b border-slate-100 align-top transition hover:bg-indigo-50/40">
-         <td className="whitespace-nowrap p-4"><div className="font-semibold">{short(meeting.meetingDateCt)}</div><div className="mt-1 flex items-center gap-1 text-xs text-slate-500"><Clock3 className="size-3.5"/>{clock(meeting.meetingTimeCt)} CT</div></td>
-         <td className="p-4"><div className="font-semibold">{meeting.account||'Not recorded'}</div><div className="mt-1 max-w-52 text-xs text-slate-500">{meeting.company||'Not recorded'}</div></td>
-         <td className="p-4"><div className="font-medium">{meeting.prospect||'Not recorded'}</div><div className="mt-1 text-[11px] text-slate-400">{meeting.sdrEmail||'SDR unknown'}</div></td>
-         <td className="p-4"><span className="font-mono text-xs font-semibold text-indigo-700">{meeting.id}</span><div className="mt-1 text-[10px] text-slate-400">{meeting.origin}</div></td>
-         <td className="p-4"><div className="text-xs font-semibold">{meeting.followupCount?meeting.followupCount+' update(s)':'No update'}</div><p className="mt-1 max-w-56 truncate text-xs text-slate-500" title={meeting.latestFollowup?.notes}>{meeting.latestFollowup?.status||'No confirmation recorded'}</p></td>
-         <td className="p-4"><span className={pill+' '+statusTone(meeting.status)}>{meeting.status}</span>{meeting.proposal&&<p className="mt-1 text-[11px] text-amber-700">Requested: {short(meeting.proposal.requestedDate)}</p>}</td>
-         <td className="p-4"><button className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100" type="button" onClick={()=>void open(meeting.id)}>Open <ArrowRight className="size-3.5"/></button></td>
-        </tr>)}
+       {loading?<tr><td colSpan={visibleCols.length} className="px-5 py-16 text-center text-sm text-slate-500">Loading scheduled meetings…</td></tr>:
+       !rows.length?<tr><td colSpan={visibleCols.length} className="px-5 py-16 text-center text-sm text-slate-500">No meetings match these filters. Try another date or clear filters.</td></tr>:
+       rows.map(row=><tr key={row.id} className="border-b border-slate-100 align-top odd:bg-white even:bg-[#fbfcfe] hover:bg-indigo-50/50">
+        {visibleCols.map(key=><td key={key} className="px-3 py-2.5 leading-[1.35]">{cell(key,row)}</td>)}
+       </tr>)}
       </tbody>
      </table>
     </div>
-    <div className="flex items-center justify-between px-5 py-4 text-xs text-slate-500">
-     <span>Showing {rows.length?offset+1:0}–{offset+rows.length} meetings · filtered by scheduled date</span>
-     <div className="flex gap-2"><button type="button" className="rounded-lg border px-3 py-1.5 disabled:opacity-40" disabled={offset===0||loading} onClick={()=>setOffset(x=>Math.max(0,x-100))}>Previous</button><button type="button" className="rounded-lg border px-3 py-1.5 disabled:opacity-40" disabled={!hasMore||loading} onClick={()=>setOffset(x=>x+100)}>Next</button></div>
+    <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-xs text-slate-500">
+     <span>{rows.length?offset+1:0}–{offset+rows.length} of {total} matching meetings · {pageSize} per page</span>
+     <div className="flex items-center gap-2">
+      <button type="button" className={control} disabled={offset===0||loading}
+       onClick={()=>setOffset(o=>Math.max(0,o-pageSize))}>Previous</button>
+      <span className="rounded-lg bg-slate-100 px-3 py-2">Page {Math.floor(offset/pageSize)+1}</span>
+      <button type="button" className={control} disabled={!hasMore||loading}
+       onClick={()=>setOffset(o=>o+pageSize)}>Next</button>
+     </div>
+    </footer>
+   </section>
+  </div>
+  {selected&&<div className="fixed inset-0 z-50 flex justify-end bg-slate-900/35"
+   onMouseDown={e=>{if(e.target===e.currentTarget){setSelected(null);setAction('none')}}}>
+   <section role="dialog" aria-modal="true" aria-label="Meeting details and PM actions"
+    className="flex h-full w-full max-w-[720px] flex-col overflow-y-auto bg-[#f7f8fb] shadow-2xl">
+    <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4">
+     <div><p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Meeting · {selected.meeting.id}</p>
+      <h2 className="mt-1 text-xl font-semibold">{selected.meeting.account} ↔ {selected.meeting.company}</h2>
+      <p className="mt-1 text-xs text-slate-500">{selected.meeting.prospect} · {short(selected.meeting.meetingDateCt)} · {clock(selected.meeting.meetingTimeCt)} CT</p>
+     </div>
+     <button type="button" className={control+' inline-flex items-center gap-1'} onClick={()=>{setSelected(null);setAction('none')}}><X className="size-4"/> Close</button>
+    </div>
+    <div className="space-y-3 p-4 sm:p-5">
+     <section className={card+' p-4'}>
+      <div className="flex flex-wrap items-center gap-2">
+       <span className={badge+' '+tone(selected.meeting.status)}>{selected.meeting.status}</span>
+       <span className={badge+' border-slate-200 bg-slate-50 text-slate-600'}>{selected.meeting.origin}</span>
+       {!selected.meeting.approved&&<span className={badge+' border-amber-200 bg-amber-50 text-amber-700'}>{selected.meeting.approval}</span>}
+      </div>
+      <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
+       <div><p className="text-slate-500">Central Time meeting</p><p className="mt-1 font-semibold">{short(selected.meeting.meetingDateCt)} · {clock(selected.meeting.meetingTimeCt)}</p></div>
+       <div><p className="text-slate-500">Original prospect time</p><p className="mt-1 font-semibold">{short(selected.meeting.meetingDateLocal)} · {selected.meeting.meetingTimeLocal} · {selected.meeting.meetingTimezone}</p></div>
+       <div><p className="text-slate-500">SDR follow-ups</p><p className="mt-1 font-semibold">{selected.meeting.followupCount}</p></div>
+       <div><p className="text-slate-500">PM rating</p><p className="mt-1 font-semibold">{selected.meeting.pmOutcome?.rating?selected.meeting.pmOutcome.rating+'/10':'Not recorded'}</p></div>
+      </div>
+      {selected.meeting.proposal&&<p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+       Prior request for {short(selected.meeting.proposal.requestedDate)} is pending QFR source confirmation. The original schedule remains authoritative.</p>}
+      <div className="mt-4 flex flex-wrap gap-2">
+       <button type="button" onClick={beginOutcome} disabled={!selected.meeting.writable||saving}
+        className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Record Show / No Show</button>
+       <button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving}
+        className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">Reschedule meeting</button>
+      </div>
+      {!selected.meeting.writable&&<p className="mt-3 text-xs text-amber-700">Only approved production Meetings can be updated.</p>}
+      {selected.meeting.origin==='QFR'&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+       Numeric QFR rescheduling is read-only in CHUCK's original form. Edit the official Microsoft/QFR record and calendar to change the date. PM outcomes can still be recorded here.</p>}
+     </section>
+     {notice&&<p role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">{notice}</p>}
+     {action!=='none'&&<form onSubmit={e=>void save(e)} className={card+' p-4'}>
+      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
+       <button type="button" onClick={()=>setAction('none')} className="text-xs font-semibold text-slate-500">Cancel</button>
+      </div>
+      {action==='outcome'?<div className="grid gap-3 sm:grid-cols-2">
+       <label className="block text-xs font-semibold">Prospect showed?
+        <select required className={input+' mt-1'} value={prospectShowed} onChange={e=>setProspectShowed(e.target.value)}>
+         <option value="">Choose</option><option value="YES">Yes</option><option value="NO">No</option></select>
+       </label>
+       <label className="block text-xs font-semibold">Client showed?
+        <select required className={input+' mt-1'} value={clientShowed} onChange={e=>setClientShowed(e.target.value)}>
+         <option value="">Choose</option><option value="YES">Yes</option><option value="NO">No</option></select>
+       </label>
+       <label className="block text-xs font-semibold">Rating (1–10){prospectShowed==='YES'?' · required':''}
+        <select required={prospectShowed==='YES'} className={input+' mt-1'} value={rating} onChange={e=>setRating(e.target.value)}>
+         <option value="">Not provided</option>{Array.from({length:10},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select>
+       </label>
+       <label className="block text-xs font-semibold sm:col-span-2">Notes (optional)
+        <textarea className={input+' mt-1 min-h-[80px] resize-y'} maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)}
+         placeholder="Attendance and next steps"/></label>
+      </div>:<div className="grid gap-3 sm:grid-cols-2">
+       <p className="rounded-lg bg-indigo-50 p-3 text-xs leading-5 text-indigo-800 sm:col-span-2">
+        Use the prospect's local date, wall-clock time and time zone, exactly as in CHUCK's original Slack rescheduling form. CHUCK validates DST and converts to CT/IST. Any prospect name/email correction requires ATL/TL approval.</p>
+       <label className="block text-xs font-semibold">New date (prospect local)
+        <input required type="date" className={input+' mt-1'} value={newDate} onChange={e=>setNewDate(e.target.value)}/></label>
+       <label className="block text-xs font-semibold">Meeting time (h:mm)
+        <input required type="text" placeholder="2:30" pattern="(?:1[0-2]|[1-9]):[0-5][0-9]"
+         className={input+' mt-1'} value={newClock} onChange={e=>setNewClock(e.target.value)}/></label>
+       <label className="block text-xs font-semibold">AM / PM
+        <select required className={input+' mt-1'} value={newAmpm} onChange={e=>setNewAmpm(e.target.value)}>
+         <option value="AM">AM</option><option value="PM">PM</option></select></label>
+       <label className="block text-xs font-semibold">Prospect time zone
+        <select required className={input+' mt-1'} value={newZone} onChange={e=>setNewZone(e.target.value)}>
+         {zones.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+       <label className="block text-xs font-semibold">Prospect name
+        <input required maxLength={250} className={input+' mt-1'} value={prospectName} onChange={e=>setProspectName(e.target.value)}/></label>
+       <label className="block text-xs font-semibold">Prospect email
+        <input required type="email" maxLength={254} className={input+' mt-1'} value={prospectEmail} onChange={e=>setProspectEmail(e.target.value)}/></label>
+      </div>}
+      <button type="submit" disabled={saving} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-indigo-700 px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-40">
+       <CheckCircle2 className="size-4"/>{saving?'Saving through CHUCK…':action==='outcome'?'Save original Ops outcome':'Submit original CHUCK reschedule'}</button>
+     </form>}
+     <section className={card+' p-4'}><div className="mb-3 flex items-center gap-2"><MessageSquareText className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">SDR follow-up updates</h3></div>
+      {!selected.followups.length?<p className="text-xs text-slate-500">No SDR follow-ups recorded for this meeting.</p>:
+       <div className="space-y-2">{selected.followups.map((f,i)=><div key={i} className="rounded-lg bg-slate-50 p-3">
+        <div className="flex justify-between gap-2 text-xs"><strong>{f.status||'Updated'}</strong><span className="text-slate-500">{f.at?new Date(f.at).toLocaleString():'Date unavailable'}</span></div>
+        <p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">{f.notes||'No notes recorded'}</p></div>)}</div>}
+     </section>
+     <section className={card+' p-4'}><div className="mb-3 flex items-center gap-2"><UsersRound className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">Meeting event history</h3></div>
+      {!selected.timeline.length?<p className="text-xs text-slate-500">No journey events recorded.</p>:
+       <ol className="space-y-2">{selected.timeline.map((ev,i)=><li key={ev.eventId||i} className="border-l-2 border-slate-200 pl-3">
+        <p className="text-xs font-semibold">{ev.type.replaceAll('_',' ')} {ev.verdict?'· '+ev.verdict:''}</p>
+        <p className="mt-0.5 text-[11px] text-slate-500">{ev.at?new Date(ev.at).toLocaleString():''}{ev.actor?' · '+ev.actor:''}</p>
+        {ev.notes&&<p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">{ev.notes}</p>}
+       </li>)}</ol>}
+     </section>
     </div>
    </section>
-   {selected&&<div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}>
-    <section role="dialog" aria-modal="true" aria-label="Meeting details and PM actions" className="flex h-full w-full max-w-[640px] flex-col overflow-y-auto bg-[#f7f8fc] shadow-2xl">
-     <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-6 py-5">
-      <div><p className="text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-600">Meeting • {selected.meeting.id}</p><h2 className="mt-1 text-xl font-semibold">{selected.meeting.account} ↔ {selected.meeting.company}</h2><p className="mt-1 text-xs text-slate-500">{selected.meeting.prospect} · {short(selected.meeting.meetingDateCt)} · {clock(selected.meeting.meetingTimeCt)} CT</p></div>
-      <button type="button" className="rounded-lg border px-3 py-2 text-sm hover:bg-slate-50" onClick={()=>{setSelected(null);setAction('none')}} aria-label="Close meeting details">Close</button>
-     </div>
-     <div className="space-y-4 p-5 md:p-6">
-      <div className={panel+' p-5'}>
-       <div className="flex flex-wrap items-center gap-2">
-        <span className={pill+' '+statusTone(selected.meeting.status)}>{selected.meeting.status}</span>
-        <span className={pill+' border-slate-200 bg-slate-50 text-slate-600'}>{selected.meeting.origin}</span>
-        {!selected.meeting.approved&&<span className={pill+' border-amber-200 bg-amber-50 text-amber-700'}>{selected.meeting.approval}</span>}
-       </div>
-       <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-        <div><p className="text-xs text-slate-500">Central Time meeting</p><p className="font-semibold">{short(selected.meeting.meetingDateCt)} · {clock(selected.meeting.meetingTimeCt)}</p></div>
-        <div><p className="text-xs text-slate-500">Original prospect time</p><p className="font-semibold">{selected.meeting.meetingTimeLocal} · {selected.meeting.meetingTimezone}</p></div>
-        <div><p className="text-xs text-slate-500">Recorded follow-ups</p><p className="font-semibold">{selected.meeting.followupCount}</p></div>
-        <div><p className="text-xs text-slate-500">PM rating</p><p className="font-semibold">{selected.meeting.pmOutcome?.rating?selected.meeting.pmOutcome.rating+'/10':'Not recorded'}</p></div>
-       </div>
-       {selected.meeting.proposal&&<p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">New date requested: <strong>{short(selected.meeting.proposal.requestedDate)}</strong>. Awaiting QFR calendar/source confirmation; the official meeting date remains unchanged.</p>}
-       <div className="mt-5 flex flex-wrap gap-2">
-        <button type="button" onClick={beginOutcome} disabled={!selected.meeting.writable||saving} className="rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300">Record Show / No Show</button>
-        <button type="button" onClick={beginReschedule} disabled={!selected.meeting.writable||saving} className="rounded-xl border border-indigo-200 px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400">Reschedule meeting</button>
-       </div>
-       {!selected.meeting.writable&&<p className="mt-3 text-xs text-amber-700">This record is not an approved, supported Meeting source. PM editing is disabled; history remains viewable.</p>}
-      </div>
-      {notice&&<p role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-900">{notice}</p>}
-      {action!=='none'&&<form onSubmit={e=>void save(e)} className={panel+' p-5'}>
-       <div className="mb-4 flex items-center justify-between"><h3 className="text-base font-semibold">{action==='outcome'?'Record PM attendance':'Record reschedule'}</h3><button type="button" onClick={()=>setAction('none')} className="text-xs font-semibold text-slate-500">Cancel</button></div>
-       {action==='outcome'?<div className="space-y-3">
-        <label className="block text-xs font-semibold text-slate-600">Prospect attended?<select required className={input+' mt-1.5'} value={prospectShowed} onChange={e=>setProspectShowed(e.target.value)}><option value="">Choose</option><option value="YES">Yes</option><option value="NO">No</option></select></label>
-        <label className="block text-xs font-semibold text-slate-600">Client attended?<select required className={input+' mt-1.5'} value={clientShowed} onChange={e=>setClientShowed(e.target.value)}><option value="">Choose</option><option value="YES">Yes</option><option value="NO">No</option></select></label>
-        <label className="block text-xs font-semibold text-slate-600">PM rating (1–10){prospectShowed==='YES'?' · required':''}<select required={prospectShowed==='YES'} className={input+' mt-1.5'} value={rating} onChange={e=>setRating(e.target.value)}><option value="">Not provided</option>{Array.from({length:10},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select></label>
-        <label className="block text-xs font-semibold text-slate-600">Meeting notes<textarea className={input+' mt-1.5 min-h-28 resize-y'} maxLength={2000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Who attended? What happened? Follow-up required?"/></label>
-       </div>:<div className="space-y-3">
-        <p className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">Schedule changes use <strong>Central Time</strong>. CHUCK-owned meetings update immediately; legacy QFR meetings create an audited pending request until their source calendar is updated.</p>
-        <label className="block text-xs font-semibold text-slate-600">New meeting date (CT)<input className={input+' mt-1.5'} required type="date" value={newDate} onChange={e=>setNewDate(e.target.value)}/></label>
-        <label className="block text-xs font-semibold text-slate-600">New meeting time (CT)<input className={input+' mt-1.5'} required type="time" value={newTime} onChange={e=>setNewTime(e.target.value)}/></label>
-        <label className="block text-xs font-semibold text-slate-600">Reason (required)<textarea className={input+' mt-1.5 min-h-24'} required minLength={8} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Why was this meeting moved?"/></label>
-       </div>}
-       <button disabled={saving} className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50" type="submit"><CheckCircle2 className="size-4"/>{saving?'Recording…':action==='outcome'?'Save audited outcome':'Save reschedule'}</button>
-      </form>}
-      <div className={panel+' p-5'}><div className="mb-3 flex items-center gap-2"><MessageSquareText className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">SDR follow-up updates</h3></div>
-       {!selected.followups.length?<p className="text-sm text-slate-500">No SDR follow-ups recorded for this meeting.</p>:
-        <div className="space-y-3">{selected.followups.map((f,i)=><div key={i} className="rounded-xl bg-slate-50 p-3"><div className="flex flex-wrap justify-between gap-2 text-xs"><span className="font-semibold">{f.status||'Updated'}</span><span className="text-slate-500">{f.at?new Date(f.at).toLocaleString():'Date unavailable'}</span></div><p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-600">{f.notes||'No notes recorded'}</p></div>)}</div>}
-      </div>
-      <div className={panel+' p-5'}><div className="mb-3 flex items-center gap-2"><UsersRound className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">Meeting event history</h3></div>
-       {!selected.timeline.length?<p className="text-xs text-slate-500">No journey events recorded.</p>:
-        <ol className="space-y-3">{selected.timeline.map((e,i)=><li key={e.eventId||i} className="border-l-2 border-slate-200 pl-3"><div className="text-xs font-semibold">{e.type.replaceAll('_',' ')} {e.verdict?'· '+e.verdict:''}</div><div className="mt-0.5 text-[11px] text-slate-500">{e.at?new Date(e.at).toLocaleString():''} {e.actor?' · '+e.actor:''}</div>{e.notes&&<p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-600">{e.notes}</p>}</li>)}</ol>}
-      </div>
-     </div>
-    </section>
-   </div>}
-  </div>
+  </div>}
  </main>
 }
