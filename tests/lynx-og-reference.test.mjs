@@ -122,7 +122,7 @@ test('Stage 3B defers workspace modules without replacing verified authenticatio
  assert.equal(new Set(originalRoutes.map(r=>r[2])).size,21)
  assert.equal(lazyRoutes.filter(r=>r[1]==='PmWorkspacePage').length,1)
   assert.equal(lazyRoutes.filter(r=>r[1]==='CampaignWorkspacePage').length,1)
-  assert.match(app,/<Route path="Campaigns" element={<CampaignWorkspacePage\/>}\/>/)
+  assert.match(app,/path="Campaigns" element={<CampaignWorkspacePage\s*\/>}\s*\/>/)
  assert.match(app,/if\(route==='\/pm'\)\{/)
  assert.match(app,/<SlackOtpGate allowedRoles=\{\['pm','apm','atl','tl'\]\}>/)
  for(const [,name,,exportName] of lazyRoutes)assert.equal(name,exportName)
