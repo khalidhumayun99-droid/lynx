@@ -79,6 +79,15 @@
       "service": "lynx-operations-api"
     }
   ],
+  // Private, long-lived campaign intelligence archive. This bucket already
+  // exists; R2 "folders" are virtual prefixes created by manifest writes.
+  // Do not enable any public R2 domain or put this binding on Cleaner Workers.
+  "r2_buckets": [
+    {
+      "binding": "CAMPAIGN_ARCHIVE_BUCKET",
+      "bucket_name": "lynx-campaign-archive"
+    }
+  ],
   "d1_databases": [
     {
       "binding": "injcoedb",
