@@ -9,7 +9,7 @@ async function pilotTokenOk(request:Request,secret:string|undefined):Promise<boo
  return diff===0;
 }
 
-import {parse,dateOK,dayIST,type Account} from "./core";
+import {parse,dateOK,dayIST,presentWorkbookIdentity,type Account} from "./core";
 type Statement={bind(...args:(string|number|null)[]):Statement;first<T>():Promise<T|null>;all<T>():Promise<{results:T[]}>;run():Promise<{meta?:{changes?:number}}>}
 type DB={prepare(sql:string):Statement};
 type Env={DB:DB;DIRECTORY_DB:DB;OPS_ACCESS_TEAM_DOMAIN?:string;OPS_ACCESS_AUD?:string;OPS_ALLOWED_EMAIL_DOMAIN?:string;OPS_MANAGER_EMAILS?:string;OPS_PILOT_MODE?:string;OPS_PILOT_SHARED_SECRET?:string};
@@ -97,19 +97,15 @@ if(req.method==="GET"&&(path==="/api/operations/sheets"||path==="/api/operations
 const rows=(await env.DB.prepare("SELECT "+cleanedColumnsWithIdentity+" FROM coe_workbooks w LEFT JOIN coe_workbook_identity_links l ON l.workbook_id=w.workbook_id LEFT JOIN coe_workbook_assignment_snapshots s ON s.workbook_id=w.workbook_id WHERE w.stage=? AND w.status=? ORDER BY w.processed_at DESC,w.workbook_id DESC LIMIT 2000").bind("COMPLETED","COMPLETED").all<CleanedRow>()).results;
 const sheets=rows.flatMap(w=>{
  const p=parse(w.workbook_name);
- const verified=w.client_resolution==='MATCHED_ACCOUNT_KEY'&&Number.isSafeInteger(w.client_id);
- const c=verified?accountById.get(w.client_id!):undefined;
+ const {account:c,created_by_name,assigned_at_creation_name,mapping_status}=presentWorkbookIdentity(w,accountById,userById);
  // A filename is not ownership evidence. Unverified workbooks remain visible
  // to managers for reconciliation but never authorize access for a non-manager.
  if(!manager&&(!c||!owned(c)))return [];
- const creator=userById.get(w.requester_user_id??-1);
- const originalOwner=w.assignment_resolution==='VERIFIED_AT_CREATION'
-   ?userById.get(w.assigned_coe_user_id??-1):undefined;
  return [{...w,total_leads:w.total_rows,account_id:c?.account_id??null,
  client_name:c?.client_name??p?.client??null,sir_name:c?.sir_name??null,atl_name:c?.atl_name??null,
- created_by_name:creator?.display_name??null,assigned_at_creation_name:originalOwner?.display_name??null,
+ created_by_name,assigned_at_creation_name,
  campaign:p?.campaign??null,year:p?.year??null,month:p?.month??null,week:p?.week??null,
- mapping_status:!verified?'UNVERIFIED':!c?'UNMATCHED':'MATCHED',
+ mapping_status,
  sdr_sharing_status:null,sdr_shared_date:null,shared_to_atl_name:null,
  client_verification_status:null,client_shared_date:null,client_response_date:null,
  client_followup_due_date:null,campaign_focus:null,priority_notes:null,manager_notes:null,record_version:0}];
