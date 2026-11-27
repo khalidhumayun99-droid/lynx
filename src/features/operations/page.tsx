@@ -8,7 +8,8 @@ import {OgPageLead,OgSectionTitle,OgMetricStrip,OgMetric,OgToolbar,OgFocusLine} 
 import {Link} from 'react-router-dom'
 import {CampaignLauncher} from './campaign-launcher'
 import {getCampaignClients} from './campaign-client'
-import {appendNewlyOnboardedAccounts} from './client-onboarding'
+import {canonicalDirectory} from './client-directory'
+import type {CampaignClient} from './campaign-client'
 import {
   displayDate, dueLevel, exportSheetRows, exportVerificationRows,
   fetchOperations, fetchVerifications, todayIST, verificationFileLabel,
@@ -110,6 +111,25 @@ function VerificationTable({ rows }: { rows: OperationsVerificationFile[] }) {
 function SectionHeader({ title, description, children }: { title: string; description?: string; children?: React.ReactNode }) {
  return <OgSectionTitle title={title} description={description} actions={children}/>
 }
+function CentralClientTable({clients}:{clients:readonly CampaignClient[]}){
+ if(!clients.length)return <p className="p-8 text-center text-xs text-muted-foreground">
+  No active clients assigned to your current operational scope match these filters.
+ </p>;
+ return <div className="overflow-x-auto"><table className="w-full min-w-[630px] text-left">
+  <thead className="border-b border-border bg-muted/30"><tr>
+   {['Client ID','Client','Assigned COE','Assigned ATL'].map(label=>
+    <th key={label} className="px-4 py-3.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{label}</th>)}
+  </tr></thead>
+  <tbody className="divide-y divide-border">
+   {clients.map(c=><tr key={c.client_id} className="hover:bg-muted/25">
+    <td className="px-4 py-3 text-xs tabular-nums text-muted-foreground">{c.client_id}</td>
+    <td className="px-4 py-3 text-xs font-semibold">{c.client_name}</td>
+    <td className="px-4 py-3 text-xs">{c.coe_name||'Not assigned'}</td>
+    <td className="px-4 py-3 text-xs">{c.atl_name||'Not assigned'}</td>
+   </tr>)}
+  </tbody>
+ </table></div>;
+}
 function AccountTable({ accounts }: {
   accounts: OperationsAccount[]
 }) {
@@ -118,11 +138,7 @@ function AccountTable({ accounts }: {
     <thead className="border-b border-border bg-muted/30"><tr>{['Account','Assigned SIR','Assigned ATL','Next delivery',''].map(label =>
       <th key={label} className="px-4 py-3.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{label}</th>)}</tr></thead>
     <tbody className="divide-y divide-border">{accounts.map(a => <tr key={a.account_id} className="hover:bg-muted/25">
-      <td className="px-4 py-4 text-sm font-semibold">{a.client_name}
-       {a.source==='AUTO_ENROLLED'&&<div className="mt-1 text-[10px] font-normal text-muted-foreground">
-        Client #{a.client_id} · Newly onboarded (central registry)
-       </div>}
-      </td>
+      <td className="px-4 py-4 text-sm font-semibold">{a.client_name}</td>
       <td className="px-4 py-4 text-xs">{a.sir_name}</td>
       <td className="px-4 py-4 text-xs">{a.atl_name}</td>
       <td className="px-4 py-4"><DueBadge value={a.next_delivery_due_date}/></td>
@@ -138,6 +154,8 @@ export function OperationsHubPage() {
   const [verificationError, setVerificationError] = useState<string | null>(null)
   const [verificationScanTruncated, setVerificationScanTruncated] = useState(false)
   const [accounts, setAccounts] = useState<OperationsAccount[]>([])
+  const [directoryClients,setDirectoryClients] = useState<CampaignClient[]>([])
+  const [directoryError,setDirectoryError] = useState<string|null>(null)
   const [summary, setSummary] = useState<OperationsSummary | null>(null)
   const [scanTruncated, setScanTruncated] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -152,20 +170,24 @@ export function OperationsHubPage() {
     else setRefreshing(true)
     try {
       // One source must not hide the other when a separate API becomes unavailable.
-      // Keep the original Cleaner accounts and verification responses independent.
-      // New active central clients are an additive read-only display bridge, scoped
-      // through the same authenticated Campaigns client picker. Never name-match files.
+      // Canonical client directory is independent of the 42-row Cleaner delivery
+      // tracker. Preserve the legacy delivery records without name matching.
       const [cleaned, verificationFiles, newClients] = await Promise.allSettled([
         fetchOperations(),fetchVerifications(),getCampaignClients()
       ])
       if (cleaned.status === 'fulfilled') {
         setSheets(cleaned.value.sheets)
-        setAccounts(appendNewlyOnboardedAccounts(
-          cleaned.value.accounts,newClients.status==='fulfilled'?newClients.value.clients:[]
-        ))
+        setAccounts(cleaned.value.accounts)
         setSummary(cleaned.value.summary); setScanTruncated(cleaned.value.scanTruncated)
         setError(null)
       } else setError(cleaned.reason instanceof Error ? cleaned.reason.message : 'Unable to load cleaned workbooks')
+      if(newClients.status==='fulfilled'){
+        setDirectoryClients(canonicalDirectory(newClients.value.clients))
+        setDirectoryError(null)
+      }else{
+        setDirectoryClients([])
+        setDirectoryError(newClients.reason instanceof Error?newClients.reason.message:'Central client directory unavailable')
+      }
       if (verificationFiles.status === 'fulfilled') {
         setVerifications(verificationFiles.value.verifications)
         setVerificationScanTruncated(verificationFiles.value.scanTruncated)
@@ -198,6 +220,10 @@ export function OperationsHubPage() {
   const filteredAccounts = useMemo(() => accounts.filter(a =>
     (!search || [a.client_name,a.sir_name,a.atl_name].some(v => v.toLowerCase().includes(search.toLowerCase().trim()))) &&
     (!sir || a.sir_name === sir) && (!atl || a.atl_name === atl)), [accounts,search,sir,atl])
+  const filteredDirectory = useMemo(()=>directoryClients.filter(c=>
+    (!search||[c.client_name,String(c.client_id),c.coe_name,c.atl_name].some(v=>v?.toLowerCase().includes(search.toLowerCase().trim()))) &&
+    (!sir||c.coe_name===sir)&&(!atl||c.atl_name===atl)
+  ),[directoryClients,search,sir,atl])
   const upcoming = useMemo(() => accounts.filter(a => ['overdue','today','soon'].includes(dueLevel(a.next_delivery_due_date,today)))
     .sort((a,b) => (a.next_delivery_due_date || '').localeCompare(b.next_delivery_due_date || '')), [accounts,today])
   function downloadCSV() {
@@ -234,7 +260,7 @@ export function OperationsHubPage() {
         <Metric title="Cleaned workbooks" value={sheets.length} caption="All completed Cleaner workbook records" icon={Clock3}/>
         <Metric title="Verification files" value={verificationError ? '—' : verifications.length} caption="Uploaded through Slack / CHUCK" icon={CalendarClock}/>
       </OgMetricStrip>
-      <OgFocusLine aside={loading?'Loading…':tab==='campaigns'?'Campaign Launcher':tab==='accounts'?filteredAccounts.length+' accounts':tab==='verification'?verificationRows.length+' verification records':rows.length+' cleaned records'}>Delivery workspace</OgFocusLine>
+      <OgFocusLine aside={loading?'Loading…':tab==='campaigns'?'Campaign Launcher':tab==='accounts'?filteredDirectory.length+' registry clients':tab==='verification'?verificationRows.length+' verification records':rows.length+' cleaned records'}>Delivery workspace</OgFocusLine>
       <OgToolbar label="Delivery views and filters">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Operations views" className="og-operations-tab">
@@ -243,7 +269,7 @@ export function OperationsHubPage() {
           ] as const).map(([id,name]) =>
             <button key={id} type="button" onClick={() => setTab(id)} aria-pressed={tab===id}>{name}</button>)}
         </nav>
-        <span className="mb-2 hidden text-[11px] text-muted-foreground sm:inline">{loading ? 'Loading…' : tab === 'campaigns' ? 'Campaign Launcher' : tab === 'accounts' ? filteredAccounts.length + ' accounts' : tab === 'verification' ? verificationRows.length + ' verification records' : rows.length + ' cleaned records'}</span>
+        <span className="mb-2 hidden text-[11px] text-muted-foreground sm:inline">{loading ? 'Loading…' : tab === 'campaigns' ? 'Campaign Launcher' : tab === 'accounts' ? filteredDirectory.length + ' registry clients' : tab === 'verification' ? verificationRows.length + ' verification records' : rows.length + ' cleaned records'}</span>
       </div>
       <div className="og-operations-filter-row">
         <div className="relative min-w-[190px] flex-1 sm:max-w-sm">
@@ -314,13 +340,23 @@ export function OperationsHubPage() {
         {!loading && verificationError && <div role="alert" className="p-6 text-sm text-rose-700 dark:text-rose-300">Client verification files are currently unavailable: {verificationError}. Cleaned workbooks remain available in their separate tab.</div>}
         {!loading && !verificationError && <VerificationTable rows={verificationRows}/>}
       </section>}
-      {tab === 'accounts' && <section className="mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-        <SectionHeader title="Account ownership & delivery schedule" description="Each account has one SIR and one ATL; due dates are manually maintained.">
-          <span className="text-xs text-muted-foreground">{filteredAccounts.length} accounts</span>
-        </SectionHeader>
-        {loading && <div className="flex items-center justify-center gap-2 p-12 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading accounts…</div>}
-        {!loading && !error && <AccountTable accounts={filteredAccounts}/>} 
-      </section>}
+      {tab === 'accounts' && <div className="mt-6 space-y-4">
+        <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+          <SectionHeader title="Central client directory" description="Active clients from client_registry. Employees see only verified assigned scope; no separate Ops enrollment table.">
+            <span className="text-xs text-muted-foreground">{filteredDirectory.length} accessible clients</span>
+          </SectionHeader>
+          {loading&&<p className="p-6 text-xs text-muted-foreground">Loading client registry…</p>}
+          {!loading&&directoryError&&<p role="alert" className="p-5 text-xs text-rose-700">Central directory unavailable: {directoryError}</p>}
+          {!loading&&!directoryError&&<CentralClientTable clients={filteredDirectory}/>}
+        </section>
+        <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+          <SectionHeader title="Existing delivery schedule" description="Original Cleaner/Ops account mapping retained separately for historical dates and workbook continuity; not a second client registry.">
+            <span className="text-xs text-muted-foreground">{filteredAccounts.length} delivery records</span>
+          </SectionHeader>
+          {loading&&<p className="p-6 text-xs text-muted-foreground">Loading delivery records…</p>}
+          {!loading&&!error&&<AccountTable accounts={filteredAccounts}/>}
+        </section>
+      </div>}
       {!loading && !error && <div className="mt-5 flex items-center gap-2 text-[11px] text-muted-foreground"><CheckCircle2 className="size-3.5 text-emerald-600"/>Cleaned workbooks come from coe_workbooks; client verification uploads come independently from ops_client_verification_files. No workbook IDs are matched.</div>}
     </main>
   </div>
