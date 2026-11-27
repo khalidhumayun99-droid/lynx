@@ -320,7 +320,7 @@ function AppRoutes(){
  if((route==='/operations'||route==='/coeops'||route==='/campaigns')&&otpMode!=='enabled')
   return <main className="grid min-h-dvh place-items-center bg-slate-50 px-6 text-sm text-rose-700">Operations Hub requires secure LYNX employee sign-in.</main>
  if(isOgPreview&&otpMode!=='enabled')return <OgLoginStatus message="Secure preview authentication is unavailable." error/>
- return otpMode==='enabled'?<SlackOtpGate allowedRoles={
+ return otpMode==='enabled'?<SlackOtpGate allowSuperAdmin={route==='/campaigns'} allowedRoles={
   route==='/campaigns'?['coe','coe_atl','coe_tl','atl','tl','apm','pm']:
   route==='/operations'||route==='/coeops'?['coe_atl','coe_tl','atl','tl']:undefined
  }><LegacyApp/></SlackOtpGate>:<LegacyApp/>
