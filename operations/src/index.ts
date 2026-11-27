@@ -26,6 +26,7 @@ type DirectoryRow={client_id:number;account_key:string;display_name:string|null;
  sir_name:string|null;sir_email:string|null;atl_name:string|null;atl_email:string|null};
 type DirectoryUser={user_id:number;display_name:string|null;slack_member_id:string;operational_active:number|null};
 type CurrentAccount=Account & {client_id:number};
+type DeliverySchedule={client_id:number;next_delivery_due_date:string|null;delivery_schedule_note:string|null;record_version:number};
 const canonicalAccountsSql=`SELECT c.client_id,c.account_key,c.display_name,c.operational_active,
  coe.display_name AS sir_name,coe.employee_email AS sir_email,
  atl.display_name AS atl_name,atl.employee_email AS atl_email
@@ -57,22 +58,23 @@ const a=pilot?(await pilotTokenOk(req,env.OPS_PILOT_SHARED_SECRET)?{email:'opera
 if(!a)return error("Authentication required",401);if(!env.DB)return error("D1 binding unavailable",503);
 const manager=pilot||!!env.OPS_MANAGER_EMAILS?.split(",").some(v=>v.trim().toLowerCase()===a.email);
 // Single source of truth for client and people identities: CHUCK injcoedb.
-// The old Ops table remains only for delivery scheduling and backward-compatible IDs.
+// Source-specific delivery dates use a separate client_id-keyed table.
+// Legacy ops_account_mapping is retained only for rollback and audit.
 if(!env.DIRECTORY_DB)return error("Canonical directory unavailable",503);
-const [directory,legacyAccounts,users]=await Promise.all([
+const [directory,deliveryAccounts,users]=await Promise.all([
  env.DIRECTORY_DB.prepare(canonicalAccountsSql).all<DirectoryRow>(),
- env.DB.prepare("SELECT * FROM ops_account_mapping").all<Account>(),
+ env.DB.prepare("SELECT * FROM ops_account_delivery_schedule").all<DeliverySchedule>(),
  env.DIRECTORY_DB.prepare("SELECT user_id,slack_member_id,display_name,operational_active FROM user_registry").all<DirectoryUser>()
 ]);
-const oldByName=new Map(legacyAccounts.results.map(c=>[c.client_name,c]));
+const deliveries=new Map(deliveryAccounts.results.map(c=>[c.client_id,c]));
 const userById=new Map(users.results.map(p=>[p.user_id,p]));
 const accounts:CurrentAccount[]=directory.results.map(row=>{
- const old=oldByName.get(row.account_key);
- return {client_id:row.client_id,account_id:old?.account_id??'client_'+row.client_id,
+ const saved=deliveries.get(row.client_id);
+ return {client_id:row.client_id,account_id:'client_'+row.client_id,
  client_name:row.display_name||row.account_key,aliases_json:'[]',sir_name:row.sir_name||'Unassigned',
  atl_name:row.atl_name||'Unassigned',sir_email:row.sir_email,atl_email:row.atl_email,
- next_delivery_due_date:old?.next_delivery_due_date??null,delivery_schedule_note:old?.delivery_schedule_note??null,
- record_version:old?.record_version??0,is_active:row.operational_active===1?1:0};
+ next_delivery_due_date:saved?.next_delivery_due_date??null,delivery_schedule_note:saved?.delivery_schedule_note??null,
+ record_version:saved?.record_version??0,is_active:row.operational_active===1?1:0};
 });
 const accountById=new Map(accounts.map(c=>[c.client_id,c]));
 const owned=(c:CurrentAccount)=>manager||c.sir_email?.toLowerCase()===a.email||c.atl_email?.toLowerCase()===a.email;
@@ -144,7 +146,11 @@ let body:unknown;try{body=await json(req)}catch{return error("Invalid JSON",400)
 const patch=check(body,["next_delivery_due_date","delivery_schedule_note"]);if(!patch)return error("Invalid fields",400);
 const due=Object.hasOwn(patch,"next_delivery_due_date")?patch.next_delivery_due_date as string|null:c.next_delivery_due_date;
 const note=Object.hasOwn(patch,"delivery_schedule_note")?patch.delivery_schedule_note as string|null:c.delivery_schedule_note;
-const result=await env.DB.prepare("UPDATE ops_account_mapping SET next_delivery_due_date=?,delivery_schedule_note=?,record_version=record_version+1,updated_by=?,updated_at=? WHERE account_id=? AND record_version=?").bind(due,note,a.email,new Date().toISOString(),c.account_id,patch.expectedVersion).run();
+const current=deliveries.get(c.client_id);
+let result;
+if(current){result=await env.DB.prepare("UPDATE ops_account_delivery_schedule SET next_delivery_due_date=?,delivery_schedule_note=?,record_version=record_version+1,updated_by=?,updated_at=? WHERE client_id=? AND record_version=?").bind(due,note,a.email,new Date().toISOString(),c.client_id,patch.expectedVersion).run();}
+else if(patch.expectedVersion===0){result=await env.DB.prepare("INSERT INTO ops_account_delivery_schedule(client_id,next_delivery_due_date,delivery_schedule_note,record_version,updated_by) VALUES (?,?,?,1,?) ON CONFLICT(client_id) DO NOTHING").bind(c.client_id,due,note,a.email).run();}
+else return error("Record changed: refresh",409);
 if(result.meta?.changes!==1)return error("Record changed: refresh",409);return ok({ok:true,record_version:patch.expectedVersion+1});}
 return error("Not found",404);
 }catch{return error("Operations API unavailable",503);}}};
