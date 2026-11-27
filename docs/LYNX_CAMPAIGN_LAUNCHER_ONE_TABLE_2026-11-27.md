@@ -40,14 +40,14 @@ record_version, created_by_user_id, updated_by_user_id, timestamps
 - Existing Cleaned Sheet links are not changed; manual post-clean campaign linking is scheduled for a later phase.
 
 ## R2: User creates a bucket; folders are automatic virtual prefixes
-The user will create the private R2 bucket (suggested name `lynx-campaign-archive`). No bucket is created by this PR. Add the following binding **only after the bucket exists**, to root `wrangler.jsonc` `r2_buckets`:
+**Verified 2026-11-27:** The user created the private R2 bucket `lynx-campaign-archive` (APAC, Standard). Cloudflare API confirmed public `r2.dev` access disabled, empty object list, and no object-deletion lifecycle policy. The development branch now has the following binding in root `wrangler.jsonc` `r2_buckets` (this is NOT a live Worker deployment):
 ```json
 "r2_buckets": [{"binding": "CAMPAIGN_ARCHIVE_BUCKET", "bucket_name": "lynx-campaign-archive"}]
 ```
-- When connected, campaign creation writes a JSON manifest at:
+- **Once the branch is deployed and verified**, campaign creation writes a JSON manifest at:
   `clients/<clientId>/<campaignId>/manifest.json`
-- The first object automatically creates the visible client/campaign key prefixes in the R2 console. Empty folders are not physically created.
-- Until binding is available, campaign creation succeeds with `storage_status=NOT_CONFIGURED` and a deterministic `storage_prefix`. No fake success is reported.
+- The first object automatically creates the visible client/campaign key prefixes in the R2 console. Empty folders are not physically created. **Do not manually Add folder.**
+- Until the R2-bound Worker is deployed, the live application has no campaign storage binding; the development API's `storage_status` distinguishes INITIALIZED, PENDING_RETRY and NOT_CONFIGURED. No fake success is reported.
 - A POST endpoint `/api/ops-campaigns/<campaignId>/storage` allows authorized managers to create/retry the manifest after a bucket becomes available. **Current UI has not yet added the retry button.**
 - Do not use `chuck-coe-client-verification` or temporary COE folders with 30-day expiry rules for long-lived campaign evidence.
 - User files, bulk uploads and exports are **not implemented yet**. Do not expose the bucket publicly.
