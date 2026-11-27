@@ -20,7 +20,26 @@ type BaseRow={
 };
 type TeamRow={responsibility:string;user_id:number};
 type ClientRow={client_id:number;client_name:string};
-const roles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm']);
+const roles=new Set(['coe','coe_atl','coe_tl','atl','tl','pm','apm']);
+const managers=new Set(['coe_atl','coe_tl','atl','tl']);
+async function isCampaignTeamManager(db:D1Database,actor:Actor,clientId:number):Promise<boolean>{
+ if(managers.has(actor.role))return true;
+ if(!['pm','apm'].includes(actor.role))return false;
+ const relevant=actor.role==='pm'?'PM':'APM';
+ const x=await db.prepare(
+  "SELECT 1 AS allowed FROM client_team_assignments "+
+  "WHERE client_id=? AND user_id=? AND responsibility=? AND effective_to_utc IS NULL LIMIT 1"
+ ).bind(clientId,actor.user_id,relevant).first<{allowed:number}>();
+ return x?.allowed===1;
+}
+async function canReadCampaign(db:D1Database,actor:Actor,root:BaseRow):Promise<boolean>{
+ if(actor.user_id===root.owner_user_id||await isCampaignTeamManager(db,actor,root.client_id))return true;
+ const task=await db.prepare(
+  "SELECT 1 AS allowed FROM campaign_records "+
+  "WHERE campaign_id=? AND record_type='TASK' AND owner_user_id=? LIMIT 1"
+ ).bind(root.campaign_id,actor.user_id).first<{allowed:number}>();
+ return task?.allowed===1;
+}
 const pathPattern=/^\d+-\d{2}-\d{2}-\d{4}(?:-\d{2})?$/;
 const output=(data:unknown,status=200)=>Response.json(data,{
  status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie',
@@ -98,6 +117,8 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
   return fail('Invalid campaign fields, launch date or submission ID',400);
  const client=await activeClient(db,clientId);
  if(!client)return fail('Select a currently approved Ops client',403);
+ if(!await isCampaignTeamManager(db,actor,clientId))
+  return fail('An authorized campaign manager assigned to this client must create the campaign',403);
  const previous=await db.prepare(
   "SELECT campaign_id FROM campaign_records WHERE record_type='CAMPAIGN' "+
   "AND created_by_user_id=? AND json_extract(payload_json,'$.requestId')=? LIMIT 1"
@@ -178,7 +199,7 @@ async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,r
  ).bind(taskId,root.campaign_id).first<BaseRow>();
  if(!row)return fail('Task not found',404);
  if(row.owner_user_id!==actor.user_id&&root.owner_user_id!==actor.user_id&&
-  !['coe_atl','coe_tl','atl','tl','pm','apm'].includes(actor.role))
+  !await isCampaignTeamManager(db,actor,root.client_id))
   return fail('Task owner or campaign manager required',403);
  const b=await readBody(req);
  if(!b||Object.keys(b).some(k=>!['status','reason','expectedVersion'].includes(k))||
@@ -212,7 +233,7 @@ async function addTaskNote(db:D1Database,actor:Actor,root:BaseRow,taskId:string,
  ).bind(root.campaign_id,taskId).first<{record_id:string;owner_user_id:number|null}>();
  if(!task)return fail('Task not found',404);
  if(task.owner_user_id!==actor.user_id&&root.owner_user_id!==actor.user_id&&
-  !roles.has(actor.role))return fail('Task owner or campaign manager required',403);
+  !await isCampaignTeamManager(db,actor,root.client_id))return fail('Task owner or campaign manager required',403);
  const b=await readBody(req);
  if(!b||Object.keys(b).some(k=>k!=='text')||!isText(b.text,5000,3))return fail('Invalid note',400);
  const noteId=root.campaign_id+':NOTE:'+crypto.randomUUID();
@@ -244,14 +265,23 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    return fail('Campaign writes are disabled or the request origin is invalid',403);
   const db=env.injcoedb;
   if(path==='/api/ops-campaigns/clients'&&request.method==='GET'){
+   const scoped=managers.has(actor.role)?'':" AND EXISTS ("+
+    "SELECT 1 FROM client_team_assignments a "+
+    "WHERE a.client_id=c.client_id AND a.user_id=? AND a.effective_to_utc IS NULL "+
+    "AND a.responsibility IN ('COE','APM','PM'))";
    const clients=await db.prepare(
     'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name '+
     'FROM ops_workspace_clients scope JOIN client_registry c ON c.client_id=scope.client_id '+
-    'WHERE c.operational_active=1 ORDER BY lower(c.account_key)'
-   ).all<ClientRow>();
+    'WHERE c.operational_active=1'+scoped+' ORDER BY lower(c.account_key)'
+   ).bind(...(scoped?[actor.user_id]:[])).all<ClientRow>();
    return output({ok:true,clients:clients.results||[]});
   }
   if(path==='/api/ops-campaigns'&&request.method==='GET'){
+   const scoped=managers.has(actor.role)?'':" AND (c.owner_user_id=? "+
+    "OR EXISTS(SELECT 1 FROM campaign_records task WHERE task.campaign_id=c.campaign_id "+
+    "AND task.record_type='TASK' AND task.owner_user_id=?) "+
+    "OR EXISTS(SELECT 1 FROM client_team_assignments a WHERE a.client_id=c.client_id "+
+    "AND a.user_id=? AND a.effective_to_utc IS NULL AND a.responsibility IN ('APM','PM')))";
    const rows=await db.prepare(
     "SELECT c.*,u.display_name AS owner_name,"+
     "cr.display_name AS client_name,"+
@@ -259,8 +289,9 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
     "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id AND t.record_type='TASK' AND t.status='COMPLETED') AS tasks_completed "+
     "FROM campaign_records c LEFT JOIN user_registry u ON u.user_id=c.owner_user_id "+
     "JOIN client_registry cr ON cr.client_id=c.client_id "+
-    "WHERE c.record_type='CAMPAIGN' ORDER BY c.created_at_utc DESC,c.campaign_id DESC LIMIT 200"
-   ).all<BaseRow>();
+    "WHERE c.record_type='CAMPAIGN'"+scoped+
+    " ORDER BY c.created_at_utc DESC,c.campaign_id DESC LIMIT 200"
+   ).bind(...(scoped?[actor.user_id,actor.user_id,actor.user_id]:[])).all<BaseRow>();
    return output({ok:true,campaigns:rows.results.map(display),scan_truncated:rows.results.length===200});
   }
   if(path==='/api/ops-campaigns'&&request.method==='POST')
@@ -269,9 +300,11 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
   if(!match||!pathPattern.test(match[1]))return fail('Campaign route not found',404);
   const root=await loadRoot(db,match[1]);
   if(!root)return fail('Campaign not found',404);
+  if(!await canReadCampaign(db,actor,root))return fail('Campaign access not assigned',403);
   if(match[4]){
    if(request.method!=='POST')return fail('Method not allowed',405);
-   if(actor.user_id!==root.owner_user_id&&!roles.has(actor.role))return fail('Campaign manager required',403);
+   if(actor.user_id!==root.owner_user_id&&!await isCampaignTeamManager(db,actor,root.client_id))
+    return fail('Campaign manager required',403);
    return ensureManifest(root,env);
   }
   if(match[2]){
