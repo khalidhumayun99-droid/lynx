@@ -15,9 +15,25 @@
 9. Never copy production secrets to GitHub. Cloudflare bindings and `keep_vars` must be inspected and preserved explicitly. Never switch on public R2 access.
 10. Treat GitHub CODEOWNERS as **advisory** unless branch protection is actually enforced. Current private-repository ruleset API returned a plan-limit error, and GitHub App cannot inspect branch protection. Do not claim technical merge protection exists.
 
-## CURRENT production release — Central Client Auto-Onboarding PR #136, 2026-11-27
+## CURRENT production release — Direct Client Registry and Ops-scope retirement PR #138, 2026-11-27
 
-**ACTIVE:** Cloudflare LYNX Worker **#192**, version `0d75f543-2009-4973-bd62-5c1665bdc7b7`, serving **100%** traffic through deployment `a7408874-d6d1-4ead-9cdd-95bf6d336933` (verified by Cloudflare Deployments API).
+**LIVE:** LYNX Worker version **#195** `52c8c477-aaf4-47f5-aaa3-a1d851ddf630`, 100% Cloudflare traffic, deployment `fbf4e815-c5e8-4ac3-9ba0-b36da3ac891b` (confirmed after D1 migration via Cloudflare Deployments API).
+
+- **Deployed source:** exact merged GitHub `main` code commit `386200705d8b19b666995080a5e0f8362931c5cc` from [PR #138](https://github.com/khalidhumayun99-droid/lynx/pull/138). Do not mistake a later docs-only main commit for running application code.
+- **Cloudflare Workers Build:** `4d5701eb-50e0-464d-a8af-13f206d912b0`, `build_outcome=success` for the exact merged SHA; all 58 Operations/PM/client-scope tests passed along with TypeScript, existing OG/Championship/SAGI tests, static asset integrity and Wrangler dry-run. Worker version uploaded and deliberately promoted through Versions & Deployments, not GitHub Actions.
+- **Bindings:** old #192 vs new #195 comparison: **51 preserved, zero removed, zero retargeted, zero added**, including private `lynx-campaign-archive` R2 and central `injcoedb` D1.
+- **Database migration applied AFTER deploying #195**: ran `migrations/lynx-retire-ops-workspace-clients-20261127.sql` on remote `injcoedb`. Dropped only `ops_workspace_clients` and the two `trg_ops_auto_enroll_active_client_*_20261127` triggers. D1 `sqlite_master` now reports 0 such tables / triggers; `PRAGMA foreign_key_check` returned 0 violations. No client identities or assignments rewritten.
+- **Post-release records:** 58 active `client_registry` clients, 47 active user identities, 115 current team assignments, 0 campaign records. Original separate `coecleanerdb` retains 286 workbooks, 282 immutable identity links, 42 legacy delivery mappings and 8 verification files. Private R2 `r2.dev` remains disabled.
+- **Risk / access:** 16 previously excluded active clients are now eligible in Campaigns/Ops directory, but their employee visibility still follows verified assignments and reporting lines; four currently have no active assignment and remain visible only to the verified sole Super Admin for onboarding. This is an expansion of eligible *client scope*, not new employee authorization.
+- **ROLLBACK DEPENDENCY:** Older Worker **#192** `0d75f543-2009-4973-bd62-5c1665bdc7b7` (prior deployment `a7408874-d6d1-4ead-9cdd-95bf6d336933`) **cannot function against the newly retired table**. Before activating it, first execute the exact 42-row `migrations/rollback-ops-workspace-clients-20261127.sql` against remote `injcoedb` to restore table and both triggers; check for newly created clients since the snapshot. Only then promote #192. Rollback of Worker code alone is unsafe and violates the release protocol.
+- **Future developers:** Direct active `client_registry` is the sole eligibility authority. Never reintroduce the shadow table unless explicitly performing incident rollback. Never infer a Client ID by matching Cleaner workbook filenames or display names.
+- **Outstanding:** an authenticated employee browser check and first genuine post-cutover onboarding/campaign creation; no test client or campaign was inserted in production to claim this has passed. Do not claim real-user smoke tests were completed.
+
+See `docs/CLIENT_REGISTRY_DIRECT_CUTOVER_20261127.md` for migration, permissions, and safe rollback. Later documentation-only commits do not need Worker promotion.
+
+## HISTORICAL production release — Central Client Auto-Onboarding PR #136, 2026-11-27
+
+**FORMERLY ACTIVE:** Cloudflare LYNX Worker **#192**, version `0d75f543-2009-4973-bd62-5c1665bdc7b7`, serving **100%** traffic through deployment `a7408874-d6d1-4ead-9cdd-95bf6d336933` (verified by Cloudflare Deployments API).
 
 - **Authoritative deployed application source:** merged GitHub `main` commit `05cefe47a0b9b768ab2cf2f6ca21a35533208d69` from [PR #136](https://github.com/khalidhumayun99-droid/lynx/pull/136). This includes all Campaign Launcher source from #134/#135 plus the automatic onboarding triggers, tests, and read-only Ops Hub account bridge.
 - **Exact merged-main Cloudflare Workers Build:** `e4dd2d69-b553-4181-a884-a9e48064dffa`, `build_outcome=success`. All 54 Ops/PM tests passed, including six newly added onboarding/display tests, plus the existing Championship, SAGI, OG, TypeScript, static frontend/preview integrity and Worker checks.
