@@ -274,7 +274,8 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
     'FROM ops_workspace_clients scope JOIN client_registry c ON c.client_id=scope.client_id '+
     'WHERE c.operational_active=1'+scoped+' ORDER BY lower(c.account_key)'
    ).bind(...(scoped?[actor.user_id]:[])).all<ClientRow>();
-   return output({ok:true,clients:clients.results||[]});
+   return output({ok:true,clients:clients.results||[],canCreate:managers.has(actor.role)||
+    (['pm','apm'].includes(actor.role)&&(clients.results?.length||0)>0)});
   }
   if(path==='/api/ops-campaigns'&&request.method==='GET'){
    const scoped=managers.has(actor.role)?'':" AND (c.owner_user_id=? "+
