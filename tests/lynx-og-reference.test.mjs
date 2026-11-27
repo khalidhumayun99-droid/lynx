@@ -130,7 +130,7 @@ test('Stage 3B defers workspace modules without replacing verified authenticatio
  assert.match(app,/<OgRouteBoundary path=\{pathname\}><Suspense fallback=\{<OgRouteLoading\/>\}>/)
  assert.match(app,/import \{SlackOtpGate\} from/)
  assert.match(app,/if\(isOgPreview&&otpMode!=='enabled'\)/)
- assert.match(app,/otpMode==='enabled'\?<SlackOtpGate allowedRoles=/)
+ assert.match(app,/otpMode==='enabled'\?<SlackOtpGate allowSuperAdmin=\{route==='\/campaigns'\} allowedRoles=/)
  assert.match(status,/getDerivedStateFromError/)
  assert.match(status,/props.path!==state.path/)
  assert.match(status,/role="status" aria-live="polite"/)
