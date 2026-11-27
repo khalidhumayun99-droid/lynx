@@ -22,9 +22,9 @@ async function campaignCall<T>(route:string,init?:RequestInit):Promise<T>{
  if(!r.ok||body.ok!==true)throw Error(typeof body.error==='string'?body.error:'Campaign API unavailable');
  return body as T;
 }
-export async function getCampaignClients():Promise<CampaignClient[]>{
- const result=await campaignCall<{ok:true;clients:CampaignClient[]}>('/clients');
- return result.clients;
+export async function getCampaignClients():Promise<{clients:CampaignClient[];canCreate:boolean}>{
+ const result=await campaignCall<{ok:true;clients:CampaignClient[];canCreate:boolean}>('/clients');
+ return {clients:result.clients,canCreate:result.canCreate};
 }
 export async function getCampaigns():Promise<CampaignRecord[]>{
  const result=await campaignCall<{ok:true;campaigns:CampaignRecord[]}>('');
