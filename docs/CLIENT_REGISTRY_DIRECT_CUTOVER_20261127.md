@@ -1,6 +1,8 @@
 # Direct Client Registry Cutover — retire `ops_workspace_clients`
 **Date:** 2026-11-27 · **Source-of-truth:** GitHub main + Cloudflare Worker versions + `injcoedb`
 
+**COMPLETED IN PRODUCTION 2026-11-27.** PR #138 merged as exact app source `386200705d8b19b666995080a5e0f8362931c5cc`; Cloudflare build `4d5701eb-50e0-464d-a8af-13f206d912b0` succeeded with 58 passing operations tests, and Worker #195 `52c8c477-aaf4-47f5-aaa3-a1d851ddf630` was deployed 100% in deployment `fbf4e815-c5e8-4ac3-9ba0-b36da3ac891b`. After activation, remote D1 `injcoedb` migration dropped only `ops_workspace_clients` and both auto-enrollment triggers. The 42-row restoration script was confirmed an exact snapshot against live table before drop; foreign keys remain clean. Existing 58 active clients, 47 active users, 115 current assignments and all coecleanerdb workbook/legacy records remain. **Do not rerun the migration or promote a docs-only Worker version.**
+
 ## Decision and compatibility boundaries
 - The central `injcoedb.client_registry` is the **only client identity and operational-eligibility authority**. Client IDs remain the existing immutable integers. No additional SQL tables are created. `client_team_assignments`, `user_reporting_lines`, `user_registry` still determine employee scope and do NOT derive access from client names.
 - The old `ops_workspace_clients` 42-row migration snapshot is removed **only after a new LYNX Worker is safely live**. The two `trg_ops_auto_enroll_active_client_*_20261127` triggers are removed with it.
