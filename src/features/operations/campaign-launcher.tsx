@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react';
 import {createPortal} from 'react-dom';
-import {ArrowRight,CheckCircle2,ClipboardList,FileText,FolderOpen,Loader2,Plus,RefreshCw,Save,X} from 'lucide-react';
+import {ArrowRight,ClipboardList,FileText,FolderOpen,Loader2,Plus,RefreshCw,Save,X} from 'lucide-react';
 import {
  addCampaignNote,createCampaign,getCampaignClients,getCampaignDetail,getCampaigns,
  updateCampaignTask,type CampaignClient,type CampaignDetail,type CampaignRecord,type NewCampaign,type TaskStatus
