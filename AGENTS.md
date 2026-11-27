@@ -24,3 +24,9 @@ Before making ANY Ops Hub, Campaign Launcher, Cloudflare binding, Worker deploy,
 
 ## Required workflow
 Review live Cloudflare version + bindings → review exact GitHub source SHA → run Cloudflare build at pinned SHA → validate typecheck/tests/route parity/R2 privacy → merge tested source to main → rebuild exact main SHA → stage version → compare live version → promote only when safe → smoke-test → record SHA, version, rollback in GitHub.
+
+## New client onboarding policy (2026-11-27)
+- Read `docs/CANONICAL_CLIENT_AUTO_ONBOARDING_20261127.md` before changing client registration or Ops/Campaign pickers.
+- `client_registry` is the ONLY source of client IDs. Newly active verified clients auto-enroll through two D1 triggers into the EXISTING `ops_workspace_clients`; never create a shadow client table or backfill 16 historical out-of-scope clients silently.
+- Continue deriving employee access from verified numeric assignments, not names or workbook filenames. Cleaner/CHUCK already bind `injcoedb`; registration never creates a workbook or R2 folder.
+- Original legacy Ops records stay unchanged; new client entries are appended read-only until canonical Ops cutover is separately validated.
