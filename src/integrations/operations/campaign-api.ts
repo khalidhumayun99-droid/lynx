@@ -269,11 +269,12 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
     "SELECT 1 FROM client_team_assignments a "+
     "WHERE a.client_id=c.client_id AND a.user_id=? AND a.effective_to_utc IS NULL "+
     "AND a.responsibility IN ('COE','APM','PM'))";
-   const clients=await db.prepare(
+   const clientQuery=db.prepare(
     'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name '+
     'FROM ops_workspace_clients scope JOIN client_registry c ON c.client_id=scope.client_id '+
     'WHERE c.operational_active=1'+scoped+' ORDER BY lower(c.account_key)'
-   ).bind(...(scoped?[actor.user_id]:[])).all<ClientRow>();
+   );
+   const clients=await (scoped?clientQuery.bind(actor.user_id):clientQuery).all<ClientRow>();
    return output({ok:true,clients:clients.results||[],canCreate:managers.has(actor.role)||
     (['pm','apm'].includes(actor.role)&&(clients.results?.length||0)>0)});
   }
@@ -283,7 +284,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
     "AND task.record_type='TASK' AND task.owner_user_id=?) "+
     "OR EXISTS(SELECT 1 FROM client_team_assignments a WHERE a.client_id=c.client_id "+
     "AND a.user_id=? AND a.effective_to_utc IS NULL AND a.responsibility IN ('APM','PM')))";
-   const rows=await db.prepare(
+   const campaignQuery=db.prepare(
     "SELECT c.*,u.display_name AS owner_name,"+
     "cr.display_name AS client_name,"+
     "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id AND t.record_type='TASK') AS tasks_total,"+
@@ -292,7 +293,8 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
     "JOIN client_registry cr ON cr.client_id=c.client_id "+
     "WHERE c.record_type='CAMPAIGN'"+scoped+
     " ORDER BY c.created_at_utc DESC,c.campaign_id DESC LIMIT 200"
-   ).bind(...(scoped?[actor.user_id,actor.user_id,actor.user_id]:[])).all<BaseRow>();
+   );
+   const rows=await (scoped?campaignQuery.bind(actor.user_id,actor.user_id,actor.user_id):campaignQuery).all<BaseRow>();
    return output({ok:true,campaigns:rows.results.map(display),scan_truncated:rows.results.length===200});
   }
   if(path==='/api/ops-campaigns'&&request.method==='POST')
