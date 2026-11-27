@@ -15,6 +15,20 @@
 9. Never copy production secrets to GitHub. Cloudflare bindings and `keep_vars` must be inspected and preserved explicitly. Never switch on public R2 access.
 10. Treat GitHub CODEOWNERS as **advisory** unless branch protection is actually enforced. Current private-repository ruleset API returned a plan-limit error, and GitHub App cannot inspect branch protection. Do not claim technical merge protection exists.
 
+## Verified production release — Campaign Launcher PR #134, 2026-11-27
+
+**Current production:** LYNX Worker #188 `8a066aa8-6670-450a-86ea-e45dd7043ab8` serves **100%** of production traffic, via Cloudflare deployment `7632996e-3e1d-4a44-93bb-804ae5642059` (confirmed by the Cloudflare Deployments API).
+
+- **Production source code:** merged GitHub `main` commit `e980f38753e68a16f0d515d10852ff5ded497689` from PR #134. This commit includes Campaign Launcher, its R2 binding, and release-safety workflow updates.
+- **Exact-main verified Cloudflare build:** `a1fe660a-227b-43cf-8634-9c58775f4733`, `status=stopped`, `build_outcome=success`. Full existing Championship, SAGI, OG, PM, Operations tests, TypeScript, dual frontend asset integrity and Worker dry-run/versions upload succeeded.
+- **Rollback target:** immediately previous LYNX Worker #184 `a63af053-79cf-41a0-b143-f673ad05ee3a`, previous deployment `6b1728e3-02d9-4657-9aa9-89ff4f70fdd4`. **Rollback via Cloudflare Deployments, NEVER by pushing older GitHub main or deleting data.**
+- **Preserved bindings:** exact diff of Worker #184 vs #188 retained all **48 existing** bindings with **zero removed or retargeted**; added only private `CAMPAIGN_ARCHIVE_BUCKET` → `lynx-campaign-archive`, `LYNX_CAMPAIGNS_ENABLED`, and `LYNX_CAMPAIGNS_WRITES_ENABLED`.
+- **Post-deployment remote D1 read check:** `coecleanerdb` 286 Cleaner workbooks, 282 immutable identity links, 42 legacy mappings, 8 verification uploads; `injcoedb` 42 approved Ops clients, 58 registered active clients, **0 campaign records** awaiting the first real campaign. No synthetic campaign or destructive D1 action performed.
+- **R2 privacy check:** `lynx-campaign-archive` exists, public `r2.dev` disabled, no objects prior to first real campaign. The first authorized creation should write `clients/<client_id>/<campaign_id>/manifest.json`.
+- **Not yet proven:** authenticated employee browser smoke test for campaign create/reopen, R2 manifest actually created from that first real campaign, and post-release PM/OG/COEOps user navigation. The available web preview tool cannot open private Workers hostnames. Do not say these tests passed. If users report a regression, immediately promote the recorded rollback version and reconcile source.
+- **GitHub protection:** `.github/workflows/deploy-lynx.yml` now uploads **undeployed** versions instead of calling `wrangler deploy`; one-time `release-coeops-once.yml` is retired; `AGENTS.md` and `.github/CODEOWNERS` record review/release obligations. Cloudflare auto builds on main also use `versions upload`, not production promotion. Legacy intentionally manual deployment workflows still exist: explicit actor triggering them could overwrite a Worker. Branch protection could not be technically enabled through current private-repo permissions/plan.
+- A later **documentation-only** commit updating this release ledger does not change the deployed application source; never mistake that documentation commit for a newly validated production code build.
+
 ## Live Cloudflare production snapshot — BEFORE Campaign Launcher release
 | Worker | Active version | Deployment ID | Source / observation |
 | --- | --- | --- | --- |
@@ -25,12 +39,12 @@
 
 ## Campaign Launcher implementation state
 - PR #134: https://github.com/khalidhumayun99-droid/lynx/pull/134
-- Git branch: `ops-campaign-launcher-foundation-20261127`. Draft pending Cloudflare validation; **do not merge blindly**.
+- Git branch `ops-campaign-launcher-foundation-20261127` was merged as PR #134 at main source SHA `e980f38753e68a16f0d515d10852ff5ded497689`; Cloudflare built and deployed that exact code source, version #188.
 - One new `injcoedb` table: `campaign_records` with CAMPAIGN/TASK/NOTE/EVENT/METRIC/MEMBER/DOCUMENT typed rows, JSON payloads, immutable event triggers, and numeric central client IDs. Schema **already applied additively**, initially zero campaign records.
 - Preexisting 42 `ops_workspace_clients` are the approved initial client scope; the central `client_registry` contains 58. Never silently expose all 58 clients to Ops.
 - Campaign ID: `<client_id>-<Monday-start IST week-of-month>-<month>-<year>`, with `-02` etc for concurrent same-client weekly campaigns. Clients and employees come from canonical `injcoedb` records.
 - Private R2 bucket `lynx-campaign-archive` exists in APAC, public `r2.dev` disabled, no object-deletion lifecycle rule. Binding `CAMPAIGN_ARCHIVE_BUCKET` is in PR #134's `wrangler.jsonc`. First manifest is written to `clients/<client_id>/<campaign_id>/manifest.json`; virtual folders do NOT need pre-creation.
-- Only the Campaign Launcher branch binds and references that bucket until the release is promoted. **Do not add another bucket, new client directory, or additional campaign SQL tables** without revisiting the user's explicit one-table architecture requirement.
+- Live LYNX Worker #188 binds that bucket to `CAMPAIGN_ARCHIVE_BUCKET`. **Do not add another bucket, new client directory, or additional campaign SQL tables** without revisiting the user's explicit one-table architecture requirement.
 - Old Cleaner mappings, workbooks, verification records and production PM/OG/SAGI systems are not modified by this Campaign Launcher release.
 - Separate Ops canonical client mapping PR #133 is NOT merged; CHUCK immutable workbook snapshot PR #300 is NOT merged. Their releases require their own safety audits and must not be conflated with Campaign Launcher.
 
@@ -44,14 +58,14 @@ Cloudflare Dashboard → Workers & Pages → `lynx` → Builds, or API `POST /ac
 - Record promoted version ID, source SHA, validation/build UUID and rollback version in this document before and after the deployment.
 
 ## Verification checklist before a production release
-- [ ] Latest GitHub main commit is the full intended release including Campaign Launcher and previous production features.
-- [ ] Cloudflare build of the EXACT main SHA succeeded; static assets/OG integrity verified.
+- [x] Merged GitHub code commit `e980f38753e68a16f0d515d10852ff5ded497689` includes the Campaign Launcher and previous production features (future docs-only main commits are not deployed code).
+- [x] Cloudflare built exact merged main SHA `e980f387...`; tests, TypeScript, and asset integrity succeeded.
 - [ ] Client-scoped OTP authorization tests passed; unauthorized/expired sessions fail closed.
-- [ ] Existing D1 records untouched, no synthetic campaign inserted into production during tests.
-- [ ] R2 bucket remains private; first campaign manifest and retry handled.
-- [ ] Release / rollback Cloudflare version IDs recorded.
+- [x] Existing D1 records untouched; read-only post-deploy counts verified, zero campaign rows, no synthetic campaign.
+- [ ] R2 bucket remains private (verified); first real campaign manifest and retry remain untested.
+- [x] Release #188, deployment ID and rollback #184 recorded above.
 - [ ] Real PM/OG/Ops/COE regression and API smoke tests passed.
-- [ ] All manual workflows that can deploy the entire LYNX Worker were reviewed for rollback risk.
+- [x] Audited remaining manual production workflows: old issue-comment/admin one-shots and SDR full release can still deploy if deliberately triggered; DO NOT use them for Campaigns.
 
 ## Emergency restoration
 If a production release breaks a workspace, revert the `lynx` Worker **deployment** to the prior recorded version through Cloudflare Versions & Deployments. Preserve all D1 and R2 data; do NOT delete tables, undo migrations, or replace client mappings. Reconcile GitHub source and branch before the next production upload. Update this ledger with the incident and verified restored version.
