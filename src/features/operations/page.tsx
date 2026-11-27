@@ -53,7 +53,7 @@ function SheetTable({ rows, emptyMessage }: {
         {rows.map(sheet => <tr key={sheet.workbook_id} className="transition hover:bg-muted/25">
           <td className="max-w-[280px] px-4 py-4">
             <div className="flex items-center gap-2"><p className="truncate text-sm font-semibold">{sheet.client_name || 'Unknown account'}</p>
-              {sheet.mapping_status !== 'MATCHED' && <Pill tone="red">Unmapped</Pill>}</div>
+              {sheet.mapping_status !== 'MATCHED' && <Pill tone="amber">Unverified client</Pill>}</div>
             <p title={sheet.workbook_name} className="mt-1 max-w-[280px] truncate text-xs text-muted-foreground">{sheet.campaign || sheet.workbook_name}</p>
             {sheet.week != null && <p className="mt-1 text-[10px] text-muted-foreground">Week {sheet.week} · {sheet.month} {sheet.year}</p>}
           </td>
@@ -62,6 +62,8 @@ function SheetTable({ rows, emptyMessage }: {
           <td className="px-4 py-4">
             <p className="whitespace-nowrap text-xs font-medium">{sheet.sir_name || 'Not mapped'}</p>
             <p className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground">{sheet.atl_name || 'Not mapped'}</p>
+            <p className="mt-1 text-[10px] text-muted-foreground">Created by: {sheet.created_by_name || 'Not verified'}</p>
+            <p className="mt-1 text-[10px] text-muted-foreground">COE when created: {sheet.assigned_at_creation_name || 'Not verified'}</p>
           </td>
           <td className="px-4 py-4 text-right">
             <span className="text-xs text-muted-foreground">View only</span>
