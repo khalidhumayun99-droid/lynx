@@ -33,6 +33,7 @@ const blank=():NewCampaign=>({
 });
 export function CampaignLauncher({search}:{search:string}){
  const [clients,setClients]=useState<CampaignClient[]>([]);
+ const [canCreate,setCanCreate]=useState(false);
  const [campaigns,setCampaigns]=useState<CampaignRecord[]>([]);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -48,7 +49,7 @@ export function CampaignLauncher({search}:{search:string}){
   setLoading(true);setError('');
   try{
    const [c,rows]=await Promise.all([getCampaignClients(),getCampaigns()]);
-   setClients(c);setCampaigns(rows);
+   setClients(c.clients);setCanCreate(c.canCreate);setCampaigns(rows);
   }catch(e){setError(e instanceof Error?e.message:'Campaign workspace unavailable')}
   finally{setLoading(false)}
  },[]);
@@ -123,11 +124,11 @@ export function CampaignLauncher({search}:{search:string}){
     <p className="mt-1 text-xs text-muted-foreground">Numeric campaign IDs · One campaign records table · Files organized by client ID</p></div>
    <div className="flex gap-2">
     <button type="button" className={button} onClick={()=>void refresh()} disabled={loading}><RefreshCw className="size-4"/>Refresh</button>
-    <button type="button" className={primary} onClick={()=>{setCreateOpen(x=>!x);setError('')}}><Plus className="size-4"/>Create campaign</button>
+    {canCreate&&<button type="button" className={primary} onClick={()=>{setCreateOpen(x=>!x);setError('')}}><Plus className="size-4"/>Create campaign</button>}
    </div>
   </div>
   {error&&<p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}
-  {createOpen&&<form onSubmit={e=>void create(e)} className={panel+' space-y-4'}>
+  {createOpen&&canCreate&&<form onSubmit={e=>void create(e)} className={panel+' space-y-4'}>
    <div><h3 className="text-base font-semibold">New campaign</h3>
     <p className="mt-1 text-xs text-muted-foreground">The Client ID and the current India-time calendar week generate the campaign number automatically.</p></div>
    <div className="grid gap-3 sm:grid-cols-2">
