@@ -42,6 +42,7 @@ const MarketAnalyticsPage=lazy(()=>import('@/features/karan/market-analytics/pag
 const MarketIntelligencePage=lazy(()=>import('@/features/karan/market-analytics/page').then(m=>({default:m.MarketIntelligencePage})))
 const DomainEngineLivePage=lazy(()=>import('@/features/karan/domain-engine/page').then(m=>({default:m.DomainEngineLivePage})))
 const OperationsHubPage=lazy(()=>import('@/features/operations/page').then(m=>({default:m.OperationsHubPage})))
+const CampaignWorkspacePage=lazy(()=>import('@/features/operations/campaign-page').then(m=>({default:m.CampaignWorkspacePage})))
 const AdminControlPage=lazy(()=>import('@/features/admin-control/page').then(m=>({default:m.AdminControlPage})))
 const SdrTlControlCenterPage=lazy(()=>import('@/features/sdrtl-control/page').then(m=>({default:m.SdrTlControlCenterPage})))
 const InsightsDashboardPage=lazy(()=>import('@/features/sdr-insights/overview').then(m=>({default:m.InsightsDashboardPage})))
@@ -143,7 +144,7 @@ function LegacyApp() {
     pathname.toLowerCase().startsWith('/marketintelligence/')
   const isLegacyMarketAnalytics = pathname.toLowerCase() === '/market-analytics'
   const isMarketRoute = isMarketIntelligence || isLegacyMarketAnalytics
-  const isOperationsRoute = ['/operations', '/coeops'].includes(pathname.toLowerCase())
+  const isOperationsRoute = ['/operations', '/coeops', '/campaigns'].includes(pathname.toLowerCase())
 
   useEffect(() => {
     // A direct Market Intelligence link should also keep the SIR shell
@@ -234,6 +235,7 @@ function LegacyApp() {
           <Route path="market-analytics" element={<MarketAnalyticsPage />} />
           <Route path="operations" element={<OperationsHubPage />} />
           <Route path="COEOps" element={<OperationsHubPage />} />
+          <Route path="Campaigns" element={<CampaignWorkspacePage />} />
           <Route path="MarketIntelligence" element={<MarketIntelligencePage />}>
             <Route index element={null} />
             <Route path="internal" element={null} />
@@ -266,7 +268,7 @@ function AppRoutes(){
  const route=pathname.toLowerCase()
  // Keep existing SIR / Operations workspaces reachable until their own employee
  // directory and authorization policy is implemented. OTP gates SDR workspace.
- const needsOtp=isOgPreview||route==='/sdr'||route.startsWith('/sdr/')||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'||route==='/sdrtl'||route==='/championship'||route==='/racecontrol'||route==='/performance'||route==='/client360'||route==='/teamprincipal'||route==='/coocontrol'||route==='/operations'||route==='/coeops'
+ const needsOtp=isOgPreview||route==='/sdr'||route.startsWith('/sdr/')||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'||route==='/sdrtl'||route==='/championship'||route==='/racecontrol'||route==='/performance'||route==='/client360'||route==='/teamprincipal'||route==='/coocontrol'||route==='/operations'||route==='/coeops'||route==='/campaigns'
  const [otpMode,setOtpMode]=useState<'loading'|'disabled'|'enabled'|'error'>('loading')
  useEffect(()=>{
   let current=true
@@ -315,8 +317,11 @@ function AppRoutes(){
  if(!needsOtp)return <LegacyApp/>
  if(otpMode==='loading')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-slate-600">Checking LYNX access…</main>
  if(otpMode==='error')return <main className="grid min-h-dvh place-items-center bg-slate-50 text-sm text-rose-700">LYNX identity service is temporarily unavailable.</main>
- if((route==='/operations'||route==='/coeops')&&otpMode!=='enabled')
+ if((route==='/operations'||route==='/coeops'||route==='/campaigns')&&otpMode!=='enabled')
   return <main className="grid min-h-dvh place-items-center bg-slate-50 px-6 text-sm text-rose-700">Operations Hub requires secure LYNX employee sign-in.</main>
  if(isOgPreview&&otpMode!=='enabled')return <OgLoginStatus message="Secure preview authentication is unavailable." error/>
- return otpMode==='enabled'?<SlackOtpGate allowedRoles={route==='/operations'||route==='/coeops'?['coe_atl','coe_tl','atl','tl']:undefined}><LegacyApp/></SlackOtpGate>:<LegacyApp/>
+ return otpMode==='enabled'?<SlackOtpGate allowSuperAdmin={route==='/campaigns'} allowedRoles={
+  route==='/campaigns'?['coe','coe_atl','coe_tl','atl','tl','apm','pm']:
+  route==='/operations'||route==='/coeops'?['coe_atl','coe_tl','atl','tl']:undefined
+ }><LegacyApp/></SlackOtpGate>:<LegacyApp/>
 }

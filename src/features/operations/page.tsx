@@ -6,13 +6,14 @@ import {
 } from 'lucide-react'
 import {OgPageLead,OgSectionTitle,OgMetricStrip,OgMetric,OgToolbar,OgFocusLine} from '@/features/lynx-og/core-work'
 import {Link} from 'react-router-dom'
+import {CampaignLauncher} from './campaign-launcher'
 import {
   displayDate, dueLevel, exportSheetRows, exportVerificationRows,
   fetchOperations, fetchVerifications, todayIST, verificationFileLabel,
   type OperationsAccount, type OperationsSheet, type OperationsSummary, type OperationsVerificationFile,
 } from './api'
 
-type Tab = 'today' | 'all' | 'verification' | 'accounts'
+type Tab = 'today' | 'all' | 'verification' | 'accounts' | 'campaigns'
 const selectStyle = 'w-full min-w-0 rounded-xl border border-border bg-card px-3 py-2.5 text-xs font-medium text-foreground outline-none focus:border-foreground/40'
 const softButton = 'inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground transition hover:bg-muted disabled:opacity-50'
 
@@ -193,11 +194,11 @@ export function OperationsHubPage() {
   }
   return <div className="min-h-screen bg-background text-foreground">
     <main className="og-operations-main mx-auto w-full max-w-[1540px] px-4 pb-16 pt-8 sm:px-6 lg:px-10">
-      <OgPageLead eyebrow="Core work / Delivery" title="Operations Hub" description="Cleaned workbooks and CHUCK client verification uploads are tracked separately, alongside account delivery dates." actions={<>
+      <OgPageLead eyebrow="Core work / Delivery" title="Operations Hub" description="Campaign planning, tasks, cleaned workbooks, client verification and delivery schedules share one operational workspace." actions={<>
           <Link to="/Client360" className={softButton}><LayoutDashboard className="size-4"/>Verified Client 360 <ArrowRight className="size-4"/></Link>
           <Link to="/COOControl" className={softButton}><LayoutDashboard className="size-4"/>COO Operations Control <ArrowRight className="size-4"/></Link>
           <Link to="/RaceControl" className={softButton}><LayoutDashboard className="size-4"/>Championship Race Control <ArrowRight className="size-4"/></Link>
-          <button type="button" className={softButton} onClick={downloadCSV} disabled={tab === 'verification' ? !verificationRows.length : !rows.length}><Download className="size-4"/>Export CSV</button>
+          {tab !== 'campaigns' && <button type="button" className={softButton} onClick={downloadCSV} disabled={tab === 'verification' ? !verificationRows.length : !rows.length}><Download className="size-4"/>Export CSV</button>}
           <button type="button" className={softButton} disabled={refreshing} onClick={() => {void reload(true)}}>
             <RefreshCw className={'size-4 ' + (refreshing ? 'animate-spin' : '')}/>Refresh
           </button>
@@ -219,16 +220,16 @@ export function OperationsHubPage() {
         <Metric title="Cleaned workbooks" value={sheets.length} caption="All completed Cleaner workbook records" icon={Clock3}/>
         <Metric title="Verification files" value={verificationError ? '—' : verifications.length} caption="Uploaded through Slack / CHUCK" icon={CalendarClock}/>
       </OgMetricStrip>
-      <OgFocusLine aside={loading?'Loading…':tab==='accounts'?filteredAccounts.length+' accounts':tab==='verification'?verificationRows.length+' verification records':rows.length+' cleaned records'}>Delivery workspace</OgFocusLine>
+      <OgFocusLine aside={loading?'Loading…':tab==='campaigns'?'Campaign Launcher':tab==='accounts'?filteredAccounts.length+' accounts':tab==='verification'?verificationRows.length+' verification records':rows.length+' cleaned records'}>Delivery workspace</OgFocusLine>
       <OgToolbar label="Delivery views and filters">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Operations views" className="og-operations-tab">
           {([
-            ['today','Today'],['all','Cleaned workbooks'],['verification','Client verification'],['accounts','Accounts & due dates'],
+            ['campaigns','Campaign launcher'],['today','Today'],['all','Cleaned workbooks'],['verification','Client verification'],['accounts','Accounts & due dates'],
           ] as const).map(([id,name]) =>
             <button key={id} type="button" onClick={() => setTab(id)} aria-pressed={tab===id}>{name}</button>)}
         </nav>
-        <span className="mb-2 hidden text-[11px] text-muted-foreground sm:inline">{loading ? 'Loading…' : tab === 'accounts' ? filteredAccounts.length + ' accounts' : tab === 'verification' ? verificationRows.length + ' verification records' : rows.length + ' cleaned records'}</span>
+        <span className="mb-2 hidden text-[11px] text-muted-foreground sm:inline">{loading ? 'Loading…' : tab === 'campaigns' ? 'Campaign Launcher' : tab === 'accounts' ? filteredAccounts.length + ' accounts' : tab === 'verification' ? verificationRows.length + ' verification records' : rows.length + ' cleaned records'}</span>
       </div>
       <div className="og-operations-filter-row">
         <div className="relative min-w-[190px] flex-1 sm:max-w-sm">
@@ -237,11 +238,12 @@ export function OperationsHubPage() {
             className="w-full rounded-xl border border-border bg-card py-2.5 pl-10 pr-9 text-xs outline-none focus:border-foreground/40"/>
           {search && <button type="button" aria-label="Clear search" onClick={() => setSearch('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"><X className="size-4"/></button>}
         </div>
-        {tab !== 'verification' && <div className="min-w-[125px] flex-1 sm:max-w-[220px]"><select className={selectStyle} aria-label="Filter SIR" value={sir} onChange={e => setSir(e.target.value)}><option value="">All SIRs</option>{sirOptions.map(v => <option key={v} value={v}>{v}</option>)}</select></div>}
-        {tab !== 'verification' && <div className="min-w-[125px] flex-1 sm:max-w-[220px]"><select className={selectStyle} aria-label="Filter ATL" value={atl} onChange={e => setAtl(e.target.value)}><option value="">All ATLs</option>{atlOptions.map(v => <option key={v} value={v}>{v}</option>)}</select></div>}
+        {tab !== 'verification' && tab !== 'campaigns' && <div className="min-w-[125px] flex-1 sm:max-w-[220px]"><select className={selectStyle} aria-label="Filter SIR" value={sir} onChange={e => setSir(e.target.value)}><option value="">All SIRs</option>{sirOptions.map(v => <option key={v} value={v}>{v}</option>)}</select></div>}
+        {tab !== 'verification' && tab !== 'campaigns' && <div className="min-w-[125px] flex-1 sm:max-w-[220px]"><select className={selectStyle} aria-label="Filter ATL" value={atl} onChange={e => setAtl(e.target.value)}><option value="">All ATLs</option>{atlOptions.map(v => <option key={v} value={v}>{v}</option>)}</select></div>}
         {(search || (tab !== 'verification' && (sir || atl))) && <button type="button" className={softButton} onClick={()=>{setSearch('');setSir('');setAtl('')}}>Reset filters</button>}
       </div>
       </OgToolbar>
+      {tab === 'campaigns' && <CampaignLauncher search={search}/>}
       {tab === 'today' && loading && <div role="status" className="og-core-card mt-5 flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading delivery overview…</div>}
       {tab === 'today' && !loading && !error && <div className="og-delivery-grid mt-6 grid gap-4">
         <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">

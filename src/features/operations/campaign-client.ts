@@ -1,0 +1,55 @@
+export type CampaignStatus='DRAFT'|'PLANNING'|'PROSPECTING'|'LIVE'|'IN_REVIEW'|'CLOSED';
+export type TaskStatus='PENDING'|'IN_PROGRESS'|'BLOCKED'|'AWAITING_APPROVAL'|'COMPLETED';
+export type CampaignClient={client_id:number;client_name:string};
+export type CampaignRecord={
+ record_id:string;campaign_id:string;client_id:number;record_type:string;
+ title:string;status:string;owner_user_id:number|null;owner_name?:string|null;
+ due_date:string|null;record_version:number;created_by_user_id:number;updated_by_user_id:number|null;
+ created_at_utc:string;updated_at_utc:string;
+ client_name?:string|null;tasks_total?:number;tasks_completed?:number;
+ payload:Record<string,unknown>;
+};
+export type CampaignDetail={
+ campaign:CampaignRecord;tasks:CampaignRecord[];notes:CampaignRecord[];events:CampaignRecord[];
+ metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;
+};
+async function campaignCall<T>(route:string,init?:RequestInit):Promise<T>{
+ const r=await fetch('/api/ops-campaigns'+route,{
+  cache:'no-store',credentials:'same-origin',...init
+ });
+ const value:unknown=await r.json().catch(()=>null);
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid campaign API response');
+ const body=value as Record<string,unknown>;
+ if(!r.ok||body.ok!==true)throw Error(typeof body.error==='string'?body.error:'Campaign API unavailable');
+ return body as T;
+}
+export async function getCampaignClients():Promise<{clients:CampaignClient[];canCreate:boolean}>{
+ const result=await campaignCall<{ok:true;clients:CampaignClient[];canCreate:boolean}>('/clients');
+ return {clients:result.clients,canCreate:result.canCreate};
+}
+export async function getCampaigns():Promise<CampaignRecord[]>{
+ const result=await campaignCall<{ok:true;campaigns:CampaignRecord[]}>('');
+ return result.campaigns;
+}
+export async function getCampaignDetail(id:string):Promise<CampaignDetail>{
+ const value=await campaignCall<{ok:true}&CampaignDetail>('/'+encodeURIComponent(id));
+ return value;
+}
+export type NewCampaign={
+ clientId:number;name:string;objective:string;hypothesis:string;
+ industry:string;geography:string;launchDate:string;requestId:string;
+};
+export async function createCampaign(form:NewCampaign):Promise<{campaign_id:string;storage_status:string;storage_prefix:string}>{
+ return campaignCall('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
+}
+export async function updateCampaignTask(campaignId:string,task:CampaignRecord,status:TaskStatus,reason:string):Promise<void>{
+ await campaignCall('/'+encodeURIComponent(campaignId)+'/tasks/'+encodeURIComponent(task.record_id),{
+  method:'PATCH',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({status,reason,expectedVersion:task.record_version})
+ });
+}
+export async function addCampaignNote(campaignId:string,taskId:string,text:string):Promise<void>{
+ await campaignCall('/'+encodeURIComponent(campaignId)+'/tasks/'+encodeURIComponent(taskId)+'/notes',{
+  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})
+ });
+}

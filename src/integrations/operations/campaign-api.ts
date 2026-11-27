@@ -1,0 +1,353 @@
+/** LYNX Campaign Launcher. One append-only audit + typed-record table.
+ *  Uses the existing revocable OTP session and injcoedb; no new Worker.
+ *  No R2 bucket is created here: CAMPAIGN_ARCHIVE_BUCKET is an OPTIONAL future binding.
+ */
+import {currentLynxInsightsSession,currentLynxOrgRole,currentLynxPreviewOwner,type OtpEnv} from '../lynx-otp/gateway.ts';
+import {CAMPAIGN_TASKS,campaignBaseId,campaignCandidate,dateShift,numericId,storagePrefix,taskTransition,validDate,type TaskState} from './campaign-core.ts';
+
+export type CampaignEnv=OtpEnv&{
+ LYNX_CAMPAIGNS_ENABLED?:string;
+ LYNX_CAMPAIGNS_WRITES_ENABLED?:string;
+ CAMPAIGN_ARCHIVE_BUCKET?:R2Bucket;
+};
+type Actor={user_id:number;display_name:string;role:string;slack_member_id:string};
+type BaseRow={
+ record_id:string;campaign_id:string;client_id:number;record_type:string;title:string;
+ owner_user_id:number|null;status:string;due_date:string|null;payload_json:string;
+ record_version:number;created_by_user_id:number;updated_by_user_id:number|null;
+ created_at_utc:string;updated_at_utc:string;owner_name?:string|null;client_name?:string|null;
+ tasks_total?:number;tasks_completed?:number;
+};
+type TeamRow={responsibility:string;user_id:number};
+type ClientRow={client_id:number;client_name:string};
+const roles=new Set(['coe','coe_atl','coe_tl','atl','tl','pm','apm']);
+const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm','super_admin']);
+// Never equate a manager's role with global access to all 42 clients.
+// Every client is selected via explicit current assignments / reporting lines.
+async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
+ if(actor.role==='super_admin'){
+  const rows=await db.prepare(
+   'SELECT c.client_id FROM ops_workspace_clients scope JOIN client_registry c '+
+   'ON c.client_id=scope.client_id WHERE c.operational_active=1 ORDER BY c.client_id'
+  ).all<{client_id:number}>();
+  return (rows.results||[]).map(x=>x.client_id);
+ }
+ const responsibility=actor.role.startsWith('coe')?'COE':
+  ['atl','tl'].includes(actor.role)?'ATL':'APM';
+ const directOnly=['coe','apm'].includes(actor.role);
+ const managerCondition=directOnly?'a.user_id=?':`(
+   a.user_id=?
+   OR EXISTS(SELECT 1 FROM user_reporting_lines l WHERE
+    l.user_id=a.user_id AND l.manager_user_id=? AND
+    l.effective_to_utc IS NULL AND l.evidence_status!='CONFLICT_REVIEW')
+   OR EXISTS(SELECT 1 FROM user_reporting_lines l
+    JOIN user_reporting_lines parent ON parent.user_id=l.manager_user_id
+    WHERE l.user_id=a.user_id AND l.effective_to_utc IS NULL
+    AND l.evidence_status!='CONFLICT_REVIEW'
+    AND parent.manager_user_id=? AND parent.effective_to_utc IS NULL
+    AND parent.evidence_status!='CONFLICT_REVIEW')
+  )`;
+ const query=db.prepare(
+  "SELECT DISTINCT c.client_id FROM ops_workspace_clients scope "+
+  "JOIN client_registry c ON c.client_id=scope.client_id AND c.operational_active=1 "+
+  "JOIN client_team_assignments a ON a.client_id=c.client_id AND a.effective_to_utc IS NULL "+
+  "JOIN user_registry assignee ON assignee.user_id=a.user_id AND assignee.operational_active=1 "+
+  "WHERE a.responsibility=? AND "+managerCondition+" ORDER BY c.client_id"
+ );
+ const result=await (directOnly?query.bind(responsibility,actor.user_id):
+  query.bind(responsibility,actor.user_id,actor.user_id,actor.user_id)).all<{client_id:number}>();
+ return (result.results||[]).map(c=>c.client_id);
+}
+async function isCampaignTeamManager(db:D1Database,actor:Actor,clientId:number):Promise<boolean>{
+ if(!campaignCreatorRoles.has(actor.role))return false;
+ return (await readableClientIds(db,actor)).includes(clientId);
+}
+async function canReadCampaign(db:D1Database,actor:Actor,root:BaseRow):Promise<boolean>{
+ if(actor.user_id===root.owner_user_id||
+  (await readableClientIds(db,actor)).includes(root.client_id))return true;
+ const task=await db.prepare(
+  "SELECT 1 AS allowed FROM campaign_records "+
+  "WHERE campaign_id=? AND record_type='TASK' AND owner_user_id=? LIMIT 1"
+ ).bind(root.campaign_id,actor.user_id).first<{allowed:number}>();
+ return task?.allowed===1;
+}
+const pathPattern=/^\d+-\d{2}-\d{2}-\d{4}(?:-\d{2})?$/;
+const output=(data:unknown,status=200)=>Response.json(data,{
+ status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie',
+  'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}
+});
+const fail=(error:string,status:number)=>output({ok:false,error},status);
+const json=(s:string):Record<string,unknown>=>{
+ try{const v:unknown=JSON.parse(s);return v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{}}
+ catch{return{}}
+};
+const display=(r:BaseRow)=>({...r,payload:json(r.payload_json),payload_json:undefined});
+const isText=(x:unknown,max:number,min=0):x is string=>typeof x==='string'&&x.trim().length>=min&&x.length<=max;
+const allowedOrigin=(req:Request)=>{
+ const origin=req.headers.get('Origin'),u=new URL(req.url);
+ return u.protocol==='https:'&&origin===u.origin&&
+  req.headers.get('Sec-Fetch-Site')!=='cross-site'&&req.headers.get('Sec-Fetch-Site')!=='same-site';
+};
+async function readBody(req:Request):Promise<Record<string,unknown>|null>{
+ if(!(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return null;
+ const len=Number(req.headers.get('Content-Length')||0);
+ if(len>12000)return null;
+ try{
+  const raw=await req.text();if(raw.length>12000)return null;
+  const value:unknown=JSON.parse(raw);
+  return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
+ }catch{return null}
+}
+async function getActor(request:Request,env:CampaignEnv):Promise<Actor|null>{
+ if(!env.injcoedb)return null;
+ const [role,hash,ownerGrant]=await Promise.all([
+  currentLynxOrgRole(request,env),
+  currentLynxInsightsSession(request,env),
+  currentLynxPreviewOwner(request,env)
+ ]);
+ if(!hash||!role||(!roles.has(role)&&!ownerGrant))return null;
+ const row=await env.injcoedb.prepare(
+  'SELECT u.user_id,u.display_name,u.slack_member_id FROM lynx_otp_sessions s '+
+  'JOIN lynx_otp_identities i ON i.public_id=s.public_id AND i.active=1 '+
+  'JOIN user_registry u ON u.slack_member_id=i.slack_member_id AND u.operational_active=1 '+
+  'WHERE s.token_hash=? AND s.revoked_ms IS NULL LIMIT 1'
+ ).bind(hash).first<{user_id:number;display_name:string;slack_member_id:string}>();
+ return row&&numericId(row.user_id)?{...row,role:ownerGrant?'super_admin':role}:null;
+}
+async function loadRoot(db:D1Database,id:string):Promise<BaseRow|null>{
+ return db.prepare("SELECT * FROM campaign_records WHERE record_type='CAMPAIGN' AND record_id=? LIMIT 1").bind(id).first<BaseRow>();
+}
+async function activeClient(db:D1Database,id:number):Promise<ClientRow|null>{
+ return db.prepare(
+  'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name '+
+  'FROM ops_workspace_clients scope JOIN client_registry c ON c.client_id=scope.client_id '+
+  'WHERE c.operational_active=1 AND c.client_id=? LIMIT 1'
+ ).bind(id).first<ClientRow>();
+}
+async function asJson(db:D1Database,root:BaseRow){
+ const rows=(await db.prepare(
+  'SELECT r.*,u.display_name AS owner_name FROM campaign_records r '+
+  'LEFT JOIN user_registry u ON u.user_id=r.owner_user_id '+
+  'WHERE r.campaign_id=? ORDER BY r.created_at_utc,r.record_id LIMIT 500'
+ ).bind(root.campaign_id).all<BaseRow>()).results;
+ return {campaign:display(root),tasks:rows.filter(r=>r.record_type==='TASK')
+  .sort((a,b)=>(a.due_date||'').localeCompare(b.due_date||'')||a.record_id.localeCompare(b.record_id)).map(display),
+  notes:rows.filter(r=>r.record_type==='NOTE').map(display),
+  events:rows.filter(r=>r.record_type==='EVENT').map(display),
+  metrics:rows.filter(r=>r.record_type==='METRIC').map(display),
+  documents:rows.filter(r=>r.record_type==='DOCUMENT').map(display),
+  scan_truncated:rows.length===500};
+}
+async function createCampaign(db:D1Database,actor:Actor,req:Request,env:CampaignEnv):Promise<Response>{
+ const body=await readBody(req);
+ if(!body||Object.keys(body).some(k=>!['clientId','name','objective','hypothesis','industry','geography','launchDate','requestId'].includes(k)))
+  return fail('Invalid campaign creation form',400);
+ const {clientId,name,objective,hypothesis,industry,geography,launchDate,requestId}=body;
+ if(!numericId(clientId)||!isText(name,160,3)||!isText(objective,2000)||
+  !isText(hypothesis,6000)||!isText(industry,500)||!isText(geography,500)||
+  !validDate(launchDate)||!isText(requestId,36,36)||
+  !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId))
+  return fail('Invalid campaign fields, launch date or submission ID',400);
+ const client=await activeClient(db,clientId);
+ if(!client)return fail('Select a currently approved Ops client',403);
+ if(!await isCampaignTeamManager(db,actor,clientId))
+  return fail('An authorized campaign manager assigned to this client must create the campaign',403);
+ const previous=await db.prepare(
+  "SELECT campaign_id FROM campaign_records WHERE record_type='CAMPAIGN' "+
+  "AND created_by_user_id=? AND json_extract(payload_json,'$.requestId')=? LIMIT 1"
+ ).bind(actor.user_id,requestId).first<{campaign_id:string}>();
+ if(previous)return output({ok:true,campaign_id:previous.campaign_id,existing:true},200);
+ const team=(await db.prepare(
+  "SELECT a.responsibility,a.user_id FROM client_team_assignments a "+
+  "JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 "+
+  "WHERE a.client_id=? AND a.effective_to_utc IS NULL "+
+  "AND a.responsibility IN ('COE','ATL','PM')"
+ ).bind(clientId).all<TeamRow>()).results;
+ const assigned=(responsibility:string)=>{
+  const all=team.filter(t=>t.responsibility===responsibility);
+  return all.length===1?all[0].user_id:null;
+ };
+ const base=campaignBaseId(clientId,new Date());
+ const stamp=new Date().toISOString();
+ let id='';
+ for(let sequence=1;sequence<=99;sequence++){
+  const candidate=campaignCandidate(base,sequence);
+  const prefix=storagePrefix(clientId,candidate);
+  const payload={requestId,objective:objective.trim(),hypothesis:hypothesis.trim(),
+   industry:industry.trim(),geography:geography.trim(),launchDate,
+   storagePrefix:prefix,weekRule:'MONDAY_START_ASIA_KOLKATA',
+   scheduleRule:'CALENDAR_DAYS_FROM_LAUNCH_V1',taskTemplateVersion:1};
+  const statements=[
+   db.prepare("INSERT INTO campaign_records"+
+     "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id) "+
+     "VALUES (?,?,?,'CAMPAIGN',?,?,'DRAFT',?,?,?)")
+    .bind(candidate,candidate,clientId,name.trim(),actor.user_id,launchDate,JSON.stringify(payload),actor.user_id)
+  ];
+  for(const task of CAMPAIGN_TASKS){
+   const user=task.responsibility==='OWNER'?actor.user_id:assigned(task.responsibility);
+   const due=dateShift(launchDate,task.daysFromLaunch);
+   statements.push(db.prepare("INSERT INTO campaign_records"+
+     "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id) "+
+     "VALUES (?,?,?,'TASK',?,?,'PENDING',?,?,?)")
+    .bind(candidate+':TASK:'+task.code,candidate,clientId,task.title,user,due,
+     JSON.stringify({stage:task.stage,taskCode:task.code,responsibility:task.responsibility,
+      requiresApproval:task.requiresApproval,templateVersion:1}),actor.user_id));
+  }
+  statements.push(db.prepare("INSERT INTO campaign_records"+
+    "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
+    "VALUES (?,?,?,'EVENT','CAMPAIGN_CREATED',?,'RECORDED',?,?)")
+   .bind(candidate+':EVENT:'+crypto.randomUUID(),candidate,clientId,actor.user_id,
+    JSON.stringify({action:'CAMPAIGN_CREATED',actorUserId:actor.user_id,
+     taskCount:CAMPAIGN_TASKS.length,at:stamp}),actor.user_id));
+  try{
+   // D1 batch is atomic; no partial campaign and task creation.
+   await db.batch(statements);
+   id=candidate;break;
+  }catch(err){
+   const repeat=await db.prepare("SELECT campaign_id FROM campaign_records WHERE record_type='CAMPAIGN' "+
+    "AND created_by_user_id=? AND json_extract(payload_json,'$.requestId')=? LIMIT 1"
+   ).bind(actor.user_id,requestId).first<{campaign_id:string}>();
+   if(repeat)return output({ok:true,campaign_id:repeat.campaign_id,existing:true},200);
+   const occupied=await loadRoot(db,candidate);
+   if(!occupied)throw err;
+  }
+ }
+ if(!id)return fail('Campaign ID sequence exhausted for this client/week',409);
+ let storage='NOT_CONFIGURED';
+ const prefix=storagePrefix(clientId,id);
+ if(env.CAMPAIGN_ARCHIVE_BUCKET){
+  try{
+   await env.CAMPAIGN_ARCHIVE_BUCKET.put(prefix+'manifest.json',JSON.stringify({
+    schema:'LYNX_CAMPAIGN_MANIFEST/v1',clientId,campaignId:id,createdAtUtc:stamp
+   }),{httpMetadata:{contentType:'application/json'}});
+   storage='INITIALIZED';
+  }catch{storage='PENDING_RETRY'}
+ }
+ return output({ok:true,campaign_id:id,client_id:clientId,storage_prefix:prefix,
+  storage_status:storage},201);
+}
+async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request):Promise<Response>{
+ const row=await db.prepare(
+  "SELECT * FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='TASK' LIMIT 1"
+ ).bind(taskId,root.campaign_id).first<BaseRow>();
+ if(!row)return fail('Task not found',404);
+ if(row.owner_user_id!==actor.user_id&&root.owner_user_id!==actor.user_id&&
+  !await isCampaignTeamManager(db,actor,root.client_id))
+  return fail('Task owner or campaign manager required',403);
+ const b=await readBody(req);
+ if(!b||Object.keys(b).some(k=>!['status','reason','expectedVersion'].includes(k))||
+  !isText(b.status,32,3)||!Number.isInteger(b.expectedVersion)||
+  !isText(b.reason,1000))return fail('Invalid task change',400);
+ const reason=b.reason as string,old=row.status as TaskState,newStatus=b.status as TaskState;
+ if(!taskTransition(old,newStatus,reason))return fail('Invalid task transition; reopening requires a reason',409);
+ if(b.expectedVersion!==row.record_version)return fail('Task changed; refresh before editing',409);
+ const payload=JSON.stringify({action:'TASK_STATUS_CHANGED',taskId,previousStatus:old,
+  nextStatus:newStatus,reason:reason.trim(),actorUserId:actor.user_id});
+ const eventId=root.campaign_id+':EVENT:'+crypto.randomUUID();
+ const statements=[
+  db.prepare("INSERT INTO campaign_records"+
+   "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
+   "SELECT ?,campaign_id,client_id,'EVENT','TASK_STATUS_CHANGED',?,'RECORDED',?,? "+
+   "FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_version=? AND record_type='TASK'")
+   .bind(eventId,actor.user_id,payload,actor.user_id,taskId,root.campaign_id,row.record_version),
+  db.prepare("UPDATE campaign_records SET status=?,record_version=record_version+1,"+
+   "updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') "+
+   "WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=?")
+   .bind(newStatus,actor.user_id,taskId,root.campaign_id,row.record_version)
+ ];
+ const results=await db.batch(statements);
+ if(results[0].meta.changes!==1||results[1].meta.changes!==1)
+  return fail('Task changed; refresh before editing',409);
+ return output({ok:true,status:newStatus,record_version:row.record_version+1});
+}
+async function addTaskNote(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request):Promise<Response>{
+ const task=await db.prepare(
+  "SELECT record_id,owner_user_id FROM campaign_records WHERE campaign_id=? AND record_id=? AND record_type='TASK'"
+ ).bind(root.campaign_id,taskId).first<{record_id:string;owner_user_id:number|null}>();
+ if(!task)return fail('Task not found',404);
+ if(task.owner_user_id!==actor.user_id&&root.owner_user_id!==actor.user_id&&
+  !await isCampaignTeamManager(db,actor,root.client_id))return fail('Task owner or campaign manager required',403);
+ const b=await readBody(req);
+ if(!b||Object.keys(b).some(k=>k!=='text')||!isText(b.text,5000,3))return fail('Invalid note',400);
+ const noteId=root.campaign_id+':NOTE:'+crypto.randomUUID();
+ await db.prepare("INSERT INTO campaign_records"+
+  "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
+  "VALUES (?,?,?,'NOTE','Task note',?,'RECORDED',?,?)"
+ ).bind(noteId,root.campaign_id,root.client_id,actor.user_id,
+  JSON.stringify({taskId,text:b.text.trim()}),actor.user_id).run();
+ return output({ok:true,note_id:noteId},201);
+}
+async function ensureManifest(root:BaseRow,env:CampaignEnv):Promise<Response>{
+ if(!env.CAMPAIGN_ARCHIVE_BUCKET)return fail('Connect a private R2 bucket as CAMPAIGN_ARCHIVE_BUCKET first',503);
+ const prefix=storagePrefix(root.client_id,root.campaign_id);
+ await env.CAMPAIGN_ARCHIVE_BUCKET.put(prefix+'manifest.json',JSON.stringify({
+  schema:'LYNX_CAMPAIGN_MANIFEST/v1',clientId:root.client_id,
+  campaignId:root.campaign_id,createdAtUtc:root.created_at_utc
+ }),{httpMetadata:{contentType:'application/json'}});
+ return output({ok:true,storage_prefix:prefix,storage_status:'INITIALIZED'});
+}
+export async function handleCampaignRequest(request:Request,env:CampaignEnv):Promise<Response>{
+ if(env.LYNX_CAMPAIGNS_ENABLED!=='true')return fail('Campaign Launcher is disabled',404);
+ if(!env.injcoedb)return fail('Central directory unavailable',503);
+ try{
+  const actor=await getActor(request,env);
+  if(!actor)return fail('Verified campaign team login required',401);
+  const url=new URL(request.url),path=url.pathname;
+  const write=request.method!=='GET';
+  if(write&&(!allowedOrigin(request)||env.LYNX_CAMPAIGNS_WRITES_ENABLED!=='true'))
+   return fail('Campaign writes are disabled or the request origin is invalid',403);
+  const db=env.injcoedb;
+  if(path==='/api/ops-campaigns/clients'&&request.method==='GET'){
+   const ids=await readableClientIds(db,actor);
+   if(ids.length===0)return output({ok:true,clients:[],canCreate:false});
+   const keys=ids.map(()=>'?').join(',');
+   const rows=await db.prepare(
+    'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name '+
+    'FROM client_registry c WHERE c.client_id IN ('+keys+') ORDER BY lower(c.account_key)'
+   ).bind(...ids).all<ClientRow>();
+   return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role)});
+  }
+  if(path==='/api/ops-campaigns'&&request.method==='GET'){
+   const ids=await readableClientIds(db,actor);
+   const scopeSql=ids.length?' OR c.client_id IN ('+ids.map(()=>'?').join(',')+')':'';
+   const rows=await db.prepare(
+    "SELECT c.*,u.display_name AS owner_name, "+
+    "COALESCE(cr.display_name,cr.account_key) AS client_name, "+
+    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id "+
+    "AND t.record_type='TASK') AS tasks_total, "+
+    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id "+
+    "AND t.record_type='TASK' AND t.status='COMPLETED') AS tasks_completed "+
+    "FROM campaign_records c LEFT JOIN user_registry u ON u.user_id=c.owner_user_id "+
+    "JOIN client_registry cr ON cr.client_id=c.client_id "+
+    "WHERE c.record_type='CAMPAIGN' AND (c.owner_user_id=? "+
+    "OR EXISTS(SELECT 1 FROM campaign_records task WHERE task.campaign_id=c.campaign_id "+
+    "AND task.record_type='TASK' AND task.owner_user_id=?)"+scopeSql+") "+
+    "ORDER BY c.created_at_utc DESC,c.campaign_id DESC LIMIT 200"
+   ).bind(actor.user_id,actor.user_id,...ids).all<BaseRow>();
+   return output({ok:true,campaigns:rows.results.map(display),
+    scan_truncated:rows.results.length===200});
+  }
+  if(path==='/api/ops-campaigns'&&request.method==='POST')
+   return createCampaign(db,actor,request,env);
+  const match=/^\/api\/ops-campaigns\/([^/]+)(?:\/tasks\/([^/]+)(\/notes)?)?(\/storage)?$/.exec(path);
+  if(!match||!pathPattern.test(match[1]))return fail('Campaign route not found',404);
+  const root=await loadRoot(db,match[1]);
+  if(!root)return fail('Campaign not found',404);
+  if(!await canReadCampaign(db,actor,root))return fail('Campaign access not assigned',403);
+  if(match[4]){
+   if(request.method!=='POST')return fail('Method not allowed',405);
+   if(actor.user_id!==root.owner_user_id&&!await isCampaignTeamManager(db,actor,root.client_id))
+    return fail('Campaign manager required',403);
+   return ensureManifest(root,env);
+  }
+  if(match[2]){
+   const taskId=decodeURIComponent(match[2]);
+   if(!taskId.startsWith(root.campaign_id+':TASK:'))return fail('Task ID mismatch',404);
+   if(match[3]&&request.method==='POST')return addTaskNote(db,actor,root,taskId,request);
+   if(!match[3]&&request.method==='PATCH')return updateTask(db,actor,root,taskId,request);
+   return fail('Method not allowed',405);
+  }
+  if(request.method==='GET')return output({ok:true,...await asJson(db,root)});
+  return fail('Method not allowed',405);
+ }catch{return fail('Campaign operation unavailable; refresh before retrying',503)}
+}

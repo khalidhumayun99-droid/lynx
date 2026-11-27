@@ -11,6 +11,8 @@
     "MI_WORKSPACE_WRITE_ENABLED": "false",
     "OPS_TEMP_OPEN_MODE": "false",
     "OPS_ROLE_ACCESS_ENABLED": "true",
+    "LYNX_CAMPAIGNS_ENABLED": "true",
+    "LYNX_CAMPAIGNS_WRITES_ENABLED": "true",
     "CHUCK_INSIGHTS_ENABLED": "true",
     "LYNX_ADMIN_CONTROL_ENABLED": "false",
     "LYNX_SLACK_OTP_ENABLED": "true",
@@ -75,6 +77,15 @@
     {
       "binding": "OPERATIONS_API",
       "service": "lynx-operations-api"
+    }
+  ],
+  // Private, long-lived campaign intelligence archive. This bucket already
+  // exists; R2 "folders" are virtual prefixes created by manifest writes.
+  // Do not enable any public R2 domain or put this binding on Cleaner Workers.
+  "r2_buckets": [
+    {
+      "binding": "CAMPAIGN_ARCHIVE_BUCKET",
+      "bucket_name": "lynx-campaign-archive"
     }
   ],
   "d1_databases": [
