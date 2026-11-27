@@ -2,7 +2,7 @@
  *  Uses the existing revocable OTP session and injcoedb; no new Worker.
  *  No R2 bucket is created here: CAMPAIGN_ARCHIVE_BUCKET is an OPTIONAL future binding.
  */
-import {currentLynxInsightsSession,currentLynxOrgRole,type OtpEnv} from '../lynx-otp/gateway.ts';
+import {currentLynxInsightsSession,currentLynxOrgRole,currentLynxPreviewOwner,type OtpEnv} from '../lynx-otp/gateway.ts';
 import {CAMPAIGN_TASKS,campaignBaseId,campaignCandidate,dateShift,numericId,storagePrefix,taskTransition,validDate,type TaskState} from './campaign-core.ts';
 
 export type CampaignEnv=OtpEnv&{
@@ -21,10 +21,17 @@ type BaseRow={
 type TeamRow={responsibility:string;user_id:number};
 type ClientRow={client_id:number;client_name:string};
 const roles=new Set(['coe','coe_atl','coe_tl','atl','tl','pm','apm']);
-const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm']);
+const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm','super_admin']);
 // Never equate a manager's role with global access to all 42 clients.
 // Every client is selected via explicit current assignments / reporting lines.
 async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
+ if(actor.role==='super_admin'){
+  const rows=await db.prepare(
+   'SELECT c.client_id FROM ops_workspace_clients scope JOIN client_registry c '+
+   'ON c.client_id=scope.client_id WHERE c.operational_active=1 ORDER BY c.client_id'
+  ).all<{client_id:number}>();
+  return (rows.results||[]).map(x=>x.client_id);
+ }
  const responsibility=actor.role.startsWith('coe')?'COE':
   ['atl','tl'].includes(actor.role)?'ATL':'APM';
  const directOnly=['coe','apm'].includes(actor.role);
@@ -93,18 +100,19 @@ async function readBody(req:Request):Promise<Record<string,unknown>|null>{
 }
 async function getActor(request:Request,env:CampaignEnv):Promise<Actor|null>{
  if(!env.injcoedb)return null;
- const [role,hash]=await Promise.all([
+ const [role,hash,ownerGrant]=await Promise.all([
   currentLynxOrgRole(request,env),
-  currentLynxInsightsSession(request,env)
+  currentLynxInsightsSession(request,env),
+  currentLynxPreviewOwner(request,env)
  ]);
- if(!role||!roles.has(role)||!hash)return null;
+ if(!hash||!role||(!roles.has(role)&&!ownerGrant))return null;
  const row=await env.injcoedb.prepare(
   'SELECT u.user_id,u.display_name,u.slack_member_id FROM lynx_otp_sessions s '+
   'JOIN lynx_otp_identities i ON i.public_id=s.public_id AND i.active=1 '+
   'JOIN user_registry u ON u.slack_member_id=i.slack_member_id AND u.operational_active=1 '+
   'WHERE s.token_hash=? AND s.revoked_ms IS NULL LIMIT 1'
  ).bind(hash).first<{user_id:number;display_name:string;slack_member_id:string}>();
- return row&&numericId(row.user_id)?{...row,role}:null;
+ return row&&numericId(row.user_id)?{...row,role:ownerGrant?'super_admin':role}:null;
 }
 async function loadRoot(db:D1Database,id:string):Promise<BaseRow|null>{
  return db.prepare("SELECT * FROM campaign_records WHERE record_type='CAMPAIGN' AND record_id=? LIMIT 1").bind(id).first<BaseRow>();
