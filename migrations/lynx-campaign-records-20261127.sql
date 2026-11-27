@@ -30,6 +30,10 @@ CREATE INDEX IF NOT EXISTS campaign_records_tasks_by_owner
   ON campaign_records(record_type,owner_user_id,status,due_date);
 CREATE INDEX IF NOT EXISTS campaign_records_client
   ON campaign_records(client_id,record_type);
+-- Idempotent submissions prevent a lost HTTP response from creating a second campaign.
+CREATE UNIQUE INDEX IF NOT EXISTS campaign_records_request_id
+  ON campaign_records(created_by_user_id,json_extract(payload_json,'$.requestId'))
+  WHERE record_type='CAMPAIGN' AND json_extract(payload_json,'$.requestId') IS NOT NULL;
 -- Enforce same-client references so a child cannot be attached to another client's campaign.
 CREATE TRIGGER IF NOT EXISTS campaign_records_client_match
 BEFORE INSERT ON campaign_records WHEN NEW.record_type!='CAMPAIGN'
