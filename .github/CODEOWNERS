@@ -35,3 +35,12 @@
 /.github/workflows/lynx-pm-release-integrity.yml @khalidhumayun99-droid @KaranBarua01
 /package.json @khalidhumayun99-droid @KaranBarua01
 /docs/LYNX_PM_RELEASE_POLICY.md @khalidhumayun99-droid @KaranBarua01
+
+# Campaign Launcher and Cloudflare production release governance.
+/src/features/operations/ @khalidhumayun99-droid @KaranBarua01
+/src/integrations/operations/ @khalidhumayun99-droid @KaranBarua01
+/migrations/lynx-campaign-records-20261127.sql @khalidhumayun99-droid @KaranBarua01
+/AGENTS.md @khalidhumayun99-droid @KaranBarua01
+/docs/CLOUDFLARE_PRODUCTION_SOURCE_OF_TRUTH_2026-11-27.md @khalidhumayun99-droid @KaranBarua01
+/docs/LYNX_CAMPAIGN_LAUNCHER_ONE_TABLE_2026-11-27.md @khalidhumayun99-droid @KaranBarua01
+/.github/workflows/release-coeops-once.yml @khalidhumayun99-droid @KaranBarua01
