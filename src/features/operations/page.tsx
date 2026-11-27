@@ -63,7 +63,7 @@ function SheetTable({ rows, emptyMessage }: {
             <p className="whitespace-nowrap text-xs font-medium">{sheet.sir_name || 'Not mapped'}</p>
             <p className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground">{sheet.atl_name || 'Not mapped'}</p>
             <p className="mt-1 text-[10px] text-muted-foreground">Created by: {sheet.created_by_name || 'Not verified'}</p>
-            <p className="mt-1 text-[10px] text-muted-foreground">COE when created: {sheet.assigned_at_creation_name || 'Not verified'}</p>
+            <p className="mt-1 text-[10px] text-muted-foreground">COE at first verification: {sheet.assigned_at_creation_name || 'Not verified'}</p>
           </td>
           <td className="px-4 py-4 text-right">
             <span className="text-xs text-muted-foreground">View only</span>
