@@ -5,6 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 
 const retirementSql=readFileSync(new URL('../../../migrations/lynx-retire-ops-workspace-clients-20261127.sql',import.meta.url),'utf8');
 const apiSource=readFileSync(new URL('./campaign-api.ts',import.meta.url),'utf8');
+const rollbackSql=readFileSync(new URL('../../../migrations/rollback-ops-workspace-clients-20261127.sql',import.meta.url),'utf8');
 function makeDb(){
  const db=new DatabaseSync(':memory:');
  db.exec(`
@@ -76,4 +77,25 @@ test('campaign API cannot query the retired table or enrollment provenance',()=>
  assert.match(apiSource,/client_team_assignments/);
  assert.match(apiSource,/currentLynxPreviewOwner/);
  assert.match(apiSource,/SELECT c.client_id FROM client_registry/);
+});
+
+test('exact historical enrollment snapshot can safely restore the retired table for an old Worker rollback',()=>{
+ const db=makeDb();
+ try{
+  const ids=[...rollbackSql.matchAll(/INSERT OR IGNORE INTO ops_workspace_clients \(client_id,enrollment_source,enrolled_at_utc\) VALUES \((\d+),/g)]
+   .map(m=>Number(m[1]));
+  assert.equal(ids.length,42);
+  assert.equal(new Set(ids).size,42);
+  // Represent original registry parents before replaying the private backup.
+  const insert=db.prepare("INSERT OR IGNORE INTO client_registry (client_id,account_key,operational_active) VALUES (?,?,1)");
+  for(const id of ids)insert.run(id,'backup-verified-'+id);
+  db.exec(retirementSql);
+  db.exec(rollbackSql);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ops_workspace_clients").get().n,42);
+  assert.equal(db.prepare(
+   "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger' "+
+   "AND name LIKE 'trg_ops_auto_enroll_active_client_%'"
+  ).get().n,2);
+  assert.equal(db.prepare('PRAGMA foreign_key_check').all().length,0);
+ }finally{db.close()}
 });
