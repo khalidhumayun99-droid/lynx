@@ -27,7 +27,7 @@ function seeded(){
  db.exec(migration);
  return db;
 }
-const scoped=db=>db.prepare('SELECT client_id,enrollment_source FROM ops_workspace_clients ORDER BY client_id').all();
+const scoped=db=>db.prepare('SELECT client_id,enrollment_source FROM ops_workspace_clients ORDER BY client_id').all().map(row=>({...row}));
 
 test('migration keeps old Ops enrollment and does not backfill earlier active clients',()=>{
  const db=seeded();
