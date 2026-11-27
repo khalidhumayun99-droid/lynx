@@ -98,7 +98,8 @@ async function asJson(db:D1Database,root:BaseRow){
   'LEFT JOIN user_registry u ON u.user_id=r.owner_user_id '+
   'WHERE r.campaign_id=? ORDER BY r.created_at_utc,r.record_id LIMIT 500'
  ).bind(root.campaign_id).all<BaseRow>()).results;
- return {campaign:display(root),tasks:rows.filter(r=>r.record_type==='TASK').map(display),
+ return {campaign:display(root),tasks:rows.filter(r=>r.record_type==='TASK')
+  .sort((a,b)=>(a.due_date||'').localeCompare(b.due_date||'')||a.record_id.localeCompare(b.record_id)).map(display),
   notes:rows.filter(r=>r.record_type==='NOTE').map(display),
   events:rows.filter(r=>r.record_type==='EVENT').map(display),
   metrics:rows.filter(r=>r.record_type==='METRIC').map(display),
