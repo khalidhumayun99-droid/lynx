@@ -21,19 +21,43 @@ type BaseRow={
 type TeamRow={responsibility:string;user_id:number};
 type ClientRow={client_id:number;client_name:string};
 const roles=new Set(['coe','coe_atl','coe_tl','atl','tl','pm','apm']);
-const managers=new Set(['coe_atl','coe_tl','atl','tl']);
+const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm']);
+// Never equate a manager's role with global access to all 42 clients.
+// Every client is selected via explicit current assignments / reporting lines.
+async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
+ const responsibility=actor.role.startsWith('coe')?'COE':
+  ['atl','tl'].includes(actor.role)?'ATL':'APM';
+ const directOnly=['coe','apm'].includes(actor.role);
+ const managerCondition=directOnly?'a.user_id=?':`(
+   a.user_id=?
+   OR EXISTS(SELECT 1 FROM user_reporting_lines l WHERE
+    l.user_id=a.user_id AND l.manager_user_id=? AND
+    l.effective_to_utc IS NULL AND l.evidence_status!='CONFLICT_REVIEW')
+   OR EXISTS(SELECT 1 FROM user_reporting_lines l
+    JOIN user_reporting_lines parent ON parent.user_id=l.manager_user_id
+    WHERE l.user_id=a.user_id AND l.effective_to_utc IS NULL
+    AND l.evidence_status!='CONFLICT_REVIEW'
+    AND parent.manager_user_id=? AND parent.effective_to_utc IS NULL
+    AND parent.evidence_status!='CONFLICT_REVIEW')
+  )`;
+ const query=db.prepare(
+  "SELECT DISTINCT c.client_id FROM ops_workspace_clients scope "+
+  "JOIN client_registry c ON c.client_id=scope.client_id AND c.operational_active=1 "+
+  "JOIN client_team_assignments a ON a.client_id=c.client_id AND a.effective_to_utc IS NULL "+
+  "JOIN user_registry assignee ON assignee.user_id=a.user_id AND assignee.operational_active=1 "+
+  "WHERE a.responsibility=? AND "+managerCondition+" ORDER BY c.client_id"
+ );
+ const result=await (directOnly?query.bind(responsibility,actor.user_id):
+  query.bind(responsibility,actor.user_id,actor.user_id,actor.user_id)).all<{client_id:number}>();
+ return (result.results||[]).map(c=>c.client_id);
+}
 async function isCampaignTeamManager(db:D1Database,actor:Actor,clientId:number):Promise<boolean>{
- if(managers.has(actor.role))return true;
- if(!['pm','apm'].includes(actor.role))return false;
- const relevant=actor.role==='pm'?'PM':'APM';
- const x=await db.prepare(
-  "SELECT 1 AS allowed FROM client_team_assignments "+
-  "WHERE client_id=? AND user_id=? AND responsibility=? AND effective_to_utc IS NULL LIMIT 1"
- ).bind(clientId,actor.user_id,relevant).first<{allowed:number}>();
- return x?.allowed===1;
+ if(!campaignCreatorRoles.has(actor.role))return false;
+ return (await readableClientIds(db,actor)).includes(clientId);
 }
 async function canReadCampaign(db:D1Database,actor:Actor,root:BaseRow):Promise<boolean>{
- if(actor.user_id===root.owner_user_id||await isCampaignTeamManager(db,actor,root.client_id))return true;
+ if(actor.user_id===root.owner_user_id||
+  (await readableClientIds(db,actor)).includes(root.client_id))return true;
  const task=await db.prepare(
   "SELECT 1 AS allowed FROM campaign_records "+
   "WHERE campaign_id=? AND record_type='TASK' AND owner_user_id=? LIMIT 1"
@@ -266,37 +290,34 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    return fail('Campaign writes are disabled or the request origin is invalid',403);
   const db=env.injcoedb;
   if(path==='/api/ops-campaigns/clients'&&request.method==='GET'){
-   const scoped=managers.has(actor.role)?'':" AND EXISTS ("+
-    "SELECT 1 FROM client_team_assignments a "+
-    "WHERE a.client_id=c.client_id AND a.user_id=? AND a.effective_to_utc IS NULL "+
-    "AND a.responsibility IN ('COE','APM','PM'))";
-   const clientQuery=db.prepare(
+   const ids=await readableClientIds(db,actor);
+   if(ids.length===0)return output({ok:true,clients:[],canCreate:false});
+   const keys=ids.map(()=>'?').join(',');
+   const rows=await db.prepare(
     'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name '+
-    'FROM ops_workspace_clients scope JOIN client_registry c ON c.client_id=scope.client_id '+
-    'WHERE c.operational_active=1'+scoped+' ORDER BY lower(c.account_key)'
-   );
-   const clients=await (scoped?clientQuery.bind(actor.user_id):clientQuery).all<ClientRow>();
-   return output({ok:true,clients:clients.results||[],canCreate:managers.has(actor.role)||
-    (['pm','apm'].includes(actor.role)&&(clients.results?.length||0)>0)});
+    'FROM client_registry c WHERE c.client_id IN ('+keys+') ORDER BY lower(c.account_key)'
+   ).bind(...ids).all<ClientRow>();
+   return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role)});
   }
   if(path==='/api/ops-campaigns'&&request.method==='GET'){
-   const scoped=managers.has(actor.role)?'':" AND (c.owner_user_id=? "+
-    "OR EXISTS(SELECT 1 FROM campaign_records task WHERE task.campaign_id=c.campaign_id "+
-    "AND task.record_type='TASK' AND task.owner_user_id=?) "+
-    "OR EXISTS(SELECT 1 FROM client_team_assignments a WHERE a.client_id=c.client_id "+
-    "AND a.user_id=? AND a.effective_to_utc IS NULL AND a.responsibility IN ('APM','PM')))";
-   const campaignQuery=db.prepare(
-    "SELECT c.*,u.display_name AS owner_name,"+
-    "cr.display_name AS client_name,"+
-    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id AND t.record_type='TASK') AS tasks_total,"+
-    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id AND t.record_type='TASK' AND t.status='COMPLETED') AS tasks_completed "+
+   const ids=await readableClientIds(db,actor);
+   const scopeSql=ids.length?' OR c.client_id IN ('+ids.map(()=>'?').join(',')+')':'';
+   const rows=await db.prepare(
+    "SELECT c.*,u.display_name AS owner_name, "+
+    "COALESCE(cr.display_name,cr.account_key) AS client_name, "+
+    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id "+
+    "AND t.record_type='TASK') AS tasks_total, "+
+    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id "+
+    "AND t.record_type='TASK' AND t.status='COMPLETED') AS tasks_completed "+
     "FROM campaign_records c LEFT JOIN user_registry u ON u.user_id=c.owner_user_id "+
     "JOIN client_registry cr ON cr.client_id=c.client_id "+
-    "WHERE c.record_type='CAMPAIGN'"+scoped+
-    " ORDER BY c.created_at_utc DESC,c.campaign_id DESC LIMIT 200"
-   );
-   const rows=await (scoped?campaignQuery.bind(actor.user_id,actor.user_id,actor.user_id):campaignQuery).all<BaseRow>();
-   return output({ok:true,campaigns:rows.results.map(display),scan_truncated:rows.results.length===200});
+    "WHERE c.record_type='CAMPAIGN' AND (c.owner_user_id=? "+
+    "OR EXISTS(SELECT 1 FROM campaign_records task WHERE task.campaign_id=c.campaign_id "+
+    "AND task.record_type='TASK' AND task.owner_user_id=?)"+scopeSql+") "+
+    "ORDER BY c.created_at_utc DESC,c.campaign_id DESC LIMIT 200"
+   ).bind(actor.user_id,actor.user_id,...ids).all<BaseRow>();
+   return output({ok:true,campaigns:rows.results.map(display),
+    scan_truncated:rows.results.length===200});
   }
   if(path==='/api/ops-campaigns'&&request.method==='POST')
    return createCampaign(db,actor,request,env);
