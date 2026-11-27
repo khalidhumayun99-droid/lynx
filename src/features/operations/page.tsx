@@ -61,6 +61,7 @@ function SheetTable({ rows, emptyMessage }: {
           <td className="px-4 py-4 text-sm font-semibold tabular-nums">{sheet.total_leads.toLocaleString('en-IN')}</td>
           <td className="px-4 py-4">
             <p className="whitespace-nowrap text-xs font-medium">{sheet.sir_name || 'Not mapped'}</p>
+             {sheet.ownership_display_status === 'NAME_ONLY_HINT' && <p className="mt-1 text-[10px] text-muted-foreground">Current owner suggested by filename only</p>}
             <p className="mt-1 whitespace-nowrap text-[11px] text-muted-foreground">{sheet.atl_name || 'Not mapped'}</p>
             <p className="mt-1 text-[10px] text-muted-foreground">Created by: {sheet.created_by_name || 'Not verified'}</p>
             <p className="mt-1 text-[10px] text-muted-foreground">COE at first verification: {sheet.assigned_at_creation_name || 'Not verified'}</p>
