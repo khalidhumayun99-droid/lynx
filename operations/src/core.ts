@@ -9,13 +9,16 @@ export const indexAccounts=(accounts:Account[])=>{const map=new Map<string,Accou
 // Creator and initial assignee are historical identities; they never follow current mapping changes.
 export function presentWorkbookIdentity(
   source:{client_id:number|null;client_resolution:string|null;requester_user_id:number|null;
-    assigned_coe_user_id:number|null;assignment_resolution:string|null},
+    assigned_coe_user_id:number|null;assignment_resolution:string|null;
+    requester_slack_member_id?:string|null;workbook_owner?:string|null},
   accounts:Map<number,{client_name:string;sir_name:string;atl_name:string;account_id:string}>,
   users:Map<number,{display_name:string|null}>,
+  usersBySlack?:Map<string,{display_name:string|null}>,
 ){
   const verified=source.client_resolution==='MATCHED_ACCOUNT_KEY'&&Number.isSafeInteger(source.client_id);
   const account=verified?accounts.get(source.client_id!):undefined;
-  const creator=users.get(source.requester_user_id??-1);
+  const creator=users.get(source.requester_user_id??-1) ??
+    usersBySlack?.get(source.requester_slack_member_id||source.workbook_owner||'');
   const originalOwner=source.assignment_resolution==='VERIFIED_AT_CREATION'
     ?users.get(source.assigned_coe_user_id??-1):undefined;
   return {account,verified,
