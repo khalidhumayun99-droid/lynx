@@ -15,9 +15,24 @@
 9. Never copy production secrets to GitHub. Cloudflare bindings and `keep_vars` must be inspected and preserved explicitly. Never switch on public R2 access.
 10. Treat GitHub CODEOWNERS as **advisory** unless branch protection is actually enforced. Current private-repository ruleset API returned a plan-limit error, and GitHub App cannot inspect branch protection. Do not claim technical merge protection exists.
 
-## Verified production release — Campaign Launcher PR #134, 2026-11-27
+## CURRENT production release — Central Client Auto-Onboarding PR #136, 2026-11-27
 
-**Current production:** LYNX Worker #188 `8a066aa8-6670-450a-86ea-e45dd7043ab8` serves **100%** of production traffic, via Cloudflare deployment `7632996e-3e1d-4a44-93bb-804ae5642059` (confirmed by the Cloudflare Deployments API).
+**ACTIVE:** Cloudflare LYNX Worker **#192**, version `0d75f543-2009-4973-bd62-5c1665bdc7b7`, serving **100%** traffic through deployment `a7408874-d6d1-4ead-9cdd-95bf6d336933` (verified by Cloudflare Deployments API).
+
+- **Authoritative deployed application source:** merged GitHub `main` commit `05cefe47a0b9b768ab2cf2f6ca21a35533208d69` from [PR #136](https://github.com/khalidhumayun99-droid/lynx/pull/136). This includes all Campaign Launcher source from #134/#135 plus the automatic onboarding triggers, tests, and read-only Ops Hub account bridge.
+- **Exact merged-main Cloudflare Workers Build:** `e4dd2d69-b553-4181-a884-a9e48064dffa`, `build_outcome=success`. All 54 Ops/PM tests passed, including six newly added onboarding/display tests, plus the existing Championship, SAGI, OG, TypeScript, static frontend/preview integrity and Worker checks.
+- **Rollback:** previous LYNX production **#188** `8a066aa8-6670-450a-86ea-e45dd7043ab8`, previous deployment `7632996e-3e1d-4a44-93bb-804ae5642059`. To restore code, redeploy that **version** through Cloudflare Deployments, not by pushing older GitHub main. D1 triggers remain after Worker rollback and require separate assessment.
+- **Bindings preserved:** #188 and #192 each have exactly **51 identical Worker bindings**, zero removed, added or retargeted; private `CAMPAIGN_ARCHIVE_BUCKET` and central `injcoedb` unchanged.
+- **Additive live D1 change:** only two new `client_registry` triggers, `trg_ops_auto_enroll_active_client_insert_20261127` and `trg_ops_auto_enroll_active_client_update_20261127`. Both enroll newly active central clients into the **existing** `ops_workspace_clients`; zero new tables. Installed prior to deploying #192. Historical 16 unscoped clients intentionally NOT backfilled.
+- **Post-deploy data readback:** 58 active client identities; 42 Ops client scope entries; zero campaign records; Cleaner 286 workbooks, 282 verified identity links, 42 legacy account mappings and 8 verification uploads unchanged. No fake onboarding client or workbook created to test production.
+- **Meaning of 'available everywhere':** canonical identity propagates to Campaign Launcher and to the new read-only Ops account list (subject to verified employee assignment). CHUCK Automation/Data Engine already bind `injcoedb` and can resolve the same client identity. No automatic employee authorization, campaign, cleaned file or R2 folder is created by registration.
+- **Operational verification still pending:** first actual verified new client registration, assigned user's picker/Accounts visibility and an authenticated PM/OG/COEOps browser smoke test. No claim of those browser checks having been performed.
+- A later **documentation-only** GitHub main merge does not change deployed Worker code. New Cloudflare builds continue to **versions upload only**; do not automatically promote a larger version number.
+- Detailed implementation, migration/rollback: `docs/CANONICAL_CLIENT_AUTO_ONBOARDING_20261127.md`. Distinct separate, unmerged historical mapping PRs remain outside this release.
+
+## HISTORICAL verified production release — Campaign Launcher PR #134, 2026-11-27
+
+**Former production:** LYNX Worker #188 `8a066aa8-6670-450a-86ea-e45dd7043ab8` previously served **100%** of production traffic, via Cloudflare deployment `7632996e-3e1d-4a44-93bb-804ae5642059` (confirmed by the Cloudflare Deployments API).
 
 - **Production source code:** merged GitHub `main` commit `e980f38753e68a16f0d515d10852ff5ded497689` from PR #134. This commit includes Campaign Launcher, its R2 binding, and release-safety workflow updates.
 - **Exact-main verified Cloudflare build:** `a1fe660a-227b-43cf-8634-9c58775f4733`, `status=stopped`, `build_outcome=success`. Full existing Championship, SAGI, OG, PM, Operations tests, TypeScript, dual frontend asset integrity and Worker dry-run/versions upload succeeded.
