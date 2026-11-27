@@ -19,7 +19,7 @@ type BaseRow={
  tasks_total?:number;tasks_completed?:number;
 };
 type TeamRow={responsibility:string;user_id:number};
-type ClientRow={client_id:number;client_name:string};
+type ClientRow={client_id:number;client_name:string;enrollment_source?:string;coe_name?:string|null;atl_name?:string|null};
 const roles=new Set(['coe','coe_atl','coe_tl','atl','tl','pm','apm']);
 const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm','super_admin']);
 // Never equate a manager's role with global access to all 42 clients.
@@ -302,8 +302,16 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    if(ids.length===0)return output({ok:true,clients:[],canCreate:false});
    const keys=ids.map(()=>'?').join(',');
    const rows=await db.prepare(
-    'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name '+
-    'FROM client_registry c WHERE c.client_id IN ('+keys+') ORDER BY lower(c.account_key)'
+    'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name, '+
+    'scope.enrollment_source, '+
+    "(SELECT u.display_name FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id "+
+    "AND u.operational_active=1 WHERE a.client_id=c.client_id AND a.responsibility='COE' "+
+    'AND a.effective_to_utc IS NULL ORDER BY a.client_assignment_id DESC LIMIT 1) AS coe_name, '+
+    "(SELECT u.display_name FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id "+
+    "AND u.operational_active=1 WHERE a.client_id=c.client_id AND a.responsibility='ATL' "+
+    'AND a.effective_to_utc IS NULL ORDER BY a.client_assignment_id DESC LIMIT 1) AS atl_name '+
+    'FROM client_registry c JOIN ops_workspace_clients scope ON scope.client_id=c.client_id '+
+    'WHERE c.operational_active=1 AND c.client_id IN ('+keys+') ORDER BY lower(c.account_key)'
    ).bind(...ids).all<ClientRow>();
    return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role)});
   }
