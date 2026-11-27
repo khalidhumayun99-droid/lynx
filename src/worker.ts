@@ -8,6 +8,7 @@ import {handleSagiGateway} from './integrations/sagi/gateway.ts'
 import { handleAdminGateway, type AdminGatewayEnv } from './integrations/admin-control/gateway.ts'
 import {handleLynxOtp, type OtpEnv} from './integrations/lynx-otp/gateway.ts'
 import { handleOperationsRequest, isOperationsPath, type OperationsPilotEnv } from './integrations/operations/private-gateway.ts'
+import {handleCampaignRequest} from './integrations/operations/campaign-api.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
 import { handlePublicCqiRequest } from './integrations/cqi/public-read.ts'
 import { handleMarketIntelligenceRequest } from './integrations/market-intelligence/private-gateway.ts'
@@ -59,6 +60,10 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
     // All employee data is scoped by server sessions and private service bindings.
     if (pathname.startsWith('/api/chuck-insights/')) return handleInsightsGateway(request, env)
     if (pathname.startsWith('/api/admin-control/')) return handleAdminGateway(request, env)
+
+    // Typed-record Campaign Launcher: direct injcoedb, independent of Cleaner writes.
+    if(pathname==='/api/ops-campaigns'||pathname.startsWith('/api/ops-campaigns/'))
+      return handleCampaignRequest(request,env)
 
     // Preserve the live MI routes while enabling the existing private D1-backed Operations Hub.
     if (isOperationsPath(pathname)) return handleOperationsRequest(request, env)
