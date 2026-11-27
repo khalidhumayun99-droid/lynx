@@ -32,3 +32,17 @@ test('unverified legacy workbook does not gain a client owner through a filename
   assert.equal(old.account,undefined);
   assert.equal(old.mapping_status,'UNVERIFIED');
 });
+
+test('legacy workbook creator can be recovered from immutable Slack owner without assigning old COE',()=>{
+ const accounts=new Map();
+ const numericUsers=new Map();
+ const slackUsers=new Map([['U-KARAN',{display_name:'Karan'}]]);
+ const old=presentWorkbookIdentity({
+  client_id:null,client_resolution:'LEGACY_UNVERIFIED',requester_user_id:null,
+  requester_slack_member_id:null,workbook_owner:'U-KARAN',
+  assigned_coe_user_id:null,assignment_resolution:null
+ },accounts,numericUsers,slackUsers);
+ assert.equal(old.created_by_name,'Karan');
+ assert.equal(old.assigned_at_creation_name,null);
+ assert.equal(old.mapping_status,'UNVERIFIED');
+});
