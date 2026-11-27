@@ -4,7 +4,8 @@ export type CampaignClient={client_id:number;client_name:string};
 export type CampaignRecord={
  record_id:string;campaign_id:string;client_id:number;record_type:string;
  title:string;status:string;owner_user_id:number|null;owner_name?:string|null;
- due_date:string|null;record_version:number;created_at_utc:string;updated_at_utc:string;
+ due_date:string|null;record_version:number;created_by_user_id:number;updated_by_user_id:number|null;
+ created_at_utc:string;updated_at_utc:string;
  client_name?:string|null;tasks_total?:number;tasks_completed?:number;
  payload:Record<string,unknown>;
 };
