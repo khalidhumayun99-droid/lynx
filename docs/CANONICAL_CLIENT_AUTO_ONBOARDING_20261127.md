@@ -1,5 +1,7 @@
 # Canonical Client Onboarding → Ops Hub, Campaigns and CHUCK
-2026-11-27 — safe additive rollout
+2026-11-27 — historical intermediate additive rollout
+
+**SUPERSEDED by direct client registry cutover:** Read `docs/CLIENT_REGISTRY_DIRECT_CUTOVER_20261127.md` for the current architecture. This document preserves the Nov 27 intermediate one-time migration state. It must not be used as a recipe to recreate the removed Ops scope table or triggers.
 
 **LIVE IN PRODUCTION:** PR #136 merged into GitHub source commit `05cefe47a0b9b768ab2cf2f6ca21a35533208d69`; Cloudflare Workers Build `e4dd2d69-b553-4181-a884-a9e48064dffa` passed and deployed Worker #192 (`0d75f543-2009-4973-bd62-5c1665bdc7b7`) at 100%, Cloudflare deployment `a7408874-d6d1-4ead-9cdd-95bf6d336933`. Immediate rollback Worker #188 (`8a066aa8-6670-450a-86ea-e45dd7043ab8`). Both additive SQL triggers were applied to live `injcoedb`; the initial 58 registry / 42 Ops scope counts did not change. See central production ledger for details. **First actual client registration and authenticated employee verification are pending**; no synthetic client was created in production.
 

@@ -2,8 +2,6 @@ export type SharingStatus = 'SHARED' | 'NOT_SHARED' | null
 export type VerificationStatus = 'NOT_SENT' | 'AWAITING_REPLY' | 'APPROVED' | 'CHANGES_REQUESTED' | null
 export interface OperationsAccount {
   account_id: string
-  client_id?: number
-  source?: 'AUTO_ENROLLED'
   client_name: string
   sir_name: string
   atl_name: string

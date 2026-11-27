@@ -15,7 +15,7 @@ Before making ANY Ops Hub, Campaign Launcher, Cloudflare binding, Worker deploy,
 
 ## Campaign Launcher frozen architecture
 - Exactly one new D1 table `injcoedb.campaign_records` with typed rows; NO additional campaign SQL tables without the user's review.
-- Canonical `client_registry.client_id` integer is the authority. Approved launch client scope is `ops_workspace_clients` (42 clients as of 2026-11-27). Employee IDs from `user_registry`; current assignments from `client_team_assignments` and `user_reporting_lines`.
+- Canonical active `client_registry.client_id` is the ONLY client eligibility source, with employee IDs from `user_registry` and current authorization from `client_team_assignments` / verified `user_reporting_lines`. The old `ops_workspace_clients` table is retired; do not reintroduce it.
 - Campaign ID `clientId-WW-MM-YYYY` with suffix `-02` etc for second campaign in same IST week. Week is Monday-start calendar week-of-month, which can be 01–06.
 - Private existing R2 bucket `lynx-campaign-archive`, binding `CAMPAIGN_ARCHIVE_BUCKET`, prefix `clients/<client_id>/<campaign_id>/`. No public bucket domains, no manual folder provisioning.
 - Keep existing Cleaner unchanged. Planned post-clean campaign workbook linking is deferred. Do not infer verified client assignment from filename.
@@ -25,8 +25,9 @@ Before making ANY Ops Hub, Campaign Launcher, Cloudflare binding, Worker deploy,
 ## Required workflow
 Review live Cloudflare version + bindings → review exact GitHub source SHA → run Cloudflare build at pinned SHA → validate typecheck/tests/route parity/R2 privacy → merge tested source to main → rebuild exact main SHA → stage version → compare live version → promote only when safe → smoke-test → record SHA, version, rollback in GitHub.
 
-## New client onboarding policy (2026-11-27)
-- Read `docs/CANONICAL_CLIENT_AUTO_ONBOARDING_20261127.md` before changing client registration or Ops/Campaign pickers.
-- `client_registry` is the ONLY source of client IDs. Newly active verified clients auto-enroll through two D1 triggers into the EXISTING `ops_workspace_clients`; never create a shadow client table or backfill 16 historical out-of-scope clients silently.
-- Continue deriving employee access from verified numeric assignments, not names or workbook filenames. Cleaner/CHUCK already bind `injcoedb`; registration never creates a workbook or R2 folder.
-- Original legacy Ops records stay unchanged; new client entries are appended read-only until canonical Ops cutover is separately validated.
+## Direct client registry cutover — no separate Ops eligibility table
+- Read `docs/CLIENT_REGISTRY_DIRECT_CUTOVER_20261127.md` before modifying clients, Campaign Launcher, Cleaner or Ops Hub. The 42-row `ops_workspace_clients` and the two auto-enroll triggers are retired. Do not recreate them or re-run earlier migrations outside an explicit emergency rollback.
+- `client_registry` is the sole source of immutable numeric client IDs and operational-active status. All **active** clients are eligible; employee reads/writes still require verified assignments, revocable OTP and reporting scope. Super Admin remains one verified owner only.
+- Keep original `coecleanerdb.ops_account_mapping` (42 old delivery records) and all Cleaner workbooks/verification/identity links intact. Ops Hub displays a separate central directory alongside legacy delivery dates: do not infer numeric identity from client names or filenames.
+- Registering a client does not create a campaign, cleaned workbook, staff assignment, R2 file or public bucket. Campaign creation makes its private R2 manifest at `clients/<client_id>/<campaign_id>/manifest.json`.
+- **Rollback after physical D1 table removal must restore the snapshot table and triggers from `migrations/rollback-ops-workspace-clients-20261127.sql` BEFORE promoting old Worker #192.** Rolling back Worker code alone would break clients API.

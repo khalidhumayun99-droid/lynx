@@ -19,16 +19,16 @@ type BaseRow={
  tasks_total?:number;tasks_completed?:number;
 };
 type TeamRow={responsibility:string;user_id:number};
-type ClientRow={client_id:number;client_name:string;enrollment_source?:string;coe_name?:string|null;atl_name?:string|null};
+type ClientRow={client_id:number;client_name:string;coe_name?:string|null;atl_name?:string|null};
 const roles=new Set(['coe','coe_atl','coe_tl','atl','tl','pm','apm']);
 const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm','super_admin']);
-// Never equate a manager's role with global access to all 42 clients.
-// Every client is selected via explicit current assignments / reporting lines.
+// Do not equate a management role with visibility into unrelated clients.
+// The only eligibility source is active client_registry; employee authorization
+// still follows verified client_team_assignments and reporting relationships.
 async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
  if(actor.role==='super_admin'){
   const rows=await db.prepare(
-   'SELECT c.client_id FROM ops_workspace_clients scope JOIN client_registry c '+
-   'ON c.client_id=scope.client_id WHERE c.operational_active=1 ORDER BY c.client_id'
+   'SELECT c.client_id FROM client_registry c WHERE c.operational_active=1 ORDER BY c.client_id'
   ).all<{client_id:number}>();
   return (rows.results||[]).map(x=>x.client_id);
  }
@@ -48,11 +48,10 @@ async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
     AND parent.evidence_status!='CONFLICT_REVIEW')
   )`;
  const query=db.prepare(
-  "SELECT DISTINCT c.client_id FROM ops_workspace_clients scope "+
-  "JOIN client_registry c ON c.client_id=scope.client_id AND c.operational_active=1 "+
+  "SELECT DISTINCT c.client_id FROM client_registry c "+
   "JOIN client_team_assignments a ON a.client_id=c.client_id AND a.effective_to_utc IS NULL "+
   "JOIN user_registry assignee ON assignee.user_id=a.user_id AND assignee.operational_active=1 "+
-  "WHERE a.responsibility=? AND "+managerCondition+" ORDER BY c.client_id"
+  "WHERE c.operational_active=1 AND a.responsibility=? AND "+managerCondition+" ORDER BY c.client_id"
  );
  const result=await (directOnly?query.bind(responsibility,actor.user_id):
   query.bind(responsibility,actor.user_id,actor.user_id,actor.user_id)).all<{client_id:number}>();
@@ -120,8 +119,7 @@ async function loadRoot(db:D1Database,id:string):Promise<BaseRow|null>{
 async function activeClient(db:D1Database,id:number):Promise<ClientRow|null>{
  return db.prepare(
   'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name '+
-  'FROM ops_workspace_clients scope JOIN client_registry c ON c.client_id=scope.client_id '+
-  'WHERE c.operational_active=1 AND c.client_id=? LIMIT 1'
+  'FROM client_registry c WHERE c.operational_active=1 AND c.client_id=? LIMIT 1'
  ).bind(id).first<ClientRow>();
 }
 async function asJson(db:D1Database,root:BaseRow){
@@ -149,7 +147,7 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
   !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId))
   return fail('Invalid campaign fields, launch date or submission ID',400);
  const client=await activeClient(db,clientId);
- if(!client)return fail('Select a currently approved Ops client',403);
+ if(!client)return fail('Select an active client from the central registry',403);
  if(!await isCampaignTeamManager(db,actor,clientId))
   return fail('An authorized campaign manager assigned to this client must create the campaign',403);
  const previous=await db.prepare(
@@ -303,14 +301,13 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    const keys=ids.map(()=>'?').join(',');
    const rows=await db.prepare(
     'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name, '+
-    'scope.enrollment_source, '+
     "(SELECT u.display_name FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id "+
     "AND u.operational_active=1 WHERE a.client_id=c.client_id AND a.responsibility='COE' "+
     'AND a.effective_to_utc IS NULL ORDER BY a.client_assignment_id DESC LIMIT 1) AS coe_name, '+
     "(SELECT u.display_name FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id "+
     "AND u.operational_active=1 WHERE a.client_id=c.client_id AND a.responsibility='ATL' "+
     'AND a.effective_to_utc IS NULL ORDER BY a.client_assignment_id DESC LIMIT 1) AS atl_name '+
-    'FROM client_registry c JOIN ops_workspace_clients scope ON scope.client_id=c.client_id '+
+    'FROM client_registry c '+
     'WHERE c.operational_active=1 AND c.client_id IN ('+keys+') ORDER BY lower(c.account_key)'
    ).bind(...ids).all<ClientRow>();
    return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role)});

@@ -1,6 +1,6 @@
 export type CampaignStatus='DRAFT'|'PLANNING'|'PROSPECTING'|'LIVE'|'IN_REVIEW'|'CLOSED';
 export type TaskStatus='PENDING'|'IN_PROGRESS'|'BLOCKED'|'AWAITING_APPROVAL'|'COMPLETED';
-export type CampaignClient={client_id:number;client_name:string;enrollment_source?:string;coe_name?:string|null;atl_name?:string|null};
+export type CampaignClient={client_id:number;client_name:string;coe_name?:string|null;atl_name?:string|null};
 export type CampaignRecord={
  record_id:string;campaign_id:string;client_id:number;record_type:string;
  title:string;status:string;owner_user_id:number|null;owner_name?:string|null;

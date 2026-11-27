@@ -10,7 +10,7 @@ GitHub Actions jobs exhausted their minutes. Cloudflare Workers Builds successfu
 - Campaign ID: `<clientId>-<weekOfMonth>-<month>-<year>` using **Asia/Kolkata at the instant of creation**, with the week based on Monday-start calendar weeks (week 1 is the week containing the first of the month, possibly one day). The week can be **01 through 06**.
 - Example: Friday, Nov 27 2026 => `2006-05-11-2026` for central Client 2006.
 - If a second distinct campaign is created for the same client/week, use `2006-05-11-2026-02`; subsequent collisions use `-03`, etc (up to `-99`). This is necessary for uniqueness.
-- The server chooses the ID and its suffix in an atomic D1 batch, NOT the browser, and selects valid clients exclusively from the 42-client existing `ops_workspace_clients` scope. The client ID may **not** be entered manually.
+- The server chooses the ID and its suffix in an atomic D1 batch, NOT the browser, and selects active clients from the canonical `client_registry`; verified employee roles and current assignments still restrict access. The old 42-client `ops_workspace_clients` migration table was retired in the direct registry cutover. The Client ID may **not** be entered manually.
 - HTTP retry with the same `requestId` returns the original campaign ID and does not create duplicate campaigns. A different `requestId` is a new campaign with the next suffix.
 
 ## One new database table
