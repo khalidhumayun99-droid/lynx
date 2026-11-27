@@ -115,12 +115,14 @@ test('Stage 3B defers workspace modules without replacing verified authenticatio
  const file=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
  const app=file('src/App.tsx'),status=file('src/features/lynx-og/route-status.tsx')
  const lazyRoutes=[...app.matchAll(/^const (\w+)=lazy\(\(\)=>import\('([^']+)'\)\.then\(m=>\(\{default:m\.(\w+)\}\)\)\)/gm)]
- // All 27 original OG lazy routes remain untouched. One isolated PM module
+ // All 27 original OG lazy routes remain untouched. PM and Campaigns modules
  // is allowed; it must not replace an existing shell, login, or workspace.
- const originalRoutes=lazyRoutes.filter(r=>r[1]!=='PmWorkspacePage')
+ const originalRoutes=lazyRoutes.filter(r=>!['PmWorkspacePage','CampaignWorkspacePage'].includes(r[1]))
  assert.equal(originalRoutes.length,27)
  assert.equal(new Set(originalRoutes.map(r=>r[2])).size,21)
  assert.equal(lazyRoutes.filter(r=>r[1]==='PmWorkspacePage').length,1)
+  assert.equal(lazyRoutes.filter(r=>r[1]==='CampaignWorkspacePage').length,1)
+  assert.match(app,/<Route path="Campaigns" element={<CampaignWorkspacePage\/>}\/>/)
  assert.match(app,/if\(route==='\/pm'\)\{/)
  assert.match(app,/<SlackOtpGate allowedRoles=\{\['pm','apm','atl','tl'\]\}>/)
  for(const [,name,,exportName] of lazyRoutes)assert.equal(name,exportName)
