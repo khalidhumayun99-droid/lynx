@@ -9,16 +9,33 @@ async function pilotTokenOk(request:Request,secret:string|undefined):Promise<boo
  return diff===0;
 }
 
-import {parse,indexAccounts,norm,dateOK,dayIST,type Account} from "./core";
+import {parse,dateOK,dayIST,type Account} from "./core";
 type Statement={bind(...args:(string|number|null)[]):Statement;first<T>():Promise<T|null>;all<T>():Promise<{results:T[]}>;run():Promise<{meta?:{changes?:number}}>}
 type DB={prepare(sql:string):Statement};
-type Env={DB:DB;OPS_ACCESS_TEAM_DOMAIN?:string;OPS_ACCESS_AUD?:string;OPS_ALLOWED_EMAIL_DOMAIN?:string;OPS_MANAGER_EMAILS?:string;OPS_PILOT_MODE?:string;OPS_PILOT_SHARED_SECRET?:string};
+type Env={DB:DB;DIRECTORY_DB:DB;OPS_ACCESS_TEAM_DOMAIN?:string;OPS_ACCESS_AUD?:string;OPS_ALLOWED_EMAIL_DOMAIN?:string;OPS_MANAGER_EMAILS?:string;OPS_PILOT_MODE?:string;OPS_PILOT_SHARED_SECRET?:string};
 type Sheet={workbook_id:string;workbook_name:string;processed_at:string|null;total_rows:number;sdr_sharing_status:string|null;sdr_shared_date:string|null;shared_to_atl_name:string|null;client_verification_status:string|null;client_shared_date:string|null;client_response_date:string|null;client_followup_due_date:string|null;campaign_focus:string|null;priority_notes:string|null;manager_notes:string|null;record_version:number|null};
 const ok=(x:unknown,status=200)=>Response.json(x,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const error=(msg:string,status:number)=>ok({ok:false,error:msg},status);
 const columns="w.workbook_id,w.workbook_name,w.processed_at,w.total_rows,t.sdr_sharing_status,t.sdr_shared_date,t.shared_to_atl_name,t.client_verification_status,t.client_shared_date,t.client_response_date,t.client_followup_due_date,t.campaign_focus,t.priority_notes,t.manager_notes,t.record_version";
-const cleanedColumns="w.workbook_id,w.workbook_name,w.processed_at,w.total_rows";
-type CleanedRow=Pick<Sheet,"workbook_id"|"workbook_name"|"processed_at"|"total_rows">;
+
+type CleanedRow=Pick<Sheet,"workbook_id"|"workbook_name"|"processed_at"|"total_rows"> & {
+ client_id:number|null;client_resolution:string|null;requester_user_id:number|null;requester_slack_member_id:string|null;
+ assigned_coe_user_id:number|null;assignment_resolution:string|null;
+};
+type DirectoryRow={client_id:number;account_key:string;display_name:string|null;operational_active:number|null;
+ sir_name:string|null;sir_email:string|null;atl_name:string|null;atl_email:string|null};
+type DirectoryUser={user_id:number;display_name:string|null;slack_member_id:string;operational_active:number|null};
+type CurrentAccount=Account & {client_id:number};
+const canonicalAccountsSql=`SELECT c.client_id,c.account_key,c.display_name,c.operational_active,
+ coe.display_name AS sir_name,coe.employee_email AS sir_email,
+ atl.display_name AS atl_name,atl.employee_email AS atl_email
+ FROM client_registry c
+ LEFT JOIN client_team_assignments ac ON ac.client_id=c.client_id AND ac.responsibility='COE' AND ac.effective_to_utc IS NULL
+ LEFT JOIN user_registry coe ON coe.user_id=ac.user_id AND coe.operational_active=1
+ LEFT JOIN client_team_assignments at ON at.client_id=c.client_id AND at.responsibility='ATL' AND at.effective_to_utc IS NULL
+ LEFT JOIN user_registry atl ON atl.user_id=at.user_id AND atl.operational_active=1
+ WHERE c.operational_active=1 ORDER BY c.account_key`;
+const cleanedColumnsWithIdentity="w.workbook_id,w.workbook_name,w.processed_at,w.total_rows,l.client_id,l.client_resolution,l.requester_user_id,l.requester_slack_member_id,s.assigned_coe_user_id,s.assignment_resolution";
 type VerificationFile={workbook_id:string;client_name:string;assigned_member_id:string;uploaded_by:string;original_filename:string;stored_filename:string;size_bytes:number;uploaded_at_utc:string;expires_at_utc:string;notification_channel:string|null;notification_ts:string|null;sent_at_utc:string|null;followup_at_utc:string|null};
 const textFields=["campaign_focus","priority_notes","manager_notes","delivery_schedule_note"];
 const dateFields=["sdr_shared_date","client_shared_date","client_response_date","client_followup_due_date","next_delivery_due_date"];
@@ -39,12 +56,31 @@ const pilot=env.OPS_PILOT_MODE==='true';
 const a=pilot?(await pilotTokenOk(req,env.OPS_PILOT_SHARED_SECRET)?{email:'operations-pilot@internal.invalid',sub:'operations-pilot'}:null):await actor(req,env);
 if(!a)return error("Authentication required",401);if(!env.DB)return error("D1 binding unavailable",503);
 const manager=pilot||!!env.OPS_MANAGER_EMAILS?.split(",").some(v=>v.trim().toLowerCase()===a.email);
-const accounts=(await env.DB.prepare("SELECT * FROM ops_account_mapping").all<Account>()).results;
-const owned=(c:Account)=>manager||c.sir_email?.toLowerCase()===a.email||c.atl_email?.toLowerCase()===a.email;
+// Single source of truth for client and people identities: CHUCK injcoedb.
+// The old Ops table remains only for delivery scheduling and backward-compatible IDs.
+if(!env.DIRECTORY_DB)return error("Canonical directory unavailable",503);
+const [directory,legacyAccounts,users]=await Promise.all([
+ env.DIRECTORY_DB.prepare(canonicalAccountsSql).all<DirectoryRow>(),
+ env.DB.prepare("SELECT * FROM ops_account_mapping").all<Account>(),
+ env.DIRECTORY_DB.prepare("SELECT user_id,slack_member_id,display_name,operational_active FROM user_registry").all<DirectoryUser>()
+]);
+const oldByName=new Map(legacyAccounts.results.map(c=>[c.client_name,c]));
+const userById=new Map(users.results.map(p=>[p.user_id,p]));
+const accounts:CurrentAccount[]=directory.results.map(row=>{
+ const old=oldByName.get(row.account_key);
+ return {client_id:row.client_id,account_id:old?.account_id??'client_'+row.client_id,
+ client_name:row.display_name||row.account_key,aliases_json:'[]',sir_name:row.sir_name||'Unassigned',
+ atl_name:row.atl_name||'Unassigned',sir_email:row.sir_email,atl_email:row.atl_email,
+ next_delivery_due_date:old?.next_delivery_due_date??null,delivery_schedule_note:old?.delivery_schedule_note??null,
+ record_version:old?.record_version??0,is_active:row.operational_active===1?1:0};
+});
+const accountById=new Map(accounts.map(c=>[c.client_id,c]));
+const owned=(c:CurrentAccount)=>manager||c.sir_email?.toLowerCase()===a.email||c.atl_email?.toLowerCase()===a.email;
 const visible=accounts.filter(c=>c.is_active===1&&owned(c));if(!manager&&!visible.length)return error("No account access assigned",403);
 const u=new URL(req.url),path=u.pathname;
 if(req.method==="GET"&&path==="/api/operations/accounts")return ok({ok:true,accounts:visible.map(c=>({account_id:c.account_id,client_name:c.client_name,sir_name:c.sir_name,atl_name:c.atl_name,next_delivery_due_date:c.next_delivery_due_date,delivery_schedule_note:c.delivery_schedule_note,record_version:c.record_version}))});
-const mapping=indexAccounts(accounts);
+// Verification files do not yet carry verified client IDs. Their client_name
+// remains display-only; non-managers must not gain access via guessed names.
 // Client verification records are written by CHUCK independently of Cleaner workbooks.
 // Read the existing table directly: no join to ops_sheet_tracking or coe_workbooks.
 if(req.method==="GET"&&path==="/api/operations/verifications"){
@@ -52,19 +88,39 @@ if(req.method==="GET"&&path==="/api/operations/verifications"){
  if(!Number.isInteger(limit)||limit<1||limit>100||!Number.isInteger(offset)||offset<0)return error("Bad pagination",400);
  const query="SELECT workbook_id,client_name,assigned_member_id,uploaded_by,original_filename,stored_filename,size_bytes,uploaded_at_utc,expires_at_utc,notification_channel,notification_ts,sent_at_utc,followup_at_utc FROM ops_client_verification_files ORDER BY uploaded_at_utc DESC,workbook_id DESC LIMIT 2000";
  const all=(await env.DB.prepare(query).all<VerificationFile>()).results;
- const visibleFiles=manager?all:all.filter(file=>{const account=mapping.get(norm(file.client_name));return !!account&&owned(account);});
+ const visibleFiles=manager?all:[];
  return ok({ok:true,verifications:visibleFiles.slice(offset,offset+limit),total:visibleFiles.length,scan_truncated:all.length===2000});
 }
 if(req.method==="GET"&&(path==="/api/operations/sheets"||path==="/api/operations/summary")){
-const rows=(await env.DB.prepare("SELECT "+cleanedColumns+" FROM coe_workbooks w WHERE w.stage=? AND w.status=? ORDER BY w.processed_at DESC,w.workbook_id DESC LIMIT 2000").bind("COMPLETED","COMPLETED").all<CleanedRow>()).results;
-const sheets=rows.flatMap(w=>{const p=parse(w.workbook_name),c=p?mapping.get(p.key):null;if(!manager&&(!c||!owned(c)))return [];return [{...w,total_leads:w.total_rows,account_id:c?.account_id??null,client_name:c?.client_name??p?.client??null,sir_name:c?.sir_name??null,atl_name:c?.atl_name??null,campaign:p?.campaign??null,year:p?.year??null,month:p?.month??null,week:p?.week??null,mapping_status:!p?"INVALID_NAME":!c?"UNMATCHED":"MATCHED",sdr_sharing_status:null,sdr_shared_date:null,shared_to_atl_name:null,client_verification_status:null,client_shared_date:null,client_response_date:null,client_followup_due_date:null,campaign_focus:null,priority_notes:null,manager_notes:null,record_version:0}];});
+const rows=(await env.DB.prepare("SELECT "+cleanedColumnsWithIdentity+" FROM coe_workbooks w LEFT JOIN coe_workbook_identity_links l ON l.workbook_id=w.workbook_id LEFT JOIN coe_workbook_assignment_snapshots s ON s.workbook_id=w.workbook_id WHERE w.stage=? AND w.status=? ORDER BY w.processed_at DESC,w.workbook_id DESC LIMIT 2000").bind("COMPLETED","COMPLETED").all<CleanedRow>()).results;
+const sheets=rows.flatMap(w=>{
+ const p=parse(w.workbook_name);
+ const verified=w.client_resolution==='MATCHED_ACCOUNT_KEY'&&Number.isSafeInteger(w.client_id);
+ const c=verified?accountById.get(w.client_id!):undefined;
+ // A filename is not ownership evidence. Unverified workbooks remain visible
+ // to managers for reconciliation but never authorize access for a non-manager.
+ if(!manager&&(!c||!owned(c)))return [];
+ const creator=userById.get(w.requester_user_id??-1);
+ const originalOwner=w.assignment_resolution==='VERIFIED_AT_CREATION'
+   ?userById.get(w.assigned_coe_user_id??-1):undefined;
+ return [{...w,total_leads:w.total_rows,account_id:c?.account_id??null,
+ client_name:c?.client_name??p?.client??null,sir_name:c?.sir_name??null,atl_name:c?.atl_name??null,
+ created_by_name:creator?.display_name??null,assigned_at_creation_name:originalOwner?.display_name??null,
+ campaign:p?.campaign??null,year:p?.year??null,month:p?.month??null,week:p?.week??null,
+ mapping_status:!verified?'UNVERIFIED':!c?'UNMATCHED':'MATCHED',
+ sdr_sharing_status:null,sdr_shared_date:null,shared_to_atl_name:null,
+ client_verification_status:null,client_shared_date:null,client_response_date:null,
+ client_followup_due_date:null,campaign_focus:null,priority_notes:null,manager_notes:null,record_version:0}];
+});
 if(path.endsWith("/summary")){const today=dayIST(new Date().toISOString()),recent=sheets.filter(s=>s.processed_at&&dayIST(s.processed_at)===today);return ok({ok:true,today,cleaned_today:recent.length,total_leads_today:recent.reduce((n,s)=>n+s.total_leads,0),shared:0,not_shared:0,unrecorded:0,awaiting_reply:0,scan_truncated:rows.length===2000});}
 const limit=Number(u.searchParams.get("limit")??100),offset=Number(u.searchParams.get("offset")??0);if(!Number.isInteger(limit)||limit<1||limit>100||!Number.isInteger(offset)||offset<0)return error("Bad pagination",400);
 return ok({ok:true,sheets:sheets.slice(offset,offset+limit),total:sheets.length,scan_truncated:rows.length===2000});}
 const sm=/^\/api\/operations\/sheets\/([a-z0-9-]+)$/i.exec(path);
 if(sm&&req.method==="PATCH"){
-const w=await env.DB.prepare("SELECT "+columns+" FROM coe_workbooks w LEFT JOIN ops_sheet_tracking t ON t.workbook_id=w.workbook_id WHERE w.workbook_id=? AND w.stage='COMPLETED' AND w.status='COMPLETED'").bind(sm[1]).first<Sheet>();
-if(!w)return error("Completed workbook not found",404);const p=parse(w.workbook_name),c=p?mapping.get(p.key):null;if(!c||!owned(c))return error("Account not assigned",403);
+const w=await env.DB.prepare("SELECT "+columns+",l.client_id,l.client_resolution FROM coe_workbooks w LEFT JOIN ops_sheet_tracking t ON t.workbook_id=w.workbook_id LEFT JOIN coe_workbook_identity_links l ON l.workbook_id=w.workbook_id WHERE w.workbook_id=? AND w.stage='COMPLETED' AND w.status='COMPLETED'").bind(sm[1]).first<Sheet & {client_id:number|null;client_resolution:string|null}>();
+if(!w)return error("Completed workbook not found",404);
+const c=w.client_resolution==='MATCHED_ACCOUNT_KEY'&&w.client_id!=null?accountById.get(w.client_id):null;
+if(!c||!owned(c))return error("Verified account assignment required",403);
 const sir=manager||c.sir_email?.toLowerCase()===a.email;
 let body:unknown;try{body=await json(req)}catch{return error("Invalid JSON",400)}
 const patch=check(body,sir?sheetFields:["sdr_sharing_status","sdr_shared_date"]);if(!patch)return error("Invalid fields",400);
