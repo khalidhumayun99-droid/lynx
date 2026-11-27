@@ -7,6 +7,8 @@ import {
 import {OgPageLead,OgSectionTitle,OgMetricStrip,OgMetric,OgToolbar,OgFocusLine} from '@/features/lynx-og/core-work'
 import {Link} from 'react-router-dom'
 import {CampaignLauncher} from './campaign-launcher'
+import {getCampaignClients} from './campaign-client'
+import {appendNewlyOnboardedAccounts} from './client-onboarding'
 import {
   displayDate, dueLevel, exportSheetRows, exportVerificationRows,
   fetchOperations, fetchVerifications, todayIST, verificationFileLabel,
@@ -116,7 +118,11 @@ function AccountTable({ accounts }: {
     <thead className="border-b border-border bg-muted/30"><tr>{['Account','Assigned SIR','Assigned ATL','Next delivery',''].map(label =>
       <th key={label} className="px-4 py-3.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">{label}</th>)}</tr></thead>
     <tbody className="divide-y divide-border">{accounts.map(a => <tr key={a.account_id} className="hover:bg-muted/25">
-      <td className="px-4 py-4 text-sm font-semibold">{a.client_name}</td>
+      <td className="px-4 py-4 text-sm font-semibold">{a.client_name}
+       {a.source==='AUTO_ENROLLED'&&<div className="mt-1 text-[10px] font-normal text-muted-foreground">
+        Client #{a.client_id} · Newly onboarded (central registry)
+       </div>}
+      </td>
       <td className="px-4 py-4 text-xs">{a.sir_name}</td>
       <td className="px-4 py-4 text-xs">{a.atl_name}</td>
       <td className="px-4 py-4"><DueBadge value={a.next_delivery_due_date}/></td>
@@ -146,9 +152,17 @@ export function OperationsHubPage() {
     else setRefreshing(true)
     try {
       // One source must not hide the other when a separate API becomes unavailable.
-      const [cleaned, verificationFiles] = await Promise.allSettled([fetchOperations(), fetchVerifications()])
+      // Keep the original Cleaner accounts and verification responses independent.
+      // New active central clients are an additive read-only display bridge, scoped
+      // through the same authenticated Campaigns client picker. Never name-match files.
+      const [cleaned, verificationFiles, newClients] = await Promise.allSettled([
+        fetchOperations(),fetchVerifications(),getCampaignClients()
+      ])
       if (cleaned.status === 'fulfilled') {
-        setSheets(cleaned.value.sheets); setAccounts(cleaned.value.accounts)
+        setSheets(cleaned.value.sheets)
+        setAccounts(appendNewlyOnboardedAccounts(
+          cleaned.value.accounts,newClients.status==='fulfilled'?newClients.value.clients:[]
+        ))
         setSummary(cleaned.value.summary); setScanTruncated(cleaned.value.scanTruncated)
         setError(null)
       } else setError(cleaned.reason instanceof Error ? cleaned.reason.message : 'Unable to load cleaned workbooks')
