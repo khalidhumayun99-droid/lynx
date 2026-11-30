@@ -1,11 +1,12 @@
-/** Server-only export access. No owner/admin override and no role from the request.
- * This is the actor gate, not the row-scope predicate. The eventual data query
- * must also prove each record belongs to this TL's authorized SDR teams.
+/** Server-only export access. No identity or scope from the request.
+ * The admin overlay is export-only: both Admin and owner-only Super Admin use
+ * their existing live lynx.admin grant. The export query still proves each
+ * row is visible to at least one active SDR TL. No new mutation privileges.
  */
 import {currentLynxInsightsSession,type OtpEnv} from '../lynx-otp/gateway.ts'
 
 export type QboExportEnv = OtpEnv & {LYNX_QBO_EXPORTS_ENABLED?:string}
-export type QboExportActor = Readonly<{userId:number;role:'tl'}>
+export type QboExportActor = Readonly<{userId:number;role:'tl'}|{publicId:string;role:'admin'}>
 
 export async function authorizeQboExportActor(request:Request,env:QboExportEnv):Promise<QboExportActor|null>{
  if(env.LYNX_QBO_EXPORTS_ENABLED!=='true'||!env.injcoedb)return null
@@ -15,6 +16,28 @@ export async function authorizeQboExportActor(request:Request,env:QboExportEnv):
   const hash=await currentLynxInsightsSession(request,env)
   if(!hash)return null
   const now=Date.now()
+  // Super Admin already requires an active lynx.admin grant. Neither a
+  // management read-only overlay nor a browser-selected role grants export.
+  try{
+   const admin=await env.injcoedb.prepare(
+    "SELECT DISTINCT i.public_id AS public_id "+
+    "FROM lynx_otp_sessions s "+
+    "JOIN lynx_otp_identities i ON i.public_id=s.public_id "+
+    "JOIN lynx_otp_access_grants a ON a.public_id=i.public_id "+
+    "JOIN org_people p ON p.member_id=i.slack_member_id "+
+    "WHERE s.token_hash=? AND s.revoked_ms IS NULL "+
+    "AND s.idle_expires_ms>? AND s.absolute_expires_ms>? "+
+    "AND i.active=1 AND i.verified_at_utc IS NOT NULL "+
+    "AND length(trim(i.verified_by))>0 AND p.active=1 "+
+    "AND a.permission='lynx.admin' AND a.revoked_at_utc IS NULL "+
+    "AND (i.role<>'management' OR p.role IN ('COE','COE_ATL','COE_TL','APM','PM')) LIMIT 2"
+   ).bind(hash,now,now).all<{public_id:string}>()
+   if(admin.success!==false&&Array.isArray(admin.results)){
+    if(admin.results.length>1)return null
+    if(admin.results.length===1&&typeof admin.results[0].public_id==='string'&&admin.results[0].public_id.trim())
+     return {publicId:admin.results[0].public_id,role:'admin'}
+   }
+  }catch{/* No grant lookup means no admin access; ordinary TL gate is independent. */}
   const result=await env.injcoedb.prepare(
    "SELECT DISTINCT u.user_id AS user_id "+
    "FROM lynx_otp_sessions s "+

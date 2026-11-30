@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {parseQboDownloadColumns,parseQboExportDateRange,selectQboRowsByDate,DIRECT_QBO_COLUMNS,normalizeQboExportRow} from './qbo-export-model.ts'
 import {handleQboExport,readScopedQboRows} from './qbo-export.ts'
-import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
+import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY,QBO_EXPORT_ADMIN_QUERY,QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
 import {QBO_EXPORT_COLUMNS} from '../../features/exports/qbo-export-columns.ts'
 
 test('direct route runs through Worker, not frontend; no additional binding',()=>{
@@ -91,6 +91,7 @@ test('authenticated SDR TL sees only approved checkbox fields; submit downloads 
     return active?{role:allowTl?'tl':'sdr',idle_expires_ms:expires,absolute_expires_ms:expires}:null
    },
    async all(){
+    if(sql.startsWith('SELECT DISTINCT i.public_id'))return {success:true,results:[]}
     if(sql.startsWith('SELECT DISTINCT u.user_id')){
      assert.match(sql,/p\.role='TL' AND p\.team='SDR'/)
      return {results:allowTl?[{user_id:1}]:[]}
@@ -169,4 +170,67 @@ test('date selection is inclusive, defaults to all dates and preserves legacy bl
 test('invalid D1 result cannot masquerade as an empty CSV',async()=>{
  const db={prepare(){return {bind(){return {async all(){return {success:true}}}}}}}
  await assert.rejects(readScopedQboRows(db,1,'2026-11-30'),/Invalid D1 result/)
+})
+
+test('verified Admin and Super Admin share the TL-union export; deny absent/revoked grants, including in-flight revocation',async()=>{
+ const expires=Date.now()+600000
+ let active=true,grant=true,verified=true,orgActive=true,managementOnly=false,revokeDuringRead=false
+ let publicId='admin-one',reads=0
+ const data=Array.from({length:251},(_,i)=>({response_id:'Q-'+String(i).padStart(4,'0'),qbo_type:'NDA'}))
+ const env={
+  LYNX_QBO_EXPORTS_ENABLED:'true',LYNX_SLACK_OTP_ENABLED:'true',
+  LYNX_OTP_HASH_SECRET:'x'.repeat(40),LYNX_OTP_DISPATCH_TOKEN:'x'.repeat(40),
+  LYNX_OTP_RATE_LIMITER:{limit:async()=>({success:true})},CHUCK_OTP_DELIVERY:{fetch:async()=>new Response()},
+  injcoedb:{prepare(sql){return {bind(...values){return {
+   async first(){
+    if(sql.includes('lynx_management_read_grants'))return managementOnly?{permitted:1}:null
+    assert.match(sql,/SELECT s\.\*,i\.slack_member_id/)
+    return active?{role:managementOnly?'management':'coe',public_id:publicId,idle_expires_ms:expires,absolute_expires_ms:expires}:null
+   },
+   async all(){
+    if(sql.startsWith('SELECT DISTINCT i.public_id')){
+     assert.match(sql,/a\.permission='lynx.admin' AND a\.revoked_at_utc IS NULL/)
+     assert.match(sql,/i\.verified_at_utc IS NOT NULL/)
+     assert.match(sql,/length\(trim\(i\.verified_by\)\)>0 AND p\.active=1/)
+     assert.match(sql,/s\.revoked_ms IS NULL/)
+     assert.equal(values.length,3)
+     return {success:true,results:grant&&verified&&orgActive&&!managementOnly?[{public_id:publicId}]:[]}
+    }
+    if(sql.startsWith('SELECT DISTINCT u.user_id'))return {success:true,results:[]}
+    assert.ok(sql===QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY||sql===QBO_EXPORT_ADMIN_QUERY)
+    const first=sql===QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY
+    const last=first?null:values[0]
+    assert.deepEqual(values,first?[250]:[last,last,250])
+    reads++
+    if(revokeDuringRead)grant=false
+    return {success:true,results:data.filter(row=>last===null||row.response_id>last).slice(0,250)}
+   }
+  }}}}}
+ }
+ const req=(q='')=>new Request('https://example.com/exports'+q,{headers:{Cookie:'__Host-lynx-otp='+'a'.repeat(43)}})
+ for(const identity of ['admin-one','owner-super-admin']){
+  publicId=identity
+  assert.equal((await handleQboExport(req(),env)).status,200)
+  const before=reads
+  const download=await handleQboExport(req('?columns=qbo_type'),env)
+  assert.equal(download.status,200)
+  assert.match(download.headers.get('Content-Disposition'),/^attachment;/)
+  assert.equal((await download.text()).split('\r\n').length,253)
+  assert.equal(reads-before,2)
+ }
+ for(const change of [
+  ()=>{grant=false},()=>{grant=true;verified=false},
+  ()=>{verified=true;orgActive=false},()=>{orgActive=true;managementOnly=true},
+  ()=>{managementOnly=false;active=false}
+ ]){
+  change()
+  const before=reads
+  assert.equal((await handleQboExport(req(),env)).status,403)
+  assert.equal((await handleQboExport(req('?download=1'),env)).status,403)
+  assert.equal(reads,before)
+ }
+ active=true;revokeDuringRead=true
+ const revoked=await handleQboExport(req('?download=1'),env)
+ assert.equal(revoked.status,403)
+ assert.equal(revoked.headers.get('Content-Disposition'),null)
 })

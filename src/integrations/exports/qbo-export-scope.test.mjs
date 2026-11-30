@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
-import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
+import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY,QBO_EXPORT_ADMIN_QUERY,QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
 
 function fixture(){
  const db=new DatabaseSync(':memory:')
@@ -105,5 +105,23 @@ test('runtime diagnostic mirrors original and revised first pages and reports on
   assert.ok(sql.includes('FROM ('+first.replace('LIMIT 250','')+') AS all_rows'))
   const rows=db.prepare(sql).all()
   assert.deepEqual(rows.map(r=>[r.tl_name,r.original_first_page,r.revised_first_page,r.authorized_rows]),[['Person 1',5,5,5],['Person 4',1,1,1]])
+ }finally{db.close()}
+})
+
+test('admin export equals union of all current TL exports without widening or duplicating rows',()=>{
+ const db=fixture()
+ try{
+  const expected=[...scoped(db,1),...scoped(db,4)].sort((a,b)=>a.response_id.localeCompare(b.response_id))
+  const all=db.prepare(QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY).all(100)
+  assert.deepEqual(all,expected)
+  assert.deepEqual(all.map(r=>r.response_id),['H-1','L-1','M-1','N-1','OTHER','R-1'])
+  assert.deepEqual(db.prepare(QBO_EXPORT_ADMIN_QUERY).all(null,null,100),all)
+  const first=db.prepare(QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY).all(3)
+  const next=db.prepare(QBO_EXPORT_ADMIN_QUERY).all(first.at(-1).response_id,first.at(-1).response_id,3)
+  assert.deepEqual([...first,...next],all)
+  assert.equal(new Set(all.map(r=>r.response_id)).size,all.length)
+  // No current TL -> no administrative export rows, not a raw data dump.
+  db.exec("UPDATE org_people SET active=0 WHERE role='TL'")
+  assert.deepEqual(db.prepare(QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY).all(100),[])
  }finally{db.close()}
 })
