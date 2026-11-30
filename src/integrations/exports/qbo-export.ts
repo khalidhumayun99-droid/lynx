@@ -13,8 +13,8 @@ export async function readScopedQboRows(db:D1Database,userId:number,today:string
  const seen=new Set<string>()
  let last:string|null=null
  for(let i=0;i<=Math.ceil(MAX_ROWS/PAGE);i++){
-  const result=await db.prepare(QBO_EXPORT_QUERY).bind(userId,last,last,PAGE).all<RawQboExportRow>()
-  const batch=result.results??[]
+  const result:D1Result<RawQboExportRow>=await db.prepare(QBO_EXPORT_QUERY).bind(userId,last,last,PAGE).all<RawQboExportRow>()
+  const batch:RawQboExportRow[]=result.results??[]
   if(result.success===false||batch.length>PAGE)throw Error('Invalid D1 result')
   for(const raw of batch){
    const row=normalizeQboExportRow(raw,today)
@@ -23,7 +23,7 @@ export async function readScopedQboRows(db:D1Database,userId:number,today:string
    if(rows.length>MAX_ROWS)throw Error('Export exceeds supported size')
   }
   if(batch.length<PAGE)return rows.sort((a,b)=>String(a.achievement_date??'').localeCompare(String(b.achievement_date??''))||a.response_id.localeCompare(b.response_id))
-  const next=batch[batch.length-1].response_id
+  const next:unknown=batch[batch.length-1].response_id
   if(typeof next!=='string'||next===last)throw Error('Invalid pagination')
   last=next
  }
