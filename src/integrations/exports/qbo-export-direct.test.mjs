@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {parseQboDownloadColumns,DIRECT_QBO_COLUMNS,normalizeQboExportRow} from './qbo-export-model.ts'
+import {parseQboDownloadColumns,parseQboExportDateRange,selectQboRowsByDate,DIRECT_QBO_COLUMNS,normalizeQboExportRow} from './qbo-export-model.ts'
 import {handleQboExport,readScopedQboRows} from './qbo-export.ts'
-import {QBO_EXPORT_QUERY} from './qbo-export-query.ts'
+import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
 import {QBO_EXPORT_COLUMNS} from '../../features/exports/qbo-export-columns.ts'
 
 test('direct route runs through Worker, not frontend; no additional binding',()=>{
@@ -50,7 +50,7 @@ test('SQL is read-only, scoped, uses left activity join and archive guard',()=>{
 test('pagination preserves authorized records and rejects duplicate IDs',async()=>{
  let calls=0
  const data=Array.from({length:251},(_,i)=>({response_id:'Q-'+String(i).padStart(4,'0'),qbo_type:i%2?'NDA':'RFQ',achievement_date:'2026-06-30',activity_present:0}))
- const db={prepare(sql){assert.equal(sql,QBO_EXPORT_QUERY);return {bind(actor,last,last2,limit){assert.equal(actor,123);assert.equal(last,last2);assert.equal(limit,250);return {async all(){calls++;return {success:true,results:data.filter(r=>last===null||r.response_id>last).slice(0,limit)}}}}}}}
+ const db={prepare(sql){assert.ok(sql===QBO_EXPORT_FIRST_PAGE_QUERY||sql===QBO_EXPORT_QUERY);return {bind(actor,...args){assert.equal(actor,123);const first=sql===QBO_EXPORT_FIRST_PAGE_QUERY;const last=first?null:args[0],limit=first?args[0]:args[2];assert.equal(args.length,first?1:3);if(!first)assert.equal(last,args[1]);assert.equal(limit,250);return {async all(){calls++;return {success:true,results:data.filter(r=>last===null||r.response_id>last).slice(0,limit)}}}}}}}
  assert.equal((await readScopedQboRows(db,123,'2026-11-30')).length,251)
  assert.equal(calls,2)
  const duplicate={prepare(){return {bind(){return {async all(){return {results:[data[0],data[0]]}}}}}}}
@@ -80,6 +80,7 @@ test('authenticated SDR TL sees only approved checkbox fields; submit downloads 
  let qboReads=0
  let allowTl=true
  let active=true
+ let data=[{response_id:'Q-1',qbo_type:'NDA',sdr_name:'Example SDR',booked_date:'2026-06-30'}]
  const env={
   LYNX_QBO_EXPORTS_ENABLED:'true',LYNX_SLACK_OTP_ENABLED:'true',
   LYNX_OTP_HASH_SECRET:'x'.repeat(40),LYNX_OTP_DISPATCH_TOKEN:'x'.repeat(40),
@@ -94,10 +95,10 @@ test('authenticated SDR TL sees only approved checkbox fields; submit downloads 
      assert.match(sql,/p\.role='TL' AND p\.team='SDR'/)
      return {results:allowTl?[{user_id:1}]:[]}
     }
-    assert.equal(sql,QBO_EXPORT_QUERY)
-    assert.equal(values[0],1)
+    assert.equal(sql,QBO_EXPORT_FIRST_PAGE_QUERY)
+    assert.deepEqual(values,[1,250])
     qboReads++
-    return {success:true,results:[{response_id:'Q-1',qbo_type:'NDA',sdr_name:'Example SDR'}]}
+    return {success:true,results:data}
    }
   }}}}}
  }
@@ -112,6 +113,10 @@ test('authenticated SDR TL sees only approved checkbox fields; submit downloads 
  assert.match(html,/<form method="get" action="\/exports">/)
  assert.match(html,/Response ID \(required\)/)
  assert.match(html,/Download CSV/)
+ assert.match(html,/name="date_basis"/)
+ assert.match(html,/type="date" name="from"/)
+ assert.match(html,/type="date" name="to"/)
+ assert.equal((await handleQboExport(request('?utm_source=chatgpt.com'),env)).status,200)
  const offered=[...html.matchAll(/name="field" value="([^"]+)"/g)].map(m=>m[1])
  assert.deepEqual(offered,DIRECT_QBO_COLUMNS.filter(id=>id!=='response_id'))
  const checked=[...html.matchAll(/name="field" value="([^"]+)" data-standard="true" checked/g)].map(m=>m[1])
@@ -125,9 +130,43 @@ test('authenticated SDR TL sees only approved checkbox fields; submit downloads 
  const direct=await handleQboExport(request('?columns=qbo_type'),env)
  assert.equal(direct.status,200)
  assert.match(await direct.text(),/"Response ID","QBO Type"/)
+ const dated=await handleQboExport(request('?download=1&field=booked_date&date_basis=reference&from=2026-06-30&to=2026-06-30'),env)
+ assert.equal(dated.status,200)
+ assert.match(await dated.text(),/"Q-1","2026-06-30"/)
+ const outOfRange=await handleQboExport(request('?download=1&field=booked_date&from=2026-07-01'),env)
+ assert.equal(outOfRange.status,422)
+ assert.equal(outOfRange.headers.get('Content-Disposition'),null)
+ data=[]
+ const empty=await handleQboExport(request('?download=1'),env)
+ assert.equal(empty.status,409)
+ assert.equal(empty.headers.get('Content-Disposition'),null)
  allowTl=false
  for(const suffix of ['', '?download=1&field=qbo_type'])assert.equal((await handleQboExport(request(suffix),env)).status,403)
  allowTl=true;active=false
  assert.equal((await handleQboExport(request(),env)).status,403)
- assert.equal(qboReads,2)
+ assert.equal(qboReads,5)
+})
+
+test('date selection is inclusive, defaults to all dates and preserves legacy blanks',()=>{
+ const u=s=>new URL('https://example.com/exports'+s)
+ const rows=[
+  {response_id:'Z',achievement_date:null},
+  {response_id:'C',achievement_date:'2026-08-01',booked_date:'2026-06-01'},
+  {response_id:'B',achievement_date:null,booked_date:'2026-06-30'},
+  {response_id:'A',achievement_date:null,booked_date:null,scheduled_date:'2026-06-29'}
+ ]
+ const pick=q=>selectQboRowsByDate(rows,parseQboExportDateRange(u(q))).map(r=>r.response_id)
+ assert.deepEqual(pick(''),['A','B','C','Z'])
+ assert.deepEqual(pick('?from=2026-06-29&to=2026-06-30'),['A','B'])
+ assert.deepEqual(pick('?date_basis=booked&to=2026-06-30'),['C','B'])
+ assert.deepEqual(pick('?date_basis=achievement&from=2026-06-01'),['C'])
+ assert.deepEqual(pick('?date_basis=scheduled&from=2026-06-29&to=2026-06-29'),['A'])
+ assert.deepEqual(pick('?from=&to='),['A','B','C','Z'])
+ assert.equal(rows[2].achievement_date,null)
+ for(const q of ['?date_basis=anything','?from=2026-02-30','?from=2026-07-01&to=2026-06-30','?from=2026-01-01&from=2026-02-01','?date_basis=reference&date_basis=booked'])assert.throws(()=>parseQboExportDateRange(u(q)))
+ assert.deepEqual(parseQboDownloadColumns(u('?download=1&field=sdr_name&from=2026-06-01&to=&date_basis=booked')),['response_id','sdr_name'])
+})
+test('invalid D1 result cannot masquerade as an empty CSV',async()=>{
+ const db={prepare(){return {bind(){return {async all(){return {success:true}}}}}}}
+ await assert.rejects(readScopedQboRows(db,1,'2026-11-30'),/Invalid D1 result/)
 })

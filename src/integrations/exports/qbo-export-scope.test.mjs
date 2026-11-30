@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
-import {QBO_EXPORT_QUERY} from './qbo-export-query.ts'
+import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
 
 function fixture(){
  const db=new DatabaseSync(':memory:')
@@ -63,6 +63,9 @@ test('live evidence labels allow only unique active current SDR teams; legacy an
  const db=fixture()
  try{
   const rows=scoped(db,1)
+  assert.deepEqual(db.prepare(QBO_EXPORT_FIRST_PAGE_QUERY).all(1,100),rows)
+  assert.deepEqual(db.prepare(QBO_EXPORT_FIRST_PAGE_QUERY).all(4,100),scoped(db,4))
+  assert.deepEqual(db.prepare(QBO_EXPORT_FIRST_PAGE_QUERY).all(999,100),[])
   assert.deepEqual(rows.map(r=>r.response_id),['H-1','L-1','M-1','N-1','R-1'])
   assert.equal(rows.find(r=>r.response_id==='N-1').activity_present,0)
   assert.equal(rows.find(r=>r.response_id==='L-1').sdr_name,null)
@@ -88,5 +91,19 @@ test('aggregate live diagnostic uses exact runtime scope and returns no row cont
   const a=JSON.parse(totals[0].export_counts)
   assert.deepEqual([a.distinct_qbos,a.meetings,a.ndas,a.rfqs,a.before_july,a.sdr_name_missing,a.recorded_tl_only],[5,2,2,1,2,1,1])
   assert.deepEqual([a.before_july_achievement,a.before_july_booking_fallback,a.before_july_scheduled_fallback,a.date_missing,a.reference_date_missing],[1,1,0,1,0])
+ }finally{db.close()}
+})
+
+test('runtime diagnostic mirrors original and revised first pages and reports only aggregates',()=>{
+ const db=fixture()
+ try{
+  const sql=readFileSync(new URL('../../../scripts/qbo-export-runtime-check.sql',import.meta.url),'utf8').replace(/\r\n/g,'\n')
+  const actor=QBO_EXPORT_QUERY.replace("user_id=? AND primary_role_code='TL'","user_id=outer_tl.user_id AND primary_role_code='TL'")
+  assert.ok(sql.includes('FROM ('+actor.replace('(? IS NULL OR q.id>?)','(NULL IS NULL OR q.id>NULL)').replace('LIMIT ?','LIMIT 250')+') AS original_rows'))
+  const first=QBO_EXPORT_FIRST_PAGE_QUERY.replace("user_id=? AND primary_role_code='TL'","user_id=outer_tl.user_id AND primary_role_code='TL'").replace('LIMIT ?','LIMIT 250')
+  assert.ok(sql.includes('FROM ('+first+') AS revised_rows'))
+  assert.ok(sql.includes('FROM ('+first.replace('LIMIT 250','')+') AS all_rows'))
+  const rows=db.prepare(sql).all()
+  assert.deepEqual(rows.map(r=>[r.tl_name,r.original_first_page,r.revised_first_page,r.authorized_rows]),[['Person 1',5,5,5],['Person 4',1,1,1]])
  }finally{db.close()}
 })
