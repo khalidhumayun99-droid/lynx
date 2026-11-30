@@ -192,6 +192,7 @@ test('signed-in SDR receives 403 on every /PM read and write API without loading
   '/api/lynx-auth/pm/access',
   '/api/lynx-auth/pm/meetings?from=2026-11-26&to=2026-11-27',
   '/api/lynx-auth/pm/meeting?id=1087',
+  '/api/lynx-auth/pm/meetings?from=2026-11-26&to=2026-11-27&assignedPm=__unassigned__',
   '/api/lynx-auth/pm/atls'
  ]){
   const res=await handleLynxOtp(get(path,cookie),m.env,{now:clock+1000})
