@@ -1,5 +1,5 @@
 # LYNX production source-of-truth & Cloudflare-first release policy
-**As-of:** 2026-11-27 (Asia/Kolkata) · **Owner responsibility:** LYNX production maintainers
+**As-of:** 2026-11-30 (Asia/Kolkata) · **Owner responsibility:** LYNX production maintainers
 **WARNING:** The `lynx` Worker is a shared production binary: OG, PM Meeting Workspace, Insights, SAGI, Cleaner/Operations, admin gateways and Campaigns. There is NO safe isolated frontend deployment. An older `main` or stale local `dist` can revert features across ALL workspaces.
 
 ## Non-negotiable release contract
