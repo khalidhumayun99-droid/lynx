@@ -100,6 +100,6 @@ export function normalizeQboExportRow(raw:RawQboExportRow,today:string):QboExpor
   approval_discrepancy:discrepancy?'Yes':'No',meeting_outcome:outcome,
   cancelled:meeting?yesNo(raw.is_cancelled):'N/A',rescheduled:meeting?yesNo(raw.is_rescheduled):'N/A',
   pm_prospect_showed:meeting?yesNo(raw.pm_prospect_showed):'N/A',pm_client_showed:meeting?yesNo(raw.pm_client_showed):'N/A',
-  activity_present:present?'Yes':'No',legacy_data_quality:qboLegacyDataQuality(raw.achievement_date,gap),
+  activity_present:present?'Yes':'No',legacy_data_quality:qboLegacyDataQuality(out.achievement_date,gap,out.booked_date,out.scheduled_date),
   status_quality:conflict?'Conflicting outcome evidence':discrepancy?'Approval discrepancy':meeting&&outcome==='Unresolved'?'Outcome unresolved':'No flagged status conflict'}
 }

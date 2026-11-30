@@ -55,3 +55,14 @@ test('pagination preserves authorized records and rejects duplicate IDs',async()
  const duplicate={prepare(){return {bind(){return {async all(){return {results:[data[0],data[0]]}}}}}}}
  await assert.rejects(readScopedQboRows(duplicate,123,'2026-11-30'),/Duplicate/)
 })
+
+test('legacy labels use the recorded booking date without inventing achievement dates',()=>{
+ const raw={response_id:'L-1',qbo_type:'NDA',achievement_date:null,booked_date:'2026-06-30',scheduled_date:'2026-07-02',activity_present:0,attribution_basis:'CURRENT_EMAIL_CANDIDATE_ONLY',sdr_name:'Sam'}
+ const row=normalizeQboExportRow(raw,'2026-11-30')
+ assert.equal(row.achievement_date,null)
+ assert.equal(row.booked_date,'2026-06-30')
+ assert.equal(row.scheduled_date,'2026-07-02')
+ assert.equal(row.legacy_data_quality,'Legacy incomplete; achievement date unrecorded (booking date used)')
+ assert.equal(row.meeting_outcome,'N/A')
+ assert.equal(normalizeQboExportRow({...raw,booked_date:null,scheduled_date:'2026-06-29'},'2026-11-30').legacy_data_quality,'Legacy incomplete; achievement date unrecorded (scheduled date used)')
+})

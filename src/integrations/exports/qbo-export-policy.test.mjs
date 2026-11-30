@@ -30,3 +30,12 @@ test('CSV retains authorized incomplete historical records with honest unknown v
  assert.ok(csv.includes('"Q-3","RFQ","N/A","No flagged gaps"'))
  assert.equal(csv.split('\r\n').length,5)
 })
+
+test('missing achievement date uses recorded booking date then scheduled date for legacy labels only',()=>{
+ assert.equal(qboLegacyDataQuality(null,false,'2026-06-30','2026-07-02'),'Legacy incomplete; achievement date unrecorded (booking date used)')
+ assert.equal(qboLegacyDataQuality(null,true,'2026-07-01','2026-06-30'),'Incomplete; achievement date unrecorded (booking date used)')
+ assert.equal(qboLegacyDataQuality(null,true,null,'2026-06-30'),'Legacy incomplete; achievement date unrecorded (scheduled date used)')
+ assert.equal(qboLegacyDataQuality('2026-07-01',true,'2026-06-30'),'Incomplete')
+ assert.equal(qboLegacyDataQuality('2026-06-30',false,'2026-07-01'),'No flagged gaps')
+ assert.equal(qboLegacyDataQuality('2026-02-30',true,'2026-02-30','2026-02-30'),'Incomplete; achievement date unrecorded')
+})

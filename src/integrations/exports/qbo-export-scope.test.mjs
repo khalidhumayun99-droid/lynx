@@ -40,6 +40,7 @@ function fixture(){
  row('M-1','Meeting',3)
  db.prepare('INSERT INTO qbo_activity(response_id,approval_status) VALUES(?,?)').run('M-1','APPROVED')
  row('N-1','NDA',3,{legacy:true})
+ db.prepare('UPDATE qbo_records SET booked_date=achievement_date,achievement_date=NULL WHERE id=?').run('N-1')
  row('R-1','RFQ',7)
  row('H-1','Meeting',7,{historical:true,recordedSdr:7,recordedTl:1})
  row('L-1','NDA',null,{legacy:true,missing:true,recordedTl:1})
@@ -84,5 +85,6 @@ test('aggregate live diagnostic uses exact runtime scope and returns no row cont
   assert.deepEqual(totals.map(r=>[r.tl_name,JSON.parse(r.export_counts).total]),[['Person 1',5],['Person 4',1]])
   const a=JSON.parse(totals[0].export_counts)
   assert.deepEqual([a.distinct_qbos,a.meetings,a.ndas,a.rfqs,a.before_july,a.sdr_name_missing,a.recorded_tl_only],[5,2,2,1,2,1,1])
+  assert.deepEqual([a.before_july_achievement,a.before_july_booking_fallback,a.before_july_scheduled_fallback,a.date_missing,a.reference_date_missing],[1,1,0,1,0])
  }finally{db.close()}
 })
