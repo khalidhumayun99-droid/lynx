@@ -13,7 +13,7 @@ export async function readScopedQboRows(db:D1Database,userId:number,today:string
  const seen=new Set<string>()
  let last:string|null=null
  for(let i=0;i<=Math.ceil(MAX_ROWS/PAGE);i++){
-  const result:D1Result<RawQboExportRow>=await db.prepare(QBO_EXPORT_QUERY).bind(userId,last,last,PAGE).all<RawQboExportRow>()
+  const result:{success?:boolean;results?:RawQboExportRow[]}=await db.prepare(QBO_EXPORT_QUERY).bind(userId,last,last,PAGE).all<RawQboExportRow>()
   const batch:RawQboExportRow[]=result.results??[]
   if(result.success===false||batch.length>PAGE)throw Error('Invalid D1 result')
   for(const raw of batch){
