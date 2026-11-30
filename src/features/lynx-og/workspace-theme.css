@@ -2090,7 +2090,7 @@
 .og-shell .og-shell-content[data-og-workspace=home]{padding-bottom:0}
 .og-shell .og-shell-content:not([data-og-workspace=home]){padding-bottom:0}
 .og-shell [data-og-workspace]:not([data-og-workspace=home])>.og-stage2-body{
- width:100%;max-width:1360px;margin:auto;padding:48px 36px 160px;min-height:calc(100dvh - 76px)
+ width:100%;max-width:1360px;margin:auto;padding:48px 36px 160px;min-height:calc(100dvh - var(--og-workspace-header-height,76px))
 }
 .og-shell .og-stage2-body>main,
 .og-shell .og-stage2-body>div:not(.og-command-center),
@@ -2183,7 +2183,7 @@
 }
 .og-shell [data-og-workspace=insights] .og-insights-root>div>main{max-width:none;padding:22px 0 0}
 .og-shell [data-og-workspace=chat] .og-chat-root{
- min-height:calc(100dvh - 76px - 150px);display:block;background:var(--og-paper);border:1px solid var(--og-line);
+ min-height:calc(100dvh - var(--og-workspace-header-height,76px) - 150px);display:block;background:var(--og-paper);border:1px solid var(--og-line);
  border-radius:16px;box-shadow:0 3px 14px rgba(18,24,29,.025)
 }
 .og-shell [data-og-workspace=chat] .og-chat-root>aside{display:none}

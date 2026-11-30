@@ -4,23 +4,33 @@
  --og-elevated-shadow:var(--og-atmosphere-panel-shadow);
  --og-secondary-shadow:0 5px 19px rgba(24,35,39,.045);
  --og-surface-border:color-mix(in srgb,var(--og-line) 80%,var(--og-paper));
- --og-interaction-ease:cubic-bezier(.21,.82,.22,1)
+ --og-interaction-ease:cubic-bezier(.21,.82,.22,1);
+ --og-workspace-header-height:60px;
+ --og-workspace-header-control:36px
 }
 .og-shell.og-atmosphere.dark{--og-secondary-shadow:0 5px 19px rgba(0,0,0,.12)}
-/* Match the login header's alignment, translucent material and full mark. */
+/* Compact workspace chrome, retaining the login-derived material and full mark.
+ * Keep these dimensions scoped to the workspace shell, never the login screen. */
 .og-shell.og-atmosphere>.og-shell-header{
- height:77px;background:color-mix(in srgb,var(--og-bg) 88%,transparent);
+ height:var(--og-workspace-header-height);background:color-mix(in srgb,var(--og-bg) 88%,transparent);
  backdrop-filter:blur(18px);border-bottom:1px solid var(--og-line)
 }
 .og-shell.og-atmosphere>.og-shell-header>.top-inner{
- max-width:none;height:100%;padding:0 clamp(23px,3vw,52px);gap:24px
+ max-width:none;height:100%;padding:0 clamp(23px,3vw,52px);gap:18px
 }
 .og-shell.og-atmosphere>.og-shell-header .brand{flex:none;padding:0}
-.og-shell.og-atmosphere>.og-shell-header .og-header-logo{width:180px;height:64px;max-height:64px;object-fit:contain}
-.og-shell.og-atmosphere>.og-shell-header .crumb{margin-left:12px;min-width:0}
+.og-shell.og-atmosphere>.og-shell-header .og-header-logo{width:136px;height:48px;max-height:48px;object-fit:contain}
+.og-shell.og-atmosphere>.og-shell-header .crumb{margin-left:8px;min-width:0}
 .og-shell.og-atmosphere>.og-shell-header .crumb strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.og-shell.og-atmosphere>.og-shell-header .top-right{flex:none;gap:9px}
-.og-shell.og-atmosphere>.og-shell-header :is(.icon-btn,.search-btn,.settings-button,.og-profile){min-height:39px;border-radius:11px}
+.og-shell.og-atmosphere>.og-shell-header .top-right{flex:none;gap:7px}
+.og-shell.og-atmosphere>.og-shell-header :is(.icon-btn,.search-btn,.settings-button,.og-profile){min-height:var(--og-workspace-header-control);border-radius:10px}
+.og-shell.og-atmosphere>.og-shell-header :is(.icon-btn,.settings-button){width:var(--og-workspace-header-control);height:var(--og-workspace-header-control)}
+.og-shell.og-atmosphere>.og-shell-header .search-btn{height:var(--og-workspace-header-control);padding-block:0}
+.og-shell.og-atmosphere>.og-shell-header .og-profile{gap:7px;padding:3px 8px 3px 4px}
+.og-shell.og-atmosphere>.og-shell-header .og-profile-initial{width:26px;height:26px}
+.og-shell.og-atmosphere>.og-shell-header .og-profile>span:last-child{line-height:1.15}
+.og-shell.og-atmosphere>.og-shell-header .og-profile-menu{top:calc(100% + 7px)}
+.og-shell.og-atmosphere>.og-shell-header .og-ref-studio .settings-panel{top:calc(var(--og-workspace-header-height) + 8px);max-height:calc(100dvh - var(--og-workspace-header-height) - 20px)}
 .og-shell.og-atmosphere>.og-shell-header :is(.icon-btn,.search-btn,.settings-button,.og-profile):hover{border-color:var(--og-accent-read)}
 .og-shell.og-atmosphere .og-preview-banner{
  background:color-mix(in srgb,var(--og-paper2) 76%,transparent);
@@ -115,17 +125,19 @@
  .og-shell.og-atmosphere>.og-shell-header .crumb{margin-left:0}
 }
 @media(max-width:760px){
- .og-shell.og-atmosphere>.og-shell-header{height:69px}
+ .og-shell.og-atmosphere{--og-workspace-header-height:58px;--og-workspace-header-control:40px}
  .og-shell.og-atmosphere>.og-shell-header>.top-inner{padding:0 17px;gap:8px}
- .og-shell.og-atmosphere>.og-shell-header .og-header-logo{width:143px;height:50px;max-height:50px}
+ .og-shell.og-atmosphere>.og-shell-header .og-header-logo{width:120px;height:42px;max-height:42px}
  .og-shell.og-atmosphere>.og-shell-header .crumb{display:none}
  .og-shell.og-atmosphere>.og-shell-header .top-right{gap:5px}
+ .og-shell.og-atmosphere>.og-shell-header .search-btn{min-width:var(--og-workspace-header-control);width:var(--og-workspace-header-control);padding:0;justify-content:center}
+ .og-shell.og-atmosphere>.og-shell-header .og-profile{min-width:var(--og-workspace-header-control);padding:5px;justify-content:center}
  .og-shell.og-atmosphere .og-stage2-body :is(.og-core-lead h1,.og-insights-main-title){font-size:clamp(29px,5.3vw,38px)}
  .og-shell.og-atmosphere .og-stage2-body .og-core-focus{margin:25px 0 15px}
 }
 @media(max-width:380px){
  .og-shell.og-atmosphere>.og-shell-header>.top-inner{padding:0 12px;gap:5px}
- .og-shell.og-atmosphere>.og-shell-header .og-header-logo{width:119px;height:45px}
+ .og-shell.og-atmosphere>.og-shell-header .og-header-logo{width:108px;height:38px;max-height:38px}
  .og-shell.og-atmosphere>.og-shell-header .top-right{gap:4px}
 }
 @media(prefers-reduced-motion:reduce){
@@ -152,7 +164,7 @@
  .og-shell.og-atmosphere>.og-shell-header .crumb{flex:1;min-width:0;overflow:hidden}
  .og-shell.og-atmosphere>.og-shell-header .crumb>span,
  .og-shell.og-atmosphere>.og-shell-header .crumb>i{display:none}
- .og-shell.og-atmosphere>.og-shell-header .search-btn{min-width:39px;width:39px;padding:0;justify-content:center}
+ .og-shell.og-atmosphere>.og-shell-header .search-btn{min-width:var(--og-workspace-header-control);width:var(--og-workspace-header-control);padding:0;justify-content:center}
  .og-shell.og-atmosphere>.og-shell-header .search-btn>span{display:none}
 }
 
