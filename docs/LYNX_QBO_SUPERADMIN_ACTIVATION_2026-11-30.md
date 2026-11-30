@@ -1,5 +1,15 @@
 # LYNX Admin Control — owner-only QBO activation (2026-11-30)
 
+## LIVE verified production release
+- **Application source:** GitHub merged main commit `c7e8cd5c992db2037619573eda9b3b9b0b03166f` from [PR #143](https://github.com/khalidhumayun99-droid/lynx/pull/143).
+- **Build:** exact-main Cloudflare Workers Build `3e6fd0d2-bf25-4ce5-b99e-bd3debbfcd90`, stopped with `build_outcome=success`, full OG/PM/COE/SDRTL/QBO tests, TypeScript build, release asset integrity and Wrangler dry-run.
+- **Live Worker:** `lynx` version `16997c88-da78-4803-87fa-2b87edbaa3d1` receiving **100%** of traffic, Cloudflare deployment `8bb029a5-68bd-42e6-b2ad-63480492f643`. All 51 bindings preserved; only `LYNX_QBO_ADMIN_WRITES_ENABLED` changed from `false` to `true`. `LYNX_SDRTL_QBO_WRITES_ENABLED` remains `false`.
+- **Permissions:** exactly one verified Super Admin (hard-coded owner) holds active `qbo.records.read`, `qbo.records.edit` and `qbo.records.delete`. Two new grants were created on the owner identity with explicit release reason. Ordinary Admin/ATL/SDR TL/SDR received **zero** new QBO grants.
+- **Post-release D1:** `qbo_records` 2,148 unchanged, `qbo_activity` 1,716 unchanged, 8 active archived snapshots, 1 active field override, 8 existing action audits, 13 required QBO guard triggers. `PRAGMA foreign_key_check` returned zero violations. No business QBO row was edited, archived or restored to smoke-test the feature.
+- **Prior production rollback:** Worker version `cb54ad3a-7893-40b1-8d6f-fbfa1685dd17`, deployment `30f6b61e-dc43-4e32-baff-f66cab1bc358`. Worker rollback does not revoke two separate QBO grants: revoke the edit/delete grants independently if disabling this feature, leaving read intact. Never undo the 66-column D1 schema or delete source data.
+- **Still requires actual logged-in-owner check:** new Slack OTP (within 10 minutes) and open `/AdminControl` → QBO records. Confirm search/details load, capabilities show Edit and Archive, and a signed preview shows before/after with no mutation. Browser test has not been performed by this release agent.
+
+
 ## Issue and evidence
 Live `injcoedb.qbo_records` contains 66 columns. The original administrator schema guard expected exactly the first 51, so it rejected 15 new CHUCK workflow/source columns and returned `QBO schema changed; administrator access paused`.
 Production `LYNX_QBO_ADMIN_WRITES_ENABLED=false` separately disabled mutations. As inspected: 1 verified, active full Super Admin; only the `qbo.records.read` QBO grant is active; 12 override triggers and the archived-reimport guard are present. Eight archived QBO snapshots already exist; archive/restore must not discard their stored workflow fields. Do not create another QBO table or Worker.
