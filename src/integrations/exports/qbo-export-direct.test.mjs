@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs'
 import {parseQboDownloadColumns,DIRECT_QBO_COLUMNS,normalizeQboExportRow} from './qbo-export-model.ts'
 import {handleQboExport,readScopedQboRows} from './qbo-export.ts'
 import {QBO_EXPORT_QUERY} from './qbo-export-query.ts'
+import {QBO_EXPORT_COLUMNS} from '../../features/exports/qbo-export-columns.ts'
 
 test('direct route runs through Worker, not frontend; no additional binding',()=>{
  const worker=readFileSync(new URL('../../worker.ts',import.meta.url),'utf8')
@@ -65,4 +66,68 @@ test('legacy labels use the recorded booking date without inventing achievement 
  assert.equal(row.legacy_data_quality,'Legacy incomplete; achievement date unrecorded (booking date used)')
  assert.equal(row.meeting_outcome,'N/A')
  assert.equal(normalizeQboExportRow({...raw,booked_date:null,scheduled_date:'2026-06-29'},'2026-11-30').legacy_data_quality,'Legacy incomplete; achievement date unrecorded (scheduled date used)')
+})
+
+test('native field form shares the same canonical allowlist and required Response ID',()=>{
+ const u=s=>new URL('https://example.com/exports'+s)
+ assert.deepEqual(parseQboDownloadColumns(u('?download=1&field=qbo_type&field=sdr_name')),['response_id','sdr_name','qbo_type'])
+ assert.deepEqual(parseQboDownloadColumns(u('?download=1')),['response_id'])
+ for(const q of ['?download=2','?download=1&download=1','?field=sdr_name','?download=1&columns=sdr_name','?download=1&field=pm_notes','?download=1&field=sdr_name&field=sdr_name','?download=1&actor=7'])assert.throws(()=>parseQboDownloadColumns(u(q)))
+})
+
+test('authenticated SDR TL sees only approved checkbox fields; submit downloads selected CSV',async()=>{
+ const expires=Date.now()+600000
+ let qboReads=0
+ let allowTl=true
+ let active=true
+ const env={
+  LYNX_QBO_EXPORTS_ENABLED:'true',LYNX_SLACK_OTP_ENABLED:'true',
+  LYNX_OTP_HASH_SECRET:'x'.repeat(40),LYNX_OTP_DISPATCH_TOKEN:'x'.repeat(40),
+  LYNX_OTP_RATE_LIMITER:{limit:async()=>({success:true})},CHUCK_OTP_DELIVERY:{fetch:async()=>new Response()},
+  injcoedb:{prepare(sql){return {bind(...values){return {
+   async first(){
+    assert.match(sql,/SELECT s\.\*,i\.slack_member_id/)
+    return active?{role:allowTl?'tl':'sdr',idle_expires_ms:expires,absolute_expires_ms:expires}:null
+   },
+   async all(){
+    if(sql.startsWith('SELECT DISTINCT u.user_id')){
+     assert.match(sql,/p\.role='TL' AND p\.team='SDR'/)
+     return {results:allowTl?[{user_id:1}]:[]}
+    }
+    assert.equal(sql,QBO_EXPORT_QUERY)
+    assert.equal(values[0],1)
+    qboReads++
+    return {success:true,results:[{response_id:'Q-1',qbo_type:'NDA',sdr_name:'Example SDR'}]}
+   }
+  }}}}}
+ }
+ const request=(q='')=>new Request('https://example.com/exports'+q,{headers:{Cookie:'__Host-lynx-otp='+'a'.repeat(43)}})
+ const page=await handleQboExport(request(),env)
+ assert.equal(page.status,200)
+ assert.match(page.headers.get('Content-Type'),/^text\/html/)
+ assert.equal(page.headers.get('Cache-Control'),'private, no-store')
+ assert.equal(page.headers.get('Content-Disposition'),null)
+ assert.match(page.headers.get('Content-Security-Policy'),/form-action 'self'/)
+ const html=await page.text()
+ assert.match(html,/<form method="get" action="\/exports">/)
+ assert.match(html,/Response ID \(required\)/)
+ assert.match(html,/Download CSV/)
+ const offered=[...html.matchAll(/name="field" value="([^"]+)"/g)].map(m=>m[1])
+ assert.deepEqual(offered,DIRECT_QBO_COLUMNS.filter(id=>id!=='response_id'))
+ const checked=[...html.matchAll(/name="field" value="([^"]+)" data-standard="true" checked/g)].map(m=>m[1])
+ assert.deepEqual(checked,QBO_EXPORT_COLUMNS.filter(c=>c.standard&&!c.required&&DIRECT_QBO_COLUMNS.includes(c.id)).map(c=>c.id))
+ assert.equal(qboReads,0,'selector must not read QBO rows')
+ const download=await handleQboExport(request('?download=1&field=qbo_type&field=sdr_name'),env)
+ assert.equal(download.status,200)
+ assert.match(download.headers.get('Content-Disposition'),/^attachment;/)
+ assert.equal((await download.text()).replace(/^\uFEFF/,''),'"Response ID","SDR Name","QBO Type"\r\n"Q-1","Example SDR","NDA"\r\n')
+ assert.equal(qboReads,1)
+ const direct=await handleQboExport(request('?columns=qbo_type'),env)
+ assert.equal(direct.status,200)
+ assert.match(await direct.text(),/"Response ID","QBO Type"/)
+ allowTl=false
+ for(const suffix of ['', '?download=1&field=qbo_type'])assert.equal((await handleQboExport(request(suffix),env)).status,403)
+ allowTl=true;active=false
+ assert.equal((await handleQboExport(request(),env)).status,403)
+ assert.equal(qboReads,2)
 })

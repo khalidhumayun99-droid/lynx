@@ -9,11 +9,22 @@ const withheld=new Set<string>(['call_summary','pm_notes',...Array.from({length:
 export const DIRECT_QBO_COLUMNS=ALL_QBO_COLUMNS.filter(id=>!withheld.has(id))
 
 export function parseQboDownloadColumns(url:URL):QboExportColumnId[]{
- if([...url.searchParams.keys()].some(k=>k!=='columns')||url.searchParams.getAll('columns').length>1)throw Error('Unsupported export parameter')
- const raw=url.searchParams.get('columns')
- if(raw===null)return [...DIRECT_QBO_COLUMNS]
- if(raw.length>4096)throw Error('Invalid export columns')
- const ids=resolveQboExportColumns(raw===''?[]:raw.split(','))
+ const params=url.searchParams
+ let selection:string[]
+ if(params.has('download')){
+  // Native GET form. A marker distinguishes a Response-ID-only download
+  // from opening the selector. Never accept an actor or scope parameter.
+  if(params.getAll('download').length!==1||params.get('download')!=='1'||
+   [...params.keys()].some(k=>k!=='download'&&k!=='field'))throw Error('Unsupported export parameter')
+  selection=params.getAll('field')
+ }else{
+  if([...params.keys()].some(k=>k!=='columns')||params.getAll('columns').length>1)throw Error('Unsupported export parameter')
+  const raw=params.get('columns')
+  if(raw===null)return [...DIRECT_QBO_COLUMNS]
+  if(raw.length>4096)throw Error('Invalid export columns')
+  selection=raw===''?[]:raw.split(',')
+ }
+ const ids=resolveQboExportColumns(selection)
  if(ids.some(id=>withheld.has(id)))throw Error('Restricted export column')
  return ids
 }

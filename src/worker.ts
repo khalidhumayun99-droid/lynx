@@ -48,7 +48,7 @@ const DOMAIN_ENGINE_ROUTES = new Set([
 async function dispatch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url)
 
-    // Direct, authenticated attachment. No frontend or navigation entry.
+    // Authenticated standalone export selector and CSV. No navigation entry.
     if(pathname===QBO_EXPORT_PATH||pathname===QBO_EXPORT_PATH+'/')return handleQboExport(request,env)
 
     if (DOMAIN_ENGINE_ROUTES.has(pathname) ||

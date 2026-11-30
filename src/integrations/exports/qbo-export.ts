@@ -1,6 +1,7 @@
-/** GET /exports is an attachment, not a React route. All D1 reads are scoped. */
+/** GET /exports serves an authenticated selector or CSV attachment. All QBO reads are scoped. */
 import {authorizeQboExportActor,type QboExportEnv} from './qbo-export-access.ts'
 import {QBO_EXPORT_QUERY} from './qbo-export-query.ts'
+import {renderQboExportSelector} from './qbo-export-selector.ts'
 import {parseQboDownloadColumns,normalizeQboExportRow,type RawQboExportRow} from './qbo-export-model.ts'
 import {buildSelectedQboCsv,type QboExportRow} from '../../features/exports/qbo-export-columns.ts'
 
@@ -43,6 +44,7 @@ export async function handleQboExport(request:Request,env:QboExportEnv):Promise<
   return fail('Open the export URL directly.',403)
  const actor=await authorizeQboExportActor(request,env)
  if(!actor||!env.injcoedb)return fail('Sign in to LYNX at /Login as a verified SDR Team Lead, then open /exports.',403)
+ if(!url.search)return renderQboExportSelector(headers)
  let columns
  try{columns=parseQboDownloadColumns(url)}catch{return fail('Invalid export columns or parameters.',400)}
  try{
