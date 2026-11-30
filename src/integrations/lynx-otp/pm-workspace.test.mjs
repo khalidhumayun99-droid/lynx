@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {listPmMeetings,listPmAtlOptions,getPmMeeting,submitPmAction,updatePmInviteAccepted,listPmAssignmentOptions,submitPmAssignment} from './pm-workspace.ts'
+import {listPmMeetings,listPmAtlOptions,getPmMeeting,submitPmAction,updatePmInviteAccepted,listPmAssignmentOptions,submitPmAssignment,isPmAssignmentActor} from './pm-workspace.ts'
 import {currentCtDate,rangeForPreset,rangeLength,shiftRange} from '../../features/pm-workspace/date-range.ts'
 
 const base=(id='1087',origin='QFR')=>({
@@ -339,14 +339,14 @@ test('PM picker is restricted to active exact PM role by SQL',async()=>{
  assert.ok(sql)
  assert.match(sql.sql,/active=1/)
 })
-test('PM assignment delegates the exact verified actor and payload to CHUCK',async()=>{
+for(const assigner of ['U0BFWF3T0H5','U0AVDCE4CNB'])test('PM assignment delegates the exact verified actor and payload to CHUCK: '+assigner,async()=>{
  const f=fixture()
  const out=await submitPmAssignment({...common,assignedPmMemberId:'U0B07Q1JREX'},
-  'U0BFWF3T0H5',f.env)
+  assigner,f.env)
  assert.equal(out.status,200)
  assert.equal(f.requests.length,1)
  assert.match(f.requests[0].url,/\/internal\/lynx-pm\/assign$/)
- assert.equal(f.requests[0].actor,'U0BFWF3T0H5')
+ assert.equal(f.requests[0].actor,assigner)
  assert.ok(f.requests[0].keys.includes('assignedPmMemberId'))
  assert.equal(f.calls.filter(c=>/^UPDATE|^INSERT/.test(c.sql)).length,0)
 })
@@ -362,7 +362,11 @@ test('other PMs and APMs cannot assign and produce no upstream calls',async()=>{
 test('server gateway restricts PM assignment and excludes SDR or APM recipient role',async()=>{
  const {readFileSync}=await import('node:fs')
  const gateway=readFileSync(new URL('./gateway.ts',import.meta.url),'utf8')
- assert.match(gateway,/canAssignPm=role==='pm'&&found\.row\.slack_member_id==='U0BFWF3T0H5'/)
+ assert.match(gateway,/canAssignPm=role==='pm'&&isPmAssignmentActor\(found\.row\.slack_member_id\)/)
+ assert.equal(isPmAssignmentActor('U0BFWF3T0H5'),true)
+ assert.equal(isPmAssignmentActor('U0AVDCE4CNB'),true)
+ assert.equal(isPmAssignmentActor('U0CJZUQH7AN'),false)
+ assert.equal(isPmAssignmentActor('U0BH0RG8DHU'),false)
  assert.match(gateway,/path\.endsWith\('\/assign'\)\|\|path\.endsWith\('\/pms'\)/)
  assert.match(gateway,/if\(\(path\.endsWith\('\/assign'\)/)
  assert.doesNotMatch(gateway,/apm.*canAssignPm/)

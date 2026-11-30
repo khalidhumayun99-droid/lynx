@@ -636,7 +636,7 @@ export function PmWorkspacePage(){
        <button type="button" onClick={()=>setAction('none')} className="text-xs font-semibold text-slate-500">Cancel</button>
       </div>
       {action==='assign'?<div className="grid gap-3">
-       <p className="rounded-lg bg-indigo-50 p-3 text-xs text-indigo-800">Only Baruch can assign meetings. The list contains active PM employees only; APMs are excluded.</p>
+       <p className="rounded-lg bg-indigo-50 p-3 text-xs text-indigo-800">Only Baruch and Karan can assign meetings. The list contains active PM employees only; APMs are excluded.</p>
        <label className="text-xs font-semibold">Responsible PM
         <select required className={input+' mt-1'} value={assignedMemberId} onChange={e=>setAssignedMemberId(e.target.value)}>
          <option value="">Choose PM</option>{pmOptions.map(pm=><option key={pm.value} value={pm.value}>{pm.label}</option>)}

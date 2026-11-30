@@ -464,7 +464,10 @@ export async function listPmAssignmentOptions(db:D1Database){
 
 export type PmAssignmentInput={id?:unknown;expectedVersion?:unknown;expectedUpdatedAt?:unknown;
  requestId?:unknown;assignedPmMemberId?:unknown}
-/** LYNX passes verified Baruch identity to CHUCK's authoritative workflow. */
+// Keep this explicit list aligned with CHUCK's independently enforced assignment policy.
+const PM_ASSIGNERS=new Set(['U0BFWF3T0H5','U0AVDCE4CNB'])
+export const isPmAssignmentActor=(actor:string)=>PM_ASSIGNERS.has(actor)
+/** LYNX passes the verified authorized PM identity to CHUCK's authoritative workflow. */
 export async function submitPmAssignment(input:PmAssignmentInput,actor:string,
  env:PmWorkspaceEnv={}){
  const keys=['id','expectedVersion','expectedUpdatedAt','requestId','assignedPmMemberId']
@@ -476,7 +479,7 @@ export async function submitPmAssignment(input:PmAssignmentInput,actor:string,
   !Number.isSafeInteger(input.expectedVersion)||Number(input.expectedVersion)<1||
   typeof input.expectedUpdatedAt!=='string'||input.expectedUpdatedAt.length>79)
   return response(400,'Invalid meeting PM assignment form.')
- if(actor!=='U0BFWF3T0H5')return response(403,'Baruch-only meeting assignment permission required.')
+ if(!isPmAssignmentActor(actor))return response(403,'Authorized PM assignment permission required.')
  if(!env.CHUCK_OTP_DELIVERY?.fetch||!env.LYNX_ADMIN_BRIDGE_TOKEN)
   return response(503,'CHUCK assignment service unavailable.')
  const upstream=await env.CHUCK_OTP_DELIVERY.fetch(new Request(
