@@ -20,7 +20,7 @@ export function validPeriod([s,e]:DateRange,now=todayCT()){const valid=(v:string
 export function comparisonRange(mode:ComparisonMode,preset:PeriodPreset,range:DateRange,custom:DateRange):DateRange|null{
  if(mode==='none')return null
  if(mode==='custom')return custom
- const [start,end]=range
+ const [start]=range
  if(mode==='auto')mode=preset==='month'?'alignedMonth':preset==='lastMonth'?'lastMonth':'previous'
  const [ps,pe]=priorMonth(start)
  if(mode==='lastMonth')return[ps,pe]
