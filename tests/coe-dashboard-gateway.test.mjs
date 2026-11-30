@@ -1,7 +1,7 @@
 import {mergeAccountInsights,rankAccounts} from '../src/features/coe-dashboard/account-insights.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {handleCoeDashboard,isAccountDashboardResponse} from '../src/integrations/coe-dashboard/gateway.ts'
+import {handleCoeDashboard,isAccountDashboardResponse,hasCoeDashboardAdminGrant} from '../src/integrations/coe-dashboard/gateway.ts'
 test('dashboard rejects non-POST and missing/foreign origin and absent OTP',async()=>{
  const url='https://lynx.example/api/coe-dashboard'
  assert.equal((await handleCoeDashboard(new Request(url),{})).status,405)
@@ -58,4 +58,36 @@ test('gateway validates trend buckets and nested comparison without allowing bro
  assert.equal(isAccountDashboardResponse({...v,comparison:{...v,totals:{totalQbos:999}}}),false)
  assert.equal(isAccountDashboardResponse({...v,trends:{...v.trends,weekly:[{...b,accountQbos:-1}]}}),false)
  assert.equal(isAccountDashboardResponse({...v,trends:{...v.trends,weekly:[{...b,allQbos:999}]}}),false)
+})
+
+import {DatabaseSync} from 'node:sqlite'
+import {createHash} from 'node:crypto'
+test('COE Admin gateway verifies current grant, employee identity and session before calling CHUCK',async()=>{
+ const db=new DatabaseSync(':memory:'),now=Date.now(),token='A'.repeat(43),hash=createHash('sha256').update(token).digest('hex')
+ try{
+  db.exec("CREATE TABLE lynx_otp_sessions(token_hash TEXT,public_id TEXT,revoked_ms INTEGER,created_ms INTEGER,idle_expires_ms INTEGER,absolute_expires_ms INTEGER);CREATE TABLE lynx_otp_identities(public_id TEXT,slack_member_id TEXT,display_name TEXT,role TEXT,active INTEGER,verified_at_utc TEXT,verified_by TEXT);CREATE TABLE lynx_otp_access_grants(public_id TEXT,permission TEXT,revoked_at_utc TEXT);CREATE TABLE org_people(member_id TEXT,active INTEGER,role TEXT,team TEXT);CREATE TABLE user_registry(slack_member_id TEXT,user_id INTEGER,operational_active INTEGER,primary_role_code TEXT,operational_team TEXT)")
+  db.prepare("INSERT INTO lynx_otp_sessions VALUES(?,'employee',NULL,?,?,?)").run(hash,now-1000,now+60000,now+120000)
+  db.exec("INSERT INTO lynx_otp_identities VALUES('employee','U_TEST','Synthetic Admin','management',1,'2026-11-01','verified');INSERT INTO lynx_otp_access_grants VALUES('employee','lynx.admin',NULL);INSERT INTO org_people VALUES('U_TEST',1,'COE','COE');INSERT INTO user_registry VALUES('U_TEST',1,1,'COE','COE')")
+  let upstream=0
+  const b={start:'2026-11-22',end:'2026-11-22',sheets:1,contacts:4,newContacts:3,domains:3,newDomains:2,accounts:1,linkedWorkbooks:1,accountQbos:2}
+  const payload={ok:true,schema:'CHUCK_COE_DASHBOARD/v2',qboScope:'assigned-accounts-only',readOnly:true,start:b.start,end:b.end,filters:{ownerId:null,clientId:null},days:[],members:[],clients:[],campaigns:[],totals:{accountQbos:2},accuracy:{selectedWorkbooks:1},trends:{daily:[b],weekly:[b],monthly:[b]}}
+  const env={LYNX_SLACK_OTP_ENABLED:'true',LYNX_OTP_HASH_SECRET:'test-secret-'.repeat(4),LYNX_OTP_DISPATCH_TOKEN:'test-dispatch-'.repeat(4),LYNX_OTP_RATE_LIMITER:{limit:async()=>({success:true})},CHUCK_OTP_DELIVERY:{fetch:async()=>new Response(null,{status:200})},CHUCK_INSIGHTS_INTERNAL_TOKEN:'test-insights-'.repeat(4),CHUCK_DATA_ENGINE:{fetch:async r=>{upstream++;const p=await r.json();assert.equal(p.sessionHash,hash);assert.equal(p.executive,true);return Response.json(payload)}},injcoedb:{prepare(sql){return {bind(...args){return {async first(){return db.prepare(sql).get(...args)??null}}}}}}}
+  const request=()=>new Request('https://lynx.example/api/coe-dashboard',{method:'POST',headers:{Origin:'https://lynx.example','Content-Type':'application/json',Cookie:'__Host-lynx-otp='+token},body:JSON.stringify({start:b.start,end:b.end,ownerId:null,clientId:null})})
+  assert.equal(await hasCoeDashboardAdminGrant(env,hash,now),true)
+  assert.equal((await handleCoeDashboard(request(),env)).status,200)
+  assert.equal(upstream,1)
+  db.exec("UPDATE lynx_otp_access_grants SET revoked_at_utc='revoked'")
+  assert.equal((await handleCoeDashboard(request(),env)).status,403)
+  db.exec("UPDATE lynx_otp_access_grants SET revoked_at_utc=NULL,permission='lynx.read_all'")
+  assert.equal((await handleCoeDashboard(request(),env)).status,403)
+  db.exec("UPDATE lynx_otp_access_grants SET permission='lynx.admin';UPDATE user_registry SET operational_active=0")
+  assert.equal((await handleCoeDashboard(request(),env)).status,403)
+  db.exec("UPDATE user_registry SET operational_active=1;UPDATE org_people SET active=0")
+  assert.equal((await handleCoeDashboard(request(),env)).status,403)
+  db.exec("UPDATE org_people SET active=1;UPDATE lynx_otp_identities SET verified_by=''")
+  assert.equal((await handleCoeDashboard(request(),env)).status,403)
+  db.exec("UPDATE lynx_otp_identities SET verified_by='verified';UPDATE lynx_otp_sessions SET revoked_ms=1")
+  assert.equal((await handleCoeDashboard(request(),env)).status,403)
+  assert.equal(upstream,1)
+ }finally{db.close()}
 })
