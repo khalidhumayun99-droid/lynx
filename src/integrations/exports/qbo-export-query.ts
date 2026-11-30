@@ -98,3 +98,8 @@ WHERE q.qbo IN ('Meeting','NDA','RFQ')
  )
 ORDER BY q.id LIMIT ?
 `
+
+/** Initial page is the same scoped SQL without the nullable cursor predicate.
+ * Never bind a cursor for the first page. This avoids treating a nullable
+ * parameter as a data restriction; subsequent pages retain the same scope. */
+export const QBO_EXPORT_FIRST_PAGE_QUERY=QBO_EXPORT_QUERY.replace(' AND (? IS NULL OR q.id>?)\n','')

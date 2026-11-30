@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
-import {QBO_EXPORT_QUERY} from './qbo-export-query.ts'
+import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
 
 function fixture(){
  const db=new DatabaseSync(':memory:')
@@ -63,6 +63,9 @@ test('live evidence labels allow only unique active current SDR teams; legacy an
  const db=fixture()
  try{
   const rows=scoped(db,1)
+  assert.deepEqual(db.prepare(QBO_EXPORT_FIRST_PAGE_QUERY).all(1,100),rows)
+  assert.deepEqual(db.prepare(QBO_EXPORT_FIRST_PAGE_QUERY).all(4,100),scoped(db,4))
+  assert.deepEqual(db.prepare(QBO_EXPORT_FIRST_PAGE_QUERY).all(999,100),[])
   assert.deepEqual(rows.map(r=>r.response_id),['H-1','L-1','M-1','N-1','R-1'])
   assert.equal(rows.find(r=>r.response_id==='N-1').activity_present,0)
   assert.equal(rows.find(r=>r.response_id==='L-1').sdr_name,null)

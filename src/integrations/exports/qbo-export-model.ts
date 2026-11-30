@@ -8,6 +8,8 @@ const withheld=new Set<string>(['call_summary','pm_notes',...Array.from({length:
 // shapes and privacy rules are reviewed. Counts/status/dates remain available.
 export const DIRECT_QBO_COLUMNS=ALL_QBO_COLUMNS.filter(id=>!withheld.has(id))
 
+const dateParams=new Set(['date_basis','from','to'])
+
 export function parseQboDownloadColumns(url:URL):QboExportColumnId[]{
  const params=url.searchParams
  let selection:string[]
@@ -15,10 +17,10 @@ export function parseQboDownloadColumns(url:URL):QboExportColumnId[]{
   // Native GET form. A marker distinguishes a Response-ID-only download
   // from opening the selector. Never accept an actor or scope parameter.
   if(params.getAll('download').length!==1||params.get('download')!=='1'||
-   [...params.keys()].some(k=>k!=='download'&&k!=='field'))throw Error('Unsupported export parameter')
+   [...params.keys()].some(k=>k!=='download'&&k!=='field'&&!dateParams.has(k)))throw Error('Unsupported export parameter')
   selection=params.getAll('field')
  }else{
-  if([...params.keys()].some(k=>k!=='columns')||params.getAll('columns').length>1)throw Error('Unsupported export parameter')
+  if([...params.keys()].some(k=>k!=='columns'&&!dateParams.has(k))||params.getAll('columns').length>1)throw Error('Unsupported export parameter')
   const raw=params.get('columns')
   if(raw===null)return [...DIRECT_QBO_COLUMNS]
   if(raw.length>4096)throw Error('Invalid export columns')
@@ -57,6 +59,39 @@ const day=(v:unknown):string|null=>{
  const d=new Date(s+'T00:00:00Z')
  return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s?s:null
 }
+
+export type QboExportDateRange={basis:'reference'|'achievement'|'booked'|'scheduled';from:string|null;to:string|null}
+export function parseQboExportDateRange(url:URL):QboExportDateRange{
+ const params=url.searchParams
+ for(const key of dateParams)if(params.getAll(key).length>1)throw Error('Duplicate date parameter')
+ const basis=params.get('date_basis')??'reference'
+ if(basis!=='reference'&&basis!=='achievement'&&basis!=='booked'&&basis!=='scheduled')throw Error('Invalid date basis')
+ const bound=(key:string)=>{
+  const raw=params.get(key)
+  if(raw===null||raw==='')return null
+  if(day(raw)!==raw)throw Error('Invalid date')
+  return raw
+ }
+ const from=bound('from'),to=bound('to')
+ if(from&&to&&from>to)throw Error('Invalid date range')
+ return {basis,from,to}
+}
+export function qboExportDate(row:QboExportRow,basis:QboExportDateRange['basis']):string|null{
+ if(basis==='achievement')return day(row.achievement_date)
+ if(basis==='booked')return day(row.booked_date)
+ if(basis==='scheduled')return day(row.scheduled_date)
+ return day(row.achievement_date)??day(row.booked_date)??day(row.scheduled_date)
+}
+/** Date filtering only removes already-authorized rows. Preserve unknown dates
+ * when no range is supplied, and never overwrite recorded source dates. */
+export function selectQboRowsByDate(rows:readonly QboExportRow[],range:QboExportDateRange):QboExportRow[]{
+ const {basis,from,to}=range
+ return rows.map(row=>({row,date:qboExportDate(row,basis)}))
+  .filter(({date})=>!from&&!to||date!==null&&(!from||date>=from)&&(!to||date<=to))
+  .sort((a,b)=>(a.date??'9999-99-99').localeCompare(b.date??'9999-99-99')||a.row.response_id.localeCompare(b.row.response_id))
+  .map(({row})=>row)
+}
+
 // Only date/time shaped source values; avoid treating arbitrary JSON as history.
 const dateTime=(v:unknown):QboExportCell=>{
  const s=text(v)

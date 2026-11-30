@@ -1,8 +1,8 @@
 /** GET /exports serves an authenticated selector or CSV attachment. All QBO reads are scoped. */
 import {authorizeQboExportActor,type QboExportEnv} from './qbo-export-access.ts'
-import {QBO_EXPORT_QUERY} from './qbo-export-query.ts'
+import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
 import {renderQboExportSelector} from './qbo-export-selector.ts'
-import {parseQboDownloadColumns,normalizeQboExportRow,type RawQboExportRow} from './qbo-export-model.ts'
+import {parseQboDownloadColumns,parseQboExportDateRange,selectQboRowsByDate,normalizeQboExportRow,type RawQboExportRow} from './qbo-export-model.ts'
 import {buildSelectedQboCsv,type QboExportRow} from '../../features/exports/qbo-export-columns.ts'
 
 const headers={'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"}
@@ -14,16 +14,17 @@ export async function readScopedQboRows(db:D1Database,userId:number,today:string
  const seen=new Set<string>()
  let last:string|null=null
  for(let i=0;i<=Math.ceil(MAX_ROWS/PAGE);i++){
-  const result:{success?:boolean;results?:RawQboExportRow[]}=await db.prepare(QBO_EXPORT_QUERY).bind(userId,last,last,PAGE).all<RawQboExportRow>()
-  const batch:RawQboExportRow[]=result.results??[]
-  if(result.success===false||batch.length>PAGE)throw Error('Invalid D1 result')
+  const statement=last===null?db.prepare(QBO_EXPORT_FIRST_PAGE_QUERY).bind(userId,PAGE):db.prepare(QBO_EXPORT_QUERY).bind(userId,last,last,PAGE)
+  const result:{success?:boolean;results?:RawQboExportRow[]}=await statement.all<RawQboExportRow>()
+  const batch:RawQboExportRow[]|undefined=result.results
+  if(result.success===false||!Array.isArray(batch)||batch.length>PAGE)throw Error('Invalid D1 result')
   for(const raw of batch){
    const row=normalizeQboExportRow(raw,today)
    if(seen.has(row.response_id))throw Error('Duplicate QBO Response ID')
    seen.add(row.response_id);rows.push(row)
    if(rows.length>MAX_ROWS)throw Error('Export exceeds supported size')
   }
-  if(batch.length<PAGE)return rows.sort((a,b)=>String(a.achievement_date??'').localeCompare(String(b.achievement_date??''))||a.response_id.localeCompare(b.response_id))
+  if(batch.length<PAGE)return rows
   const next:unknown=batch[batch.length-1].response_id
   if(typeof next!=='string'||next===last)throw Error('Invalid pagination')
   last=next
@@ -44,17 +45,32 @@ export async function handleQboExport(request:Request,env:QboExportEnv):Promise<
   return fail('Open the export URL directly.',403)
  const actor=await authorizeQboExportActor(request,env)
  if(!actor||!env.injcoedb)return fail('Sign in to LYNX at /Login as a verified SDR Team Lead, then open /exports.',403)
+ // ChatGPT may append this exact benign attribution parameter to the link.
+ // Do not accept arbitrary tracking or any identity/scope parameters.
+ if(url.searchParams.getAll('utm_source').length===1&&url.searchParams.get('utm_source')==='chatgpt.com')url.searchParams.delete('utm_source')
  if(!url.search)return renderQboExportSelector(headers)
- let columns
- try{columns=parseQboDownloadColumns(url)}catch{return fail('Invalid export columns or parameters.',400)}
+ let columns,range
+ try{
+  columns=parseQboDownloadColumns(url)
+  range=parseQboExportDateRange(url)
+ }catch{return fail('Invalid export columns, dates or parameters. Open /exports and check the selection.',400)}
  try{
   const today=istToday()
-  const rows=await readScopedQboRows(env.injcoedb,actor.userId,today)
+  const scopedRows=await readScopedQboRows(env.injcoedb,actor.userId,today)
+  const rows=selectQboRowsByDate(scopedRows,range)
+  const finalActor=await authorizeQboExportActor(request,env)
+  if(!finalActor||finalActor.userId!==actor.userId)return fail('Session no longer authorized.',403)
+  if(!scopedRows.length){
+   console.warn('LYNX_QBO_EXPORT',{role:'SDR TL',status:'empty_scope',rowCount:0})
+   return fail('No QBO records are available for your authorized team. Contact the LYNX administrator to verify reporting-line and record attribution. No empty CSV was downloaded.',409)
+  }
+  if(!rows.length){
+   console.info('LYNX_QBO_EXPORT',{role:'SDR TL',status:'no_date_matches',scopedCount:scopedRows.length,rowCount:0,dateBasis:range.basis})
+   return fail('No QBO records match the selected dates. Open /exports and choose a wider range or a different date basis. No empty CSV was downloaded.',422)
+  }
   const csv=buildSelectedQboCsv(rows,columns)
   // Never truncate or return a partially generated attachment.
   if(new TextEncoder().encode(csv).length>15*1024*1024)return fail('Export exceeds supported size.',413)
-  const finalActor=await authorizeQboExportActor(request,env)
-  if(!finalActor||finalActor.userId!==actor.userId)return fail('Session no longer authorized.',403)
   console.info('LYNX_QBO_EXPORT',{role:'SDR TL',rowCount:rows.length,columnCount:columns.length,status:'success'})
   return new Response(csv,{headers:{...headers,'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="LYNX_QBO_'+today+'.csv"'}})
  }catch{
