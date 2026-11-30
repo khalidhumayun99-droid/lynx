@@ -134,7 +134,7 @@ async function verify(m,cid,code,now=clock){
 test('disabled by default; unauthenticated endpoints fail closed',async()=>{
  const m=mock();m.env.LYNX_SLACK_OTP_ENABLED='false'
  const a=await handleLynxOtp(get('/api/lynx-auth/status'),m.env)
- assert.deepEqual(await a.json(),{ok:true,enabled:false,idleHours:12})
+ assert.deepEqual(await a.json(),{ok:true,enabled:false,idleHours:48})
  const b=await handleLynxOtp(request('/api/lynx-auth/start',{employeeId:who}),m.env)
  assert.equal(b.status,404)
  assert.equal(m.challenges.size,0)
@@ -169,7 +169,7 @@ test('wrong code burns one attempt; correct single-use code creates scoped sessi
  assert.equal(good.status,200)
  const cookie=good.headers.get('Set-Cookie')
  assert.match(cookie,/__Host-lynx-otp=/)
- assert.match(cookie,/Max-Age=43200/)
+ assert.match(cookie,/Max-Age=172800/)
  assert.match(cookie,/HttpOnly; Secure; SameSite=Lax/)
  assert.equal((await good.json()).user.role,'sdr')
  assert.equal(m.sessions.size,1)
@@ -217,7 +217,7 @@ test('OTP expires at five minutes and cannot create a session',async()=>{
  assert.equal(res.status,401)
  assert.equal(m.sessions.size,0)
 })
-test('12-hour inactivity timeout, sliding extension and logout are enforced in D1',async()=>{
+test('48-hour inactivity timeout, sliding extension and logout are enforced in D1',async()=>{
  const m=mock();const {data,delivered}=await start(m)
  const login=await verify(m,data.challengeId,delivered[0].code)
  const cookie=login.headers.get('Set-Cookie')
@@ -233,6 +233,39 @@ test('12-hour inactivity timeout, sliding extension and logout are enforced in D
  assert.match(logout.headers.get('Set-Cookie'),/Max-Age=0/)
  res=await handleLynxOtp(get('/api/lynx-auth/session',renewed),m.env,{now:clock+OTP_IDLE_MS+3000})
  assert.equal(res.status,401)
+})
+test('14-day absolute login cap is enforced even with continuing activity',async()=>{
+ assert.equal(OTP_IDLE_MS,48*60*60*1000)
+ assert.equal(OTP_ABSOLUTE_MS,14*24*60*60*1000)
+ const m=mock();const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ assert.equal(login.status,200)
+ let cookie=login.headers.get('Set-Cookie')
+ const initial=[...m.sessions.values()][0]
+ assert.equal(initial.idle_expires_ms,clock+OTP_IDLE_MS)
+ assert.equal(initial.absolute_expires_ms,clock+OTP_ABSOLUTE_MS)
+ // Refresh within each 48-hour inactivity window, including immediately
+ // before the absolute deadline. Neither the cookie nor the D1 row may
+ // extend past 14 days.
+ for(let dayTwo=1;dayTwo<=7;dayTwo++){
+  const now=clock+dayTwo*(OTP_IDLE_MS-10_000)
+  const session=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now})
+  assert.equal(session.status,200,'active session step '+dayTwo)
+  cookie=session.headers.get('Set-Cookie')
+ }
+ assert.match(cookie,/Max-Age=70(?:;|$)/)
+ assert.equal([...m.sessions.values()][0].idle_expires_ms,clock+OTP_ABSOLUTE_MS)
+ const expired=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,
+  {now:clock+OTP_ABSOLUTE_MS})
+ assert.equal(expired.status,401,'14-day absolute expiry requires new OTP sign-in')
+})
+test('idle session expires at exactly 48 hours with no activity',async()=>{
+ const m=mock();const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ const expired=await handleLynxOtp(
+  get('/api/lynx-auth/session',login.headers.get('Set-Cookie')),m.env,
+  {now:clock+OTP_IDLE_MS})
+ assert.equal(expired.status,401)
 })
 test('resend cooldown prevents a second unsolicited Slack DM',async()=>{
  const m=mock()
