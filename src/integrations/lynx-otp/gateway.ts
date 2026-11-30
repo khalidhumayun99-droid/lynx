@@ -494,7 +494,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const params=new URL(request.url).searchParams
    const queryKeys=[...params.keys()]
    const allowed=path.endsWith('/meetings')?['from','to','search','offset','pageSize',
-    'client','prospect','responseId','atl','followup','status','origin','sort','direction']:
+    'client','prospect','responseId','atl','assignedPm','followup','status','origin','sort','direction']:
     path.endsWith('/meeting')?['id']:[]
    if(queryKeys.some(x=>!allowed.includes(x))||queryKeys.some(x=>params.getAll(x).length!==1))
     return reply({ok:false,error:'Invalid query parameters'},400)
@@ -515,7 +515,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      search:params.get('search')||'',offset:Number(params.get('offset')||0),
      pageSize:Number(params.get('pageSize')||100),client:params.get('client')||'',
      prospect:params.get('prospect')||'',responseId:params.get('responseId')||'',
-     atl:params.get('atl')||'',followup:params.get('followup')||'',
+     atl:params.get('atl')||'',assignedPm:params.get('assignedPm')||'',followup:params.get('followup')||'',
      status:params.get('status')||'',origin:params.get('origin')||'',
      sort:params.get('sort')||'date',direction:params.get('direction')||'asc'
     },env)

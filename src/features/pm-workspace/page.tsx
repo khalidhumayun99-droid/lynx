@@ -151,6 +151,8 @@ export function PmWorkspacePage(){
  const [followupFilter,setFollowupFilter]=useState('')
  const [originFilter,setOriginFilter]=useState('')
  const [atlFilter,setAtlFilter]=useState('')
+ const [assignedPmFilter,setAssignedPmFilter]=useState('')
+ const [assignedPmFilterOptions,setAssignedPmFilterOptions]=useState<PmOption[]>([])
  const [atlOptions,setAtlOptions]=useState<AtlOption[]>([])
  const [pmOptions,setPmOptions]=useState<PmOption[]>([])
  const [access,setAccess]=useState<MeetingAccess|null>(null)
@@ -189,6 +191,7 @@ export function PmWorkspacePage(){
     if(!alive)return
     setAccess(rights as unknown as MeetingAccess)
     setAtlOptions((atlData.options as AtlOption[])||[])
+    setAssignedPmFilterOptions((atlData.assignedPmOptions as PmOption[])||[])
     if(rights.canAssignPm===true)void call('/api/lynx-auth/pm/pms').then(pmData=>{
      if(alive)setPmOptions((pmData.options as PmOption[])||[])
     }).catch(()=>{if(alive)setError('PM assignment directory unavailable.')})
@@ -252,7 +255,7 @@ export function PmWorkspacePage(){
   try{
    const params=new URLSearchParams({
     from:range.from,to:range.to,offset:String(offset),pageSize:String(pageSize),
-    search,client,prospect,responseId,atl:atlFilter,followup:followupFilter,status:outcomeFilter,
+    search,client,prospect,responseId,atl:atlFilter,assignedPm:assignedPmFilter,followup:followupFilter,status:outcomeFilter,
     origin:originFilter,sort,direction
    })
    const result=await call('/api/lynx-auth/pm/meetings?'+params)
@@ -264,7 +267,7 @@ export function PmWorkspacePage(){
    if(id!==latestRequest.current)return
    setRows([]);setTotal(0);setError(e instanceof Error?e.message:'Meetings unavailable')
   }finally{if(id===latestRequest.current)setLoading(false)}
- },[range,offset,pageSize,search,client,prospect,responseId,atlFilter,followupFilter,outcomeFilter,originFilter,sort,direction])
+ },[range,offset,pageSize,search,client,prospect,responseId,atlFilter,assignedPmFilter,followupFilter,outcomeFilter,originFilter,sort,direction])
  useEffect(()=>{void load()},[load])
  const open=async(id:string)=>{
   setAction('none');setNotice('');setError('')
@@ -360,12 +363,12 @@ export function PmWorkspacePage(){
   short(range.from)+' – '+short(range.to)):
   presetNames[preset]+' · '+(range.from===range.to?short(range.from):
    short(range.from)+' – '+short(range.to))
- const activeFilterCount=[clientInput,prospectInput,idInput,atlFilter,outcomeFilter,followupFilter,originFilter]
+ const activeFilterCount=[clientInput,prospectInput,idInput,atlFilter,assignedPmFilter,outcomeFilter,followupFilter,originFilter]
   .filter(Boolean).length
  const clearFilters=()=>{
   setSearchInput('');setClientInput('');setProspectInput('');setIdInput('')
   setSearch('');setClient('');setProspect('');setResponseId('')
-  setOutcomeFilter('');setFollowupFilter('');setOriginFilter('');setAtlFilter('')
+  setOutcomeFilter('');setFollowupFilter('');setOriginFilter('');setAtlFilter('');setAssignedPmFilter('')
   setSort('date');setDirection('asc');setOffset(0)
  }
  const pageCounts=useMemo(()=>({
@@ -380,6 +383,11 @@ export function PmWorkspacePage(){
    value={atlFilter} onChange={e=>{setAtlFilter(e.target.value);setOffset(0)}}>
    <option value="">All ATLs</option>{atlOptions.map(x=><option key={x.value} value={x.value}>
     {x.label} ({x.meetings})</option>)}
+  </select>
+  if(key==='assignedPm')return <select aria-label="Filter Assigned PM" className={input}
+   value={assignedPmFilter} onChange={e=>{setAssignedPmFilter(e.target.value);setOffset(0)}}>
+   <option value="">All PMs</option><option value="__unassigned__">Unassigned</option>
+   {assignedPmFilterOptions.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}
   </select>
   if(key==='prospect')return <input aria-label="Filter prospect" className={input}
    placeholder="Filter prospect" value={prospectInput} onChange={e=>{setProspectInput(e.target.value);setOffset(0)}}/>

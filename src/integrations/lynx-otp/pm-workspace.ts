@@ -122,7 +122,7 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
  return {
   id:clean(row.id),account:clean(row.account),company:clean(row.company_name),
   atl:clean(row.atl_name),assignedPmMemberId:clean(row.assigned_pm_member_id),
-  assignedPmName:clean(row.assigned_pm_name)||'Unassigned',
+  assignedPmName:clean(row.assigned_pm_member_id)?clean(row.assigned_pm_name)||'Unknown PM':'Unassigned',
   prospect:clean(row.prospect_name),prospectEmail:clean(row.prospect_email),sdrEmail:clean(row.sdr_email),
   clientInvited:yesNo(row.client_invited),inviteAccepted:yesNo(row.invite_accepted),
   inviteAcceptedSource:row.invite_updated_at?'LYNX_VERIFIED_UPDATE':'QFR_SOURCE',
@@ -176,7 +176,7 @@ const sortColumns:Record<string,string>={
 }
 export async function listPmMeetings(db:D1Database,input:{
  from:string;to:string;search?:string;offset?:number;pageSize?:number;
- client?:string;prospect?:string;responseId?:string;atl?:string;followup?:string;
+ client?:string;prospect?:string;responseId?:string;atl?:string;assignedPm?:string;followup?:string;
  status?:string;origin?:string;sort?:string;direction?:string
 },env:PmWorkspaceEnv={}){
  const start=dateKey(input.from),end=dateKey(input.to)
@@ -189,6 +189,8 @@ export async function listPmMeetings(db:D1Database,input:{
  const allowedSizes=[25,50,100,200]
  const size=Number(input.pageSize||100)
  if(!allowedSizes.includes(size))return response(400,'Choose 25, 50, 100 or 200 rows per page.')
+ const assignedPm=clean(input.assignedPm)
+ if(assignedPm&&assignedPm!=='__unassigned__'&&!memberId(assignedPm))return response(400,'Invalid assigned PM filter.')
  const origin=clean(input.origin),status=clean(input.status),followup=clean(input.followup)
  const sort=clean(input.sort)||'date',direction=clean(input.direction)||'asc'
  if(!['','CHUCK','QFR'].includes(origin)||!['','show','no_show','rescheduled','pending'].includes(status)||
@@ -229,6 +231,10 @@ export async function listPmMeetings(db:D1Database,input:{
    args.push(clean(input.atl))
   }
  }
+ // Canonical per-meeting assignment, not account owner or name matching.
+ // Apply to the shared predicate before COUNT, sorting and pagination.
+ if(assignedPm==='__unassigned__')where+="AND COALESCE(TRIM(a.assigned_pm_member_id),'')='' "
+ else if(assignedPm){where+="AND a.assigned_pm_member_id=? ";args.push(assignedPm)}
  if(origin){
   where+=origin==='CHUCK'?"AND q.refresh_run_id='CHUCK_SLACK' ":
    "AND COALESCE(q.refresh_run_id,'')<>'CHUCK_SLACK' "
@@ -264,9 +270,27 @@ export async function listPmAtlOptions(db:D1Database,env:PmWorkspaceEnv={}){
  const query="SELECT "+atlExpression+" AS atl_name,COUNT(*) AS meetings "+
   "FROM qbo_records q WHERE "+base+where+" GROUP BY "+atlExpression+
   " ORDER BY LOWER(atl_name) ASC LIMIT 80"
- const r=await db.prepare(query).bind(...(env.LYNX_PM_TEST_CHANNEL_ID?
-  [env.LYNX_PM_TEST_CHANNEL_ID]:[])).all<{atl_name:string;meetings:number}>()
- return success({options:(r.results||[]).map(row=>({
+ const params=env.LYNX_PM_TEST_CHANNEL_ID?[env.LYNX_PM_TEST_CHANNEL_ID]:[]
+ // Read-only filter directory is separate from the permission-gated assignment
+ // picker. Include current PMs and historical owners of visible meetings.
+ // The nonempty range uses idx_qbo_activity_assigned_pm; load once with ATLs.
+ const ownerQuery="WITH owners AS (SELECT member_id FROM org_people WHERE active=1 AND role='PM' AND team='APM' "+
+  "UNION SELECT a.assigned_pm_member_id FROM qbo_activity a JOIN qbo_records q ON q.id=a.response_id "+
+  "WHERE a.assigned_pm_member_id>'' AND a.qbo_type='Meeting' AND "+base+where+
+  ") SELECT o.member_id,pm.name FROM owners o LEFT JOIN org_people pm ON pm.member_id=o.member_id "+
+  "ORDER BY LOWER(pm.name),o.member_id"
+ const [r,owners]=await Promise.all([
+  db.prepare(query).bind(...params).all<{atl_name:string;meetings:number}>(),
+  db.prepare(ownerQuery).bind(...params).all<{member_id:string;name:string|null}>()
+ ])
+ const assignedPmOptions=(owners.results||[]).filter(p=>memberId(p.member_id)).map(p=>({
+  value:p.member_id,label:clean(p.name)||'Unknown PM ('+p.member_id+')'
+ }))
+ // Distinguish genuine duplicate display names without using names as keys.
+ const nameCounts=new Map<string,number>()
+ for(const p of assignedPmOptions){const key=p.label.toLowerCase();nameCounts.set(key,(nameCounts.get(key)||0)+1)}
+ for(const p of assignedPmOptions)if((nameCounts.get(p.label.toLowerCase())||0)>1)p.label+=' ('+p.value+')'
+ return success({assignedPmOptions,options:(r.results||[]).map(row=>({
   value:clean(row.atl_name)||'__unassigned__',
   label:clean(row.atl_name)||'Unassigned',
   meetings:Number(row.meetings||0)

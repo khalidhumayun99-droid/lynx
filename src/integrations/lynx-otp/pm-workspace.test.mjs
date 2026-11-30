@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {DatabaseSync} from 'node:sqlite'
+import {readFileSync} from 'node:fs'
 import {listPmMeetings,listPmAtlOptions,getPmMeeting,submitPmAction,updatePmInviteAccepted,listPmAssignmentOptions,submitPmAssignment,isPmReassignmentActor} from './pm-workspace.ts'
 import {currentCtDate,rangeForPreset,rangeLength,shiftRange} from '../../features/pm-workspace/date-range.ts'
 
@@ -386,4 +388,75 @@ test('LYNX UI hides reassignment control from ordinary PMs; CHUCK denial is prop
  const denied=await submitPmAssignment({...common,assignedPmMemberId:'U0B07Q1JREX'},'U0AVDCE4CNB','pm',f.env)
  assert.equal(denied.status,403)
  assert.match(denied.body.error,/Only Baruch and Pedro/)
+})
+
+test('Assigned PM filter works across every page, with exact IDs, Unassigned, and existing scope',async()=>{
+ const db=new DatabaseSync(':memory:')
+ const alice='U0000000001',bob='U0000000002',former='U0000000003',testOnly='U0000000004',idle='U0000000005',unknown='U0000000006'
+ const qCols='id,account,company_name,prospect_name,prospect_email,client_invited,invite_accepted,atl,email,actual_date,meeting_time,time_zone,meeting_datetime_ct,meeting_datetime_ist,verdict,canonical_status,is_approved,is_show,is_no_show,is_cancelled,is_rescheduled,updated_at,refresh_run_id,workflow_source_channel_id,workflow_submission_id,workflow_last_reschedule_json,workflow_qfr_source_schedule_json,qbo,record_type'.split(',')
+ const aCols='response_id,qbo_type,approval_status,version,assigned_pm_member_id,sdr_followup_count,sdr_followup_1,sdr_followup_2,sdr_followup_3,sdr_followup_4,sdr_followup_5,reschedule_count,sdr_reschedule_1,sdr_reschedule_2,sdr_reschedule_3,pm_prospect_showed,pm_client_showed,pm_rating,pm_notes,pm_update_date_utc,pm_attempt_key,pm_actor_member_id,pm_latest_event_id,pm_outcome_history,journey_events_json'.split(',')
+ try{
+  db.exec('CREATE TABLE qbo_records('+qCols.join(',')+',PRIMARY KEY(id));CREATE TABLE qbo_activity('+aCols.join(',')+',PRIMARY KEY(response_id,qbo_type));CREATE INDEX idx_qbo_activity_assigned_pm ON qbo_activity(assigned_pm_member_id,qbo_type);CREATE TABLE org_people(member_id TEXT PRIMARY KEY,name TEXT,active INTEGER,role TEXT,team TEXT);CREATE TABLE sdr_reporting_mapping(active INTEGER,sdr_email TEXT,atl_name TEXT);CREATE TABLE qbo_admin_field_overrides(record_id,field_name,active,modified_at,actor_member_id,reason)')
+  const person=db.prepare('INSERT INTO org_people VALUES(?,?,?,?,?)')
+  person.run(alice,'Same Name',1,'PM','APM');person.run(bob,'Same Name',1,'PM','APM')
+  person.run(former,'Former PM',0,'PM','APM');person.run(testOnly,'Test-only Former PM',0,'PM','APM')
+  person.run(idle,'Available PM',1,'PM','APM')
+  const addQ=db.prepare('INSERT INTO qbo_records VALUES('+qCols.map(()=>'?').join(',')+')')
+  const addA=db.prepare('INSERT INTO qbo_activity VALUES('+aCols.map(()=>'?').join(',')+')')
+  const meeting=(id,owner,overrides={},missingActivity=false)=>{
+   const b={...base(id),email:'sdr@example.org',qbo:'Meeting',record_type:'Meeting',...overrides}
+   addQ.run(...qCols.map(c=>b[c]??null))
+   if(!missingActivity){
+    const a={...b,response_id:id,qbo_type:b.qbo,version:4,assigned_pm_member_id:owner}
+    addA.run(...aCols.map(c=>a[c]??null))
+   }
+  }
+  for(let i=0;i<26;i++)meeting('A'+String(i).padStart(2,'0'),alice)
+  meeting('B01',bob);meeting('F01',former);meeting('U01',null);meeting('U02','')
+  meeting('U03',null,{},true);meeting('M01',unknown)
+  meeting('T01',testOnly,{refresh_run_id:'CHUCK_SLACK',workflow_source_channel_id:'C0CGFMA9E4E',workflow_submission_id:'test'})
+  meeting('N01',alice,{qbo:'NDA',record_type:'NonMeeting'})
+  meeting('O01',alice,{actual_date:'2026-12-01',meeting_datetime_ct:'2026-12-01T09:00:00'})
+  meeting('L01',alice,{atl:'Another ATL'})
+  let queries=0
+  const d1={prepare(sql){return {bind(...args){return {
+   async first(){queries++;return db.prepare(sql).get(...args)??null},
+   async all(){queries++;return {results:db.prepare(sql).all(...args)}}
+  }}}}}
+  const env={LYNX_PM_TEST_CHANNEL_ID:'C0CGFMA9E4E'}
+  const filter={from:'2026-11-25',to:'2026-11-25',pageSize:25,atl:'Karan P'}
+  const first=await listPmMeetings(d1,{...filter,assignedPm:alice},env)
+  assert.equal(first.status,200);assert.equal(first.body.total,26);assert.equal(first.body.rows.length,25)
+  assert.equal(first.body.hasMore,true)
+  assert.ok(first.body.rows.every(x=>x.assignedPmMemberId===alice))
+  const last=await listPmMeetings(d1,{...filter,assignedPm:alice,offset:25},env)
+  assert.equal(last.body.total,26);assert.equal(last.body.rows.length,1);assert.equal(last.body.hasMore,false)
+  const other=await listPmMeetings(d1,{...filter,assignedPm:bob},env)
+  assert.equal(other.body.total,1);assert.equal(other.body.rows[0].id,'B01')
+  const missing=await listPmMeetings(d1,{...filter,assignedPm:'__unassigned__'},env)
+  assert.equal(missing.body.total,3);assert.deepEqual(missing.body.rows.map(x=>x.id),['U01','U02','U03'])
+  assert.ok(missing.body.rows.every(x=>x.assignedPmName==='Unassigned'))
+  const unmapped=await listPmMeetings(d1,{...filter,assignedPm:unknown},env)
+  assert.equal(unmapped.body.rows[0].assignedPmName,'Unknown PM')
+  const all=await listPmMeetings(d1,filter,env)
+  assert.equal(all.body.total,32)
+  const options=await listPmAtlOptions(d1,env)
+  assert.deepEqual(new Set(options.body.assignedPmOptions.map(x=>x.value)),new Set([alice,bob,former,idle,unknown]))
+  assert.equal(options.body.assignedPmOptions.find(x=>x.value===alice).label,'Same Name ('+alice+')')
+  assert.equal(options.body.assignedPmOptions.find(x=>x.value===former).label,'Former PM')
+  const before=queries
+  const bad=await listPmMeetings(d1,{...filter,assignedPm:"' OR 1=1 --"},env)
+  assert.equal(bad.status,400);assert.equal(queries,before)
+ }finally{db.close()}
+})
+test('Assigned PM filter uses the existing read gateway, resets pagination and clears with other filters',()=>{
+ const page=readFileSync(new URL('../../features/pm-workspace/page.tsx',import.meta.url),'utf8')
+ const gateway=readFileSync(new URL('./gateway.ts',import.meta.url),'utf8')
+ assert.match(page,/aria-label="Filter Assigned PM"/)
+ assert.match(page,/setAssignedPmFilter\(e\.target\.value\);setOffset\(0\)/)
+ assert.match(page,/assignedPm:assignedPmFilter/)
+ assert.match(page,/setAtlFilter\(''\);setAssignedPmFilter\(''\)/)
+ assert.match(page,/setAssignedPmFilterOptions\(\(atlData\.assignedPmOptions/)
+ assert.match(gateway,/assignedPm:params\.get\('assignedPm'\)\|\|''/)
+ assert.match(gateway,/'atl','assignedPm','followup'/)
 })
