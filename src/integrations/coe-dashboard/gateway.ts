@@ -7,6 +7,16 @@ export function isAccountDashboardResponse(d:unknown):d is Record<string,unknown
  if(!d||typeof d!=='object'||Array.isArray(d))return false
  const x=d as Record<string,unknown>
  if(x.ok!==true||x.schema!=='CHUCK_COE_DASHBOARD/v2'||x.qboScope!=='assigned-accounts-only'||x.readOnly!==true||!Array.isArray(x.days)||x.days.length>93||!Array.isArray(x.members)||!Array.isArray(x.clients)||!Array.isArray(x.campaigns)||!x.totals||!x.accuracy)return false
+ if(x.accountResearch!==undefined){
+  if(!Array.isArray(x.accountResearch))return false
+  const ids=new Set<number>()
+  for(const row of x.accountResearch){
+   if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).some(k=>!['id','name','sheets','contacts','newContacts','domains','newDomains'].includes(k)))return false
+   if(typeof row.id!=='number'||!Number.isSafeInteger(row.id)||row.id<1||ids.has(row.id)||typeof row.name!=='string')return false
+   if(['sheets','contacts','newContacts','domains','newDomains'].some(k=>typeof row[k]!=='number'||!Number.isSafeInteger(row[k])||row[k]<0))return false
+   ids.add(row.id)
+  }
+ }
  function allowed(v:unknown,path:string[]=[]):boolean{
   if(!v||typeof v!=='object')return true
   for(const [k,value] of Object.entries(v)){
