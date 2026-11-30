@@ -1,6 +1,6 @@
 /**
  * LYNX Slack DM OTP (feature gated). Server-owned employee identity,
- * single-use code, sliding 12-hour idle session and revocable D1 token.
+ * single-use code, sliding 48-hour idle session (14-day absolute limit) and revocable D1 token.
  *
  * This module only establishes WHO the person is. It deliberately does not
  * grant access to the existing CHUCK Insights/Admin/SAGI private endpoints.
@@ -74,8 +74,8 @@ const effectiveRoleSql="CASE WHEN p.active=1 AND p.role IN "+
 const internalOrgLoginRoles=new Set(['coe','coe_atl','coe_tl','apm','pm'])
 const COOKIE='__Host-lynx-otp'
 export const OTP_TTL_MS=5*60*1000
-export const OTP_IDLE_MS=12*60*60*1000
-export const OTP_ABSOLUTE_MS=7*24*60*60*1000
+export const OTP_IDLE_MS=48*60*60*1000
+export const OTP_ABSOLUTE_MS=14*24*60*60*1000
 const MAX_SEND_PER_HOUR=5
 const RESEND_COOLDOWN_MS=60*1000
 const CODE_ATTEMPTS=5
@@ -373,7 +373,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  if(!valid.has(path))return reply({ok:false},404)
  if(path==='/api/lynx-auth/status'){
   return reply({ok:true,enabled:env.LYNX_SLACK_OTP_ENABLED==='true'&&configReady(env),
-   idleHours:12})
+   idleHours:OTP_IDLE_MS/(60*60*1000)})
  }
  if(env.LYNX_SLACK_OTP_ENABLED!=='true')return reply({ok:false},404)
  if(!configReady(env))return reply({ok:false,error:'Login unavailable'},503)
