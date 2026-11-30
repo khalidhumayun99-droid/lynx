@@ -1,5 +1,5 @@
 # LYNX production source-of-truth & Cloudflare-first release policy
-**As-of:** 2026-11-27 (Asia/Kolkata) · **Owner responsibility:** LYNX production maintainers
+**As-of:** 2026-11-30 (Asia/Kolkata) · **Owner responsibility:** LYNX production maintainers
 **WARNING:** The `lynx` Worker is a shared production binary: OG, PM Meeting Workspace, Insights, SAGI, Cleaner/Operations, admin gateways and Campaigns. There is NO safe isolated frontend deployment. An older `main` or stale local `dist` can revert features across ALL workspaces.
 
 ## Non-negotiable release contract
@@ -15,7 +15,15 @@
 9. Never copy production secrets to GitHub. Cloudflare bindings and `keep_vars` must be inspected and preserved explicitly. Never switch on public R2 access.
 10. Treat GitHub CODEOWNERS as **advisory** unless branch protection is actually enforced. Current private-repository ruleset API returned a plan-limit error, and GitHub App cannot inspect branch protection. Do not claim technical merge protection exists.
 
-## CURRENT production release — Direct Client Registry and Ops-scope retirement PR #138, 2026-11-27
+## CURRENT production release — Super Admin QBO Records PR #143, 2026-11-30
+
+**LIVE:** Cloudflare `lynx` Worker version `16997c88-da78-4803-87fa-2b87edbaa3d1` serves **100%** of production, deployment `8bb029a5-68bd-42e6-b2ad-63480492f643`. Source is merged GitHub main commit `c7e8cd5c992db2037619573eda9b3b9b0b03166f`, reviewed [PR #143](https://github.com/khalidhumayun99-droid/lynx/pull/143); exact-main Cloudflare build `3e6fd0d2-bf25-4ce5-b99e-bd3debbfcd90` passed. All 51 prior bindings preserved; only `LYNX_QBO_ADMIN_WRITES_ENABLED` changed `false → true`, while `LYNX_SDRTL_QBO_WRITES_ENABLED` remains `false`.
+
+The known 15 CHUCK workflow-storage columns are recognized alongside the 51 editable administrator fields, without exposing those 15 fields for freeform editing. QBO archive takes a full source-row snapshot; restore uses an allowlist to preserve workflow metadata and support older archived records. The sole verified owner Super Admin has independently revocable QBO read/edit/delete grants; zero other employee QBO write grants. Only fresh Slack OTP, signed before/after intent, explicit confirmation and immutable audit permit a mutation. **No business QBO edit/archive/restore was executed as a smoke test.** Post-release D1 remains 2,148 QBO records, 1,716 activity records, 8 archived records, 1 active field override, 8 action audits, 13 QBO guard triggers, zero foreign-key violations.
+
+**Prior production rollback:** `cb54ad3a-7893-40b1-8d6f-fbfa1685dd17`, deployment `30f6b61e-dc43-4e32-baff-f66cab1bc358`. Revoke owner `qbo.records.edit/delete` independently if disabling writes; Worker rollback alone does not revert grants. See `docs/LYNX_QBO_SUPERADMIN_ACTIVATION_2026-11-30.md` for verification and rollback details. Authenticated owner browser check remains pending.
+
+## HISTORICAL production release — Direct Client Registry and Ops-scope retirement PR #138, 2026-11-27
 
 **LIVE:** LYNX Worker version **#195** `52c8c477-aaf4-47f5-aaa3-a1d851ddf630`, 100% Cloudflare traffic, deployment `fbf4e815-c5e8-4ac3-9ba0-b36da3ac891b` (confirmed after D1 migration via Cloudflare Deployments API).
 
