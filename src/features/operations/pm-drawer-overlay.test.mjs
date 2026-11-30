@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {employeeDestinations} from '../lynx-og/navigation.ts'
 
-const page=readFileSync(new URL('../pm-workspace/page.tsx',import.meta.url),'utf8')
+// Normalize checkout line endings only; keep the source assertions exact.
+const page=readFileSync(new URL('../pm-workspace/page.tsx',import.meta.url),'utf8').replace(/\r\n/g,'\n')
 const shellStyles=readFileSync(new URL('../lynx-og/og.css',import.meta.url),'utf8')
 
 test('PM meeting detail drawer stacks above the OG sticky header',()=>{
