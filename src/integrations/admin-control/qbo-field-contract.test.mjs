@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
- QBO_ADMIN_COLUMNS,QBO_FIELD_SPECS,qboField,validateQboSchemaColumns,
+ QBO_ADMIN_COLUMNS,QBO_WORKFLOW_STORAGE_COLUMNS,QBO_RECORD_STORAGE_COLUMNS,
+ QBO_FIELD_SPECS,qboField,validateQboSchemaColumns,
  validateQboPatch,qboDeletionPolicy
 } from './qbo-field-contract.ts'
 const row={
@@ -19,6 +20,12 @@ test('schema registry matches 51 official QBO columns exactly once',()=>{
  assert.equal(new Set(QBO_ADMIN_COLUMNS).size,51)
  assert.equal(QBO_FIELD_SPECS.length,51)
  assert.deepEqual(validateQboSchemaColumns(QBO_ADMIN_COLUMNS),{ok:true,missing:[],extra:[]})
+ assert.equal(QBO_WORKFLOW_STORAGE_COLUMNS.length,15)
+ assert.equal(QBO_RECORD_STORAGE_COLUMNS.length,66)
+ assert.equal(new Set(QBO_RECORD_STORAGE_COLUMNS).size,66)
+ assert.deepEqual(validateQboSchemaColumns(QBO_RECORD_STORAGE_COLUMNS),{ok:true,missing:[],extra:[]})
+ assert.deepEqual(validateQboSchemaColumns([...QBO_RECORD_STORAGE_COLUMNS,'surprise_new_field']).extra,['surprise_new_field'])
+ assert.deepEqual(validateQboSchemaColumns(QBO_RECORD_STORAGE_COLUMNS.filter(x=>x!=='id')).missing,['id'])
  assert.deepEqual(validateQboSchemaColumns([...QBO_ADMIN_COLUMNS.slice(1),'new_column']).missing,['record_type'])
  assert.equal(QBO_FIELD_SPECS.filter(x=>x.mode==='system').length,3)
  assert.equal(QBO_FIELD_SPECS.filter(x=>x.mode!=='system').length,48)
