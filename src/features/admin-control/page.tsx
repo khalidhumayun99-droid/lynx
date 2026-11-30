@@ -128,7 +128,7 @@ export function AdminControlPage(){
   <div className="og-control-top">
    <Link to="/MyWorkspace" className="inline-flex items-center gap-2 text-xs font-semibold text-indigo-700"><ArrowLeft className="size-4"/>Employee workspace</Link>
    <OgPageLead eyebrow="CHUCK / Governance" title="Admin Control" description="Manage verified employee identities, account ownership, QBO records and audited organizational changes."
-    actions={<button type="button" onClick={()=>void doRefresh()} className={button} disabled={refreshing||loading||!snapshot}><RefreshCw className={'size-4 '+(refreshing?'animate-spin':'')}/>Refresh live data</button>}>
+    actions={<>{snapshot&&!snapshot.viewerMode&&<Link to="/COE/Dashboard" className={button}>COE Intelligence</Link>}<button type="button" onClick={()=>void doRefresh()} className={button} disabled={refreshing||loading||!snapshot}><RefreshCw className={'size-4 '+(refreshing?'animate-spin':'')}/>Refresh live data</button></>}>
     <div className="mt-4 flex flex-wrap gap-2"><span className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">{snapshot?.viewerMode?'Verified management viewer':snapshot?'Verified Slack OTP admin':'Administrator verification required'}</span><span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">{snapshot?.viewerMode?'Read-only management access':'Edits require verified privileges and a signed audit'}</span></div>
    </OgPageLead>
   </div>
