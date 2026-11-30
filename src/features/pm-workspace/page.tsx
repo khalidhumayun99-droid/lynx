@@ -31,7 +31,7 @@ type Meeting={
 type Timeline={eventId:string;type:string;at:string;actor:string;notes:string
  from:Record<string,unknown>|null;to:Record<string,unknown>|null;verdict:string;status:string;attempt?:number|null}
 type Detail={meeting:Meeting;timeline:Timeline[];followups:Followup[]}
-type MeetingAccess={role:string;readOnly:boolean;canOutcome:boolean;canReschedule:boolean;canUpdateInvite:boolean;canAssignPm:boolean}
+type MeetingAccess={role:string;readOnly:boolean;canOutcome:boolean;canReschedule:boolean;canUpdateInvite:boolean;canAssignPm:boolean;canReassignPm:boolean}
 type AtlOption={value:string;label:string;meetings:number}
 type PmOption={value:string;label:string}
 type ColumnKey='meeting'|'client'|'prospect'|'atl'|'assignedPm'|'id'|'followup'|'outcome'|'action'|
@@ -290,7 +290,7 @@ export function PmWorkspacePage(){
   setNotice('');setAction('invite')
  }
  const beginAssign=()=>{
-  if(!selected||!access?.canAssignPm)return
+  if(!selected||!access?.canAssignPm||(selected.meeting.assignedPmMemberId&&!access.canReassignPm))return
   setAssignedMemberId(selected.meeting.assignedPmMemberId||'')
   setNotice('');setAction('assign')
  }
@@ -308,7 +308,7 @@ export function PmWorkspacePage(){
   e.preventDefault()
   if(!selected||saving||action==='none')return
   if(action==='invite'&&!access?.canUpdateInvite)return
-  if(action==='assign'&&(!access?.canAssignPm||!assignedMemberId))return
+  if(action==='assign'&&(!access?.canAssignPm||!assignedMemberId||(selected.meeting.assignedPmMemberId&&!access.canReassignPm)))return
   if(action==='outcome'&&(!access?.canOutcome||!selected.meeting.writable))return
   if(action==='reschedule'&&(!access?.canReschedule||!selected.meeting.rescheduleAllowed))return
   setSaving(true);setNotice('')
@@ -620,8 +620,8 @@ export function PmWorkspacePage(){
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Record Show / No Show</button>}
        {access?.canReschedule&&<button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving}
         className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">Reschedule meeting</button>}
-       {access?.canAssignPm&&<button type="button" onClick={beginAssign} disabled={saving}
-        className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:opacity-40">Assign PM</button>}
+       {access?.canAssignPm&&(!selected.meeting.assignedPmMemberId||access.canReassignPm)&&<button type="button" onClick={beginAssign} disabled={saving}
+        className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:opacity-40">{selected.meeting.assignedPmMemberId?'Reassign PM':'Assign PM'}</button>}
        {access?.canUpdateInvite&&<button type="button" onClick={beginInvite} disabled={saving}
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Update Invite Accepted</button>}
       </div>
@@ -632,11 +632,11 @@ export function PmWorkspacePage(){
      </section>
      {notice&&<p role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">{notice}</p>}
      {action!=='none'&&<form onSubmit={e=>void save(e)} className={card+' p-4'}>
-      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='assign'?'Assign responsible PM':action==='invite'?'Update invitation acceptance':action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
+      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='assign'?(selected.meeting.assignedPmMemberId?'Reassign responsible PM':'Assign responsible PM'):action==='invite'?'Update invitation acceptance':action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
        <button type="button" onClick={()=>setAction('none')} className="text-xs font-semibold text-slate-500">Cancel</button>
       </div>
       {action==='assign'?<div className="grid gap-3">
-       <p className="rounded-lg bg-indigo-50 p-3 text-xs text-indigo-800">Only Baruch can assign meetings. The list contains active PM employees only; APMs are excluded.</p>
+       <p className="rounded-lg bg-indigo-50 p-3 text-xs text-indigo-800">All active PMs can assign an unassigned meeting. Only Baruch and Pedro can reassign an existing meeting. APMs are excluded.</p>
        <label className="text-xs font-semibold">Responsible PM
         <select required className={input+' mt-1'} value={assignedMemberId} onChange={e=>setAssignedMemberId(e.target.value)}>
          <option value="">Choose PM</option>{pmOptions.map(pm=><option key={pm.value} value={pm.value}>{pm.label}</option>)}

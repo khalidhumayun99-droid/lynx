@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {listPmMeetings,listPmAtlOptions,getPmMeeting,submitPmAction,updatePmInviteAccepted,listPmAssignmentOptions,submitPmAssignment} from './pm-workspace.ts'
+import {listPmMeetings,listPmAtlOptions,getPmMeeting,submitPmAction,updatePmInviteAccepted,listPmAssignmentOptions,submitPmAssignment,isPmReassignmentActor} from './pm-workspace.ts'
 import {currentCtDate,rangeForPreset,rangeLength,shiftRange} from '../../features/pm-workspace/date-range.ts'
 
 const base=(id='1087',origin='QFR')=>({
@@ -339,22 +339,22 @@ test('PM picker is restricted to active exact PM role by SQL',async()=>{
  assert.ok(sql)
  assert.match(sql.sql,/active=1/)
 })
-test('PM assignment delegates the exact verified actor and payload to CHUCK',async()=>{
+for(const assigner of ['U0BFWF3T0H5','U0B07Q1JREX','U0AVDCE4CNB','U0CJZUQH7AN','U0C3ZASSW81','U0FUTUREPM123'])test('Active PM assignment delegates the verified actor and payload to CHUCK: '+assigner,async()=>{
  const f=fixture()
  const out=await submitPmAssignment({...common,assignedPmMemberId:'U0B07Q1JREX'},
-  'U0BFWF3T0H5',f.env)
+  assigner,'pm',f.env)
  assert.equal(out.status,200)
  assert.equal(f.requests.length,1)
  assert.match(f.requests[0].url,/\/internal\/lynx-pm\/assign$/)
- assert.equal(f.requests[0].actor,'U0BFWF3T0H5')
+ assert.equal(f.requests[0].actor,assigner)
  assert.ok(f.requests[0].keys.includes('assignedPmMemberId'))
  assert.equal(f.calls.filter(c=>/^UPDATE|^INSERT/.test(c.sql)).length,0)
 })
-test('other PMs and APMs cannot assign and produce no upstream calls',async()=>{
+test('Non-PM roles cannot assign and produce no upstream calls',async()=>{
  const f=fixture()
  const payload={...common,assignedPmMemberId:'U0B07Q1JREX'}
- for(const actor of ['U0CJZUQH7AN','U0BH0RG8DHU']){
-  const out=await submitPmAssignment(payload,actor,f.env)
+ for(const role of ['apm','atl','tl','sdr','coe','management']){
+  const out=await submitPmAssignment(payload,'U0BH0RG8DHU',role,f.env)
   assert.equal(out.status,403)
  }
  assert.equal(f.requests.length,0)
@@ -362,8 +362,28 @@ test('other PMs and APMs cannot assign and produce no upstream calls',async()=>{
 test('server gateway restricts PM assignment and excludes SDR or APM recipient role',async()=>{
  const {readFileSync}=await import('node:fs')
  const gateway=readFileSync(new URL('./gateway.ts',import.meta.url),'utf8')
- assert.match(gateway,/canAssignPm=role==='pm'&&found\.row\.slack_member_id==='U0BFWF3T0H5'/)
+ assert.match(gateway,/canAssignPm=role==='pm'&&env\.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'/)
+ assert.match(gateway,/canReassignPm=canAssignPm&&isPmReassignmentActor\(found\.row\.slack_member_id\)/)
+ assert.match(gateway,/submitPmAssignment\(input,found\.row\.slack_member_id,role,env\)/)
+ assert.equal(isPmReassignmentActor('U0BFWF3T0H5'),true)
+ assert.equal(isPmReassignmentActor('U0B07Q1JREX'),true)
+ assert.equal(isPmReassignmentActor('U0AVDCE4CNB'),false)
+ assert.equal(isPmReassignmentActor('U0CJZUQH7AN'),false)
+ assert.equal(isPmReassignmentActor('U0C3ZASSW81'),false)
+ assert.equal(isPmReassignmentActor('U0BH0RG8DHU'),false)
  assert.match(gateway,/path\.endsWith\('\/assign'\)\|\|path\.endsWith\('\/pms'\)/)
  assert.match(gateway,/if\(\(path\.endsWith\('\/assign'\)/)
  assert.doesNotMatch(gateway,/apm.*canAssignPm/)
+})
+
+test('LYNX UI hides reassignment control from ordinary PMs; CHUCK denial is propagated',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const page=readFileSync(new URL('../../features/pm-workspace/page.tsx',import.meta.url),'utf8')
+ assert.match(page,/canAssignPm&&\(!selected\.meeting\.assignedPmMemberId\|\|access\.canReassignPm\)/)
+ assert.match(page,/assignedPmMemberId\?'Reassign PM':'Assign PM'/)
+ const f=fixture()
+ f.env.CHUCK_OTP_DELIVERY={async fetch(){return Response.json({ok:false,error:'Only Baruch and Pedro can reassign an existing meeting PM.'},{status:403})}}
+ const denied=await submitPmAssignment({...common,assignedPmMemberId:'U0B07Q1JREX'},'U0AVDCE4CNB','pm',f.env)
+ assert.equal(denied.status,403)
+ assert.match(denied.body.error,/Only Baruch and Pedro/)
 })
