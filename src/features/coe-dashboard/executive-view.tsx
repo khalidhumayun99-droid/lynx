@@ -1,4 +1,6 @@
 import {useState} from 'react'
+import {QboDistribution} from './qbo-distribution'
+import type {Ranking} from './ranking'
 import {mergeAccountInsights} from './account-insights'
 import {delta,periodDays,ratio,scopeComparable,type ExecutiveData,type Granularity,type TrendBucket} from './executive-metrics'
 const fmt=(n:number|null|undefined)=>n==null?'—':n.toLocaleString('en-IN')
@@ -22,7 +24,7 @@ function Trend({items,metric,max,title}:{items:TrendBucket[];metric:TrendMetric;
  const step=Math.max(1,Math.ceil(items.length/10))
  return <div className="coe-trend-group"><div className="coe-trend-caption">{title}<span>Peak {fmt(Math.max(0,...items.map(x=>x[metric])))}</span></div><div className="coe-trend-scroll"><div className="coe-trend-bars" style={{minWidth:Math.max(300,items.length*26),gridTemplateColumns:'repeat('+Math.max(1,items.length)+', minmax(0,1fr))'}} role="img" aria-label={title+' '+labels[metric]+' by interval'}>{items.map((x,i)=><div className="coe-trend-column" key={x.start} title={short(x.start)+' – '+short(x.end)+': '+fmt(x[metric])}><div className="coe-trend-track"><div className="coe-trend-fill" style={{height:(100*x[metric]/max)+'%'}}>{items.length<=7&&x[metric]>0&&<span>{fmt(x[metric])}</span>}</div></div><span className="coe-trend-label">{i%step===0||i===items.length-1?short(x.start):''}</span></div>)}</div></div></div>
 }
-export function ExecutiveView({data,granularity,onGranularity,onAccount,onView,filteredClient,filteredOwner,compareRequested}:{data:ExecutiveData;granularity:Granularity;onGranularity:(g:Granularity)=>void;onAccount:(id:number)=>void;onView:(view:'accounts'|'contacts'|'companies'|'team'|'campaigns'|'operations')=>void;filteredClient:boolean;filteredOwner:boolean;compareRequested:boolean}){
+export function ExecutiveView({data,granularity,onGranularity,onAccount,onView,filteredClient,filteredOwner,compareRequested,distributionSort,onDistributionSort,onOwner}:{data:ExecutiveData;granularity:Granularity;onGranularity:(g:Granularity)=>void;onAccount:(id:number)=>void;onView:(view:'accounts'|'contacts'|'companies'|'team'|'campaigns'|'operations')=>void;filteredClient:boolean;filteredOwner:boolean;compareRequested:boolean;distributionSort:Ranking;onDistributionSort:(s:Ranking)=>void;onOwner:(id:number)=>void}){
  const [metric,setMetric]=useState<TrendMetric>('newContacts')
  const t=data.totals,p=data.comparison,pt=p?.totals,scopeOK=!!p&&scopeComparable(data.accuracy,p.accuracy,filteredClient,filteredOwner)
  const accounts=data.accountResearch,pa=p?.accountResearch
@@ -57,6 +59,7 @@ export function ExecutiveView({data,granularity,onGranularity,onAccount,onView,f
    <Metric compare={compareRequested} label="New company domains" value={t.newDomains} prior={researchPrior(pt?.newDomains)} note="Previously unseen in bridge history"/>
    <Metric compare={compareRequested} label="Assigned-account QBOs" value={t.accountQbos} prior={known(pt?.accountQbos)} note="Current Account → COE mapping"/>
   </section>
+  <QboDistribution accounts={data.clients} previous={p?.clients} sort={distributionSort} onSort={onDistributionSort} onOwner={onOwner} onTeam={()=>onView('team')}/>
   <section className="coe-exec-section">
    <div className="coe-exec-heading"><div><span>01 / MOMENTUM</span><h2>Research and business activity over time</h2></div><button className="coe-button" onClick={()=>onView('contacts')}>Research details</button></div>
    <p>{movement?movement.absolute===0?'New-contact output is unchanged versus the selected comparison period.':'New-contact output '+(movement.absolute>0?'increased':'decreased')+' by '+fmt(Math.abs(movement.absolute))+(movement.percent===null?' from a zero baseline': ' ('+Math.abs(movement.percent).toFixed(1)+'%)')+' compared with the selected period.':'Compare periods to see the direction of change.'}</p>

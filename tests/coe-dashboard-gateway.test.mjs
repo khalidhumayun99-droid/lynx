@@ -91,3 +91,24 @@ test('COE Admin gateway verifies current grant, employee identity and session be
   assert.equal(upstream,1)
  }finally{db.close()}
 })
+
+import {sortRanking,nextRanking,qboDistribution} from '../src/features/coe-dashboard/ranking.ts'
+test('local rankings are numeric, stable, immutable and leave unavailable values last in both directions',()=>{
+ const input=[{name:'A',n:1200},{name:'B',n:20},{name:'C',n:null},{name:'D',n:0},{name:'E',n:-5},{name:'F',n:20},{name:'G',n:NaN}]
+ assert.deepEqual(sortRanking(input,r=>r.n,'desc',r=>r.name).map(r=>r.name),['A','B','F','D','E','C','G'])
+ assert.deepEqual(sortRanking(input,r=>r.n,'asc',r=>r.name).map(r=>r.name),['E','D','B','F','A','C','G'])
+ assert.deepEqual(input.map(r=>r.name),['A','B','C','D','E','F','G'])
+ assert.deepEqual(nextRanking({column:3,direction:'desc'},3),{column:3,direction:'asc'})
+ assert.deepEqual(nextRanking({column:3,direction:'asc'},8),{column:8,direction:'desc'})
+ assert.deepEqual(rankAccounts(mergeAccountInsights([{id:1,name:'Missing',sheets:1,contacts:3,newContacts:1,domains:1,newDomains:1}],[{id:2,name:'Zero',accountOwnerId:1,accountOwnerName:'One',accountQbos:0},{id:3,name:'Ten',accountOwnerId:2,accountOwnerName:'Two',accountQbos:10}]),'accountQbos','asc').map(r=>r.id),[2,3,1])
+})
+test('QBO distribution groups only existing assigned account rows and handles zero or missing baseline',()=>{
+ const account=(id,owner,count)=>({id,accountOwnerId:owner,accountOwnerName:'Owner '+owner,accountQbos:count})
+ const now=[account(1,1,10),account(2,1,5),account(3,2,5),account(4,3,0)]
+ const before=[account(1,1,4),account(2,1,6),account(3,2,0)]
+ const rows=qboDistribution(now,before)
+ assert.deepEqual(rows.map(r=>[r.id,r.current,r.previous,r.change,r.growth,r.share]),[[1,15,10,5,50,75],[2,5,0,5,null,25],[3,0,null,null,null,0]])
+ assert.equal(rows.reduce((n,r)=>n+r.current,0),20)
+ assert.ok(qboDistribution(now).every(r=>r.previous===null&&r.change===null&&r.growth===null))
+ assert.equal(qboDistribution([account(1,1,0)])[0].share,null)
+})
