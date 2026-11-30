@@ -32,7 +32,7 @@ export async function authorizeQboExportActor(request:Request,env:QboExportEnv):
     "AND a.permission='lynx.admin' AND a.revoked_at_utc IS NULL "+
     "AND (i.role<>'management' OR p.role IN ('COE','COE_ATL','COE_TL','APM','PM')) LIMIT 2"
    ).bind(hash,now,now).all<{public_id:string}>()
-   if(admin.success!==false&&Array.isArray(admin.results)){
+   if(admin.success&&Array.isArray(admin.results)){
     if(admin.results.length>1)return null
     if(admin.results.length===1&&typeof admin.results[0].public_id==='string'&&admin.results[0].public_id.trim())
      return {publicId:admin.results[0].public_id,role:'admin'}
