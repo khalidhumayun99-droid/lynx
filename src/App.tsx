@@ -263,6 +263,8 @@ function LegacyApp() {
  */
 export function App(){return <OgAppearanceProvider><AppRoutes/></OgAppearanceProvider>}
 
+const CoeDashboardPage=lazy(()=>import('@/features/coe-dashboard/page').then(m=>({default:m.CoeDashboardPage})))
+
 function AppRoutes(){
  const {pathname}=useLocation()
  const route=pathname.toLowerCase()
@@ -305,6 +307,13 @@ function AppRoutes(){
  }
  // Dedicated PM-only entry. The original OG login, shell, and every other
  // route remain untouched; their presentation stays on the restored baseline.
+ if(route==='/coe/dashboard'||route==='/coe/dashboard/'){
+  if(otpMode==='loading')return <OgLoginStatus message="Checking COE dashboard access…"/>
+  if(otpMode!=='enabled')return <OgLoginStatus message="Secure COE sign-in is unavailable." error/>
+  return <SlackOtpGate allowSuperAdmin allowedRoles={['coe_atl','coe_tl']}>
+   <OgRouteBoundary path={pathname}><Suspense fallback={<OgRouteLoading/>}><OgSurface className="og-workspace"><CoeDashboardPage/></OgSurface></Suspense></OgRouteBoundary>
+  </SlackOtpGate>
+ }
  if(route==='/pm'){
   if(otpMode==='loading')return <OgLoginStatus message="Checking PM access…"/>
   if(otpMode!=='enabled')return <OgLoginStatus message="Secure PM sign-in is unavailable." error/>
