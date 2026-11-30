@@ -1,7 +1,8 @@
 /** Static read-only D1 query. No schema change; no user input in SQL text.
- * Current-team visibility is not historical credit. The VERIFIED reporting-line
- * allowlist and exact evidence labels must be reconciled against live D1 before
- * enabling the feature. Unknown/conflicting evidence must not widen the scope.
+ * Current-team visibility is not historical credit. Live injcoedb reports
+ * CURRENT_SOURCE_ONLY and VERIFIED_EFFECTIVE_DATE as current reporting-line
+ * evidence (2026-11-30). Both are accepted only for unambiguous current scope.
+ * Unknown/conflicting evidence must not widen the scope.
  */
 export const QBO_EXPORT_QUERY = `
 WITH unique_members AS (
@@ -27,7 +28,7 @@ WITH unique_members AS (
  AND (l.effective_from_utc IS NULL OR datetime(l.effective_from_utc)<=datetime('now'))
  GROUP BY l.user_id,l.relation_scope
  HAVING COUNT(DISTINCT l.manager_user_id)=1
- AND SUM(CASE WHEN l.evidence_status='VERIFIED' AND l.manager_user_id IS NOT NULL THEN 0 ELSE 1 END)=0
+ AND SUM(CASE WHEN l.evidence_status IN ('CURRENT_SOURCE_ONLY','VERIFIED_EFFECTIVE_DATE') AND l.manager_user_id IS NOT NULL THEN 0 ELSE 1 END)=0
 ), scope AS (
  SELECT s.user_id AS sdr_id,s.display_name AS sdr_name,
  a.display_name AS atl_name,t.display_name AS tl_name

@@ -42,7 +42,7 @@ test('unknowns, cancellations, future meetings and nonmeeting activity retain di
 test('SQL is read-only, scoped, uses left activity join and archive guard',()=>{
  assert.match(QBO_EXPORT_QUERY,/LEFT JOIN qbo_activity a ON a.response_id=q.id/)
  assert.match(QBO_EXPORT_QUERY,/FROM actor t/)
- assert.match(QBO_EXPORT_QUERY,/l.evidence_status='VERIFIED'/)
+ assert.match(QBO_EXPORT_QUERY,/l\.evidence_status IN \('CURRENT_SOURCE_ONLY','VERIFIED_EFFECTIVE_DATE'\)/)
  assert.match(QBO_EXPORT_QUERY,/ar.restored_at IS NULL/)
  assert.ok(!/\b(?:INSERT|UPDATE|DELETE|CREATE|DROP|ALTER)\s+(?:INTO|TABLE|FROM|qbo)/i.test(QBO_EXPORT_QUERY))
 })

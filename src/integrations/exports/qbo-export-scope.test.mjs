@@ -1,0 +1,88 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {DatabaseSync} from 'node:sqlite'
+import {QBO_EXPORT_QUERY} from './qbo-export-query.ts'
+
+function fixture(){
+ const db=new DatabaseSync(':memory:')
+ db.exec(`
+ CREATE TABLE user_registry(user_id INTEGER PRIMARY KEY,slack_member_id TEXT,display_name TEXT,primary_role_code TEXT,operational_team TEXT,operational_active INTEGER,employee_email TEXT);
+ CREATE TABLE org_people(member_id TEXT,active INTEGER,team TEXT,role TEXT);
+ CREATE TABLE user_reporting_lines(user_id INTEGER,manager_user_id INTEGER,relation_scope TEXT,evidence_status TEXT,effective_to_utc TEXT,effective_from_utc TEXT);
+ CREATE TABLE v_canonical_qbo_evidence_v3(response_id TEXT,sdr_evidence TEXT,historically_recorded_sdr_user_id INTEGER,current_email_candidate_user_id INTEGER);
+ CREATE TABLE qbo_admin_archives(record_id TEXT,restored_at TEXT);
+ CREATE TABLE qbo_records(id TEXT PRIMARY KEY,qbo TEXT,record_type,account,company_name,prospect_name,job_title,source,achievement_date,booked_date,actual_date,meeting_time,time_zone,meeting_datetime_ct,meeting_datetime_ist,approved,client_invited,invite_accepted,verdict,event,is_show,is_no_show,is_cancelled,is_rescheduled,material,volume,commodity_offered,specific_part,urgency,sdr_rating,tl_rating,updated_at,email,workflow_sdr_member_id,workflow_atl_member_id,workflow_tl_member_id);
+ CREATE TABLE qbo_activity(response_id TEXT PRIMARY KEY,approval_status,pm_prospect_showed,pm_client_showed,pm_rating,pm_update_date_utc,stage1_sdr_booking,stage1_atl_approval,stage1_tl_review,stage1_sdr_scheduling,stage1_reporting,sdr_followup_count,reschedule_count,next_sdr_followup_due_at_utc,next_sdr_followup_status,next_scheduled_action_due_at_utc,updated_at_utc);
+ `)
+ const user=(id,role,active=1)=>{
+  db.prepare('INSERT INTO user_registry VALUES(?,?,?,?,?,?,?)').run(id,'member'+id,'Person '+id,role,'SDR',active,'user'+id+'@example.test')
+  db.prepare('INSERT INTO org_people VALUES(?,?,?,?)').run('member'+id,active,'SDR',role)
+ }
+ for(const [id,role] of [[1,'TL'],[2,'ATL'],[3,'SDR'],[4,'TL'],[5,'ATL'],[6,'SDR'],[7,'SDR'],[8,'SDR'],[10,'SDR'],[11,'SDR']])user(id,role)
+ user(9,'SDR',0)
+ const edge=(id,manager,scope,evidence='CURRENT_SOURCE_ONLY',end=null,start=null)=>
+  db.prepare('INSERT INTO user_reporting_lines VALUES(?,?,?,?,?,?)').run(id,manager,scope,evidence,end,start)
+ edge(2,1,'ATL_TL')
+ edge(5,4,'ATL_TL')
+ edge(3,2,'SDR_ATL')
+ edge(6,5,'SDR_ATL')
+ edge(7,2,'SDR_ATL','VERIFIED_EFFECTIVE_DATE',null,'2026-01-01')
+ edge(8,2,'SDR_ATL')
+ edge(8,5,'SDR_ATL') // ambiguous manager: deny both TLs
+ edge(9,2,'SDR_ATL') // inactive
+ edge(10,2,'SDR_ATL','CONFLICT_REVIEW')
+ edge(11,2,'SDR_ATL','VERIFIED') // not a recognized live evidence label
+ const row=(id,kind,sdr,{legacy=false,historical=false,recordedTl=null,missing=false,recordedSdr=null}={})=>{
+  db.prepare('INSERT INTO qbo_records(id,qbo,achievement_date,email,workflow_sdr_member_id,workflow_tl_member_id) VALUES(?,?,?,?,?,?)').run(id,kind,legacy?'2026-06-10':'2026-11-10',sdr===null?null:'user'+sdr+'@example.test',recordedSdr===null?null:'member'+recordedSdr,recordedTl===null?null:'member'+recordedTl)
+  db.prepare('INSERT INTO v_canonical_qbo_evidence_v3 VALUES(?,?,?,?)').run(id,missing?'MISSING_SOURCE_EMAIL':historical?'INTAKE_RECORDED_SDR':'CURRENT_EMAIL_CANDIDATE_ONLY',historical?sdr:null,missing||historical?null:sdr)
+ }
+ row('M-1','Meeting',3)
+ db.prepare('INSERT INTO qbo_activity(response_id,approval_status) VALUES(?,?)').run('M-1','APPROVED')
+ row('N-1','NDA',3,{legacy:true})
+ row('R-1','RFQ',7)
+ row('H-1','Meeting',7,{historical:true,recordedSdr:7,recordedTl:1})
+ row('L-1','NDA',null,{legacy:true,missing:true,recordedTl:1})
+ row('OTHER','RFQ',6)
+ row('ARCHIVED','Meeting',3)
+ db.prepare('INSERT INTO qbo_admin_archives VALUES(?,NULL)').run('ARCHIVED')
+ row('CONFLICT','Meeting',8)
+ row('INACTIVE','Meeting',9)
+ row('UNVERIFIED','NDA',10)
+ row('OLD-ENUM','NDA',11)
+ row('UNOWNED','NDA',null,{legacy:true,missing:true})
+ row('WRONG-TL','RFQ',3,{recordedTl:4})
+ row('DUP','Meeting',3)
+ db.prepare('INSERT INTO v_canonical_qbo_evidence_v3 VALUES(?,?,?,?)').run('DUP','CURRENT_EMAIL_CANDIDATE_ONLY',null,3)
+ return db
+}
+const scoped=(db,id,last=null,limit=100)=>db.prepare(QBO_EXPORT_QUERY).all(id,last,last,limit)
+
+test('live evidence labels allow only unique active current SDR teams; legacy and nonmeetings are retained',()=>{
+ const db=fixture()
+ try{
+  const rows=scoped(db,1)
+  assert.deepEqual(rows.map(r=>r.response_id),['H-1','L-1','M-1','N-1','R-1'])
+  assert.equal(rows.find(r=>r.response_id==='N-1').activity_present,0)
+  assert.equal(rows.find(r=>r.response_id==='L-1').sdr_name,null)
+  assert.equal(rows.find(r=>r.response_id==='L-1').recorded_tl_name,'Person 1')
+  assert.deepEqual(scoped(db,4).map(r=>r.response_id),['OTHER'])
+  for(const id of [2,3,9,999])assert.equal(scoped(db,id).length,0)
+  const first=scoped(db,1,null,2),second=scoped(db,1,first.at(-1).response_id,2),third=scoped(db,1,second.at(-1).response_id,2)
+  assert.deepEqual([...first,...second,...third].map(r=>r.response_id),rows.map(r=>r.response_id))
+  assert.ok(!Object.keys(rows[0]).some(k=>/member_id|user_id/.test(k)))
+ }finally{db.close()}
+})
+
+test('aggregate live diagnostic uses exact runtime scope and returns no row contents',()=>{
+ const db=fixture()
+ try{
+  const query=readFileSync(new URL('../../../scripts/qbo-export-live-check.sql',import.meta.url),'utf8')
+  const expected=QBO_EXPORT_QUERY.replace("user_id=? AND primary_role_code='TL'","user_id=outer_tl.user_id AND primary_role_code='TL'").replace(" AND (? IS NULL OR q.id>?)\n","").replace("ORDER BY q.id LIMIT ?","ORDER BY q.id")
+  assert.ok(query.includes('FROM ('+expected+') AS export_rows'))
+  const totals=db.prepare(query).all()
+  assert.deepEqual(totals.map(r=>[r.tl_name,JSON.parse(r.export_counts).total]),[['Person 1',5],['Person 4',1]])
+  const a=JSON.parse(totals[0].export_counts)
+  assert.deepEqual([a.distinct_qbos,a.meetings,a.ndas,a.rfqs,a.before_july,a.sdr_name_missing,a.recorded_tl_only],[5,2,2,1,2,1,1])
+ }finally{db.close()}
+})
