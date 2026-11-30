@@ -23,7 +23,11 @@ import {handleWorkspaceRefresh} from './integrations/market-intelligence/workspa
 import {handleWorkspaceBatch} from './integrations/market-intelligence/workspace-batch-gateway.ts'
 import {handleWorkspaceConnectedRefresh,type ConnectedRefreshEnv} from './integrations/market-intelligence/workspace-connected-gateway.ts'
 
-interface Env extends CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv, OperationsPilotEnv, InsightsEnv, AdminGatewayEnv, OtpEnv {
+import {handleQboExport} from './integrations/exports/qbo-export.ts'
+import type {QboExportEnv} from './integrations/exports/qbo-export-access.ts'
+import {QBO_EXPORT_PATH} from './features/exports/qbo-export-policy.ts'
+
+interface Env extends QboExportEnv, CqiSdrBridgeEnv, MarketIntelligenceEnv, SharedEnv, AssessmentEnv, ConnectedRefreshEnv, OperationsPilotEnv, InsightsEnv, AdminGatewayEnv, OtpEnv {
   CHUCK_PUBLIC_QBO_RATE_LIMITER?:{limit(input:{key:string}):Promise<{success:boolean}>}
   ASSETS: Fetcher
   DOMAIN_ENGINE: Fetcher
@@ -43,6 +47,9 @@ const DOMAIN_ENGINE_ROUTES = new Set([
 
 async function dispatch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url)
+
+    // Authenticated standalone export selector and CSV. No navigation entry.
+    if(pathname===QBO_EXPORT_PATH||pathname===QBO_EXPORT_PATH+'/')return handleQboExport(request,env)
 
     if (DOMAIN_ENGINE_ROUTES.has(pathname) ||
         /^\/api\/domain-intel\/lists\/[a-f0-9-]{36}$/.test(pathname)) {
@@ -120,7 +127,7 @@ export default {
   if(isPreviewPath(url.pathname))return handleOgPreview(request,env,dispatch)
   // Prevent accidental calls from the preview into unprefixed APIs. The actual
   // preview gateway is independently owner-checked and method allowlisted.
-  if(url.pathname.startsWith('/api/')){
+  if(url.pathname.startsWith('/api/')||url.pathname===QBO_EXPORT_PATH||url.pathname===QBO_EXPORT_PATH+'/'){
    const referer=request.headers.get('Referer')
    if(referer){
     try{const ref=new URL(referer);if(ref.origin===url.origin&&isPreviewPath(ref.pathname))
