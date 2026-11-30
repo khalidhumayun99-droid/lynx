@@ -78,7 +78,9 @@ test('live evidence labels allow only unique active current SDR teams; legacy an
 test('aggregate live diagnostic uses exact runtime scope and returns no row contents',()=>{
  const db=fixture()
  try{
-  const query=readFileSync(new URL('../../../scripts/qbo-export-live-check.sql',import.meta.url),'utf8')
+  // Git on Windows may check out .sql as CRLF; JS template literals normalize to LF.
+  // Normalize only newline encoding, not SQL tokens, so scope parity stays exact.
+  const query=readFileSync(new URL('../../../scripts/qbo-export-live-check.sql',import.meta.url),'utf8').replace(/\r\n/g,'\n')
   const expected=QBO_EXPORT_QUERY.replace("user_id=? AND primary_role_code='TL'","user_id=outer_tl.user_id AND primary_role_code='TL'").replace(" AND (? IS NULL OR q.id>?)\n","").replace("ORDER BY q.id LIMIT ?","ORDER BY q.id")
   assert.ok(query.includes('FROM ('+expected+') AS export_rows'))
   const totals=db.prepare(query).all()
