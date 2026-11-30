@@ -44,6 +44,9 @@ export const CHAMPIONSHIP_TOOLS:Destination[]=[
 ]
 const byPath=(path:string)=>[...LEGACY_TOOLS,...INSIGHT_TOOLS,...CHAMPIONSHIP_TOOLS].find(d=>d.href===path)!
 export function uniqueDestinations(list:Destination[]):Destination[]{return [...new Map(list.map(d=>[d.href,d])).values()]}
+export function canViewCoeIntelligence(person:Pick<Identity,'role'|'admin'|'readOnly'>):boolean{
+ return !person.readOnly&&(person.admin||['coe','coe_atl','coe_tl'].includes(person.role))
+}
 export function employeeDestinations(person:Identity,sdrtlAccess:boolean,insightsAccess=false):Destination[]{
  const isPmTeam=['pm','apm'].includes(person.role)
  const pmWorkspace:Destination={href:'/PM',title:'PM Meeting Workspace',
@@ -62,6 +65,7 @@ export function employeeDestinations(person:Identity,sdrtlAccess:boolean,insight
  if(['coe_atl','coe_tl','atl','tl'].includes(person.role))list.push(byPath('/COEOps'),byPath('/Client360'),byPath('/COOControl'),byPath('/RaceControl'))
  if(person.role==='atl'||person.role==='tl')list.push(byPath('/TeamPrincipal'))
  if(sdrtlAccess)list.push({href:'/SDRTL',title:'SDR TL Control Center',description:'Private SDR management, client plans and QBO inspection.',category:'Team & Control'})
+ if(canViewCoeIntelligence(person))list.push({href:'/COE/Dashboard',title:'COE Intelligence',description:'Read-only team research, company discovery and assigned-account QBO performance.',category:'Performance'})
  if(person.admin||person.readOnly)list.push({href:'/AdminControl',title:person.readOnly?'Management view':'Admin Control',description:'Permission-controlled administrative views.',category:'Team & Control'})
  if(person.admin&&!person.readOnly)list.push({href:'/Insights/admin',title:'Employee directory',description:'Existing authenticated administrative roster.',category:'Team & Control'})
  if(insightsAccess)list.push(...INSIGHT_TOOLS.filter(d=>d.href!=='/Insights/sdr/CallInsights/SAGI'))

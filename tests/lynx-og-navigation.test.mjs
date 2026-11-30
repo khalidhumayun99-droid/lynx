@@ -102,3 +102,15 @@ test('SDR cannot discover /PM; ATL, TL, PM and APM can find only their existing 
  assert.equal(employeeDestinations({...person,role:'sdr',admin:true},true,true)
   .some(item=>item.href==='/PM'),false,'admin UI grants do not implicitly create PM operational access')
 })
+
+test('COE dashboard navigation is available to verified COE staff and Admins only',()=>{
+ for(const role of ['coe','coe_atl','coe_tl']){
+  const list=paths({...person,role})
+  assert.ok(list.includes('/COE/Dashboard'),role)
+  assert.equal(list.includes('/AdminControl'),false,role)
+ }
+ for(const role of ['sdr','atl','tl','pm','apm','management'])assert.equal(paths({...person,role}).includes('/COE/Dashboard'),false,role)
+ assert.ok(paths({...person,admin:true}).includes('/COE/Dashboard'))
+ assert.equal(paths({...person,role:'coe',readOnly:true,admin:true}).includes('/COE/Dashboard'),false)
+ assert.equal(legacyDestinations('sir').some(d=>d.href==='/COE/Dashboard'),false)
+})

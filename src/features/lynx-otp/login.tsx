@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} fro
 import {useLocation,useNavigate} from 'react-router-dom'
 import {OgLoginStatus,OgLoginView,OgLoginSuccess} from '@/features/lynx-og/magnetic-login'
 import {OgAuthenticatedShell} from '@/features/lynx-og/shell'
+import {canViewCoeIntelligence} from '@/features/lynx-og/navigation'
 
 type Person={id:string;name:string;previewAllowed?:boolean}
 type Self={id:string;name:string;role:'sdr'|'atl'|'tl'|'coe'|'coe_atl'|'coe_tl'|'apm'|'pm'|'management';admin:boolean;readOnly:boolean;superAdmin:boolean}
@@ -14,7 +15,7 @@ async function json(res:Response):Promise<Record<string,unknown>>{
 }
 
 /** Real session gate; employee selection is never treated as authorization. */
-export function SlackOtpGate({children,allowedRoles,allowSuperAdmin=false,requireAdmin=false}:{children:ReactNode;allowedRoles?:readonly Self['role'][];allowSuperAdmin?:boolean;requireAdmin?:boolean}){
+export function SlackOtpGate({children,allowedRoles,allowSuperAdmin=false,requireCoeIntelligence=false}:{children:ReactNode;allowedRoles?:readonly Self['role'][];allowSuperAdmin?:boolean;requireCoeIntelligence?:boolean}){
  const navigate=useNavigate(),location=useLocation()
  const [self,setSelf]=useState<Self|null>(null)
  const [welcome,setWelcome]=useState(false)
@@ -149,7 +150,7 @@ export function SlackOtpGate({children,allowedRoles,allowSuperAdmin=false,requir
  }
  if(mode==='loading')return <OgLoginStatus message="Checking your LYNX session…"/>
  if(mode==='error')return <OgLoginStatus message={error} error/>
- if(self&&requireAdmin&&(!self.admin||self.readOnly))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">COE Intelligence access restricted</h1><p className="mt-2">An active, verified Admin grant is required.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate('/MyWorkspace')}>Back to my workspace</button></section></main>
+ if(self&&requireCoeIntelligence&&!canViewCoeIntelligence(self))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">COE Intelligence access restricted</h1><p className="mt-2">Active, verified COE team membership or an Admin grant is required.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate('/MyWorkspace')}>Back to my workspace</button></section></main>
  if(self && allowedRoles && !allowedRoles.includes(self.role) && !(allowSuperAdmin&&self.superAdmin))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">Operations Hub access restricted</h1><p className="mt-2">Your verified role does not have access to this workspace.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate('/MyWorkspace')}>Back to my workspace</button></section></main>
  if(self&&welcome)return <OgLoginSuccess name={self.name} onEnter={()=>setWelcome(false)}/>
  if(self)return <OgAuthenticatedShell person={self} onLogout={()=>void logout()}>{children}</OgAuthenticatedShell>

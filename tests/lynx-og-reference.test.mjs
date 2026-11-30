@@ -124,13 +124,13 @@ test('Stage 3B defers workspace modules without replacing verified authenticatio
   assert.equal(lazyRoutes.filter(r=>r[1]==='CampaignWorkspacePage').length,1)
   assert.equal(lazyRoutes.filter(r=>r[1]==='CoeDashboardPage').length,1)
   assert.match(app,/if\(route==='\/coe\/dashboard'\|\|route==='\/coe\/dashboard\/'\)\{/)
-  // COE Intelligence is now restricted to active verified Admin grants.
+  // COE Intelligence is read-only for verified COE team members or Admins.
   const coeRoute=app.slice(app.indexOf("if(route==='/coe/dashboard'"),app.indexOf("if(route==='/pm')"))
-  assert.match(coeRoute,/<SlackOtpGate requireAdmin>/)
+  assert.match(coeRoute,/<SlackOtpGate requireCoeIntelligence>/)
   const login=file('src/features/lynx-otp/login.tsx')
-  assert.match(login,/if\(self&&requireAdmin&&\(!self\.admin\|\|self\.readOnly\)\)/)
+  assert.match(login,/if\(self&&requireCoeIntelligence&&!canViewCoeIntelligence\(self\)\)/)
   assert.match(file('src/features/admin-control/page.tsx'),/snapshot&&!snapshot\.viewerMode&&<Link to="\/COE\/Dashboard"/)
-  assert.match(file('src/integrations/coe-dashboard/gateway.ts'),/!await hasCoeDashboardAdminGrant\(env,sessionHash\)/)
+  assert.match(file('src/integrations/coe-dashboard/gateway.ts'),/!await hasCoeDashboardAccess\(env,sessionHash\)/)
   assert.match(app,/path="Campaigns" element={<CampaignWorkspacePage\s*\/>}\s*\/>/)
  assert.match(app,/if\(route==='\/pm'\)\{/)
  assert.match(app,/<SlackOtpGate allowedRoles=\{\['pm','apm','atl','tl'\]\}>/)
