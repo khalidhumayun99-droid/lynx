@@ -37,3 +37,25 @@ test('account insight merge keeps unassigned QBOs unavailable and ranks numerica
  assert.deepEqual(rankAccounts(merged,'contacts').map(x=>x.id),[2,1,3]);
  assert.deepEqual(rankAccounts(merged,'accountQbos').map(x=>x.id),[1,3,2]);
 });
+
+import {presetRange,comparisonRange,periodDays,delta,scopeComparable} from '../src/features/coe-dashboard/executive-metrics.ts'
+test('executive date presets compare elapsed calendar periods and preserve custom dates',()=>{
+ assert.deepEqual(presetRange('month','2026-11-30'),['2026-11-01','2026-11-30'])
+ assert.deepEqual(presetRange('lastMonth','2026-11-30'),['2026-10-01','2026-10-31'])
+ assert.deepEqual(comparisonRange('auto','month',['2026-11-01','2026-11-30'],['','']),['2026-10-01','2026-10-30'])
+ assert.deepEqual(comparisonRange('auto','month',['2026-03-01','2026-03-31'],['','']),['2026-02-01','2026-02-28'])
+ assert.deepEqual(comparisonRange('previous','lastWeek',['2026-11-22','2026-11-28'],['','']),['2026-11-15','2026-11-21'])
+ assert.equal(periodDays(['2026-11-22','2026-11-28']),7)
+ assert.deepEqual(delta(6,0),{absolute:6,percent:null})
+ assert.equal(scopeComparable({periodWorkbooks:31,periodWorkbooksWithVerifiedClient:31},{periodWorkbooks:34,periodWorkbooksWithVerifiedClient:4},true,false),false)
+})
+test('gateway validates trend buckets and nested comparison without allowing broader QBO fields',()=>{
+ const b={start:'2026-11-22',end:'2026-11-22',sheets:1,contacts:4,newContacts:3,domains:3,newDomains:2,accounts:1,linkedWorkbooks:1,accountQbos:2}
+ const v={ok:true,schema:'CHUCK_COE_DASHBOARD/v2',qboScope:'assigned-accounts-only',readOnly:true,start:b.start,end:b.end,days:[],members:[],clients:[],campaigns:[],totals:{accountQbos:2},accuracy:{selectedWorkbooks:1},trends:{daily:[b],weekly:[b],monthly:[b]}}
+ assert.equal(isAccountDashboardResponse(v),true)
+ assert.equal(isAccountDashboardResponse({...v,comparison:v}),true)
+ assert.equal(isAccountDashboardResponse({...v,comparison:{...v,comparison:v}}),false)
+ assert.equal(isAccountDashboardResponse({...v,comparison:{...v,totals:{totalQbos:999}}}),false)
+ assert.equal(isAccountDashboardResponse({...v,trends:{...v.trends,weekly:[{...b,accountQbos:-1}]}}),false)
+ assert.equal(isAccountDashboardResponse({...v,trends:{...v.trends,weekly:[{...b,allQbos:999}]}}),false)
+})
