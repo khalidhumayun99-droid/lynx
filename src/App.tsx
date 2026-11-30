@@ -310,7 +310,7 @@ function AppRoutes(){
  if(route==='/coe/dashboard'||route==='/coe/dashboard/'){
   if(otpMode==='loading')return <OgLoginStatus message="Checking COE dashboard access…"/>
   if(otpMode!=='enabled')return <OgLoginStatus message="Secure COE sign-in is unavailable." error/>
-  return <SlackOtpGate requireAdmin>
+  return <SlackOtpGate requireCoeIntelligence>
    <OgRouteBoundary path={pathname}><Suspense fallback={<OgRouteLoading/>}><OgSurface className="og-workspace"><CoeDashboardPage/></OgSurface></Suspense></OgRouteBoundary>
   </SlackOtpGate>
  }
