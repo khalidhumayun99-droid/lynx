@@ -68,13 +68,13 @@ export async function handleCoeDashboard(r:Request,env:OtpEnv):Promise<Response>
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['start','end','ownerId','clientId','compareStart','compareEnd'].includes(k))||!validDate(input.start)||!validDate(input.end)||input.start>input.end||(Date.parse(input.end)-Date.parse(input.start))/86400000>=93||((input.compareStart!=null||input.compareEnd!=null)&&(!validDate(input.compareStart)||!validDate(input.compareEnd)||input.compareStart>input.compareEnd||(Date.parse(input.compareEnd)-Date.parse(input.compareStart))/86400000>=93))||[input.ownerId,input.clientId].some(v=>v!=null&&(typeof v!=='number'||!Number.isSafeInteger(v)||v<1)))throw Error()
  }catch{return reply({ok:false,error:'Invalid date range or filter'},400)}
  try{
-  const res=await env.CHUCK_DATA_ENGINE.fetch(new Request('https://chuck-data-engine.internal/v1/private/coe/dashboard',{method:'POST',headers:{'Content-Type':'application/json','x-chuck-insights-token':env.CHUCK_INSIGHTS_INTERNAL_TOKEN},body:JSON.stringify({...input,sessionHash})}))
+  const res=await env.CHUCK_DATA_ENGINE.fetch(new Request('https://chuck-data-engine.internal/v1/private/coe/dashboard',{method:'POST',headers:{'Content-Type':'application/json','x-chuck-insights-token':env.CHUCK_INSIGHTS_INTERNAL_TOKEN},body:JSON.stringify({...input,sessionHash,executive:true})}))
   if(res.status===400)return reply({ok:false,error:'Invalid reporting period'},400)
   if(res.status===403)return reply({ok:false,error:'Verified owner access required'},403)
   if(!res.ok)return reply({ok:false,error:'Analytics unavailable'},503)
   const d=await res.json() as Record<string,unknown>
-  if(!isAccountDashboardResponse(d)||d.start!==input.start||d.end!==input.end)return reply({ok:false,error:'Invalid analytics response'},503)
-  if(input.compareStart!=null){const c=d.comparison as Record<string,unknown>|undefined;if(!c||c.start!==input.compareStart||c.end!==input.compareEnd)return reply({ok:false,error:'Invalid comparison response'},503)}else if(d.comparison!==undefined)return reply({ok:false,error:'Unexpected comparison response'},503)
+  if(!isAccountDashboardResponse(d)||!d.trends||d.start!==input.start||d.end!==input.end)return reply({ok:false,error:'Invalid analytics response'},503)
+  if(input.compareStart!=null){const c=d.comparison as Record<string,unknown>|undefined;if(!c||!c.trends||c.start!==input.compareStart||c.end!==input.compareEnd)return reply({ok:false,error:'Invalid comparison response'},503)}else if(d.comparison!==undefined)return reply({ok:false,error:'Unexpected comparison response'},503)
   const matches=(v:Record<string,unknown>)=>{const f=v.filters as Record<string,unknown>|undefined;return f&&f.ownerId===(input.ownerId??null)&&f.clientId===(input.clientId??null)}
   if(!matches(d)||(d.comparison&&!matches(d.comparison as Record<string,unknown>)))return reply({ok:false,error:'Invalid analytics scope'},503)
   return reply(d)

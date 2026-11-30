@@ -39,8 +39,8 @@
 .coe-trend-fill span{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font-size:11px;font-weight:600;white-space:nowrap}
 .coe-trend-label{height:23px;font-size:10px;white-space:nowrap;text-align:center;color:var(--muted-foreground)}
 .coe-donut-block{display:grid;grid-template-columns:minmax(120px,180px) 1fr;gap:22px;align-items:center}
-.coe-donut{aspect-ratio:1;border-radius:50%;display:grid;place-items:center;padding:18%;width:100%;box-sizing:border-box}
-.coe-donut>div{width:100%;aspect-ratio:1;border-radius:50%;background:var(--card);display:grid;align-content:center;justify-items:center;text-align:center;padding:6px}
+.coe-donut{aspect-ratio:1;border-radius:50%;display:grid;place-items:center;width:100%;box-sizing:border-box}
+.coe-donut>div{width:72%;aspect-ratio:1;border-radius:50%;background:var(--card);display:grid;align-content:center;justify-items:center;text-align:center;padding:6px}
 .coe-donut strong{font-size:clamp(21px,2.2vw,32px);line-height:1;letter-spacing:-.04em}.coe-donut small{font-size:10px;color:var(--muted-foreground)}
 .coe-donut-block h3{font-size:26px;letter-spacing:-.035em;font-weight:600}.coe-donut-block h3 small{font-size:13px;color:var(--muted-foreground);font-weight:400}
 .coe-donut-block p{font-size:13px;line-height:1.5;color:var(--muted-foreground)}

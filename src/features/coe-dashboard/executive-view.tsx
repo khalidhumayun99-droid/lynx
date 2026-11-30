@@ -3,7 +3,7 @@ import {mergeAccountInsights} from './account-insights'
 import {delta,periodDays,ratio,scopeComparable,type ExecutiveData,type Granularity,type TrendBucket} from './executive-metrics'
 const fmt=(n:number|null|undefined)=>n==null?'—':n.toLocaleString('en-IN')
 const short=(s:string)=>new Date(s+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'})
-const dateLabel=(d:{start:string;end:string})=>short(d.start)+(d.start===d.end?'':' – '+short(d.end))+ ' '+d.end.slice(0,4)
+const dateLabel=(d:{start:string;end:string})=>short(d.start)+(d.start.slice(0,4)!==d.end.slice(0,4)?' '+d.start.slice(0,4):'')+(d.start===d.end?'':' – '+short(d.end))+' '+d.end.slice(0,4)
 type TrendMetric='contacts'|'newContacts'|'sheets'|'domains'|'newDomains'|'accounts'|'accountQbos'
 const labels:Record<TrendMetric,string>={contacts:'Contact rows',newContacts:'New contacts',sheets:'Workbooks',domains:'Company domains',newDomains:'New bridge domains',accounts:'Verified accounts',accountQbos:'Assigned-account QBOs'}
 function Change({current,previous}:{current:number;previous:number|null}){
@@ -11,8 +11,8 @@ function Change({current,previous}:{current:number;previous:number|null}){
  if(!d)return <span className="coe-exec-muted">Comparison unavailable</span>
  return <span className={'coe-change '+(d.absolute>0?'positive':d.absolute<0?'negative':'neutral')}>{d.absolute>0?'+':''}{fmt(d.absolute)}{d.percent!==null?' · '+(d.percent>0?'+':'')+d.percent.toFixed(1)+'%':d.absolute===0?' · unchanged':' · zero baseline'}</span>
 }
-function Metric({label,value,prior,note}:{label:string;value:number|null;prior:number|null;note?:string}){
- return <div className="coe-exec-metric"><span>{label}</span><strong>{fmt(value)}</strong>{value!==null&&<Change current={value} previous={prior}/>}<small>{note}</small></div>
+function Metric({label,value,prior,note,compare=true}:{label:string;value:number|null;prior:number|null;note?:string;compare?:boolean}){
+ return <div className="coe-exec-metric"><span>{label}</span><strong>{fmt(value)}</strong>{value!==null&&compare&&<Change current={value} previous={prior}/>}<small>{note}</small></div>
 }
 function Donut({value,total,label,detail}:{value:number;total:number;label:string;detail:string}){
  const pct=ratio(value,total)
@@ -50,12 +50,12 @@ export function ExecutiveView({data,granularity,onGranularity,onAccount,onView,f
    <div className="coe-exec-period">{p?'Compared with '+dateLabel(p)+' · '+days+' vs '+periodDays([p.start,p.end])+' calendar days':compareRequested?'Comparison unavailable':'Showing selected period only'}{p&&!equalDays?' · Unequal durations; changes reflect totals, not rates.':''}</div>
   </section>
   <section className="coe-exec-metrics" aria-label="Executive key metrics">
-   <Metric label="Contacts processed" value={t.contacts} prior={researchPrior(pt?.contacts)} note="Contact rows, not unique people"/>
-   <Metric label="New contacts" value={t.newContacts} prior={researchPrior(pt?.newContacts)} note={newPct===null?'No contact rows':newPct.toFixed(1)+'% of processed rows'}/>
-   <Metric label="Workbooks processed" value={t.sheets} prior={researchPrior(pt?.sheets)} note="Completed records, not confirmed deliveries"/>
-   <Metric label="Verified accounts researched" value={accounts?accounts.length:null} prior={accountPrior} note="Verified workbook client IDs"/>
-   <Metric label="New company domains" value={t.newDomains} prior={researchPrior(pt?.newDomains)} note="Previously unseen in bridge history"/>
-   <Metric label="Assigned-account QBOs" value={t.accountQbos} prior={known(pt?.accountQbos)} note="Current Account → COE mapping"/>
+   <Metric compare={compareRequested} label="Contacts processed" value={t.contacts} prior={researchPrior(pt?.contacts)} note="Contact rows, not unique people"/>
+   <Metric compare={compareRequested} label="New contacts" value={t.newContacts} prior={researchPrior(pt?.newContacts)} note={newPct===null?'No contact rows':newPct.toFixed(1)+'% of processed rows'}/>
+   <Metric compare={compareRequested} label="Workbooks processed" value={t.sheets} prior={researchPrior(pt?.sheets)} note="Completed records, not confirmed deliveries"/>
+   <Metric compare={compareRequested} label="Verified accounts researched" value={accounts?accounts.length:null} prior={accountPrior} note="Verified workbook client IDs"/>
+   <Metric compare={compareRequested} label="New company domains" value={t.newDomains} prior={researchPrior(pt?.newDomains)} note="Previously unseen in bridge history"/>
+   <Metric compare={compareRequested} label="Assigned-account QBOs" value={t.accountQbos} prior={known(pt?.accountQbos)} note="Current Account → COE mapping"/>
   </section>
   <section className="coe-exec-section">
    <div className="coe-exec-heading"><div><span>01 / MOMENTUM</span><h2>Research and business activity over time</h2></div><button className="coe-button" onClick={()=>onView('contacts')}>Research details</button></div>
