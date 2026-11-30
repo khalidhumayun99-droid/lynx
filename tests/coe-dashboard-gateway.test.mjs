@@ -1,3 +1,4 @@
+import {mergeAccountInsights,rankAccounts} from '../src/features/coe-dashboard/account-insights.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {handleCoeDashboard,isAccountDashboardResponse} from '../src/integrations/coe-dashboard/gateway.ts'
@@ -16,4 +17,23 @@ test('gateway accepts only assigned-account analytics and rejects legacy or broa
  assert.equal(isAccountDashboardResponse({...v,accuracy:{eligibleQbos:100}}),false);
  assert.equal(isAccountDashboardResponse({...v,members:[{accountQbos:2,traceableQbos:1}]}),false);
  assert.equal(isAccountDashboardResponse({...v,days:[{accountQbos:2}]}),false);
+});
+
+test('verified account research is separate from allowed portfolio QBO numbers',()=>{
+ const v={ok:true,schema:'CHUCK_COE_DASHBOARD/v2',qboScope:'assigned-accounts-only',readOnly:true,days:[],members:[],clients:[],campaigns:[],totals:{accountQbos:0},accuracy:{selectedWorkbooks:1},definitions:{qbos:'assigned accounts only'},accountResearch:[{id:4,name:'A',sheets:1,contacts:9,newContacts:4,domains:3,newDomains:2}]};
+ assert.equal(isAccountDashboardResponse(v),true);
+ assert.equal(isAccountDashboardResponse({...v,accountResearch:[{...v.accountResearch[0],accountQbos:999}]}),false);
+ assert.equal(isAccountDashboardResponse({...v,accountResearch:[v.accountResearch[0],v.accountResearch[0]]}),false);
+ assert.equal(isAccountDashboardResponse({...v,accountResearch:[{...v.accountResearch[0],domains:-1}]}),false);
+});
+
+test('account insight merge keeps unassigned QBOs unavailable and ranks numerically',()=>{
+ const r=[{id:1,name:'A',sheets:1,contacts:50,newContacts:30,domains:8,newDomains:4},{id:2,name:'B',sheets:2,contacts:100,newContacts:40,domains:12,newDomains:7}];
+ const a=[{id:1,name:'A',accountOwnerId:1,accountOwnerName:'One',accountQbos:3},{id:3,name:'C',accountOwnerId:2,accountOwnerName:'Two',accountQbos:0}];
+ const merged=mergeAccountInsights(r,a);
+ assert.equal(merged.find(x=>x.id===2).accountQbos,null);
+ assert.equal(merged.find(x=>x.id===3).contacts,0);
+ assert.equal(merged.find(x=>x.id===1).contacts,50);
+ assert.deepEqual(rankAccounts(merged,'contacts').map(x=>x.id),[2,1,3]);
+ assert.deepEqual(rankAccounts(merged,'accountQbos').map(x=>x.id),[1,3,2]);
 });
