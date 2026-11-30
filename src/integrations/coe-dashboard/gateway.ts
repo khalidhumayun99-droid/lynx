@@ -2,6 +2,26 @@ import {currentLynxInsightsSession,currentLynxPreviewOwner,type OtpEnv} from '..
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Vary':'Cookie'}
 const reply=(v:unknown,status=200)=>Response.json(v,{status,headers})
 const validDate=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v
+// Fail closed if an older or broader analytics response is ever returned.
+export function isAccountDashboardResponse(d:unknown):d is Record<string,unknown>{
+ if(!d||typeof d!=='object'||Array.isArray(d))return false
+ const x=d as Record<string,unknown>
+ if(x.ok!==true||x.schema!=='CHUCK_COE_DASHBOARD/v2'||x.qboScope!=='assigned-accounts-only'||x.readOnly!==true||!Array.isArray(x.days)||x.days.length>93||!Array.isArray(x.members)||!Array.isArray(x.clients)||!Array.isArray(x.campaigns)||!x.totals||!x.accuracy)return false
+ function allowed(v:unknown,path:string[]=[]):boolean{
+  if(!v||typeof v!=='object')return true
+  for(const [k,value] of Object.entries(v)){
+   if(/qbo|trace|overlap|attribution|meeting|nda|rfq/i.test(k)){
+    const root=path[0]
+    const permitted=(k==='qboScope'&&path.length===0)||(k==='qbos'&&root==='definitions'&&path.length===1)||(k==='accountQbos'&&((root==='totals'&&path.length===1)||((root==='members'||root==='clients')&&path.length===2&&/^\d+$/.test(path[1]))))
+    if(!permitted)return false
+    if(k==='accountQbos'&&(typeof value!=='number'||!Number.isSafeInteger(value)||value<0))return false
+   }
+   if(!allowed(value,[...path,k]))return false
+  }
+  return true
+ }
+ return allowed(x)
+}
 export async function handleCoeDashboard(r:Request,env:OtpEnv):Promise<Response>{
  if(r.method!=='POST')return reply({ok:false,error:'Method not allowed'},405)
  const u=new URL(r.url)
@@ -22,7 +42,7 @@ export async function handleCoeDashboard(r:Request,env:OtpEnv):Promise<Response>
   if(res.status===403)return reply({ok:false,error:'Verified owner access required'},403)
   if(!res.ok)return reply({ok:false,error:'Analytics unavailable'},503)
   const d=await res.json() as Record<string,unknown>
-  if(d?.ok!==true||d.schema!=='CHUCK_COE_DASHBOARD/v1'||d.readOnly!==true||d.start!==input.start||d.end!==input.end||!Array.isArray(d.days)||d.days.length>93||!Array.isArray(d.members)||!Array.isArray(d.clients)||!Array.isArray(d.campaigns))return reply({ok:false,error:'Invalid analytics response'},503)
+  if(!isAccountDashboardResponse(d)||d.start!==input.start||d.end!==input.end)return reply({ok:false,error:'Invalid analytics response'},503)
   return reply(d)
  }catch{return reply({ok:false,error:'Analytics unavailable'},503)}
 }
