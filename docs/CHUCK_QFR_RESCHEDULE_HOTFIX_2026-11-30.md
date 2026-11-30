@@ -47,6 +47,15 @@ async function planApprovedSdrFollowup(env, responseId, now = new Date()) {
 ```
 The deployed minified implementation uses the existing CHUCK functions `MR`, `Ne`, `c9`, `Be`, `yi`, `WR`, and `GS`, and a unique active-SDR email lookup for QFR records. It retains the existing `CHUCK_SLACK` branch. Reminder IDs are deterministic, so the cron planner and immediate planner do not create duplicate activities. The D1 trigger still atomically supersedes old pending activities, and completed activity history is retained.
 
+## Verified production rollout (Cloudflare)
+- **Live deployment:** `21d99f94-6dcb-42f1-9d5a-debe25a7006f` at **100%**, Worker version `4376b4dc-8d47-4ec0-9380-9366016fd09b`, checked immediately after promotion.
+- Original version remains `d58c33ea-501b-4bdf-97d9-e634bd69931c` for explicit rollback. This was a version-only Cloudflare API upload with strict binding inheritance and a controlled Versions & Deployments promotion.
+- Inspected *live* bundle: NULL-safe QFR PM guard present; trigger-inclusive positive change-count check present; QFR scheduler now resolves a unique active SDR and plans all future SOP stages. All 122 original bindings match exactly, with fetch/scheduled/queue and ConversationStateDO unchanged.
+- **Response 1154 production verification:** 2026-11-30 **2:00 PM America/New_York**; CT `2026-11-30T13:00:00`; IST `2026-12-01T00:30:00`. `qbo_activity.stage1_sdr_scheduling` matches the same 2 PM ET schedule. Activity version 14, with three old 9 AM keyed tasks retained (two completed, one skipped) and two new pending tasks: H2 at `2026-11-30T17:00:00.000Z`, H1 at `2026-11-30T18:00:00.000Z`. Next due `17:00Z`. Approval remains APPROVED, previous follow-up count unchanged. Reconciliation events preserve prior scheduling details.
+- Four focused local Node regression tests passed for source patch safety, QFR H2/H1 future stages, fail-closed SDR identity/feature gating, and idempotent/no-future plans. Cloudflare accepted the patched Worker version.
+- **Not tested:** an authenticated, real SDR Slack modal save and whether the scheduled Slack reminders are subsequently delivered. Do not conflate tasks being planned with delivered messages. The QFR workbook/calendar remains separately reconciled.
+- This is an **API-based production hotfix against the deployed minified script**. The original unminified CHUCK source remains outside the connected GitHub repository. Integrate this delta back into that canonical source before its next Wrangler deployment or the bug may reappear.
+
 ## Worker version and release control
 - Captured prior live version: `d58c33ea-501b-4bdf-97d9-e634bd69931c`, deployment `f29203df-cbb3-4e03-be77-aa5403f2c9b3`.
 - Patched **version-only** upload: `4376b4dc-8d47-4ec0-9380-9366016fd09b`. This is not a Wrangler source tree and is not a GitHub build.
