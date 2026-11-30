@@ -464,11 +464,11 @@ export async function listPmAssignmentOptions(db:D1Database){
 
 export type PmAssignmentInput={id?:unknown;expectedVersion?:unknown;expectedUpdatedAt?:unknown;
  requestId?:unknown;assignedPmMemberId?:unknown}
-// Keep this explicit list aligned with CHUCK's independently enforced assignment policy.
-const PM_ASSIGNERS=new Set(['U0BFWF3T0H5','U0AVDCE4CNB'])
-export const isPmAssignmentActor=(actor:string)=>PM_ASSIGNERS.has(actor)
-/** LYNX passes the verified authorized PM identity to CHUCK's authoritative workflow. */
-export async function submitPmAssignment(input:PmAssignmentInput,actor:string,
+// UI capability only; CHUCK independently checks current ownership and authority.
+const PM_REASSIGNERS=new Set(['U0BFWF3T0H5','U0B07Q1JREX'])
+export const isPmReassignmentActor=(actor:string)=>PM_REASSIGNERS.has(actor)
+/** The gateway supplies the verified active organizational role; CHUCK rechecks it and ownership. */
+export async function submitPmAssignment(input:PmAssignmentInput,actor:string,verifiedRole:string,
  env:PmWorkspaceEnv={}){
  const keys=['id','expectedVersion','expectedUpdatedAt','requestId','assignedPmMemberId']
  if(!input||typeof input!=='object'||Object.keys(input).length!==keys.length||
@@ -479,7 +479,7 @@ export async function submitPmAssignment(input:PmAssignmentInput,actor:string,
   !Number.isSafeInteger(input.expectedVersion)||Number(input.expectedVersion)<1||
   typeof input.expectedUpdatedAt!=='string'||input.expectedUpdatedAt.length>79)
   return response(400,'Invalid meeting PM assignment form.')
- if(!isPmAssignmentActor(actor))return response(403,'Authorized PM assignment permission required.')
+ if(verifiedRole!=='pm'||!memberId(actor))return response(403,'Active PM assignment permission required.')
  if(!env.CHUCK_OTP_DELIVERY?.fetch||!env.LYNX_ADMIN_BRIDGE_TOKEN)
   return response(503,'CHUCK assignment service unavailable.')
  const upstream=await env.CHUCK_OTP_DELIVERY.fetch(new Request(

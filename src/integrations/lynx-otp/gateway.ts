@@ -23,7 +23,7 @@ import {issueQboIntent,readQboIntent} from './qbo-intent.ts'
 import {loadQboEditOptions} from './qbo-field-options.ts'
 import {issueFullAdminIntent,readFullAdminIntent,type FullInput} from './admin-full-intent.ts'
 import {SUPER_ADMIN_OWNER_SLACK_ID} from './superadmin-policy.ts'
-import {listPmMeetings,listPmAtlOptions,getPmMeeting,submitPmAction,updatePmInviteAccepted,listPmAssignmentOptions,submitPmAssignment,isPmAssignmentActor} from './pm-workspace.ts'
+import {listPmMeetings,listPmAtlOptions,getPmMeeting,submitPmAction,updatePmInviteAccepted,listPmAssignmentOptions,submitPmAssignment,isPmReassignmentActor} from './pm-workspace.ts'
 export {SUPER_ADMIN_OWNER_SLACK_ID,APPROVED_SUPER_ADMIN_SLACK_IDS} from './superadmin-policy.ts'
 export type OtpEnv={
  LYNX_SLACK_OTP_ENABLED?:string
@@ -479,14 +479,14 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
    const canInviteWrite=['atl','tl'].includes(role)&&
     env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
-   const canAssignPm=role==='pm'&&isPmAssignmentActor(found.row.slack_member_id)&&
-    env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
+   const canAssignPm=role==='pm'&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
+   const canReassignPm=canAssignPm&&isPmReassignmentActor(found.row.slack_member_id)
    if((path.endsWith('/outcome')||path.endsWith('/reschedule'))&&!canPmWrite)
     return reply({ok:false,error:'PM/APM-only meeting outcome or rescheduling permission'},403)
    if(path.endsWith('/invite-accepted')&&!canInviteWrite)
     return reply({ok:false,error:'ATL/TL-only invitation acceptance permission'},403)
    if((path.endsWith('/assign')||path.endsWith('/pms'))&&!canAssignPm)
-    return reply({ok:false,error:'Authorized PM assignment permission required'},403)
+    return reply({ok:false,error:'Active PM assignment permission required'},403)
    const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({
     key:'lynx-pm-'+(saving?'write:':'read:')+found.hash.slice(0,24)
    })
@@ -503,7 +503,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     result={status:200,body:{ok:true,allowed:true,
      readOnly:!canPmWrite&&!canInviteWrite,canWrite:canPmWrite||canInviteWrite,
      canOutcome:canPmWrite,canReschedule:canPmWrite,canUpdateInvite:canInviteWrite,
-     canAssignPm,
+     canAssignPm,canReassignPm,
      role,timezone:'America/Chicago',source:'qbo_records+qbo_activity'}}
    }else if(path.endsWith('/atls')){
     result=await listPmAtlOptions(db,env)
@@ -535,7 +535,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     if(path.endsWith('/invite-accepted')){
      result=await updatePmInviteAccepted(db,input,found.row.slack_member_id,role,env)
     }else if(path.endsWith('/assign')){
-     result=await submitPmAssignment(input,found.row.slack_member_id,env)
+     result=await submitPmAssignment(input,found.row.slack_member_id,role,env)
     }else{
      const keys=path.endsWith('/outcome')?
       ['id','expectedVersion','expectedUpdatedAt','requestId',
