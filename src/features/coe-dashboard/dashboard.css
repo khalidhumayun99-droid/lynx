@@ -61,3 +61,18 @@
 .coe-exec button:focus-visible,.coe-present button:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
 @media(max-width:900px){.coe-exec-two{grid-template-columns:1fr}.coe-observation{grid-template-columns:1fr;gap:6px}}
 @media(max-width:600px){.coe-exec-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.coe-exec-metric:not(:nth-child(3n)){border-right:0}.coe-exec-metric:nth-child(odd){border-right:1px solid var(--border)}.coe-exec-metric:nth-last-child(-n+3){border-bottom:1px solid var(--border)}.coe-exec-metric:nth-last-child(-n+2){border-bottom:0}.coe-donut-block{grid-template-columns:minmax(100px,140px) 1fr;gap:12px}.coe-exec-heading{flex-wrap:wrap}.coe-trend-label{font-size:9px}}
+
+/* Frontend-only rankings: compact header controls, consistent OG theme. */
+.coe-sort-heading{display:inline-flex;gap:6px;align-items:center;color:inherit;background:none;border:0;padding:2px 0;font:inherit;font-weight:inherit;text-align:left;cursor:pointer;white-space:nowrap}
+.coe-sort-heading:hover,.coe-sort-heading:focus-visible{color:var(--primary)}
+.coe-sort-heading:focus-visible{outline:2px solid var(--primary);outline-offset:3px;border-radius:3px}
+.coe-sort-active{color:var(--primary);font-weight:700}.coe-sort-idle{opacity:.48}
+.coe-ranked-table th[aria-sort]{color:var(--foreground)}
+.coe-reset-rankings{margin-left:auto}
+.coe-dist-grid{display:grid;gap:13px}
+.coe-dist-row{display:grid;grid-template-columns:minmax(90px,1.1fr) minmax(65px,2fr) minmax(40px,auto) minmax(105px,1fr) minmax(145px,1.35fr);align-items:center;gap:14px;font-size:13px;min-width:0}
+.coe-dist-row strong{font-size:19px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.coe-dist-row span,.coe-dist-row small{font-size:12px;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.coe-dist-fill{height:100%;background:var(--primary);border-radius:5px}
+.coe-dist-row .coe-account-link{overflow:hidden;text-overflow:ellipsis}
+@media(max-width:700px){.coe-dist-row{grid-template-columns:minmax(88px,1fr) minmax(70px,1.3fr) auto;gap:7px 10px}.coe-dist-row>span{grid-column:2/4}.coe-dist-row small{grid-column:1/4}}

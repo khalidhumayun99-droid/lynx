@@ -1,3 +1,4 @@
+import {sortRanking,type SortDirection} from './ranking.ts'
 export type ResearchMetrics={sheets:number;contacts:number;newContacts:number;domains:number;newDomains:number}
 export type AccountResearch=ResearchMetrics&{id:number;name:string}
 export type AssignedAccount={id:number;name:string;accountOwnerId:number;accountOwnerName:string;accountQbos:number}
@@ -13,4 +14,4 @@ export function mergeAccountInsights(research:AccountResearch[],assigned:Assigne
  }
  return [...result.values()]
 }
-export function rankAccounts(rows:AccountInsight[],metric:AccountMetric):AccountInsight[]{return [...rows].sort((a,b)=>(b[metric]??-1)-(a[metric]??-1)||a.name.localeCompare(b.name))}
+export function rankAccounts(rows:AccountInsight[],metric:AccountMetric,direction:SortDirection='desc'):AccountInsight[]{return sortRanking(rows,r=>r[metric],direction,r=>r.name)}
