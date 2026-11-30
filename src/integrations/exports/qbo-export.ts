@@ -1,6 +1,6 @@
 /** GET /exports serves an authenticated selector or CSV attachment. All QBO reads are scoped. */
 import {authorizeQboExportActor,type QboExportEnv} from './qbo-export-access.ts'
-import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
+import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY,QBO_EXPORT_ADMIN_QUERY,QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
 import {renderQboExportSelector} from './qbo-export-selector.ts'
 import {parseQboDownloadColumns,parseQboExportDateRange,selectQboRowsByDate,normalizeQboExportRow,type RawQboExportRow} from './qbo-export-model.ts'
 import {buildSelectedQboCsv,type QboExportRow} from '../../features/exports/qbo-export-columns.ts'
@@ -10,11 +10,17 @@ const fail=(message:string,status:number,extra:Record<string,string>={})=>new Re
 const PAGE=250,MAX_ROWS=10000
 export async function readScopedQboRows(db:D1Database,userId:number,today:string):Promise<QboExportRow[]>{
  if(!Number.isSafeInteger(userId)||userId<=0)throw Error('Invalid actor')
+ return readExportRows(db,userId,today)
+}
+/** null is an internal-only admin scope marker, never parsed from the URL. */
+async function readExportRows(db:D1Database,userId:number|null,today:string):Promise<QboExportRow[]>{
  const rows:QboExportRow[]=[]
  const seen=new Set<string>()
  let last:string|null=null
  for(let i=0;i<=Math.ceil(MAX_ROWS/PAGE);i++){
-  const statement:D1PreparedStatement=last===null?db.prepare(QBO_EXPORT_FIRST_PAGE_QUERY).bind(userId,PAGE):db.prepare(QBO_EXPORT_QUERY).bind(userId,last,last,PAGE)
+  const statement:D1PreparedStatement=userId===null
+   ?last===null?db.prepare(QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY).bind(PAGE):db.prepare(QBO_EXPORT_ADMIN_QUERY).bind(last,last,PAGE)
+   :last===null?db.prepare(QBO_EXPORT_FIRST_PAGE_QUERY).bind(userId,PAGE):db.prepare(QBO_EXPORT_QUERY).bind(userId,last,last,PAGE)
   const result:{success?:boolean;results?:RawQboExportRow[]}=await statement.all<RawQboExportRow>()
   const batch:RawQboExportRow[]|undefined=result.results
   if(result.success===false||!Array.isArray(batch)||batch.length>PAGE)throw Error('Invalid D1 result')
@@ -44,7 +50,7 @@ export async function handleQboExport(request:Request,env:QboExportEnv):Promise<
  if((site==='cross-site'||site==='same-site')&&(request.headers.get('Sec-Fetch-Mode')!=='navigate'||request.headers.get('Sec-Fetch-User')!=='?1'))
   return fail('Open the export URL directly.',403)
  const actor=await authorizeQboExportActor(request,env)
- if(!actor||!env.injcoedb)return fail('Sign in to LYNX at /Login as a verified SDR Team Lead, then open /exports.',403)
+ if(!actor||!env.injcoedb)return fail('Sign in to LYNX at /Login as a verified SDR Team Lead, Admin or Super Admin, then open /exports.',403)
  // ChatGPT may append this exact benign attribution parameter to the link.
  // Do not accept arbitrary tracking or any identity/scope parameters.
  if(url.searchParams.getAll('utm_source').length===1&&url.searchParams.get('utm_source')==='chatgpt.com')url.searchParams.delete('utm_source')
@@ -56,25 +62,29 @@ export async function handleQboExport(request:Request,env:QboExportEnv):Promise<
  }catch{return fail('Invalid export columns, dates or parameters. Open /exports and check the selection.',400)}
  try{
   const today=istToday()
-  const scopedRows=await readScopedQboRows(env.injcoedb,actor.userId,today)
+  const scopedRows=actor.role==='admin'
+   ?await readExportRows(env.injcoedb,null,today)
+   :await readScopedQboRows(env.injcoedb,actor.userId,today)
   const rows=selectQboRowsByDate(scopedRows,range)
   const finalActor=await authorizeQboExportActor(request,env)
-  if(!finalActor||finalActor.userId!==actor.userId)return fail('Session no longer authorized.',403)
+  if(!finalActor||(actor.role==='admin'
+   ?finalActor.role!=='admin'||finalActor.publicId!==actor.publicId
+   :finalActor.role!=='tl'||finalActor.userId!==actor.userId))return fail('Session no longer authorized.',403)
   if(!scopedRows.length){
-   console.warn('LYNX_QBO_EXPORT',{role:'SDR TL',status:'empty_scope',rowCount:0})
-   return fail('No QBO records are available for your authorized team. Contact the LYNX administrator to verify reporting-line and record attribution. No empty CSV was downloaded.',409)
+   console.warn('LYNX_QBO_EXPORT',{role:actor.role==='admin'?'Admin export':'SDR TL',status:'empty_scope',rowCount:0})
+   return fail('No QBO records are available within your authorized SDR TL scope. Contact the LYNX administrator to verify reporting-line and record attribution. No empty CSV was downloaded.',409)
   }
   if(!rows.length){
-   console.info('LYNX_QBO_EXPORT',{role:'SDR TL',status:'no_date_matches',scopedCount:scopedRows.length,rowCount:0,dateBasis:range.basis})
+   console.info('LYNX_QBO_EXPORT',{role:actor.role==='admin'?'Admin export':'SDR TL',status:'no_date_matches',scopedCount:scopedRows.length,rowCount:0,dateBasis:range.basis})
    return fail('No QBO records match the selected dates. Open /exports and choose a wider range or a different date basis. No empty CSV was downloaded.',422)
   }
   const csv=buildSelectedQboCsv(rows,columns)
   // Never truncate or return a partially generated attachment.
   if(new TextEncoder().encode(csv).length>15*1024*1024)return fail('Export exceeds supported size.',413)
-  console.info('LYNX_QBO_EXPORT',{role:'SDR TL',rowCount:rows.length,columnCount:columns.length,status:'success'})
+  console.info('LYNX_QBO_EXPORT',{role:actor.role==='admin'?'Admin export':'SDR TL',rowCount:rows.length,columnCount:columns.length,status:'success'})
   return new Response(csv,{headers:{...headers,'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="LYNX_QBO_'+today+'.csv"'}})
  }catch{
-  console.warn('LYNX_QBO_EXPORT',{role:'SDR TL',status:'failed'})
+  console.warn('LYNX_QBO_EXPORT',{role:actor.role==='admin'?'Admin export':'SDR TL',status:'failed'})
   return fail('QBO export is temporarily unavailable. No partial file was returned.',503)
  }
 }

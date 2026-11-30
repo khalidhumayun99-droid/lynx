@@ -103,3 +103,15 @@ ORDER BY q.id LIMIT ?
  * Never bind a cursor for the first page. This avoids treating a nullable
  * parameter as a data restriction; subsequent pages retain the same scope. */
 export const QBO_EXPORT_FIRST_PAGE_QUERY=QBO_EXPORT_QUERY.replace(' AND (? IS NULL OR q.id>?)\n','')
+
+/** The administrative export is the union of existing TL scopes, NOT an
+ * unscoped qbo_records scan. Keep the exact evidence and archive predicates.
+ * Correlate each SDR scope row to its own TL to prevent cross-team matches
+ * or duplicate rows when more than one active TL exists.
+ * Only the server-verified admin actor may select this query.
+ */
+export const QBO_EXPORT_ADMIN_QUERY=QBO_EXPORT_QUERY
+ .replace("user_id=? AND primary_role_code='TL'","primary_role_code='TL'")
+ .replace('SELECT s.user_id AS sdr_id','SELECT t.user_id AS scope_tl_id,s.user_id AS sdr_id')
+ .replace('LEFT JOIN scope s ON s.sdr_id=CASE','LEFT JOIN scope s ON s.scope_tl_id=t.user_id AND s.sdr_id=CASE')
+export const QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY=QBO_EXPORT_ADMIN_QUERY.replace(' AND (? IS NULL OR q.id>?)\n','')
