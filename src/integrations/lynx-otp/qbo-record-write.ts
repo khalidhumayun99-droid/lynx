@@ -7,7 +7,7 @@
  * CHECK(guard=1): a stale canonical UPDATE / DELETE or failed archive
  * restoration aborts the complete batch, including preceding override rows.
  */
-import {QBO_ADMIN_COLUMNS,validateQboPatch} from '../admin-control/qbo-field-contract.ts'
+import {QBO_ADMIN_COLUMNS,QBO_RECORD_STORAGE_COLUMNS,validateQboPatch} from '../admin-control/qbo-field-contract.ts'
 import {validateQboReferencePatch} from './qbo-field-options.ts'
 type Row=Record<string,unknown>
 type Actor={publicId:string;slackMemberId:string;otpCreatedMs:number}
@@ -43,6 +43,11 @@ async function first(db:D1Database,sql:string,...args:unknown[]){
 }
 async function record(db:D1Database,id:string){
  return first(db,'SELECT '+COLS+' FROM qbo_records WHERE id=? LIMIT 1',id)
+}
+/** Archive snapshots must preserve ALL storage fields, including internal CHUCK
+ * workflow lineage not exposed in the administrator editor. */
+async function archiveSourceRecord(db:D1Database,id:string){
+ return first(db,'SELECT * FROM qbo_records WHERE id=? LIMIT 1',id)
 }
 export async function qboAdminWriteReady(db:D1Database){
  // All 12 D1-safe grouped triggers MUST be present. Checking only the old
@@ -128,7 +133,7 @@ export async function archiveQbo(db:D1Database,raw:unknown,actor:Actor,now:numbe
  if(!input)return err(400,'Invalid archive request, record version or confirmation.')
  const state=await check(db,input,actor,now,'archive')
  if(state)return state
- const original=await record(db,String(input.id))
+ const original=await archiveSourceRecord(db,String(input.id))
  if(!original)return err(404,'QBO record not found.')
  if(original.updated_at!==input.expectedUpdatedAt)return err(409,'Stale record. Preview archive again.')
  const archived=await first(db,'SELECT restored_at FROM qbo_admin_archives WHERE record_id=?',input.id)
@@ -164,9 +169,13 @@ export async function restoreQbo(db:D1Database,raw:unknown,actor:Actor,now:numbe
  if(!object(parsed)||QBO_ADMIN_COLUMNS.some(col=>!(col in parsed)))
   return err(503,'Archive snapshot is missing QBO fields.')
  const at=new Date(now).toISOString()
- // Fixed 51-column whitelist; never accept an arbitrary column name.
- const extracts=QBO_ADMIN_COLUMNS.map(col=>"json_extract(snapshot_json,'$."+col+"')").join(',')
- const sql='INSERT INTO qbo_records ('+COLS+') SELECT '+extracts+
+ // Rebuild only columns explicitly allowlisted by the reviewed 66-column
+ // storage contract. Older archive snapshots may predate some workflow fields;
+ // for these, D1 column defaults are used rather than inventing historical data.
+ // Browser input never controls SQL identifiers or values used for restoration.
+ const columns=QBO_RECORD_STORAGE_COLUMNS.filter(col=>Object.hasOwn(parsed,col))
+ const extracts=columns.map(col=>"json_extract(snapshot_json,'$."+col+"')").join(',')
+ const sql='INSERT INTO qbo_records ('+columns.join(',')+') SELECT '+extracts+
   ' FROM qbo_admin_archives WHERE record_id=? AND restored_at=?'
  try{
   await db.batch([

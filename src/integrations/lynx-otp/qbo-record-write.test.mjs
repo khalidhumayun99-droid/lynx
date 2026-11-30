@@ -1,23 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {QBO_ADMIN_COLUMNS} from '../admin-control/qbo-field-contract.ts'
+import {QBO_RECORD_STORAGE_COLUMNS} from '../admin-control/qbo-field-contract.ts'
 import {applyQboEdit,archiveQbo,restoreQbo,listArchivedQbo} from './qbo-record-write.ts'
 const NOW=Date.parse('2026-11-13T17:00:00.000Z')
 const actor={publicId:'emp_test',slackMemberId:'U012345678A',otpCreatedMs:NOW-30000}
 const version='2026-11-13T16:00:00.000Z'
-function fixture(){
- const canonical=Object.fromEntries(QBO_ADMIN_COLUMNS.map(col=>[col,null]))
+function fixture({archivedSnapshot=null,recordPresent=true}={}){
+ const canonical=Object.fromEntries(QBO_RECORD_STORAGE_COLUMNS.map(col=>[col,null]))
  Object.assign(canonical,{id:'A12',record_type:'Meeting',qbo:'Meeting',account:'Client B',
   prospect_name:'Previous Prospect',refresh_run_id:'CHUCK_SLACK',updated_at:version,
-  is_approved:1,is_show:0,is_no_show:0,is_cancelled:0,is_rescheduled:0,is_confirmed:0})
+  is_approved:1,is_show:0,is_no_show:0,is_cancelled:0,is_rescheduled:0,is_confirmed:0,
+  workflow_delivery_json:'{"status":"sent"}',workflow_nonmeeting_events_json:'[]',
+  call_recording_file_id:'FABC12345',workflow_qfr_source_schedule_json:'{"source":"QFR"}'})
  const queries=[],batches=[]
  const db={prepare(sql){
   const q={sql,args:[],bind(...args){q.args=args;return q},
    async first(){
     queries.push({sql,args:q.args})
     if(sql.includes('FROM qbo_admin_action_audit WHERE request_id='))return null
-    if(sql.includes('FROM qbo_admin_archives WHERE record_id='))return null
-    if(sql.includes('FROM qbo_records WHERE id='))return q.args[0]==='A12'?canonical:null
+    if(sql.includes('FROM qbo_admin_archives WHERE record_id='))return archivedSnapshot?
+     {snapshot_json:JSON.stringify(archivedSnapshot),archived_at:version,restored_at:null}:null
+    if(sql.includes('FROM qbo_records WHERE id='))return recordPresent&&q.args[0]==='A12'?canonical:null
     throw Error('Unsupported first SQL: '+sql)
    },
    async all(){
@@ -87,9 +90,39 @@ test('archive snapshots full existing record and deletes only matching version w
  assert.equal(q.length,3)
  assert.match(q[0].sql,/qbo_admin_archives/)
  assert.equal(JSON.parse(q[0].args[1]).id,'A12')
+ assert.equal(Object.keys(JSON.parse(q[0].args[1])).length,66)
+ assert.equal(JSON.parse(q[0].args[1]).call_recording_file_id,'FABC12345')
+ assert.equal(JSON.parse(q[0].args[1]).workflow_qfr_source_schedule_json,'{"source":"QFR"}')
  assert.match(q[1].sql,/DELETE FROM qbo_records WHERE id=\? AND updated_at IS \?/)
  assert.equal(q[1].args[1],version)
  assert.match(q[2].sql,/guard\)\s+VALUES\s*\(.+changes\(\)/)
+})
+test('restore preserves approved workflow columns from complete archive snapshots',async()=>{
+ const snapshot=fixture().canonical
+ const f=fixture({archivedSnapshot:snapshot,recordPresent:false})
+ const result=await restoreQbo(f.db,{
+  id:'A12',archivedAt:version,requestId:'restore_req_12345678901234567',
+  reason:'Restore confirmed after source review',confirmation:'RESTORE'
+ },actor,NOW)
+ assert.equal(result.status,200)
+ const q=f.batches[0]
+ assert.equal(q.length,3)
+ assert.match(q[1].sql,/workflow_qfr_source_schedule_json/)
+ assert.match(q[1].sql,/call_recording_file_id/)
+ assert.match(q[1].sql,/workflow_delivery_json/)
+ assert.match(q[2].sql,/qbo_admin_action_audit/)
+})
+test('restore accepts an older snapshot without invented new workflow fields',async()=>{
+ const snapshot=fixture().canonical
+ delete snapshot.workflow_qfr_source_schedule_json
+ const f=fixture({archivedSnapshot:snapshot,recordPresent:false})
+ const result=await restoreQbo(f.db,{
+  id:'A12',archivedAt:version,requestId:'restore_old_12345678901234567',
+  reason:'Restore historical archive with known defaults',confirmation:'RESTORE'
+ },actor,NOW)
+ assert.equal(result.status,200)
+ assert.doesNotMatch(f.batches[0][1].sql,/workflow_qfr_source_schedule_json/)
+ assert.match(f.batches[0][1].sql,/workflow_delivery_json/)
 })
 test('stale edit is refused before constructing a batch',async()=>{
  const f=fixture()
