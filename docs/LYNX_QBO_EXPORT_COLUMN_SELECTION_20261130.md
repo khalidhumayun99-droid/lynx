@@ -1,43 +1,17 @@
-# LYNX QBO export — revised TL-only direct-link contract (2026-11-30)
+# LYNX QBO export — direct CSV attachment (revised 2026-11-30)
 
-Status: draft implementation foundation on an isolated branch. No production release, enabled endpoint, or application navigation change. This revision supersedes the November 30 handoff wherever it previously grants SDR/ATL export access or calls for a visible navigation entry.
+This replaces the earlier /Export workspace and API proposal. Canonical URL:
+https://lynx.injindiaops.workers.dev/exports
 
-## Entry and permissions
+- Signed-in verified active SDR TL opens that URL; Worker responds with a CSV attachment. No React page, dashboard button, navigation link, additional OTP login implementation or new export Worker.
+- No new database, table, migration, R2 bucket, scheduled task or stored file. Existing injcoedb only; SELECT queries, in-memory CSV, private no-store response.
+- The bare URL exports all available approved fields for the TL's authorized teams, across all recorded dates. Optional column selection remains possible without an interface, e.g. /exports?columns=sdr_name,qbo_type,account,achievement_date,meeting_outcome . Response ID is always included. Unknown/duplicate columns or other parameters are rejected. No identity/scope supplied by URL.
+- Strict Slack OTP actor check: active SDR TL in both organizational and employee registries, no admin bypass. Then static server-side SQL derives subordinate scope from current unambiguous VERIFIED SDR_ATL/ATL_TL reporting lines and canonical QBO evidence. Current unique email candidates are only current-visibility evidence, not historical ownership. Incomplete SDR identity may pass only with an independently matching stable recorded TL ID and no conflicting SDR evidence. No raw legacy name-based authorization. Confirm actual evidence enum and live row scope before enabling. Unresolved ownership without independent scope evidence remains excluded.
+- qbo_records drives the query, with LEFT JOIN to qbo_activity. All Meetings, NDAs and RFQs in scope retained, archived IDs excluded. July 1, 2026 is a provisional quality label boundary, not a cutoff. Missing names/outcome/approval/attendance honestly marked. Do not treat absence of NDA/RFQ meeting activity as a failure. Historical vs current management separate. Cancellation distinct from No Show; workflow approval distinct from master. No source mutation.
+- The first direct CSV withholds unreviewed free-form notes and individual raw follow-up/reschedule fields (call_summary, pm_notes, followup_1–5, reschedule_1–3) in addition to contact and recording fields and raw JSON. Counts, PM attendance/ratings, structured stage status/dates and next-follow-up dates/status are included. Review real field shapes and privacy before extending. All columns means all currently approved direct-download columns.
+- Bounded keyset pagination (10,000 rows max, 15 MiB CSV max). No partial successful file or silent truncation. Pagination is not a transactional database snapshot; do not promise exact consistency during concurrent source refresh. Duplicate IDs fail the request. Recheck OTP actor before returning the attachment.
+- Worker and wrangler exact path routing registered on the feature branch, no application navigation modified. Existing OTP/DB bindings reused. The feature stays OFF while LYNX_QBO_EXPORTS_ENABLED is absent or not true. Do not enable until verified.
 
-- Canonical user URL: https://lynx.injindiaops.workers.dev/exports (lowercase plural).
-- Direct URL only. Do not add a dashboard tile, button, menu item, workspace shortcut, sidebar link, or role-home destination in LYNX. Do not change existing navigation.
-- Only an active, verified **SDR Team Lead** may open the export workspace, preview, or download. Neither SDR nor SDR ATL, COE TL, COE ATL, PM/APM, management, or an administrator without the same active SDR TL identity may export. Do not make an admin/owner bypass.
-- Use the existing Slack OTP session, plus exact active SDR/TL agreement in org_people and user_registry. The new authorizeQboExportActor helper is feature-flagged off by default and returns no actor on ambiguity, missing/expired/revoked sessions, or verification failures. This is an actor gate only: the data query must independently derive the TL's authorized subordinate scope on the server. Do not trust browser-supplied employee identifiers.
-- A direct protected route is to be registered only when the real preview/download backend is integrated; never publish a working-looking page backed by fake data. Reuse SlackOtpGate with allowedRoles=['tl'] and no super-admin bypass. UI gating does not replace server authorization.
+## Before enabling
 
-## Minimal direct-link workspace
-
-The previously requested column selection remains available only inside the directly opened /exports page. Keep it compact: filters, authorized record count, column checkboxes and a simple Download CSV text link. No new button/shortcut on the rest of LYNX. If a direct download URL is later added it must perform the same server checks on every request. Keep column selection separate from row authorization.
-
-- Standard preset remains configurable. Search and group selection may be kept inside the private page; Response ID is mandatory.
-- All available columns means approved business fields, not all DB fields. Prospect email/phone, recordings, raw JSON, internal employee/member IDs and secrets stay excluded pending separate approval.
-- The eventual POST /api/exports/qbo request continues to accept validated columns and bounded filters, not employee identity or raw SQL. Use static SQL, scoped parameters, approved sanitized DTOs and buildSelectedQboCsv. Deny forbidden or unknown keys. Preview/download use the same row policy.
-
-## Older and incomplete QBOs
-
-Retain all authorized Meetings, NDAs, and RFQs, even if legacy fields are blank, activity is absent, or historical SDR/ATL/TL names are not fully recoverable. Do not add INNER JOINs or mandatory non-null detail predicates that discard those records. Do not create replacement records or alter source data.
-
-Use **2026-07-01** as a provisional legacy-quality boundary based on the recorded achievement date. This is an assumption from "almost before July" in the revised request, not a hard export cutoff. The same missing-value rules apply after July. If the achievement date is missing or invalid, report that fact; do not invent a date or automatically assume legacy. A row can still be subject to the requested date filter, using its explicitly selected date basis; do not silently override filters.
-
-- Add default-selected Legacy Data Quality to the existing column registry. qboLegacyDataQuality labels only already-authorized records: Legacy incomplete for a valid pre-July achievement date with missing expected evidence, Incomplete for later gaps, and a date-unrecorded label if the date is unknown. No flagged gaps is not a historical verification guarantee.
-- Preserve source and current attribution separately. Use Unresolved for missing names or uncertain outcome, Unrecorded for absent approval, and Unknown for missing attendance. Never infer rejection/no-show from a blank. Mark nonmeeting attendance N/A; expected absence of meeting activity for NDA/RFQ is not itself a data-quality failure.
-- Keep archived records excluded and preserve one row per Response ID. Use LEFT JOIN from qbo_records to qbo_activity.
-- A legacy exception relaxes completeness, never security. Include an incomplete record only when its ownership/team scope can be independently established under the approved TL policy. Unresolved ownership without sufficient scope evidence stays excluded; a missing name by itself is not grounds for exclusion when authorization is proven. Do not label a current email candidate as historically recorded. Do not count or reveal rows outside the TL's verified scope.
-- No new D1 table, migration, worker or R2 bucket. No main merge or Cloudflare deployment before validation and release approval.
-
-## Draft implementation files
-
-- src/features/exports/qbo-export-columns.ts — allowlisted columns and safe CSV projection.
-- src/features/exports/qbo-export-column-selector.tsx — reusable selector; no application-level navigation is added.
-- src/features/exports/qbo-export-policy.ts — canonical direct path, TL-only UI role contract and legacy-quality helper.
-- src/integrations/exports/qbo-export-access.ts — server-side feature-flagged actor gate using existing OTP and active directory.
-- src/integrations/exports/qbo-export-columns.test.mjs and qbo-export-policy.test.mjs — column and legacy fixtures.
-
-## Remaining release gates
-
-Integrate the direct route and full scoped D1 query, validate the exact reporting and historical evidence views, sanitize free-text fields, and run source reconciliation, role/expired-session/tampered-request tests and regression tests. Verify the 2026-06-30/2026-07-01 boundary does not exclude valid rows; verify same records are returned across column presets and incomplete-but-authorized records remain included. Verify unrelated/inactive users, ambiguous identity, cross-team attempts and unknown ownership are denied. Check direct URL and confirm there is no navigation item. Run the existing Cloudflare exact-SHA build/release process before requesting explicit promotion. The helpers alone do not establish that any live export is enabled.
+Run npm run test:qbo-export (included in npm run build). Reconcile the live view/column names, reporting evidence enum (currently conservative VERIFIED only), role scope, accepted candidate visibility, archive handling, legacy stable TL evidence, null/date fields and actual row counts with independent read-only D1 checks. Test real TL sessions and denied SDR/ATL/COE/management/anonymous/expired/revoked sessions, cross-team records and CSV contents. Verify that the plain URL returns an attachment, not a frontend, and column selection changes headers only. Validate any deferred free-text or structured activity fields separately. Run exact-SHA Cloudflare build/regressions; no main merge or version promotion without approval. No production database changes.
