@@ -473,6 +473,13 @@ export const QBO_EXPORT_COLUMNS = [
     "required": false
   },
   {
+    "id": "legacy_data_quality",
+    "label": "Legacy Data Quality",
+    "group": "Data quality",
+    "standard": true,
+    "required": false
+  },
+  {
     "id": "status_quality",
     "label": "Status Quality",
     "group": "Data quality",

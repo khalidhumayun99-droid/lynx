@@ -1,42 +1,43 @@
-# LYNX QBO export — selectable column addendum (2026-11-30)
+# LYNX QBO export — revised TL-only direct-link contract (2026-11-30)
 
-Status: draft implementation foundation; not a production release. The column selector and CSV projection are implemented as reusable components, but no route or API is exposed by this commit. The November 30 technical handoff remains the source of truth for all other requirements.
+Status: draft implementation foundation on an isolated branch. No production release, enabled endpoint, or application navigation change. This revision supersedes the November 30 handoff wherever it previously grants SDR/ATL export access or calls for a visible navigation entry.
 
-## User experience
+## Entry and permissions
 
-The /Export workspace must include a Choose export columns section after row filters and before Preview/Export. Every authorized SDR, ATL and TL can select individual business fields, search labels, select/clear a category, choose the standard preset, select every available field, or clear optional fields. The selection counter updates immediately. Response ID remains required for traceability. The default preset is a proposed product decision: core identity, attribution, customer/QBO, dates, approval, attendance, and quality fields. Users may deselect other fields. Output uses registry order; drag-and-drop reordering is out of scope for v1.
+- Canonical user URL: https://lynx.injindiaops.workers.dev/exports (lowercase plural).
+- Direct URL only. Do not add a dashboard tile, button, menu item, workspace shortcut, sidebar link, or role-home destination in LYNX. Do not change existing navigation.
+- Only an active, verified **SDR Team Lead** may open the export workspace, preview, or download. Neither SDR nor SDR ATL, COE TL, COE ATL, PM/APM, management, or an administrator without the same active SDR TL identity may export. Do not make an admin/owner bypass.
+- Use the existing Slack OTP session, plus exact active SDR/TL agreement in org_people and user_registry. The new authorizeQboExportActor helper is feature-flagged off by default and returns no actor on ambiguity, missing/expired/revoked sessions, or verification failures. This is an actor gate only: the data query must independently derive the TL's authorized subordinate scope on the server. Do not trust browser-supplied employee identifiers.
+- A direct protected route is to be registered only when the real preview/download backend is integrated; never publish a working-looking page backed by fake data. Reuse SlackOtpGate with allowedRoles=['tl'] and no super-admin bypass. UI gating does not replace server authorization.
 
-Column selection is independent of row filters. Selecting all never widens the actor's permitted employee scope. Select all means all **available** fields, not all database columns. No employee IDs, raw JSON, contact emails/phones, recordings or secrets are available. Contact fields and recording links need a separate approved policy. Notes and stage history need field-specific sanitation before DTO construction; the CSV projector's redaction is defense in depth, not a proof that all free text is safe.
+## Minimal direct-link workspace
 
-## Implementation contract
+The previously requested column selection remains available only inside the directly opened /exports page. Keep it compact: filters, authorized record count, column checkboxes and a simple Download CSV text link. No new button/shortcut on the rest of LYNX. If a direct download URL is later added it must perform the same server checks on every request. Keep column selection separate from row authorization.
 
-- Shared registry and resolver: src/features/exports/qbo-export-columns.ts
-- Controlled component: src/features/exports/qbo-export-column-selector.tsx
-- Test: src/integrations/exports/qbo-export-columns.test.mjs
-- The future authenticated /Export page passes selected columns to the selector and submits them as columns in the proposed POST /api/exports/qbo JSON. Missing columns defaults to standard preset. An explicit [] requests only Response ID. Keys are public DTO names, not database column expressions.
-- Validate columns again in the server before query execution. Unknown, duplicate and restricted fields return HTTP 400. Use static SQL, server-scoped parameters, approved and sanitized DTOs, and buildSelectedQboCsv(rows, columns). Never accept row data or actor IDs from the request. The server resolves the actor and authorizes records independently of the selected columns. CSV includes precisely the resolved ordered headers.
-- Preview and download use the same scoped filter and normalization implementation. Preview returns authorized counts, unresolved attribution counts, and selected column labels only; no raw rows or unauthorized aggregates.
-- Source query must start from qbo_records LEFT JOIN qbo_activity ON response_id=id, include all QBO types, exclude active archives, enforce date bounds, paginate deterministically, and reject duplicate IDs. Use both approval sources and distinct outcome/attendance classifications. Never reinterpret missing data as negative. Historical/current employee labels must stay distinct.
-- Before linking the new page, verify exact D1 view schema and approved current-email-candidate visibility rules. The current candidate is not verified historical ownership. Unresolved and conflicting ownership must fail closed; manager scope must use verified active reporting relationships. No route or API is enabled by this change.
-- No new D1 table, R2 bucket or worker. Feature flag OFF by default for the eventual integrated API. No production changes, deployment, or main merge.
+- Standard preset remains configurable. Search and group selection may be kept inside the private page; Response ID is mandatory.
+- All available columns means approved business fields, not all DB fields. Prospect email/phone, recordings, raw JSON, internal employee/member IDs and secrets stay excluded pending separate approval.
+- The eventual POST /api/exports/qbo request continues to accept validated columns and bounded filters, not employee identity or raw SQL. Use static SQL, scoped parameters, approved sanitized DTOs and buildSelectedQboCsv. Deny forbidden or unknown keys. Preview/download use the same row policy.
 
-## API example (proposed contract, not live)
+## Older and incomplete QBOs
 
-POST /api/exports/qbo
-```json
-{
-  "start": "2026-11-01",
-  "end": "2026-11-30",
-  "dateBasis": "achievement_date",
-  "qboTypes": ["Meeting", "NDA", "RFQ"],
-  "approvals": [],
-  "outcomes": [],
-  "format": "csv",
-  "columns": ["response_id", "sdr_name", "qbo_type", "account", "company", "achievement_date", "master_approval", "meeting_outcome"]
-}
-```
-Empty approval/outcome arrays denote no filter in this proposed contract; full parser to be defined and verified with backend integration.
+Retain all authorized Meetings, NDAs, and RFQs, even if legacy fields are blank, activity is absent, or historical SDR/ATL/TL names are not fully recoverable. Do not add INNER JOINs or mandatory non-null detail predicates that discard those records. Do not create replacement records or alter source data.
 
-## Acceptance gates
+Use **2026-07-01** as a provisional legacy-quality boundary based on the recorded achievement date. This is an assumption from "almost before July" in the revised request, not a hard export cutoff. The same missing-value rules apply after July. If the achievement date is missing or invalid, report that fact; do not invent a date or automatically assume legacy. A row can still be subject to the requested date filter, using its explicitly selected date basis; do not silently override filters.
 
-Run node --experimental-strip-types --test src/integrations/exports/qbo-export-columns.test.mjs. Integrate into the repository's existing build/test pipeline before release. In addition to the original handoff's tests, verify no arbitrary/PII column can be requested manually, required ID is retained, both presets work, custom headers exactly match the selection, no formula injection, zero rows produce header-only CSV, and identical row IDs are returned for different column selections with the same authorized filters. Test the UI for search, group toggles, keyboard navigation, disabled mandatory checkbox, and the selected field count. Test CSV and preview using actual authorized OTP sessions for all roles. The original handoff's full authorization, attribution, source reconciliation, regression, and exact-SHA Cloudflare release gates remain mandatory.
+- Add default-selected Legacy Data Quality to the existing column registry. qboLegacyDataQuality labels only already-authorized records: Legacy incomplete for a valid pre-July achievement date with missing expected evidence, Incomplete for later gaps, and a date-unrecorded label if the date is unknown. No flagged gaps is not a historical verification guarantee.
+- Preserve source and current attribution separately. Use Unresolved for missing names or uncertain outcome, Unrecorded for absent approval, and Unknown for missing attendance. Never infer rejection/no-show from a blank. Mark nonmeeting attendance N/A; expected absence of meeting activity for NDA/RFQ is not itself a data-quality failure.
+- Keep archived records excluded and preserve one row per Response ID. Use LEFT JOIN from qbo_records to qbo_activity.
+- A legacy exception relaxes completeness, never security. Include an incomplete record only when its ownership/team scope can be independently established under the approved TL policy. Unresolved ownership without sufficient scope evidence stays excluded; a missing name by itself is not grounds for exclusion when authorization is proven. Do not label a current email candidate as historically recorded. Do not count or reveal rows outside the TL's verified scope.
+- No new D1 table, migration, worker or R2 bucket. No main merge or Cloudflare deployment before validation and release approval.
+
+## Draft implementation files
+
+- src/features/exports/qbo-export-columns.ts — allowlisted columns and safe CSV projection.
+- src/features/exports/qbo-export-column-selector.tsx — reusable selector; no application-level navigation is added.
+- src/features/exports/qbo-export-policy.ts — canonical direct path, TL-only UI role contract and legacy-quality helper.
+- src/integrations/exports/qbo-export-access.ts — server-side feature-flagged actor gate using existing OTP and active directory.
+- src/integrations/exports/qbo-export-columns.test.mjs and qbo-export-policy.test.mjs — column and legacy fixtures.
+
+## Remaining release gates
+
+Integrate the direct route and full scoped D1 query, validate the exact reporting and historical evidence views, sanitize free-text fields, and run source reconciliation, role/expired-session/tampered-request tests and regression tests. Verify the 2026-06-30/2026-07-01 boundary does not exclude valid rows; verify same records are returned across column presets and incomplete-but-authorized records remain included. Verify unrelated/inactive users, ambiguous identity, cross-team attempts and unknown ownership are denied. Check direct URL and confirm there is no navigation item. Run the existing Cloudflare exact-SHA build/release process before requesting explicit promotion. The helpers alone do not establish that any live export is enabled.
