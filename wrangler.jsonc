@@ -20,7 +20,10 @@
     "LYNX_PM_WORKSPACE_ENABLED": "true",
     "LYNX_PM_WORKSPACE_WRITES_ENABLED": "true",
     "LYNX_PM_TEST_CHANNEL_ID": "C0CGFMA9E4E",
-    "LYNX_QBO_ADMIN_WRITES_ENABLED": "false",
+    // Owner-only QBO corrections and recoverable archiving. Runtime still
+    // requires the verified single Super Admin, individual QBO grants,
+    // a fresh Slack OTP, signed preview and audit-backed atomic mutation.
+    "LYNX_QBO_ADMIN_WRITES_ENABLED": "true",
     // Policy A: only owner-only Super Admin with fresh Slack OTP,
     // signed before/after intent and typed APPLY may commit a change.
     // CHUCK still enforces actor, optimistic lock, audit and immutability.

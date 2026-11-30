@@ -1,7 +1,8 @@
 /**
  * CHUCK QBO Records: schema-driven administrator field contract.
  *
- * Grounded in the existing 51-column production qbo_records schema. This
+ * Keeps 51 editable base fields and explicitly recognizes newer CHUCK-managed
+ * workflow storage fields in the current 66-column production schema. This
  * module VALIDATES proposed edits only; it grants no database permissions,
  * exposes no data API and performs no mutation or deletion.
  *
@@ -23,6 +24,24 @@ export const QBO_ADMIN_COLUMNS=[
  'is_rescheduled','is_confirmed','lead_days','rating_gap',
  'refresh_run_id','updated_at'
 ] as const
+
+/** CHUCK-managed provenance/workflow fields added after the original 51-column
+ * admin contract. They are recognized for schema integrity and archive fidelity,
+ * but are NOT added to the editable/displayed administrator field registry.
+ * Unknown future columns still fail the preflight until reviewed.
+ */
+export const QBO_WORKFLOW_STORAGE_COLUMNS=[
+ 'workflow_submission_id','workflow_submission_key',
+ 'workflow_source_channel_id','workflow_slack_team_id',
+ 'workflow_sdr_member_id','workflow_atl_member_id','workflow_tl_member_id',
+ 'workflow_nonmeeting_events_json','workflow_last_decision_json',
+ 'workflow_delivery_json','workflow_last_pm_event_json',
+ 'workflow_last_reschedule_json','workflow_last_identity_json',
+ 'call_recording_file_id','workflow_qfr_source_schedule_json'
+] as const;
+export const QBO_RECORD_STORAGE_COLUMNS=[
+ ...QBO_ADMIN_COLUMNS,...QBO_WORKFLOW_STORAGE_COLUMNS
+] as const;
 
 export type QboAdminColumn=typeof QBO_ADMIN_COLUMNS[number]
 export type QboValue=string|number|null
@@ -58,6 +77,7 @@ const DATE=new Set<QboAdminColumn>([
  'booked_date','actual_date','achievement_date','week_start'
 ])
 const COLUMN_SET=new Set<string>(QBO_ADMIN_COLUMNS)
+const STORAGE_SCHEMA_SET=new Set<string>(QBO_RECORD_STORAGE_COLUMNS)
 export const QBO_FIELD_SPECS:readonly QboFieldSpec[]=Object.freeze(
  QBO_ADMIN_COLUMNS.map(name=>({
   name,
@@ -71,7 +91,7 @@ export const QBO_FIELD_SPECS:readonly QboFieldSpec[]=Object.freeze(
 export const qboField=(name:string)=>QBO_FIELD_SPECS.find(x=>x.name===name)
 export function validateQboSchemaColumns(columns:readonly string[]){
  const missing=QBO_ADMIN_COLUMNS.filter(c=>!columns.includes(c))
- const extra=columns.filter(c=>!COLUMN_SET.has(c))
+ const extra=columns.filter(c=>!STORAGE_SCHEMA_SET.has(c))
  return {ok:missing.length===0&&extra.length===0,missing,extra}
 }
 const obj=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)
