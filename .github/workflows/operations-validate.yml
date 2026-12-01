@@ -44,12 +44,15 @@ jobs:
             sleep 1
           done
           node operations/tests/browser-smoke.mjs
+          node operations/tests/prototype-roles-browser.mjs
       - name: Upload Operations UI snapshot
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: operations-hub-browser-preview
-          path: operations/tests/operations-preview.png
+          path: |
+            operations/tests/operations-preview.png
+            operations/tests/prototype-previews/*.png
           if-no-files-found: ignore
           retention-days: 5
       - name: Operations Worker dry-run only (no deploy)
