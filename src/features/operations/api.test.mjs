@@ -15,10 +15,12 @@ test('due dates and India timezone',()=>{
  assert.equal(dueLevel(null),'none')
 })
 test('CSV export quotes user-supplied campaign names',()=>{
- const text=exportSheetRows([{workbook_name:'a.csv',client_name:'Pro-Con',campaign:'Grid,"equipment"',
+ const text=exportSheetRows([{canonical_workbook_id:2002261102001,workbook_name:'a.csv',client_name:'Pro-Con',campaign:'Grid,"equipment"',
    sir_name:'SIR A',atl_name:'ATL A',processed_at:'2026-11-02T10:00:00Z',total_leads:398,
    sdr_sharing_status:null,client_verification_status:null}])
  assert.match(text,/"Grid,""equipment"""/)
+ assert.match(text,/"Workbook ID"/)
+ assert.match(text,/"2002261102001"/)
  assert.doesNotMatch(text,/SDR Sharing|Client Verification|Unrecorded/)
 })
 
