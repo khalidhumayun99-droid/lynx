@@ -37,7 +37,9 @@ export const QBO_WORKFLOW_STORAGE_COLUMNS=[
  'workflow_nonmeeting_events_json','workflow_last_decision_json',
  'workflow_delivery_json','workflow_last_pm_event_json',
  'workflow_last_reschedule_json','workflow_last_identity_json',
- 'call_recording_file_id','workflow_qfr_source_schedule_json'
+ 'call_recording_file_id','workflow_qfr_source_schedule_json',
+ // Optional future identity snapshots: system-owned and archive-preserved.
+ 'recorded_client_id','recorded_client_account_key'
 ] as const;
 export const QBO_RECORD_STORAGE_COLUMNS=[
  ...QBO_ADMIN_COLUMNS,...QBO_WORKFLOW_STORAGE_COLUMNS

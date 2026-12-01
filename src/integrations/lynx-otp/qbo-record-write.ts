@@ -169,7 +169,7 @@ export async function restoreQbo(db:D1Database,raw:unknown,actor:Actor,now:numbe
  if(!object(parsed)||QBO_ADMIN_COLUMNS.some(col=>!(col in parsed)))
   return err(503,'Archive snapshot is missing QBO fields.')
  const at=new Date(now).toISOString()
- // Rebuild only columns explicitly allowlisted by the reviewed 66-column
+ // Rebuild only columns explicitly allowlisted by the reviewed storage-column
  // storage contract. Older archive snapshots may predate some workflow fields;
  // for these, D1 column defaults are used rather than inventing historical data.
  // Browser input never controls SQL identifiers or values used for restoration.
