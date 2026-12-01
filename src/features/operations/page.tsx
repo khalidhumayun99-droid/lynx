@@ -59,6 +59,7 @@ function SheetTable({ rows, emptyMessage }: {
             <div className="flex items-center gap-2"><p className="truncate text-sm font-semibold">{sheet.client_name || 'Unknown account'}</p>
               {sheet.mapping_status !== 'MATCHED' && <Pill tone="red">Unmapped</Pill>}</div>
             <p title={sheet.workbook_name} className="mt-1 max-w-[280px] truncate text-xs text-muted-foreground">{sheet.campaign || sheet.workbook_name}</p>
+            {sheet.canonical_workbook_id != null && <p className="mt-1 text-[10px] tabular-nums text-muted-foreground">Workbook ID: {sheet.canonical_workbook_id}</p>}
             {sheet.week != null && <p className="mt-1 text-[10px] text-muted-foreground">Week {sheet.week} · {sheet.month} {sheet.year}</p>}
           </td>
           <td className="whitespace-nowrap px-4 py-4 text-xs text-muted-foreground">{displayDate(sheet.processed_at, true)}</td>
@@ -170,8 +171,8 @@ export function OperationsHubPage() {
     else setRefreshing(true)
     try {
       // One source must not hide the other when a separate API becomes unavailable.
-      // Canonical client directory is independent of the 42-row Cleaner delivery
-      // tracker. Preserve the legacy delivery records without name matching.
+      // The operational API and campaign directory share canonical Client IDs.
+      // Independent requests retain their own availability and access policies.
       const [cleaned, verificationFiles, newClients] = await Promise.allSettled([
         fetchOperations(),fetchVerifications(),getCampaignClients()
       ])
@@ -209,7 +210,7 @@ export function OperationsHubPage() {
     const base = tab === 'today' ? todayRows : sheets
     const term = search.trim().toLowerCase()
     return base.filter(s =>
-      (!term || [s.client_name,s.campaign,s.workbook_name,s.sir_name,s.atl_name].some(v => v?.toLowerCase().includes(term))) &&
+      (!term || [s.client_name,s.campaign,s.workbook_name,s.sir_name,s.atl_name,s.canonical_workbook_id==null?null:String(s.canonical_workbook_id)].some(v => v?.toLowerCase().includes(term))) &&
       (!sir || s.sir_name === sir) && (!atl || s.atl_name === atl))
   }, [tab,todayRows,sheets,search,sir,atl])
   const verificationRows = useMemo(() => {
@@ -293,7 +294,7 @@ export function OperationsHubPage() {
           <div className="divide-y divide-border">{rows.slice(0,10).map(s => <div key={s.workbook_id} className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-muted/40 disabled:cursor-default sm:px-5">
             <div className="rounded-xl bg-muted/60 p-2"><FileSpreadsheet className="size-4 text-muted-foreground"/></div>
             <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{s.client_name || 'Unmapped client'} <span className="font-normal text-muted-foreground">· {s.campaign || s.workbook_name}</span></p>
-              <p className="mt-1 text-[11px] text-muted-foreground">{s.total_leads.toLocaleString('en-IN')} leads · {s.sir_name || 'Unassigned'} / {s.atl_name || 'Unassigned'}</p></div>
+              <p className="mt-1 text-[11px] text-muted-foreground">{s.total_leads.toLocaleString('en-IN')} leads · {s.sir_name || 'Unassigned'} / {s.atl_name || 'Unassigned'}</p>{s.canonical_workbook_id!=null&&<p className="mt-1 text-[10px] tabular-nums text-muted-foreground">Workbook ID: {s.canonical_workbook_id}</p>}</div>
             <span className="text-[11px] text-muted-foreground">{displayDate(s.processed_at, true)}</span></div>)}
             {!rows.length && <p className="px-5 py-10 text-center text-sm text-muted-foreground">No completed sheets today under the current filters.</p>}
           </div>
