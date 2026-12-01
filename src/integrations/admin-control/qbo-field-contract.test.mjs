@@ -20,10 +20,13 @@ test('schema registry matches 51 official QBO columns exactly once',()=>{
  assert.equal(new Set(QBO_ADMIN_COLUMNS).size,51)
  assert.equal(QBO_FIELD_SPECS.length,51)
  assert.deepEqual(validateQboSchemaColumns(QBO_ADMIN_COLUMNS),{ok:true,missing:[],extra:[]})
- assert.equal(QBO_WORKFLOW_STORAGE_COLUMNS.length,15)
- assert.equal(QBO_RECORD_STORAGE_COLUMNS.length,66)
- assert.equal(new Set(QBO_RECORD_STORAGE_COLUMNS).size,66)
+ assert.equal(QBO_WORKFLOW_STORAGE_COLUMNS.length,18)
+ assert.equal(QBO_RECORD_STORAGE_COLUMNS.length,69)
+ assert.equal(new Set(QBO_RECORD_STORAGE_COLUMNS).size,69)
  assert.deepEqual(validateQboSchemaColumns(QBO_RECORD_STORAGE_COLUMNS),{ok:true,missing:[],extra:[]})
+ const identityFields=["client_id","client_identity_account_key","client_identity_evidence"]
+ assert.deepEqual(validateQboSchemaColumns(QBO_RECORD_STORAGE_COLUMNS.filter(c=>!identityFields.includes(c))),{ok:true,missing:[],extra:[]})
+ for(const field of identityFields){assert.equal(qboField(field),undefined);assert.equal(validateQboPatch({[field]:2002},row).ok,false)}
  assert.deepEqual(validateQboSchemaColumns([...QBO_RECORD_STORAGE_COLUMNS,'surprise_new_field']).extra,['surprise_new_field'])
  assert.deepEqual(validateQboSchemaColumns(QBO_RECORD_STORAGE_COLUMNS.filter(x=>x!=='id')).missing,['id'])
  assert.deepEqual(validateQboSchemaColumns([...QBO_ADMIN_COLUMNS.slice(1),'new_column']).missing,['record_type'])
