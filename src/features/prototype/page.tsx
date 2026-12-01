@@ -5,6 +5,8 @@ import {stageProgress,nextStep,percentage,monthSeries,dayLabel,clockLabel,dateOf
 import './prototype.css'
 import {RoleLauncher,RoleWorkspace} from './role-workspace'
 import {roleRoute} from './role-model'
+import {StoryWorkspace} from './story'
+import {storyRoute} from './story-model'
 
 const ROOT='/prototype'
 const routes=[
@@ -145,11 +147,12 @@ function Home(){
 }
 export function PrototypePage(){
  const {pathname}=useLocation(),role=roleRoute(pathname)
+ if(storyRoute(pathname))return <StoryWorkspace/>
  return role?<RoleWorkspace key={role.code} role={role}/>:<SharedPrototypePage/>
 }
 function SharedPrototypePage(){
  const {pathname}=useLocation(),path=pathname.replace(/\/+$/,'').toLowerCase()
- const isHome=path===ROOT,meeting=path===ROOT+'/pm/clientmanagement/meetings',campaign=path===ROOT+'/campaigns',ops=path===ROOT+'/coeops',manage=path===ROOT+'/pm/clientmanagement',directory=path===ROOT+'/client360'
+ const isHome=path===ROOT+'/explore',meeting=path===ROOT+'/pm/clientmanagement/meetings',campaign=path===ROOT+'/campaigns',ops=path===ROOT+'/coeops',manage=path===ROOT+'/pm/clientmanagement',directory=path===ROOT+'/client360'
  const match=new RegExp('^'+ROOT+'/client360/([1-9][0-9]*)$').exec(path),id=match?Number(match[1]):null
  const view=meeting?'meetings':campaign?'campaigns':ops?'operations':'portfolio'
  const known=isHome||meeting||campaign||ops||manage||directory||id!==null
