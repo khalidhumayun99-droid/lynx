@@ -72,7 +72,10 @@ try{
  }
  await page.getByRole('navigation',{name:'Story navigation'}).getByRole('link',{name:'Today'}).click()
  await page.getByRole('combobox',{name:'Story perspective'}).selectOption('PM')
+ await page.waitForURL(url=>url.searchParams.get('role')==='PM')
+ await page.getByRole('heading',{name:'PM in focus.',exact:true}).waitFor()
  await page.getByRole('combobox',{name:'Story person'}).selectOption('7')
+ await page.waitForURL(url=>url.searchParams.get('role')==='PM'&&url.searchParams.get('person')==='7')
  await page.getByRole('heading',{name:"Example PM's workday."}).waitFor()
  await page.getByRole('combobox',{name:'Story reporting period'}).selectOption('7')
  await page.getByRole('heading',{name:"Example PM's workday."}).waitFor()

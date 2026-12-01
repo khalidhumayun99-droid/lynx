@@ -100,7 +100,7 @@ export function StoryWorkspace(){
  },[data,params,story,shell?.identity?.role])
  const s=useMemo(()=>data&&p?deriveStory(data,p,days):null,[data,p,days])
  const href=(path:string)=>{const q=new URLSearchParams();q.set('days',String(days));if(!story&&params.get('role'))q.set('role',params.get('role')!);if(!story&&params.get('person'))q.set('person',params.get('person')!);return path+'?'+q.toString()}
- const change=(key:string,value:string)=>setParams(prev=>{const q=new URLSearchParams(prev);if(value)q.set(key,value);else q.delete(key);if(key==='role')q.delete('person');return q})
+ const change=(key:string,value:string)=>setParams(prev=>{const q=new URLSearchParams(prev);if(value)q.set(key,value);else q.delete(key);if(key==='role')q.delete('person');if(key==='person'&&!story&&p?.role)q.set('role',p.role.code);return q})
  const active=route.section
  const renderers:Record<Intention,ReactNode>=data&&p&&s?{Today:<Today d={data} p={p} s={s} href={href}/>,Work:<Work d={data} s={s} href={href}/>,Clients:route.clientId!==null?<ClientJourney d={data} id={route.clientId} href={href}/>:<Clients d={data} s={s} href={href}/>,Performance:<Performance d={data} p={p} s={s} href={href}/>,Intelligence:<Intelligence d={data} s={s} href={href}/>}:{Today:null,Work:null,Clients:null,Performance:null,Intelligence:null}
  return <main className="prototype-main p2-main og3-main" data-story-section={active.toLowerCase()}>
