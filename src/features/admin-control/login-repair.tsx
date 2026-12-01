@@ -1,6 +1,7 @@
 import {OgFocusLine,OgSectionTitle} from '@/features/lynx-og/core-work'
 import {useState} from 'react'
 import {ShieldCheck} from 'lucide-react'
+import {eligibleForLoginRepair} from './login-repair-eligibility'
 
 type Person={member_id:string;name:string;email:string|null;role:string;team:string|null;active:number;updated_at:string|null;loginIdentityStatus?:string}
 type Preview={ok:true;ticket:string;repairCodeSent:boolean;canApply:boolean;after?:{userId:number;name:string;role:string}}
@@ -14,9 +15,9 @@ async function repairRequest<T>(endpoint:'preview'|'apply',body:Record<string,un
 
 /** Only mounted inside the Super Admin full-grant gate. The backend independently checks the verified owner. */
 export function LoginRepairPanel({people,canApply,onCommitted}:{people:Person[];canApply:boolean;onCommitted:()=>Promise<void>}){
- const eligible=people.filter(p=>p.active===1&&p.role==='SDR'&&p.team==='SDR'&&p.loginIdentityStatus==='MISSING'&&!!p.email&&!!p.updated_at)
+ const eligible=people.filter(eligibleForLoginRepair)
  const [memberId,setMemberId]=useState('')
- const [reason,setReason]=useState('Repair missing SDR login access after employee confirmation')
+ const [reason,setReason]=useState('Repair missing employee login access after employee confirmation')
  const [preview,setPreview]=useState<Preview|null>(null)
  const [code,setCode]=useState('')
  const [busy,setBusy]=useState(false)
@@ -40,22 +41,22 @@ export function LoginRepairPanel({people,canApply,onCommitted}:{people:Person[];
   try{
    const result=await repairRequest<{ok:true;applied:boolean;loginRepaired:boolean}>('apply',{ticket:preview.ticket,confirmation:'APPLY',enrollmentCode:code})
    if(!result.applied||!result.loginRepaired)throw Error('Login repair was not committed')
-   setSuccess(person.name+' now has ordinary SDR login access. They can find their name on Magnetic Login and sign in independently.')
+   setSuccess(person.name+' now has ordinary employee login access. They can find their name on Magnetic Login and sign in independently.')
    setPreview(null);setCode('');setMemberId('')
    try{await onCommitted()}catch{setSuccess(s=>s+' Refresh the directory to update its display.')}
   }catch(e){setError(e instanceof Error?e.message:'Unable to repair login')}
   finally{setBusy(false)}
  }
  return <section className="og-control-editor og-performance-card mt-6 rounded-2xl border border-slate-200 bg-white p-5" aria-label="Repair Login Access">
-  <OgSectionTitle title="Repair Login Access" description="Restore a missing login identity for an existing active SDR. Super Admin only." actions={<ShieldCheck className="size-5 text-indigo-600"/>}/>
+  <OgSectionTitle title="Repair Login Access" description="Restore a missing login identity for an existing active employee. Super Admin only." actions={<ShieldCheck className="size-5 text-indigo-600"/>}/>
   <p className="mb-4 text-xs leading-5 text-slate-600">Only employees with no login identity appear here. Disabled or existing identities cannot be overwritten. The employee's User ID, joining date, reporting assignments and history remain unchanged.</p>
   {!canApply&&<p className="mb-3 text-xs font-semibold text-amber-800">Sign in again as Super Admin with a fresh Slack OTP to perform a repair.</p>}
-  {eligible.length===0?<p className="text-xs text-slate-600">No active SDR with a missing login identity was found in this directory.</p>:<>
+  {eligible.length===0?<p className="text-xs text-slate-600">No active employee with a missing login identity was found in this directory.</p>:<>
    <OgFocusLine>Existing employee</OgFocusLine>
    <label className="block text-xs font-semibold text-slate-700">Select employee
     <select className={input+' mt-2'} disabled={busy} value={memberId} onChange={e=>{setMemberId(e.target.value);clear()}}>
-     <option value="">Choose an SDR with missing login access</option>
-     {eligible.map(p=><option key={p.member_id} value={p.member_id}>{p.name} · {p.email}</option>)}
+     <option value="">Choose an employee with missing login access</option>
+     {eligible.map(p=><option key={p.member_id} value={p.member_id}>{p.name} · {p.role} · {p.email}</option>)}
     </select>
    </label>
    {person&&<p className="mt-2 text-xs text-slate-600">Registered Slack ID: <strong>{person.member_id}</strong> · Work email: <strong>{person.email}</strong></p>}
