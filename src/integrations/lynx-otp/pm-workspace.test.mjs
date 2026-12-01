@@ -411,7 +411,12 @@ test('Assigned PM filter works across every page, with exact IDs, Unassigned, an
     addA.run(...aCols.map(c=>a[c]??null))
    }
   }
-  for(let i=0;i<26;i++)meeting('A'+String(i).padStart(2,'0'),alice)
+  for(let i=0;i<26;i++)meeting('A'+String(i).padStart(2,'0'),alice,
+   i===0?{meeting_datetime_ct:'2026-11-25T12:00:00'}:
+   i===1?{meeting_datetime_ct:'2026-11-25T08:30:00'}:
+   i===2?{meeting_datetime_ct:null}:
+   i===3?{meeting_datetime_ct:'2026-11-25'}:
+   i===4?{meeting_datetime_ct:'2026-11-25T00:00:00'}:{})
   meeting('B01',bob);meeting('F01',former);meeting('U01',null);meeting('U02','')
   meeting('U03',null,{},true);meeting('M01',unknown)
   meeting('T01',testOnly,{refresh_run_id:'CHUCK_SLACK',workflow_source_channel_id:'C0CGFMA9E4E',workflow_submission_id:'test'})
@@ -431,6 +436,15 @@ test('Assigned PM filter works across every page, with exact IDs, Unassigned, an
   assert.ok(first.body.rows.every(x=>x.assignedPmMemberId===alice))
   const last=await listPmMeetings(d1,{...filter,assignedPm:alice,offset:25},env)
   assert.equal(last.body.total,26);assert.equal(last.body.rows.length,1);assert.equal(last.body.hasMore,false)
+  // Default chronology must precede LIMIT/OFFSET, not merely sort the visible page.
+  const expected=['A04','A01',...Array.from({length:21},(_,i)=>'A'+String(i+5).padStart(2,'0')),'A00','A02','A03']
+  assert.deepEqual([...first.body.rows,...last.body.rows].map(x=>x.id),expected)
+  const descending=await listPmMeetings(d1,{...filter,assignedPm:alice,pageSize:50,sort:'date',direction:'desc'},env)
+  assert.deepEqual(descending.body.rows.map(x=>x.id),['A00',...expected.slice(2,23).reverse(),'A01','A04','A03','A02'])
+  const multiDay=await listPmMeetings(d1,{...filter,to:'2026-12-01',assignedPm:alice,pageSize:50},env)
+  assert.deepEqual(multiDay.body.rows.map(x=>x.id),[...expected,'O01'])
+  const byId=await listPmMeetings(d1,{...filter,assignedPm:alice,pageSize:50,sort:'id',direction:'asc'},env)
+  assert.deepEqual(byId.body.rows.map(x=>x.id),Array.from({length:26},(_,i)=>'A'+String(i).padStart(2,'0')))
   const other=await listPmMeetings(d1,{...filter,assignedPm:bob},env)
   assert.equal(other.body.total,1);assert.equal(other.body.rows[0].id,'B01')
   const missing=await listPmMeetings(d1,{...filter,assignedPm:'__unassigned__'},env)
