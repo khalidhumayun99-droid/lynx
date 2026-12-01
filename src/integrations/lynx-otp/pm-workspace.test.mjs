@@ -460,3 +460,14 @@ test('Assigned PM filter uses the existing read gateway, resets pagination and c
  assert.match(gateway,/assignedPm:params\.get\('assignedPm'\)\|\|''/)
  assert.match(gateway,/'atl','assignedPm','followup'/)
 })
+
+
+test('integer CHUCK IDs preserve PM source and string API contract',async()=>{
+ const row=base(261201001,'CHUCK_SLACK');
+ const f=fixture(row);
+ const detail=await getPmMeeting(f.db,'261201001',f.env);
+ assert.equal(detail.status,200);
+ const result=await submitPmAction(f.db,{...common,id:'261201001',prospectShowed:true,clientShowed:false,rating:8,notes:'integer ID'},actor,'outcome',f.env);
+ assert.equal(result.status,200);
+ assert.equal(f.requests.length,1);
+});
