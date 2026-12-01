@@ -1,7 +1,7 @@
 /** Operations API proxy: verified LYNX roles in production, isolated IP pilot in preview. */
 import {currentLynxOrgRole,type OtpEnv} from '../lynx-otp/gateway.ts'
 export interface OperationsPilotEnv extends OtpEnv {OPERATIONS_API?:Fetcher; OPS_ROLE_ACCESS_ENABLED?:string; OPS_PILOT_ENABLED?:string; OPS_PILOT_ALLOWED_IPS?:string; OPS_PILOT_SHARED_SECRET?:string; OPS_TEMP_OPEN_MODE?:string}
-const permittedRoles=new Set(['coe_atl','coe_tl','atl','tl'])
+const permittedRoles=new Set(['coe_atl','coe_tl','atl','tl','pm'])
 export const isAuthorizedOperationsRole=(role:string|null):boolean=>role!==null&&permittedRoles.has(role)
 const sheet=/^\/api\/operations\/sheets\/[0-9a-f]{8}-[0-9a-f-]{27,}$/i;
 const account=/^\/api\/operations\/accounts\/(?:acct_[a-z0-9_]+|[1-9][0-9]*)$/i;
