@@ -458,7 +458,7 @@
 
 /* Verified post-OTP choice; the magnetic identity experience is unchanged. */
 .og-ref-login .story-entry-choices{display:grid;gap:10px;margin-top:20px}
-.og-ref-login .story-entry-option{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:14px;width:100%;padding:15px 17px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--text);font-family:inherit}
+.og-ref-login .story-entry-option{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:14px;width:100%;padding:15px 17px;border:1px solid var(--border);border-radius:12px;background:transparent;color:var(--text);font-family:inherit}
 .og-ref-login .story-entry-option strong,.og-ref-login .story-entry-option small{display:block}.og-ref-login .story-entry-option strong{font-size:16px;font-weight:730;letter-spacing:-.025em}.og-ref-login .story-entry-option small{font-size:12px;line-height:1.45;opacity:.72;margin-top:5px}
 .og-ref-login .story-entry-option.story-entry-featured{border-color:var(--accent-read);background:color-mix(in srgb,var(--accent) 8%,transparent)}
 .og-ref-login .story-entry-option:hover,.og-ref-login .story-entry-option:focus-visible{border-color:var(--accent-read);background:color-mix(in srgb,var(--accent) 13%,transparent)}
