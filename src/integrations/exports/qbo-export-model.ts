@@ -109,7 +109,8 @@ const number=(v:unknown):QboExportCell=>typeof v==='number'&&Number.isFinite(v)?
 const time=(v:unknown)=>/^(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:\s?[AP]M)?$/i.test(text(v))?text(v):null
 
 export function normalizeQboExportRow(raw:RawQboExportRow,today:string):QboExportRow{
- const id=raw.response_id
+ const rawId=raw.response_id
+ const id=typeof rawId==='number'&&Number.isSafeInteger(rawId)&&rawId>0?String(rawId):rawId
  if(typeof id!=='string'||!id.trim())throw Error('Invalid Response ID')
  const meeting=raw.qbo_type==='Meeting'
  if(!meeting&&raw.qbo_type!=='NDA'&&raw.qbo_type!=='RFQ')throw Error('Invalid QBO type')

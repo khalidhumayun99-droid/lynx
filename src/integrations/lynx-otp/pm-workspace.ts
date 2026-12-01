@@ -41,7 +41,7 @@ const permittedSource=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>
   clean(row.workflow_submission_id))
 const writeable=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>
  recordApproved(row)&&permittedSource(row,env)&&
- (rowSource(row)==='CHUCK'?isChuck(clean(row.id)):isNumeric(clean(row.id)))
+ (isNumeric(clean(row.id))||(rowSource(row)==='CHUCK'&&isChuck(clean(row.id))))
 const response=(status:number,error:string)=>({status,body:{ok:false,error}})
 const success=(body:Record<string,unknown>)=>({status:200,body:{ok:true,...body}})
 const results=<T>(out:D1Result<T>)=>out.results||[]
