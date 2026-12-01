@@ -90,7 +90,7 @@ test('archive snapshots full existing record and deletes only matching version w
  assert.equal(q.length,3)
  assert.match(q[0].sql,/qbo_admin_archives/)
  assert.equal(JSON.parse(q[0].args[1]).id,'A12')
- assert.equal(Object.keys(JSON.parse(q[0].args[1])).length,66)
+ assert.equal(Object.keys(JSON.parse(q[0].args[1])).length,69)
  assert.equal(JSON.parse(q[0].args[1]).call_recording_file_id,'FABC12345')
  assert.equal(JSON.parse(q[0].args[1]).workflow_qfr_source_schedule_json,'{"source":"QFR"}')
  assert.match(q[1].sql,/DELETE FROM qbo_records WHERE id=\? AND updated_at IS \?/)
@@ -98,7 +98,7 @@ test('archive snapshots full existing record and deletes only matching version w
  assert.match(q[2].sql,/guard\)\s+VALUES\s*\(.+changes\(\)/)
 })
 test('restore preserves approved workflow columns from complete archive snapshots',async()=>{
- const snapshot=fixture().canonical
+ const snapshot={...fixture().canonical,client_id:2002,client_identity_account_key:'client b',client_identity_evidence:'BACKFILL_CURRENT_ACCOUNT_KEY_ONLY'}
  const f=fixture({archivedSnapshot:snapshot,recordPresent:false})
  const result=await restoreQbo(f.db,{
   id:'A12',archivedAt:version,requestId:'restore_req_12345678901234567',
@@ -108,6 +108,7 @@ test('restore preserves approved workflow columns from complete archive snapshot
  const q=f.batches[0]
  assert.equal(q.length,3)
  assert.match(q[1].sql,/workflow_qfr_source_schedule_json/)
+ for(const field of ['client_id','client_identity_account_key','client_identity_evidence'])assert.ok(q[1].sql.includes(field))
  assert.match(q[1].sql,/call_recording_file_id/)
  assert.match(q[1].sql,/workflow_delivery_json/)
  assert.match(q[2].sql,/qbo_admin_action_audit/)
@@ -115,13 +116,16 @@ test('restore preserves approved workflow columns from complete archive snapshot
 test('restore accepts an older snapshot without invented new workflow fields',async()=>{
  const snapshot=fixture().canonical
  delete snapshot.workflow_qfr_source_schedule_json
+ delete snapshot.client_id
+ delete snapshot.client_identity_account_key
+ delete snapshot.client_identity_evidence
  const f=fixture({archivedSnapshot:snapshot,recordPresent:false})
  const result=await restoreQbo(f.db,{
   id:'A12',archivedAt:version,requestId:'restore_old_12345678901234567',
   reason:'Restore historical archive with known defaults',confirmation:'RESTORE'
  },actor,NOW)
  assert.equal(result.status,200)
- assert.doesNotMatch(f.batches[0][1].sql,/workflow_qfr_source_schedule_json/)
+ assert.doesNotMatch(f.batches[0][1].sql,/workflow_qfr_source_schedule_json|client_identity_|\bclient_id\b/)
  assert.match(f.batches[0][1].sql,/workflow_delivery_json/)
 })
 test('stale edit is refused before constructing a batch',async()=>{
