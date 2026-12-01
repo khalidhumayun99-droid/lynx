@@ -51,10 +51,9 @@ export function employeeDestinations(person:Identity,sdrtlAccess:boolean,insight
  const isPmTeam=['pm','apm'].includes(person.role)
  const pmWorkspace:Destination={href:'/PM',title:'PM Meeting Workspace',
   description:'Meeting-date schedule, SDR follow-ups, attendance and audited rescheduling.',category:'Core Work'}
- // Ordinary verified PM/APM staff use only their dedicated operational
- // workspace (plus personal home). Preserve separately authorized owner
- // administration and never treat navigation as a replacement for API gates.
- if(isPmTeam&&!person.admin&&!person.readOnly)return [HOME,pmWorkspace]
+ // Verified PMs may also view COE Operations; APM access is unchanged.
+ // Preserve separately authorized owner administration and server API gates.
+ if(isPmTeam&&!person.admin&&!person.readOnly)return person.role==='pm'?[HOME,pmWorkspace,byPath('/COEOps')]:[HOME,pmWorkspace]
  const list:Destination[]=[HOME,LEGACY_SELECTOR]
  // These links already exist in the workspace selectors. Keep the existing
  // server-enforced permissions and do not infer admin or business write access.
@@ -62,6 +61,7 @@ export function employeeDestinations(person:Identity,sdrtlAccess:boolean,insight
  if(person.role==='sdr')list.push(SDR_HUB,byPath('/SDRChat'),...INSIGHT_TOOLS,byPath('/Championship'),byPath('/Performance'))
  if(person.role==='atl'||person.role==='tl')list.push(...INSIGHT_TOOLS,byPath('/Championship'),byPath('/Performance'))
  if(['coe','coe_atl','coe_tl'].includes(person.role))list.push(byPath('/DomainEngine'),byPath('/MarketIntelligence'),byPath('/market-analytics'))
+ if(person.role==='pm'&&!person.readOnly)list.push(byPath('/COEOps'))
  if(['coe_atl','coe_tl','atl','tl'].includes(person.role))list.push(byPath('/COEOps'),byPath('/Client360'),byPath('/COOControl'),byPath('/RaceControl'))
  if(person.role==='atl'||person.role==='tl')list.push(byPath('/TeamPrincipal'))
  if(sdrtlAccess)list.push({href:'/SDRTL',title:'SDR TL Control Center',description:'Private SDR management, client plans and QBO inspection.',category:'Team & Control'})

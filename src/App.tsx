@@ -331,6 +331,6 @@ function AppRoutes(){
  if(isOgPreview&&otpMode!=='enabled')return <OgLoginStatus message="Secure preview authentication is unavailable." error/>
  return otpMode==='enabled'?<SlackOtpGate allowSuperAdmin={route==='/campaigns'} allowedRoles={
   route==='/campaigns'?['coe','coe_atl','coe_tl','atl','tl','apm','pm']:
-  route==='/operations'||route==='/coeops'?['coe_atl','coe_tl','atl','tl']:undefined
+  route==='/operations'||route==='/coeops'?['coe_atl','coe_tl','atl','tl','pm']:undefined
  }><LegacyApp/></SlackOtpGate>:<LegacyApp/>
 }

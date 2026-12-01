@@ -114,3 +114,13 @@ test('COE dashboard navigation is available to verified COE staff and Admins onl
  assert.equal(paths({...person,role:'coe',readOnly:true,admin:true}).includes('/COE/Dashboard'),false)
  assert.equal(legacyDestinations('sir').some(d=>d.href==='/COE/Dashboard'),false)
 })
+
+
+test('PM gains Operations Hub only; APM and unrelated roles remain unchanged',()=>{
+ assert.deepEqual(paths({...person,role:'pm'}),['/MyWorkspace','/PM','/COEOps']);
+ assert.deepEqual(paths({...person,role:'apm'}),['/MyWorkspace','/PM']);
+ assert.ok(paths({...person,role:'pm',admin:true}).includes('/COEOps'));
+ for(const role of ['sdr','coe','apm','management'])assert.equal(paths({...person,role}).includes('/COEOps'),false,role);
+ for(const role of ['atl','tl','coe_atl','coe_tl'])assert.ok(paths({...person,role}).includes('/COEOps'),role);
+ for(const path of ['/COOControl','/Client360','/RaceControl','/COE/Dashboard','/AdminControl'])assert.equal(paths({...person,role:'pm'}).includes(path),false,path);
+});
