@@ -30,7 +30,7 @@ async function allRows(db:D1Database,sql:string,values:unknown[]){
 async function record(db:D1Database,id:string){
  const row=await db.prepare('SELECT '+SELECT_FIELDS+' FROM qbo_records WHERE id=? LIMIT 1')
   .bind(id).first<QboRecord>()
- return row??null
+ return row?{...row,id:String(row.id)}:null
 }
 export async function listQboForAdmin(db:D1Database,input:{query?:unknown;offset?:unknown;limit?:unknown}){
  const query=readText(input.query??'',40)
@@ -53,7 +53,7 @@ export async function listQboForAdmin(db:D1Database,input:{query?:unknown;offset
   'ORDER BY COALESCE(achievement_date,booked_date,actual_date) DESC,id DESC LIMIT ? OFFSET ?'
  const rows=await allRows(db,sql,values)
  return ok({records:rows.slice(0,limit).map(x=>({
-  id:x.id,recordType:x.record_type,qbo:x.qbo,account:x.account,
+  id:String(x.id),recordType:x.record_type,qbo:x.qbo,account:x.account,
   company:x.company_name,prospect:x.prospect_name,
   achievementDate:x.achievement_date,bookedDate:x.booked_date,
   status:x.canonical_status,atl:x.atl,
