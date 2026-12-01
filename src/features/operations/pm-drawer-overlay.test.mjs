@@ -51,13 +51,14 @@ test('Response ID and Action are the only horizontally frozen /PM table columns'
  assert.match(page,/key==='meeting'\?'Required':'Frozen'/)
 })
 
-test('standard PM/APM identities can navigate only to their PM workspace',()=>{
+test('standard PM/APM identities retain minimal navigation, with COE Ops available only to PMs',()=>{
  for(const role of ['pm','apm']){
   const person={id:'emp-test',name:'Verified PM',role,admin:false,readOnly:false}
   const destinations=employeeDestinations(person,false,false)
-  assert.deepEqual(destinations.map(d=>d.href),['/MyWorkspace','/PM'])
+  const expected=role==='pm'?['/MyWorkspace','/PM','/COEOps']:['/MyWorkspace','/PM']
+  assert.deepEqual(destinations.map(d=>d.href),expected)
   // Navigation stays minimal even when an unrelated insights flag is present.
-  assert.deepEqual(employeeDestinations(person,false,true).map(d=>d.href),['/MyWorkspace','/PM'])
+  assert.deepEqual(employeeDestinations(person,false,true).map(d=>d.href),expected)
  }
 })
 
