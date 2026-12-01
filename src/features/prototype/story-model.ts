@@ -1,6 +1,7 @@
 /** OG 3.0 narrative derives facts from the existing read-only role projection. */
 import {ROLES,currentScope,clientScope,production,choosePerspective,type Person,type Line,type Assignment,type Qbo} from './role-model.ts'
 import {dateOffset,percentage} from './presentation.ts'
+import {prototypePathForStory} from './story-paths.ts'
 export type Client={client_id:number;client_name:string}
 export type Campaign={client_id:number;campaign_id:string;title:string;status:string;due_date:string|null;owner:string|null;objective:string|null;hypothesis:string|null;industry:string|null;geography:string|null}
 export type Task={client_id:number;campaign_id:string;record_id:string;title:string;status:string;due_date:string|null;owner_user_id:number|null;owner:string|null;stage:string|null}
@@ -12,7 +13,7 @@ export type StoryData={ok:true;from:string;to:string;today:string;generated_at:s
 export const INTENTIONS=['Today','Work','Clients','Performance','Intelligence'] as const
 export type Intention=typeof INTENTIONS[number]
 export function storyRoute(pathname:string):{section:Intention;clientId:number|null}|null{
- const path=pathname.replace(/\/+$/,'').toLowerCase()
+ const path=prototypePathForStory(pathname).replace(/\/+$/,'').toLowerCase()
  if(path==='/prototype')return {section:'Today',clientId:null}
  for(const section of INTENTIONS)if(path==='/prototype/'+section.toLowerCase())return {section,clientId:null}
  const m=/^\/prototype\/clients\/([1-9]\d*)$/.exec(path)

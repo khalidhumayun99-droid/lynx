@@ -1,0 +1,36 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,STORY_CHAPTERS} from '../../features/prototype/story-paths.ts'
+import {storyRoute} from '../../features/prototype/story-model.ts'
+import {employeeDestinations} from '../../features/lynx-og/navigation.ts'
+import {readFileSync} from 'node:fs'
+test('Story has five permanent chapters, additive detail routes, and preserves prototype URLs',()=>{
+ assert.equal(STORY_CHAPTERS.length,5)
+ assert.equal(isStoryPath('/storyboard'),false)
+ assert.equal(isStoryPath('/story/'),true)
+ assert.equal(storyRoute('/story/').section,'Today')
+ assert.equal(storyRoute('/story/clients/2001').clientId,2001)
+ assert.equal(storyRoute('/story/work/meetings'),null)
+ assert.equal(prototypePathForStory('/story/work/meetings'),'/prototype/PM/ClientManagement/Meetings')
+ assert.equal(toStoryHref('/prototype/Client360/2001?from=2026-11-01&to=2026-12-01'),'/story/clients/2001/evidence?from=2026-11-01&to=2026-12-01')
+ assert.equal(toStoryHref('/prototype/SDR/TL?person=12&days=7'),'/story/workspace?days=7')
+ assert.equal(toStoryHref('/PM'),'/PM')
+ assert.equal(storyChapter('/story/work/operations'),'Work')
+})
+test('Story search discovers existing authorized work tools, never inactive championship routes or unauthorized control',()=>{
+ const sdr={id:'x',name:'SDR',role:'sdr',admin:false,readOnly:false},pm={...sdr,role:'pm'},tl={...sdr,role:'tl'}
+ const ss=storySpaces(sdr,employeeDestinations(sdr,false,false))
+ assert.ok(!ss.some(s=>s.href==='/PM'||s.href==='/SDRTL'||s.href==='/Campaigns'||s.href==='/Championship'))
+ const ps=storySpaces(pm,employeeDestinations(pm,false,false))
+ assert.ok(ps.some(s=>s.href==='/PM'));assert.ok(ps.some(s=>s.href==='/COEOps'));assert.ok(ps.some(s=>s.href==='/Campaigns'))
+ const ts=storySpaces(tl,employeeDestinations(tl,true,true))
+ assert.ok(searchStory(ts,'sdr tl management').some(s=>s.href==='/SDRTL'))
+ assert.ok(!storySpaces(tl,employeeDestinations(tl,false,true)).some(s=>s.href==='/SDRTL'))
+})
+test('Story gate is fail-closed; login choice is post verified identity; personal perspective does not accept arbitrary URL role',()=>{
+ const app=readFileSync(new URL('../../App.tsx',import.meta.url),'utf8'),gate=readFileSync(new URL('../../features/lynx-otp/login.tsx',import.meta.url),'utf8'),story=readFileSync(new URL('../../features/prototype/story.tsx',import.meta.url),'utf8')
+ assert.match(app,/if\(route==='\/story'\|\|route\.startsWith\('\/story\/'\)\)[\s\S]*?if\(otpMode!=='enabled'\)[\s\S]*?<SlackOtpGate>/)
+ assert.match(gate,/if\(self&&\(welcome\|\|/)
+ assert.match(story,/if\(!story\)return perspective\(data,params.get\('role'\),params.get\('person'\)\)/)
+ assert.match(story,/person.user_id===data.viewer_user_id&&person.role.toLowerCase\(\)===shell\?\.identity\?\.role/)
+})

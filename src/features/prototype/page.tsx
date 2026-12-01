@@ -1,10 +1,13 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
-import {Link,useLocation,useSearchParams} from 'react-router-dom'
+import {useLocation,useSearchParams} from 'react-router-dom'
+import {StoryLink as Link,StorySpaces,StoryTools} from './story-navigation'
+import {isStoryPath,prototypePathForStory,storyChapter} from './story-paths'
+import {useOgShell} from '@/features/lynx-og/shell'
 import {ArrowRight,ArrowUpRight,CalendarDays,ChartNoAxesCombined,ClipboardList,Database,Layers3,Search,Users} from 'lucide-react'
 import {stageProgress,nextStep,percentage,monthSeries,dayLabel,clockLabel,dateOffset,weekAgenda} from './presentation.ts'
 import './prototype.css'
 import {RoleLauncher,RoleWorkspace} from './role-workspace'
-import {roleRoute} from './role-model'
+import {roleRoute,ROLES} from './role-model'
 import {StoryWorkspace} from './story'
 import {storyRoute} from './story-model'
 
@@ -146,12 +149,17 @@ function Home(){
  return <><header className="p2-home-hero"><div><span className="p2-eyebrow">LYNX / OG 2.0 · Prototype</span><h1>One operation.<br/>Two perspectives.</h1><p>Execute the work. Understand the client. Explore the connected operational system using live business records.</p></div><div className="p2-orbit" aria-hidden="true"><div className="p2-orbit-ring ring1"/><div className="p2-orbit-ring ring2"/><div className="p2-orbit-ring ring3"/><div className="p2-orbit-core">LX</div><span className="p2-orbit-label first">Execution</span><span className="p2-orbit-label last">Intelligence</span></div></header><RoleLauncher/><div className="p2-home-grid">{(['Execution','Intelligence'] as const).map((category,i)=><section className={'p2-home-group '+category.toLowerCase()} key={category}><div className="p2-home-group-title"><span className="p2-eyebrow">0{i+1} / {category}</span><h2>{i?'Understand the business':'Move the work forward'}</h2></div>{routes.filter(r=>r.category===category).map(r=><Link key={r.path} className="p2-launch" to={ROOT+'/'+r.path}><div className="p2-launch-icon"><r.icon size={22} strokeWidth={1.5}/></div><div><strong>{r.title}</strong><p>{r.desc}</p></div><ArrowUpRight size={19}/></Link>)}</section>)}</div><div className="p2-home-foot"><i/>Live data · Verified employee access · Read-only prototype <span>Production workflows remain unchanged</span></div></>
 }
 export function PrototypePage(){
- const {pathname}=useLocation(),role=roleRoute(pathname)
+ const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),role=roleRoute(pathname)
+ if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/spaces')return <StorySpaces identity={shell?.identity} destinations={shell?.destinations||[]}/>
+ if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/workspace'){
+  const verifiedRole=ROLES.find(r=>r.code.toLowerCase()===shell?.identity?.role)
+  return verifiedRole?<RoleWorkspace key={verifiedRole.code} role={verifiedRole} personalOnly/>:<main className="prototype-main p2-main"><h1>My workspace</h1><p>There is no mapped operational role for this identity.</p><Link to="/story/">Return to Today</Link></main>
+ }
  if(storyRoute(pathname))return <StoryWorkspace/>
  return role?<RoleWorkspace key={role.code} role={role}/>:<SharedPrototypePage/>
 }
 function SharedPrototypePage(){
- const {pathname}=useLocation(),path=pathname.replace(/\/+$/,'').toLowerCase()
+ const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),path=prototypePathForStory(pathname).replace(/\/+$/,'').toLowerCase()
  const isHome=path===ROOT+'/explore',meeting=path===ROOT+'/pm/clientmanagement/meetings',campaign=path===ROOT+'/campaigns',ops=path===ROOT+'/coeops',manage=path===ROOT+'/pm/clientmanagement',directory=path===ROOT+'/client360'
  const match=new RegExp('^'+ROOT+'/client360/([1-9][0-9]*)$').exec(path),id=match?Number(match[1]):null
  const view=meeting?'meetings':campaign?'campaigns':ops?'operations':'portfolio'
@@ -179,7 +187,8 @@ function SharedPrototypePage(){
  const heading=manage?'Client Management':meeting?'Meeting Management':campaign?'Campaign Management':ops?'COE Operations':directory?'Client 360':id!==null?(client?.client_name||'Client '+id):'Page not found'
  const description=manage?'Focus on the clients and work that require attention.':meeting?'Every scheduled meeting, in chronological order.':campaign?'A central view of campaign hypotheses and execution.':ops?'Follow research output through delivery and verification.':directory?'Explore performance and quality across the client portfolio.':'Research, execution, production and outcomes in one place.'
  return <main className="prototype-main p2-main" data-prototype-view={isHome?'home':id!==null?'client':view}>
- {isHome?<Home/>:<><div className="p2-breadcrumb"><Link to={ROOT}>Prototype</Link><span>/</span>{id!==null&&<><Link to={ROOT+'/Client360'}>Client 360</Link><span>/</span></>}{heading}</div><header className="p2-page-head"><div><span className="p2-eyebrow">{directory||id!==null?'Client intelligence':'Operations'} / OG 2.0</span><h1>{heading}</h1><p>{description}</p></div><div className="p2-live"><i/>Live data · Read only</div></header>
+ {isHome?<Home/>:<><div className="p2-breadcrumb"><Link to={ROOT}>{story?'Story':'Prototype'}</Link><span>/</span>{id!==null&&<><Link to={ROOT+'/Client360'}>Client 360</Link><span>/</span></>}{heading}</div><header className="p2-page-head"><div><span className="p2-eyebrow">{directory||id!==null?'Client intelligence':'Operations'} / {story?'Story':'OG 2.0'}</span><h1>{heading}</h1><p>{description}</p></div><div className="p2-live"><i/>Live data · Read only</div></header>
+ {story&&known&&<details className="p2-details"><summary>Existing operational tools</summary><StoryTools identity={shell?.identity} destinations={shell?.destinations||[]} chapter={storyChapter(pathname)} legacyOnly/></details>}
  {!known?<Empty>Unknown prototype route.</Empty>:<>
  <div className="p2-toolbar">
   {(directory||meeting||id!==null)&&<div className="p2-date-fields"><label>From (CT)<input type="date" value={from} onChange={e=>setDate('from',e.target.value)}/></label><label>To (CT)<input type="date" value={to} onChange={e=>setDate('to',e.target.value)}/></label></div>}
