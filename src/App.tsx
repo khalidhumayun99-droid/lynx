@@ -265,6 +265,8 @@ export function App(){return <OgAppearanceProvider><AppRoutes/></OgAppearancePro
 
 const CoeDashboardPage=lazy(()=>import('@/features/coe-dashboard/page').then(m=>({default:m.CoeDashboardPage})))
 
+const PrototypePage=lazy(()=>import('@/features/prototype/page').then(m=>({default:m.PrototypePage})))
+
 function AppRoutes(){
  const {pathname}=useLocation()
  const route=pathname.toLowerCase()
@@ -304,6 +306,12 @@ function AppRoutes(){
   if(otpMode==='loading')return <OgLoginStatus message="Checking LYNX access…"/>
   if(otpMode!=='enabled')return <OgLoginStatus message="Secure employee sign-in is unavailable. No access was granted." error/>
   return <SlackOtpGate><EmployeeHomePage/></SlackOtpGate>
+ }
+ // Isolated operational prototype. All verified roles; no production route changes.
+ if(route==='/prototype'||route.startsWith('/prototype/')){
+  if(otpMode==='loading')return <OgLoginStatus message="Checking prototype access…"/>
+  if(otpMode!=='enabled')return <OgLoginStatus message="Secure prototype sign-in is unavailable." error/>
+  return <SlackOtpGate><OgRouteBoundary path={pathname}><Suspense fallback={<OgRouteLoading/>}><PrototypePage/></Suspense></OgRouteBoundary></SlackOtpGate>
  }
  // Dedicated PM-only entry. The original OG login, shell, and every other
  // route remain untouched; their presentation stays on the restored baseline.
