@@ -253,7 +253,14 @@ export async function listPmMeetings(db:D1Database,input:{
  if(status==='pending')where+="AND NOT ("+show+") AND NOT ("+noShow+") AND NOT ("+reschedule+") "
  const count=await db.prepare('SELECT COUNT(*) AS total'+from+' WHERE '+where)
   .bind(...args).first<{total:number}>()
- const order=sortColumns[sort]+' '+direction.toUpperCase()+',q.id '+direction.toUpperCase()
+ // Keep the existing CT date filter and sort actual CT clock times before pagination.
+ // Missing CT times sort last within a date, even when descending. Response ID
+ // remains the deterministic final tie-breaker for simultaneous meetings.
+ const dir=direction.toUpperCase()
+ const ctTime="TIME(SUBSTR(q.meeting_datetime_ct,12,8))"
+ const order=sort==='date'
+  ?dateExpression+' '+dir+',CASE WHEN '+ctTime+' IS NULL THEN 1 ELSE 0 END ASC,'+ctTime+' '+dir+',q.id '+dir
+  :sortColumns[sort]+' '+dir+',q.id '+dir
  const read=await db.prepare('SELECT '+fields+from+' WHERE '+where+
   ' ORDER BY '+order+' LIMIT ? OFFSET ?').bind(...args,size+1,offset)
   .all<Record<string,unknown>>()
