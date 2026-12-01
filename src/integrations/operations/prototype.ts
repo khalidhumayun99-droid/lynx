@@ -1,0 +1,93 @@
+/** Separate read-only operational prototype. All verified LYNX roles; never a production permission grant. */
+import {currentLynxOrgRole,type OtpEnv} from '../lynx-otp/gateway.ts'
+import type {OperationsPilotEnv} from './private-gateway.ts'
+type Env=OtpEnv&OperationsPilotEnv
+type Row=Record<string,unknown>
+const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}})
+const fail=(error:string,status:number)=>reply({ok:false,error},status)
+const validDate=(v:string)=>/^[12]\d{3}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v
+export function ctToday(now=new Date()){
+ const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now)
+ const part=(type:string)=>parts.find(x=>x.type===type)?.value||''
+ return part('year')+'-'+part('month')+'-'+part('day')
+}
+const shift=(date:string,days:number)=>new Date(Date.parse(date+'T00:00:00Z')+days*86400000).toISOString().slice(0,10)
+const rows=async(db:D1Database,sql:string,...args:(string|number)[])=>(await db.prepare(sql).bind(...args).all<Row>()).results||[]
+const active="c.operational_active=1 AND lower(trim(c.account_key))<>'test manufacturing'"
+const qboSafe="q.qbo IN ('Meeting','NDA','RFQ') AND lower(trim(coalesce(q.account,'')))<>'test manufacturing' AND lower(trim(coalesce(q.company_name,'')))<>'test' AND NOT (coalesce(q.refresh_run_id,'')='CHUCK_SLACK' AND coalesce(q.workflow_source_channel_id,'')='C0CGFMA9E4E')"
+const approved="q.is_approved=1 AND a.approval_status='APPROVED'"
+const dateCt="substr(coalesce(nullif(q.meeting_datetime_ct,''),q.actual_date),1,10)"
+const timeCt="time(substr(q.meeting_datetime_ct,12,8))"
+const currentOutcome="(a.pm_prospect_showed IN (0,1) AND a.pm_client_showed IN (0,1) AND (q.refresh_run_id='CHUCK_SLACK' OR a.pm_attempt_key='qfr|'||trim(coalesce(q.actual_date,''))||'|'||trim(coalesce(q.meeting_time,''))||'|'||trim(coalesce(q.time_zone,''))))"
+const outcome="CASE WHEN "+currentOutcome+" THEN CASE WHEN a.pm_prospect_showed=1 AND a.pm_client_showed=1 THEN 'Show' ELSE 'No Show' END WHEN lower(trim(coalesce(nullif(q.verdict,''),q.canonical_status,''))) IN ('show','showed','attended','completed') THEN 'Show' WHEN lower(trim(coalesce(nullif(q.verdict,''),q.canonical_status,''))) IN ('no show','no-show','noshow') THEN 'No Show' WHEN coalesce(q.is_rescheduled,0)=1 OR lower(coalesce(q.canonical_status,'')) LIKE '%reschedul%' OR lower(coalesce(q.verdict,'')) LIKE '%reschedul%' THEN 'Rescheduled' WHEN coalesce(q.is_cancelled,0)=1 THEN 'Cancelled' ELSE 'Pending / other' END"
+const approval="CASE WHEN "+approved+" THEN 'Approved' WHEN a.approval_status='REJECTED' THEN 'Rejected' ELSE 'Pending / unverified' END"
+const clientsSql="SELECT c.client_id,coalesce(nullif(trim(c.display_name),''),c.account_key) client_name FROM client_registry c WHERE "+active+" ORDER BY lower(c.account_key)"
+const assignmentsSql="SELECT a.client_id,a.responsibility,u.display_name FROM client_team_assignments a JOIN client_registry c USING(client_id) JOIN user_registry u USING(user_id) WHERE "+active+" AND a.effective_to_utc IS NULL AND u.operational_active=1 AND a.evidence_status<>'CONFLICT_REVIEW' ORDER BY a.responsibility,u.display_name"
+const campaignsSql="SELECT r.client_id,r.campaign_id,r.title,r.status,r.due_date,u.display_name owner,json_extract(r.payload_json,'$.objective') objective,json_extract(r.payload_json,'$.hypothesis') hypothesis,json_extract(r.payload_json,'$.industry') industry,json_extract(r.payload_json,'$.geography') geography FROM campaign_records r JOIN client_registry c USING(client_id) LEFT JOIN user_registry u ON u.user_id=r.owner_user_id WHERE "+active+" AND r.record_type='CAMPAIGN' ORDER BY r.created_at_utc DESC,r.campaign_id"
+const tasksSql="SELECT r.client_id,r.campaign_id,r.record_id,r.title,r.status,r.due_date,u.display_name owner,json_extract(r.payload_json,'$.stage') stage,json_extract(r.payload_json,'$.requiresApproval') requires_approval FROM campaign_records r JOIN client_registry c USING(client_id) JOIN campaign_records p ON p.record_id=r.campaign_id AND p.client_id=r.client_id AND p.record_type='CAMPAIGN' LEFT JOIN user_registry u ON u.user_id=r.owner_user_id WHERE "+active+" AND r.record_type='TASK' ORDER BY r.due_date,r.record_id"
+const qboSql="SELECT q.client_id,substr(q.achievement_date,1,7) month,COUNT(*) qbos,SUM(q.qbo='Meeting') approved_meetings,SUM(q.qbo='NDA') ndas,SUM(q.qbo='RFQ') rfqs FROM qbo_records q JOIN client_registry c USING(client_id) LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+active+" AND "+qboSafe+" AND q.achievement_date BETWEEN ? AND ? AND ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) GROUP BY q.client_id,month ORDER BY month"
+const bookingSql="SELECT q.client_id,COUNT(*) booked,SUM(CASE WHEN "+approved+" THEN 1 ELSE 0 END) approved,SUM(CASE WHEN a.approval_status='REJECTED' THEN 1 ELSE 0 END) rejected FROM qbo_records q JOIN client_registry c USING(client_id) LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+active+" AND "+qboSafe+" AND q.record_type='Meeting' AND q.qbo='Meeting' AND q.booked_date BETWEEN ? AND ? GROUP BY q.client_id"
+const outcomeSql="SELECT q.client_id,"+outcome+" outcome,COUNT(*) n FROM qbo_records q JOIN client_registry c USING(client_id) LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+active+" AND "+qboSafe+" AND q.record_type='Meeting' AND q.qbo='Meeting' AND "+approved+" AND "+dateCt+" BETWEEN ? AND ? GROUP BY q.client_id,outcome"
+const meetingsSql="SELECT q.id response_id,q.client_id,coalesce(c.display_name,q.account) client_name,q.company_name company,"+dateCt+" date_ct,substr("+timeCt+",1,5) time_ct,coalesce(p.display_name,'Unassigned') pm,"+approval+" approval,"+outcome+" outcome,CASE WHEN "+currentOutcome+" THEN 'PM recorded' ELSE 'Source verdict / status' END outcome_source,CASE WHEN "+currentOutcome+" THEN a.pm_rating ELSE NULL END rating FROM qbo_records q LEFT JOIN client_registry c USING(client_id) LEFT JOIN qbo_activity a ON a.response_id=q.id LEFT JOIN user_registry p ON p.slack_member_id=a.assigned_pm_member_id WHERE "+qboSafe+" AND q.record_type='Meeting' AND q.qbo='Meeting' AND "+dateCt+" BETWEEN ? AND ? ORDER BY date_ct,CASE WHEN "+timeCt+" IS NULL THEN 1 ELSE 0 END,"+timeCt+",q.id LIMIT 2001"
+const number=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v:null
+const str=(v:unknown)=>typeof v==='string'?v:null
+const positiveId=(v:unknown)=>{const n=typeof v==='string'&&/^[1-9]\d*$/.test(v)?Number(v):v;return typeof n==='number'&&Number.isSafeInteger(n)&&n>0?n:null}
+const records=(v:unknown):Row[]=>{if(!Array.isArray(v)||v.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw Error('Invalid upstream shape');return v as Row[]}
+async function opsRead(env:Env,path:'/api/operations/sheets'|'/api/operations/accounts'|'/api/operations/verifications',key:string){
+ if(!env.OPERATIONS_API||!env.OPS_PILOT_SHARED_SECRET||env.OPS_PILOT_SHARED_SECRET.length<32)throw Error('Operations unavailable')
+ let offset=0;const all:Row[]=[]
+ for(let page=0;page<20;page++){
+  const paged=path!=='/api/operations/accounts'
+  const res=await env.OPERATIONS_API.fetch(new Request('https://operations.internal'+path+(paged?'?limit=100&offset='+offset:''),{headers:{'X-Lynx-Ops-Internal':env.OPS_PILOT_SHARED_SECRET}}))
+  if(!res.ok)throw Error('Operations unavailable')
+  const data=await res.json() as Row
+  if(data.ok!==true)throw Error('Operations unavailable')
+  const batch=records(data[key]);all.push(...batch)
+  if(!paged)return all
+  const total=number(data.total)
+  if(total===null||data.scan_truncated===true||total>2000)throw Error('Operations scan incomplete')
+  offset+=batch.length
+  if(offset>=total)return all
+  if(batch.length===0)throw Error('Operations pagination incomplete')
+ }
+ throw Error('Operations pagination incomplete')
+}
+async function operations(env:Env,db:D1Database,includeDelivery:boolean){
+ const [books,accounts,verifications]=await Promise.allSettled([
+  opsRead(env,'/api/operations/sheets','sheets'),
+  includeDelivery?opsRead(env,'/api/operations/accounts','accounts'):Promise.resolve([] as Row[]),
+  includeDelivery?opsRead(env,'/api/operations/verifications','verifications'):Promise.resolve([] as Row[])
+ ])
+ const aliases=includeDelivery?await rows(db,"SELECT normalized_key,client_id FROM v_identity_account_key_evidence WHERE client_id IS NOT NULL"):[]
+ const map=new Map(aliases.map(a=>[a.normalized_key,positiveId(a.client_id)]))
+ return {
+  workbooks:books.status==='fulfilled'?books.value.map(w=>({workbook_id:positiveId(w.canonical_workbook_id),client_id:positiveId(w.client_id),client_name:str(w.client_name),workbook_name:str(w.workbook_name),processed_at:str(w.processed_at),total_rows:number(w.total_leads),sharing_status:str(w.sdr_sharing_status),verification_status:str(w.client_verification_status)})):null,
+  delivery:accounts.status==='fulfilled'?accounts.value.map(a=>({client_id:positiveId(a.account_id),client_name:str(a.client_name),next_due:str(a.next_delivery_due_date)})):null,
+  verifications:verifications.status==='fulfilled'?verifications.value.map(v=>({client_id:map.get(String(v.client_name??'').trim().toLowerCase())??null,client_name:str(v.client_name),filename:str(v.original_filename),uploaded_at:str(v.uploaded_at_utc),sent_at:str(v.sent_at_utc)})):null
+ }
+}
+export async function handlePrototype(request:Request,env:Env){
+ if(request.method!=='GET')return fail('Read-only prototype',405)
+ const url=new URL(request.url)
+ if(url.pathname!=='/api/prototype/data')return fail('Prototype endpoint not found',404)
+ if(request.headers.get('Sec-Fetch-Site')==='cross-site')return fail('Cross-site request denied',403)
+ if(!await currentLynxOrgRole(request,env))return fail('Verified LYNX login required',401)
+ if(!env.injcoedb)return fail('Data source unavailable',503)
+ const db=env.injcoedb,today=ctToday(),view=url.searchParams.get('view')||'portfolio'
+ if(!['portfolio','meetings','campaigns','operations'].includes(view))return fail('Invalid view',400)
+ const from=url.searchParams.get('from')||(view==='meetings'?today:shift(today,-89)),to=url.searchParams.get('to')||today
+ if(!validDate(from)||!validDate(to)||from>to||Date.parse(to)-Date.parse(from)>365*86400000)return fail('Select a valid date range of at most 366 days',400)
+ const base={ok:true,from,to,today,generated_at:new Date().toISOString(),read_only:true}
+ try{
+  const clients=await rows(db,clientsSql)
+  if(view==='meetings'){
+   const meetings=await rows(db,meetingsSql,from,to)
+   return reply({...base,clients,meetings:meetings.slice(0,2000),truncated:meetings.length>2000})
+  }
+  if(view==='operations')return reply({...base,clients,...await operations(env,db,true)})
+  const [assignments,campaigns,tasks]=await Promise.all([rows(db,assignmentsSql),rows(db,campaignsSql),rows(db,tasksSql)])
+  if(view==='campaigns')return reply({...base,clients,assignments,campaigns,tasks})
+  const [qbos,bookings,outcomes,ops]=await Promise.all([rows(db,qboSql,from,to),rows(db,bookingSql,from,to),rows(db,outcomeSql,from,to),operations(env,db,true)])
+  return reply({...base,clients,assignments,campaigns,tasks,qbos,bookings,outcomes,...ops})
+ }catch{return fail('Prototype data unavailable; no records changed',503)}
+}
