@@ -27,10 +27,10 @@ async function allRows(db:D1Database,sql:string,values:unknown[]){
  const out=await db.prepare(sql).bind(...values).all<Record<string,unknown>>()
  return out.results||[]
 }
-async function record(db:D1Database,id:string){
+async function record(db:D1Database,id:string):Promise<QboRecord|null>{
  const row=await db.prepare('SELECT '+SELECT_FIELDS+' FROM qbo_records WHERE id=? LIMIT 1')
   .bind(id).first<QboRecord>()
- return row?{...row,id:String(row.id)}:null
+ return row?({...row,id:String(row.id)} as QboRecord):null
 }
 export async function listQboForAdmin(db:D1Database,input:{query?:unknown;offset?:unknown;limit?:unknown}){
  const query=readText(input.query??'',40)
