@@ -1,6 +1,7 @@
 import {OgFocusLine,OgSectionTitle} from '@/features/lynx-og/core-work'
 import {useState} from 'react'
 import {ShieldCheck} from 'lucide-react'
+import {eligibleForLoginRepair} from './login-repair-eligibility'
 
 type Person={member_id:string;name:string;email:string|null;role:string;team:string|null;active:number;updated_at:string|null;loginIdentityStatus?:string}
 type Preview={ok:true;ticket:string;repairCodeSent:boolean;canApply:boolean;after?:{userId:number;name:string;role:string}}
@@ -14,7 +15,7 @@ async function repairRequest<T>(endpoint:'preview'|'apply',body:Record<string,un
 
 /** Only mounted inside the Super Admin full-grant gate. The backend independently checks the verified owner. */
 export function LoginRepairPanel({people,canApply,onCommitted}:{people:Person[];canApply:boolean;onCommitted:()=>Promise<void>}){
- const eligible=people.filter(p=>p.active===1&&({SDR:'SDR',ATL:'SDR',TL:'SDR',COE:'COE',COE_ATL:'COE',COE_TL:'COE',APM:'APM',PM:'APM'} as Record<string,string>)[p.role]===p.team&&p.loginIdentityStatus==='MISSING'&&!!p.email&&!!p.updated_at)
+ const eligible=people.filter(eligibleForLoginRepair)
  const [memberId,setMemberId]=useState('')
  const [reason,setReason]=useState('Repair missing employee login access after employee confirmation')
  const [preview,setPreview]=useState<Preview|null>(null)

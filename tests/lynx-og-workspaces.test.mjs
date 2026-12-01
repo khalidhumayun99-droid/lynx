@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {eligibleForLoginRepair} from '../src/features/admin-control/login-repair-eligibility.ts'
 import {appearancePalette,contrast,DEFAULT_APPEARANCE} from '../src/features/lynx-og/theme.ts'
 import {statusPalette,STATUS_SEEDS,workspaceVariables,sagiAppearanceMessage} from '../src/features/lynx-og/workspace-palette.ts'
 
@@ -244,8 +245,14 @@ test('owner-only login repair is separate from the frozen business editor and ne
  const file=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
  const editor=file('src/features/admin-control/full-editor.tsx'),panel=file('src/features/admin-control/login-repair.tsx')
  assert.match(editor,/caps\?\.canManageGrants&&<div[\s\S]*?<LoginRepairPanel people=\{people\} canApply=\{caps.canApply\}/)
- assert.match(panel,/p\.loginIdentityStatus==='MISSING'/)
- assert.match(panel,/p\.active===1&&p\.role==='SDR'&&p\.team==='SDR'/)
+ assert.match(panel,/people\.filter\(eligibleForLoginRepair\)/)
+ const validRoles={SDR:'SDR',ATL:'SDR',TL:'SDR',COE:'COE',COE_ATL:'COE',COE_TL:'COE',APM:'APM',PM:'APM'}
+ for(const [role,team] of Object.entries(validRoles)){
+  const person={role,team,active:1,email:'employee@example.test',updated_at:'2026-12-02T00:00:00Z',loginIdentityStatus:'MISSING'}
+  assert.equal(eligibleForLoginRepair(person),true,role)
+  for(const status of ['PRESENT','DISABLED','UNKNOWN',undefined])assert.equal(eligibleForLoginRepair({...person,loginIdentityStatus:status}),false)
+  for(const patch of [{active:0},{email:null},{updated_at:null},{team:'INVALID'},{role:'ADMIN'},{role:'SUPER_ADMIN'},{role:'toString'}])assert.equal(eligibleForLoginRepair({...person,...patch}),false)
+ }
  assert.match(panel,/kind:'person.login.repair',key:person.member_id,patch:\{\}/)
  assert.match(panel,/confirmation:'APPLY',enrollmentCode:code/)
  assert.match(panel,/RPR-\[A-HJ-NP-Z2-9\]/)
