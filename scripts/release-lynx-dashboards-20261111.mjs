@@ -4,15 +4,21 @@
  */
 import {readFileSync,writeFileSync,readdirSync} from 'node:fs'
 import {join} from 'node:path'
+import ts from 'typescript'
 const account=process.env.CLOUDFLARE_ACCOUNT_ID
 const token=process.env.CLOUDFLARE_API_TOKEN
 const target='lynx'
-const config=JSON.parse(readFileSync('wrangler.jsonc','utf8'))
+// Wrangler deliberately accepts JSONC, including comments and trailing commas.
+// Use the already pinned TypeScript dependency's JSONC parser; do not strip
+// comments using regex (URLs and escaped strings must be preserved).
+const parsed=ts.parseConfigFileTextToJson('wrangler.jsonc',readFileSync('wrangler.jsonc','utf8'))
+if(parsed.error)throw Error('Invalid Wrangler JSONC: '+ts.flattenDiagnosticMessageText(parsed.error.messageText,' '))
+const config=parsed.config
 const base='https://api.cloudflare.com/client/v4/accounts/'+account
 const stateFile='/tmp/lynx-dashboard-release-baseline.json'
 const validId=v=>typeof v==='string'&&/^[a-f0-9-]{36}$/i.test(v)
-if(config.name!==target||!account||account!==config.account_id||!token)
- throw Error('LYNX exact Worker/account credentials unavailable')
+if(config.name!==target||typeof config.account_id!=='string'||!config.account_id||!config.vars)
+ throw Error('LYNX exact Worker/account configuration unavailable')
 const privateQboEnabled=config.vars.CHUCK_INSIGHTS_ENABLED==='true'
 if(!['true','false'].includes(config.vars.CHUCK_INSIGHTS_ENABLED)||
    config.vars.LYNX_ADMIN_CONTROL_ENABLED!=='false')
@@ -43,6 +49,19 @@ function versionOf(deployments){
   !validId(active[0].version_id))throw Error('Not a single-version deployment: refusing to overwrite')
  return active[0].version_id
 }
+// Resource declarations are explicit; newly added private resources must
+// be represented, never silently dropped from a candidate build.
+function declaredResourceBindings(){
+ const bindings=new Set()
+ const add=value=>{if(typeof value==='string'&&value)bindings.add(value)}
+ add(config.assets?.binding)
+ for(const key of ['services','d1_databases','r2_buckets','kv_namespaces','vectorize','hyperdrive'])for(const row of config[key]||[])add(row.binding)
+ for(const row of config.ratelimits||[])add(row.name)
+ for(const row of config.durable_objects?.bindings||[])add(row.name)
+ for(const row of config.queues?.producers||[])add(row.binding)
+ add(config.browser?.binding);add(config.ai?.binding)
+ return bindings
+}
 async function preflight(){
  const [settings,deployments,live]=await Promise.all([
   cf('/workers/scripts/'+target+'/settings'),
@@ -62,9 +81,8 @@ async function preflight(){
      String(bindings.get('CHUCK_QBO_INSIGHTS_ENABLED')?.text)!=='true')
    throw Error('CHUCK live reader token, D1 or feature flag not ready')
  }
- const declared=new Set(['ASSETS',...(config.services||[]).map(x=>x.binding),
-  ...(config.ratelimits||[]).map(x=>x.name),...(config.d1_databases||[]).map(x=>x.binding)])
- const protectedTypes=new Set(['assets','service','r2_bucket','d1','kv_namespace','durable_object_namespace','queue','browser','ai','vectorize','hyperdrive'])
+ const declared=declaredResourceBindings()
+ const protectedTypes=new Set(['assets','service','r2_bucket','d1','kv_namespace','durable_object_namespace','queue','browser','ai','vectorize','hyperdrive','ratelimit'])
  const missing=(settings.bindings||[]).filter(x=>protectedTypes.has(x.type)&&!declared.has(x.name))
  if(missing.length)throw Error('Release config is missing '+missing.length+' protected binding(s)')
  const dry='/tmp/lynx-dashboard-worker'
@@ -141,7 +159,15 @@ async function rollback(){
  console.log(JSON.stringify({rollback:'verified',worker:target,activeVersion:active}))
 }
 const operation=process.argv[2]
-if(operation==='preflight')await preflight()
-else if(operation==='smoke')await smoke()
-else if(operation==='rollback')await rollback()
-else throw Error('Only preflight, smoke and rollback are supported')
+if(operation==='check-config'){
+ const declared=declaredResourceBindings()
+ for(const binding of ['ASSETS','injcoedb','CHUCK_OTP_DELIVERY','CHUCK_DATA_ENGINE','OPERATIONS_API','CAMPAIGN_ARCHIVE_BUCKET','LYNX_OTP_RATE_LIMITER'])
+  if(!declared.has(binding))throw Error('Required LYNX resource binding missing: '+binding)
+ console.log(JSON.stringify({config:'valid',worker:target,resourceBindings:declared.size,keepVars:true}))
+}else{
+ if(!account||account!==config.account_id||!token)throw Error('LYNX exact Worker/account credentials unavailable')
+ if(operation==='preflight')await preflight()
+ else if(operation==='smoke')await smoke()
+ else if(operation==='rollback')await rollback()
+ else throw Error('Only check-config, preflight, smoke and rollback are supported')
+}

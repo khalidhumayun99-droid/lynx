@@ -16,6 +16,8 @@ on:
       - "src/integrations/sagi/**"
       - "public/sagi-hourly.html"
       - "src/features/admin-control/**"
+      - "tests/lynx-og-workspaces.test.mjs"
+      - "scripts/release-lynx-dashboards-20261111.mjs"
       - "src/integrations/chuck-insights/**"
       - "src/integrations/chuck-leaderboard/**"
       - "src/integrations/admin-control/**"
@@ -48,7 +50,9 @@ jobs:
           node --experimental-strip-types --test src/features/sdr-insights/*.test.mjs src/integrations/chuck-insights/*.test.mjs src/integrations/chuck-leaderboard/*.test.mjs src/integrations/admin-control/*.test.mjs src/components/sdr-workspace-navigation.test.mjs
           node --experimental-strip-types --test src/integrations/operations/*.test.mjs src/integrations/cqi/*.test.mjs src/integrations/market-intelligence/*.test.mjs
       - name: Parse and validate production release safety helper (NO DEPLOY)
-        run: node --check scripts/release-lynx-dashboards-20261111.mjs
+        run: |
+          node --check scripts/release-lynx-dashboards-20261111.mjs
+          node scripts/release-lynx-dashboards-20261111.mjs check-config
       - name: Verify Championship token, identity scope, and score reconciliation
         run: npm run test:championship && npm run test:championship:performance && npm run test:championship:clients && npm run test:championship:ops && npm run test:championship:race
       - name: Compile LYNX web app and Cloudflare Worker
