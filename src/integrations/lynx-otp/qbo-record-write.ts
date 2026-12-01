@@ -72,7 +72,7 @@ async function check(db:D1Database,input:Row,actor:Actor,now:number,action:strin
  const existing=await first(db,
   'SELECT record_id,action,actor_member_id FROM qbo_admin_action_audit WHERE request_id=? LIMIT 1',
   input.requestId)
- if(existing)return existing.record_id===input.id&&existing.action===action&&
+ if(existing)return String(existing.record_id)===String(input.id)&&existing.action===action&&
    existing.actor_member_id===actor.slackMemberId?
    ok({applied:true,idempotent:true,action,id:input.id}):
    err(409,'Request already used for another change.')
@@ -174,7 +174,7 @@ export async function restoreQbo(db:D1Database,raw:unknown,actor:Actor,now:numbe
  // for these, D1 column defaults are used rather than inventing historical data.
  // Browser input never controls SQL identifiers or values used for restoration.
  const columns=QBO_RECORD_STORAGE_COLUMNS.filter(col=>Object.hasOwn(parsed,col))
- const extracts=columns.map(col=>"json_extract(snapshot_json,'$."+col+"')").join(',')
+ const extracts=columns.map(col=>col==='id'?'record_id':"json_extract(snapshot_json,'$."+col+"')").join(',')
  const sql='INSERT INTO qbo_records ('+columns.join(',')+') SELECT '+extracts+
   ' FROM qbo_admin_archives WHERE record_id=? AND restored_at=?'
  try{
@@ -193,6 +193,6 @@ export async function listArchivedQbo(db:D1Database,offset=0):Promise<Result>{
  const page=Number.isSafeInteger(offset)?Math.min(5000,Math.max(0,offset)):0
  const result=await db.prepare('SELECT record_id,archived_at,reason FROM qbo_admin_archives '+
   'WHERE restored_at IS NULL ORDER BY archived_at DESC LIMIT 26 OFFSET ?').bind(page).all()
- return ok({readOnly:true,records:(result.results||[]).slice(0,25),
+ return ok({readOnly:true,records:(result.results||[]).slice(0,25).map(row=>({...row,record_id:String(row.record_id)})),
   hasMore:(result.results||[]).length>25,offset:page})
 }
