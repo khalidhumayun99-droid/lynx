@@ -1,5 +1,5 @@
 /** Separate read-only operational prototype. All verified LYNX roles; never a production permission grant. */
-import {currentLynxOrgRole,type OtpEnv} from '../lynx-otp/gateway.ts'
+import {currentLynxOrgRole,currentLynxInsightsSession,type OtpEnv} from '../lynx-otp/gateway.ts'
 import type {OperationsPilotEnv} from './private-gateway.ts'
 type Env=OtpEnv&OperationsPilotEnv
 type Row=Record<string,unknown>
@@ -29,6 +29,26 @@ const qboSql="SELECT q.client_id,substr(q.achievement_date,1,7) month,COUNT(*) q
 const bookingSql="SELECT q.client_id,COUNT(*) booked,SUM(CASE WHEN "+approved+" THEN 1 ELSE 0 END) approved,SUM(CASE WHEN a.approval_status='REJECTED' THEN 1 ELSE 0 END) rejected FROM qbo_records q JOIN client_registry c USING(client_id) LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+active+" AND "+qboSafe+" AND q.record_type='Meeting' AND q.qbo='Meeting' AND q.booked_date BETWEEN ? AND ? GROUP BY q.client_id"
 const outcomeSql="SELECT q.client_id,"+outcome+" outcome,COUNT(*) n FROM qbo_records q JOIN client_registry c USING(client_id) LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+active+" AND "+qboSafe+" AND q.record_type='Meeting' AND q.qbo='Meeting' AND "+approved+" AND "+dateCt+" BETWEEN ? AND ? GROUP BY q.client_id,outcome"
 const meetingsSql="SELECT q.id response_id,q.client_id,coalesce(c.display_name,q.account) client_name,q.company_name company,"+dateCt+" date_ct,substr("+timeCt+",1,5) time_ct,coalesce(p.display_name,'Unassigned') pm,"+approval+" approval,"+outcome+" outcome,CASE WHEN "+currentOutcome+" THEN 'PM recorded' ELSE 'Source verdict / status' END outcome_source,CASE WHEN "+currentOutcome+" THEN a.pm_rating ELSE NULL END rating FROM qbo_records q LEFT JOIN client_registry c USING(client_id) LEFT JOIN qbo_activity a ON a.response_id=q.id LEFT JOIN user_registry p ON p.slack_member_id=a.assigned_pm_member_id WHERE "+qboSafe+" AND q.record_type='Meeting' AND q.qbo='Meeting' AND "+dateCt+" BETWEEN ? AND ? ORDER BY date_ct,CASE WHEN "+timeCt+" IS NULL THEN 1 ELSE 0 END,"+timeCt+",q.id LIMIT 2001"
+// Employee and team views preserve the distinction between recorded ownership and current-directory matches.
+const rolePeopleSql="SELECT user_id,display_name,primary_role_code role,operational_team team FROM user_registry WHERE operational_active=1 AND primary_role_code IN ('SDR','ATL','TL','COE','COE_ATL','COE_TL','PM','APM') ORDER BY lower(display_name),user_id"
+const roleLinesSql="SELECT DISTINCT l.user_id,l.manager_user_id,l.relation_scope FROM user_reporting_lines l JOIN user_registry u ON u.user_id=l.user_id AND u.operational_active=1 JOIN user_registry m ON m.user_id=l.manager_user_id AND m.operational_active=1 WHERE l.effective_to_utc IS NULL AND l.evidence_status<>'CONFLICT_REVIEW' ORDER BY l.user_id,l.manager_user_id"
+const roleAssignmentsSql=assignmentsSql.replace('SELECT a.client_id,a.responsibility,u.display_name','SELECT a.client_id,a.user_id,a.responsibility,u.display_name')
+const roleTasksSql=tasksSql.replace('SELECT r.client_id,r.campaign_id','SELECT r.client_id,r.owner_user_id,r.campaign_id')
+const roleMeetingsSql=meetingsSql.replace('SELECT q.id response_id','SELECT p.user_id pm_user_id,q.id response_id')
+const ownerConflict="(e.historically_recorded_sdr_user_id IS NOT NULL AND q.workflow_sdr_member_id IS NOT NULL AND (w.user_id IS NULL OR w.user_id<>e.historically_recorded_sdr_user_id))"
+const roleQbosSql="SELECT q.id response_id,q.client_id,coalesce(nullif(c.display_name,''),q.account) client_name,q.company_name company,q.qbo,q.booked_date,q.achievement_date,CASE WHEN q.achievement_date BETWEEN ? AND ? AND ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) THEN 1 ELSE 0 END eligible,"+approval+" approval,coalesce(a.approval_status,'UNVERIFIED') approval_status,CASE WHEN "+ownerConflict+" THEN NULL WHEN e.historically_recorded_sdr_user_id IS NOT NULL THEN e.historically_recorded_sdr_user_id WHEN q.workflow_sdr_member_id IS NOT NULL THEN w.user_id ELSE e.current_email_candidate_user_id END sdr_user_id,CASE WHEN "+ownerConflict+" THEN 'CONFLICT' WHEN e.historically_recorded_sdr_user_id IS NOT NULL OR w.user_id IS NOT NULL THEN 'RECORDED' WHEN q.workflow_sdr_member_id IS NOT NULL THEN 'UNRESOLVED' WHEN e.current_email_candidate_user_id IS NOT NULL THEN 'CURRENT_DIRECTORY' ELSE 'UNRESOLVED' END sdr_evidence FROM qbo_records q LEFT JOIN client_registry c USING(client_id) LEFT JOIN v_canonical_qbo_evidence e ON e.response_id=q.id LEFT JOIN user_registry w ON w.slack_member_id=q.workflow_sdr_member_id LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+qboSafe+" AND (q.booked_date BETWEEN ? AND ? OR q.achievement_date BETWEEN ? AND ?) ORDER BY coalesce(q.booked_date,q.achievement_date) DESC,q.id DESC LIMIT 4001"
+const roleFollowupsSql="SELECT q.id response_id,q.client_id,coalesce(nullif(c.display_name,''),q.account) client_name,q.company_name company,u.user_id owner_user_id,a.next_sdr_followup_due_at_utc due_at FROM qbo_activity a JOIN qbo_records q ON q.id=a.response_id LEFT JOIN client_registry c USING(client_id) JOIN user_registry u ON u.slack_member_id=a.next_sdr_followup_owner_member_id WHERE "+qboSafe+" AND a.next_sdr_followup_status='PENDING' AND a.next_sdr_followup_due_at_utc IS NOT NULL AND u.operational_active=1 ORDER BY a.next_sdr_followup_due_at_utc,q.id LIMIT 1001"
+async function roleProjection(request:Request,env:Env,db:D1Database,from:string,to:string,today:string,clients:Row[]){
+ const hash=await currentLynxInsightsSession(request,env)
+ if(!hash)return fail('Verified LYNX login required',401)
+ const viewer=await db.prepare("SELECT u.user_id FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN user_registry u ON u.slack_member_id=i.slack_member_id WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND u.operational_active=1 LIMIT 1").bind(hash).first<{user_id:number}>()
+ const end=shift(today,6),meetingFrom=from<today?from:today,meetingTo=to>end?to:end
+ const [people,lines,assignments,campaigns,tasks,qbos,followups,meetings,ops]=await Promise.all([
+  rows(db,rolePeopleSql),rows(db,roleLinesSql),rows(db,roleAssignmentsSql),rows(db,campaignsSql),rows(db,roleTasksSql),
+  rows(db,roleQbosSql,from,to,from,to,from,to),rows(db,roleFollowupsSql),rows(db,roleMeetingsSql,meetingFrom,meetingTo),operations(env,db,true)
+ ])
+ return reply({ok:true,from,to,today,generated_at:new Date().toISOString(),read_only:true,viewer_user_id:viewer?.user_id??null,clients,people,lines,assignments,campaigns,tasks,qbos:qbos.slice(0,4000),followups:followups.slice(0,1000),meetings:meetings.slice(0,2000),qbo_truncated:qbos.length>4000,followup_truncated:followups.length>1000,meeting_truncated:meetings.length>2000,...ops})
+}
 const number=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v:null
 const str=(v:unknown)=>typeof v==='string'?v:null
 const positiveId=(v:unknown)=>{const n=typeof v==='string'&&/^[1-9]\d*$/.test(v)?Number(v):v;return typeof n==='number'&&Number.isSafeInteger(n)&&n>0?n:null}
@@ -74,12 +94,13 @@ export async function handlePrototype(request:Request,env:Env){
  if(!await currentLynxOrgRole(request,env))return fail('Verified LYNX login required',401)
  if(!env.injcoedb)return fail('Data source unavailable',503)
  const db=env.injcoedb,today=ctToday(),view=url.searchParams.get('view')||'portfolio'
- if(!['portfolio','meetings','campaigns','operations'].includes(view))return fail('Invalid view',400)
+ if(!['portfolio','meetings','campaigns','operations','roles'].includes(view))return fail('Invalid view',400)
  const from=url.searchParams.get('from')||(view==='meetings'?today:shift(today,-89)),to=url.searchParams.get('to')||today
  if(!validDate(from)||!validDate(to)||from>to||Date.parse(to)-Date.parse(from)>365*86400000)return fail('Select a valid date range of at most 366 days',400)
  const base={ok:true,from,to,today,generated_at:new Date().toISOString(),read_only:true}
  try{
   const clients=await rows(db,clientsSql)
+  if(view==='roles')return await roleProjection(request,env,db,from,to,today,clients)
   if(view==='meetings'){
    const meetings=await rows(db,meetingsSql,from,to)
    return reply({...base,clients,meetings:meetings.slice(0,2000),truncated:meetings.length>2000})
