@@ -11,6 +11,7 @@ export interface OperationsAccount {
 }
 export interface OperationsSheet {
   workbook_id: string
+  canonical_workbook_id?: number | null
   workbook_name: string
   processed_at: string | null
   total_leads: number
@@ -174,9 +175,9 @@ export const verificationLabel = (value: VerificationStatus): string =>
   VERIFICATION_OPTIONS.find(item => item.value === value)?.label ?? 'Unrecorded'
 
 export function exportSheetRows(rows: OperationsSheet[]): string {
-  const headers = ['Workbook','Client','Campaign','SIR','ATL','Cleaned At','Total Leads']
+  const headers = ['Workbook ID','Workbook','Client','Campaign','SIR','ATL','Cleaned At','Total Leads']
   const csv = (value: unknown) => '"' + String(value ?? '').replace(/"/g, '""') + '"'
-  return [headers, ...rows.map(s => [s.workbook_name,s.client_name,s.campaign,s.sir_name,s.atl_name,
+  return [headers, ...rows.map(s => [s.canonical_workbook_id??'',s.workbook_name,s.client_name,s.campaign,s.sir_name,s.atl_name,
     s.processed_at,s.total_leads])]
     .map(row => row.map(csv).join(',')).join('\r\n')
 }
