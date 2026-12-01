@@ -15,6 +15,11 @@
       "database_id": "69a21184-01c2-4ede-9d7c-be1ea7bdd56e",
       "migrations_dir": "migrations",
       "migrations_table": "ops_d1_migrations"
+    },
+    {
+      "binding": "DIRECTORY_DB",
+      "database_name": "injcoedb",
+      "database_id": "c1de84d1-1068-44e5-a59a-39a22cba4a84"
     }
   ]
 }

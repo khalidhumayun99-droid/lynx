@@ -18,11 +18,14 @@ export interface OperationsSheet {
   client_name: string | null
   sir_name: string | null
   atl_name: string | null
+  created_by_name: string | null
+  assigned_at_creation_name: string | null
+  ownership_display_status: 'VERIFIED' | 'NAME_ONLY_HINT' | 'UNKNOWN'
   campaign: string | null
   year: number | null
   month: string | null
   week: number | null
-  mapping_status: 'MATCHED' | 'UNMATCHED' | 'INVALID_NAME'
+  mapping_status: 'MATCHED' | 'UNMATCHED' | 'INVALID_NAME' | 'UNVERIFIED'
   sdr_sharing_status: SharingStatus
   sdr_shared_date: string | null
   shared_to_atl_name: string | null
@@ -174,9 +177,9 @@ export const verificationLabel = (value: VerificationStatus): string =>
   VERIFICATION_OPTIONS.find(item => item.value === value)?.label ?? 'Unrecorded'
 
 export function exportSheetRows(rows: OperationsSheet[]): string {
-  const headers = ['Workbook','Client','Campaign','SIR','ATL','Cleaned At','Total Leads']
+  const headers = ['Workbook','Client','Campaign','Current COE','Current ATL','Created By','COE At First Verification','Mapping Status','Cleaned At','Total Leads']
   const csv = (value: unknown) => '"' + String(value ?? '').replace(/"/g, '""') + '"'
   return [headers, ...rows.map(s => [s.workbook_name,s.client_name,s.campaign,s.sir_name,s.atl_name,
-    s.processed_at,s.total_leads])]
+    s.created_by_name,s.assigned_at_creation_name,s.mapping_status,s.processed_at,s.total_leads])]
     .map(row => row.map(csv).join(',')).join('\r\n')
 }
