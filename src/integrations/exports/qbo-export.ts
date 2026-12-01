@@ -16,7 +16,7 @@ export async function readScopedQboRows(db:D1Database,userId:number,today:string
 async function readExportRows(db:D1Database,userId:number|null,today:string):Promise<QboExportRow[]>{
  const rows:QboExportRow[]=[]
  const seen=new Set<string>()
- let last:string|null=null
+ let last:string|number|null=null
  for(let i=0;i<=Math.ceil(MAX_ROWS/PAGE);i++){
   const statement:D1PreparedStatement=userId===null
    ?last===null?db.prepare(QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY).bind(PAGE):db.prepare(QBO_EXPORT_ADMIN_QUERY).bind(last,last,PAGE)
@@ -32,7 +32,7 @@ async function readExportRows(db:D1Database,userId:number|null,today:string):Pro
   }
   if(batch.length<PAGE)return rows
   const next:unknown=batch[batch.length-1].response_id
-  if(typeof next!=='string'||next===last)throw Error('Invalid pagination')
+  if(!((typeof next==='string'&&next.trim())||(typeof next==='number'&&Number.isSafeInteger(next)&&next>0))||String(next)===String(last))throw Error('Invalid pagination')
   last=next
  }
  throw Error('Export exceeds supported size')
