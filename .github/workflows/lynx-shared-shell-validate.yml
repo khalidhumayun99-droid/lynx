@@ -65,15 +65,26 @@ jobs:
                 ;;
             esac
           done
-      - name: Verify route and mobile dock integration
+      - name: Verify routes and OG navigation integration
         shell: bash
         run: |
           set -euo pipefail
           grep -q 'path="SDRChat"' src/App.tsx
           grep -q 'path="MarketIntelligence"' src/App.tsx
           grep -q 'path="market-analytics"' src/App.tsx
-          grep -q 'overflow-x-auto' src/components/app-layout.tsx
-          grep -q "to: '/SDRChat'" src/components/app-layout.tsx
+          grep -Fq 'Navigate LYNX' src/features/lynx-og/shell.tsx
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {employeeDestinations,legacyDestinations,currentDestination} from './src/features/lynx-og/navigation.ts'
+          const employee=role=>({id:'fixture',name:'Test',role,admin:false,readOnly:false})
+          const sdr=employeeDestinations(employee('sdr'),false)
+          const coe=employeeDestinations(employee('coe_atl'),false)
+          assert.ok(sdr.some(d=>d.href==='/SDRChat'))
+          assert.ok(!sdr.some(d=>d.href==='/COEOps'))
+          assert.ok(coe.some(d=>d.href==='/COEOps'))
+          assert.equal(currentDestination('/operations',coe)?.href,'/COEOps')
+          assert.ok(legacyDestinations('sir').some(d=>d.href==='/MarketIntelligence'))
+          NODE
       - name: Verify original placeholder is retired and COEOps mounts Operations Hub
         shell: bash
         run: |
@@ -86,7 +97,7 @@ jobs:
           fi
           grep -Fq 'path="COEOps" element={<OperationsHubPage />}' src/App.tsx
           grep -Fq 'path="operations" element={<OperationsHubPage />}' src/App.tsx
-          grep -Fq "to: '/COEOps'" src/components/app-layout.tsx
+          grep -Fq "href:'/COEOps'" src/features/lynx-og/navigation.ts
       - name: CHUCK dashboards, login and Admin Control security regression
         run: node --experimental-strip-types --test src/features/sagi/*.test.mjs src/integrations/sagi/*.test.mjs src/features/sdr-insights/*.test.mjs src/integrations/chuck-insights/*.test.mjs src/integrations/admin-control/*.test.mjs src/components/sdr-workspace-navigation.test.mjs
       - name: Validate Championship OTP bridge and verified read model
