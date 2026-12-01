@@ -80,7 +80,7 @@ export function PrototypePage(){
   if(isHome||!known)return
   const ctrl=new AbortController();setLoading(true);setError('');setData(null)
   const q=new URLSearchParams({view,from,to})
-  void fetch('/api/prototype/data?'+q,{credentials:'same-origin',cache:'no-store',signal:ctrl.signal}).then(async r=>{const body=await r.json();if(!r.ok||body?.ok!==true)throw Error(body?.error||'Prototype unavailable');return body as Data}).then(d=>{if(!ctrl.signal.aborted)setData(d)}).catch(e=>{if(!ctrl.signal.aborted)setError(e instanceof Error?e.message:'Data unavailable')}).finally(()=>{if(!ctrl.signal.aborted)setLoading(false)})
+  void fetch('/api/prototype/data?'+q,{credentials:'same-origin',cache:'no-store',signal:ctrl.signal}).then(async r=>{const body:unknown=await r.json();if(!body||typeof body!=='object'||Array.isArray(body))throw Error('Invalid prototype response');const payload=body as Record<string,unknown>;if(!r.ok||payload.ok!==true)throw Error(typeof payload.error==='string'?payload.error:'Prototype unavailable');return body as Data}).then(d=>{if(!ctrl.signal.aborted)setData(d)}).catch(e=>{if(!ctrl.signal.aborted)setError(e instanceof Error?e.message:'Data unavailable')}).finally(()=>{if(!ctrl.signal.aborted)setLoading(false)})
   return ()=>ctrl.abort()
  },[isHome,known,view,from,to])
  const open=(cid:string)=>setParams(p=>{const n=new URLSearchParams(p);n.set('campaign',cid);return n})
