@@ -131,9 +131,18 @@ function savedColumns():ColumnKey[]{
   return [...new Set([...mandatory,...upgraded])].filter(c=>columns.includes(c))
  }catch{return defaults}
 }
+/** Optional Story handoff. A response ID never grants access; the existing PM
+ * detail gateway verifies the authenticated role before any read or write. */
 export function PmWorkspacePage(){
- const [preset,setPreset]=useState<PmPreset>('this_week')
- const [range,setRange]=useState(()=>rangeForPreset('this_week'))
+ const [deepLink]=useState(()=>{
+  const params=new URLSearchParams(window.location.search),raw=params.get('responseId')||'',from=params.get('from')||'',to=params.get('to')||''
+  const id=/^[1-9]\d{0,15}$/.test(raw)&&Number.isSafeInteger(Number(raw))?raw:''
+  const day=(d:string)=>/^20\d{2}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d
+  return {id,range:id&&day(from)&&day(to)&&from<=to&&Date.parse(to)-Date.parse(from)<=365*86400000?{from,to}:null}
+ })
+ const deepLinkOpened=useRef(false)
+ const [preset,setPreset]=useState<PmPreset>(deepLink.range?'custom':'this_week')
+ const [range,setRange]=useState(()=>deepLink.range||rangeForPreset('this_week'))
  const [dateMenuOpen,setDateMenuOpen]=useState(false)
  const [draftFrom,setDraftFrom]=useState(()=>rangeForPreset('this_week').from)
  const [draftTo,setDraftTo]=useState(()=>rangeForPreset('this_week').to)
@@ -142,11 +151,11 @@ export function PmWorkspacePage(){
  const [searchInput,setSearchInput]=useState('')
  const [clientInput,setClientInput]=useState('')
  const [prospectInput,setProspectInput]=useState('')
- const [idInput,setIdInput]=useState('')
+ const [idInput,setIdInput]=useState(deepLink.id)
  const [search,setSearch]=useState('')
  const [client,setClient]=useState('')
  const [prospect,setProspect]=useState('')
- const [responseId,setResponseId]=useState('')
+ const [responseId,setResponseId]=useState(deepLink.id)
  const [outcomeFilter,setOutcomeFilter]=useState('')
  const [followupFilter,setFollowupFilter]=useState('')
  const [originFilter,setOriginFilter]=useState('')
@@ -276,6 +285,11 @@ export function PmWorkspacePage(){
    setSelected(data as unknown as Detail)
   }catch(e){setError(e instanceof Error?e.message:'Meeting details unavailable')}
  }
+ useEffect(()=>{
+  if(!access||!deepLink.id||deepLinkOpened.current)return
+  deepLinkOpened.current=true
+  void open(deepLink.id)
+ },[access,deepLink.id])
  const beginOutcome=()=>{
   if(!selected||!access?.canOutcome)return
   const prior=selected.meeting.pmOutcome
