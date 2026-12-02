@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {gridEdit,mayEditGrid,clientMapping} from '../../features/prototype/story-sdr-grid-model.ts'
+import {gridEdit,mayEditGrid,mayManageGrid,clientMapping} from '../../features/prototype/story-sdr-grid-model.ts'
 import {managementScope} from '../../features/prototype/story-sdr-management-model.ts'
 const people=[{user_id:1,display_name:'TL A',role:'TL'},{user_id:2,display_name:'TL B',role:'TL'},{user_id:3,display_name:'ATL A',role:'ATL'},{user_id:4,display_name:'ATL B',role:'ATL'},{user_id:5,display_name:'SDR A',role:'SDR'},{user_id:6,display_name:'SDR B',role:'SDR'},{user_id:7,display_name:'SDR conflict',role:'SDR'}]
 const line=(user_id,manager_user_id,relation_scope)=>({user_id,manager_user_id,relation_scope})
@@ -21,8 +21,8 @@ test('preview is separately server-gated and cannot become a business actor',()=
  assert.match(src,/if\(request\.method!=='GET'\)/)
  const ui=readFileSync(new URL('../../features/prototype/story-sdr-management.tsx',import.meta.url),'utf8')
  assert.match(ui,/mayEditGrid\(d,spec,canPlan,canOrg\)/)
- assert.match(ui,/!d\|\|previewRole\|\|loading/)
- assert.match(ui,/nativeMeeting&&!previewRole/)
+ assert.match(ui,/!d\|\|previewRole&&!ownerLive\|\|loading/)
+ assert.match(ui,/nativeMeeting&&\(!previewRole\|\|ownerLive&&d\?\.owner_management===true\)/)
  assert.match(ui,/Super Admin preview · read only/)
 })
 
@@ -79,4 +79,31 @@ test('inline organization writes use the existing signed preview and apply endpo
  assert.match(src,/controlRead=role==='TL'&&\(preview!==null\|\|delegated\)/)
  assert.match(src,/authorizeSdrtl\(db,actor\.public_id,actor\.slack_member_id/)
  assert.match(src,/departmentAccounts=controlRead&&people\.filter/)
+})
+
+test('owner management unlocks only the TL view with server-verified owner mode and existing capabilities',()=>{
+ const spec=gridEdit(ctx,'sdr',5,'capacity'),org=gridEdit(ctx,'client',10,'atl')
+ assert.equal(mayManageGrid({...ctx,preview:true}),false)
+ assert.equal(mayEditGrid({...ctx,preview:true},spec,true,true),false)
+ const owner={...ctx,preview:true,owner_management:true}
+ assert.equal(mayManageGrid(owner),true)
+ assert.equal(mayEditGrid(owner,spec,true,false),true)
+ assert.equal(mayEditGrid(owner,spec,false,true),false)
+ assert.equal(mayEditGrid(owner,org,true,false),false)
+ assert.equal(mayEditGrid(owner,org,true,true),true)
+ assert.equal(mayManageGrid({...owner,role:'ATL'}),false)
+ assert.equal(mayManageGrid({...owner,controls:null}),false)
+ const source=readFileSync(new URL('./prototype.ts',import.meta.url),'utf8')
+ assert.match(source,/ownerMode!==null&&\(ownerMode!=='1'\|\|preview!=='TL'\)/)
+ assert.match(source,/preview!==null&&!await currentLynxPreviewOwner/)
+ assert.match(source,/owner_management:ownerManagement/)
+ const ui=readFileSync(new URL('../../features/prototype/story-sdr-management.tsx',import.meta.url),'utf8')
+ assert.match(ui,/b\.owner_management===true\)!==ownerLive/)
+ assert.match(ui,/SDR TL — live management/)
+ assert.match(ui,/SDR TL — read-only preview/)
+ assert.match(ui,/under your own Super Admin identity/)
+ const gateway=readFileSync(new URL('../lynx-otp/gateway.ts',import.meta.url),'utf8')
+ assert.match(gateway,/const ownerOrgRoute=\[/)
+ assert.match(gateway,/await grantedFullAdmin\(db,visitor\.row\.public_id/)
+ assert.match(gateway,/if\(!ownerOrgRoute\)return reply/)
 })
