@@ -484,7 +484,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  }
  // Dedicated PM/APM operational workspace, strictly protected by an active
  // verified employee OTP session and the current CHUCK organization role.
- // No Management, SDR, ATL, COE or administrator role inherits these writes.
+ // PM-only actions remain role-gated. The explicitly verified owner can use
+ // only the existing invitation action in dedicated SDR TL management mode.
  const pmPaths=new Set(['/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
   '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/atls','/api/lynx-auth/pm/outcome',
   '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/invite-accepted',
