@@ -5,6 +5,7 @@ import {readStoryTargets} from './story-targets.ts'
 import {organizationLeaderboard} from '../../features/prototype/story-simple-model.ts'
 import {managementScope,type Person,type Line,type ManagementRole} from '../../features/prototype/story-sdr-management-model.ts'
 import {readStoryManagementMeetings} from './story-sdr-workbench.ts'
+import {authorizeSdrtl} from '../lynx-otp/sdrtl-management.ts'
 type Env=OtpEnv&OperationsPilotEnv
 type Row=Record<string,unknown>
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}})
@@ -214,11 +215,12 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
  const hierarchy:Line[]=lines.map(r=>({user_id:Number(r.user_id),manager_user_id:Number(r.manager_user_id),relation_scope:String(r.relation_scope)}))
  const role=(preview??verifiedRole.toUpperCase()) as ManagementRole
  const managers=preview===null?[]:people.filter(p=>p.role===role)
- let root:number|null
+ let root:number|null,delegated=false
  if(preview!==null)root=selected===null?managers[0]?.user_id??null:positiveId(selected)
  else {
-  const actor=await db.prepare("SELECT u.user_id FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN user_registry u ON u.slack_member_id=i.slack_member_id JOIN org_people p ON p.member_id=i.slack_member_id WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND i.verified_at_utc IS NOT NULL AND p.active=1 AND p.role=? AND p.team='SDR' AND u.operational_active=1 AND u.primary_role_code=? AND u.operational_team='SDR' LIMIT 1").bind(hash,role,role).first<{user_id:number}>()
+  const actor=await db.prepare("SELECT u.user_id,i.public_id,i.slack_member_id FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN user_registry u ON u.slack_member_id=i.slack_member_id JOIN org_people p ON p.member_id=i.slack_member_id WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND i.verified_at_utc IS NOT NULL AND p.active=1 AND p.role=? AND p.team='SDR' AND u.operational_active=1 AND u.primary_role_code=? AND u.operational_team='SDR' LIMIT 1").bind(hash,role,role).first<{user_id:number;public_id:string;slack_member_id:string}>()
   root=actor?.user_id??null
+  if(actor&&role==='TL')delegated=!!await authorizeSdrtl(db,actor.public_id,actor.slack_member_id,!!await currentLynxPreviewOwner(request,env))
  }
  const scope=root===null?null:managementScope(people,hierarchy,role,root)
  if(!scope)return fail('Active verified manager not found',preview!==null?404:403)
@@ -228,15 +230,20 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
  const query=roleQbosSql.replace(" ORDER BY coalesce(q.booked_date,q.achievement_date) DESC,q.id DESC LIMIT 4001","")
  const scopedQuery="SELECT * FROM ("+query+") WHERE sdr_user_id IN (SELECT value FROM json_each(?)) AND sdr_evidence IN ('RECORDED','CURRENT_DIRECTORY') ORDER BY coalesce(booked_date,achievement_date) DESC,response_id DESC LIMIT 4001"
  const getQbos=(a:string,b:string)=>rows(db,scopedQuery,a,b,a,b,a,b,JSON.stringify(scope.sdrs))
- const month=to.slice(0,7)
- const [qbos,prior,meetingData,performanceMeetings,assignments,clients,targets,staffPlans,clientPlans]=await Promise.all([
+ const month=to.slice(0,7),controlRead=role==='TL'&&(preview!==null||delegated)
+ // The department delegate's native control centre already includes all active accounts.
+ // Only the sole verified TL may see unallocated accounts in this scoped grid.
+ const departmentAccounts=controlRead&&people.filter(p=>p.role==='TL').length===1
+ const [qbos,prior,meetingData,performanceMeetings,assignments,clients,targets,staffPlans,clientPlans,orgPeople,orgAccounts]=await Promise.all([
   getQbos(from,to),getQbos(priorFrom,priorTo),
   readStoryManagementMeetings(db,env,memberIds,mf,mt),
   mf===from&&mt===to?Promise.resolve(null):readStoryManagementMeetings(db,env,memberIds,from,to),
   rows(db,roleAssignmentsSql),rows(db,clientsSql),
   readStoryTargets(db,month,today),
-  rows(db,'SELECT user_id,account_capacity,risk_level,review_due_date,plan_version FROM "SDRTL-Team-Management" WHERE active=1').catch(()=>null),
-  rows(db,'SELECT client_id,priority,risk_level,outreach_mode,review_due_date,plan_version FROM "SDRTL-Client-Overview" WHERE active=1').catch(()=>null)
+  rows(db,'SELECT user_id,account_capacity,risk_level,review_due_date,plan_version'+(controlRead?',joining_date,manager_notes':'')+' FROM "SDRTL-Team-Management" WHERE active=1').catch(()=>null),
+  rows(db,'SELECT client_id,priority,risk_level,outreach_mode,review_due_date,plan_version FROM "SDRTL-Client-Overview" WHERE active=1').catch(()=>null),
+  controlRead?rows(db,"SELECT u.user_id,p.member_id,p.role,p.manager_member_id,p.updated_at FROM org_people p JOIN user_registry u ON u.slack_member_id=p.member_id AND u.operational_active=1 WHERE p.active=1 AND p.team='SDR' AND p.role=u.primary_role_code AND p.role IN ('SDR','ATL','TL')").catch(()=>null):Promise.resolve(null),
+  controlRead?rows(db,"SELECT c.client_id,c.account_key,m.sdr_member_id,m.atl_member_id,m.updated_at FROM client_registry c JOIN account_team_mapping m ON m.account=c.account_key AND m.active=1 WHERE "+active).catch(()=>null):Promise.resolve(null)
  ])
  if(qbos.length>4000||prior.length>4000)return fail('Management evidence exceeds coverage limit; narrow the period',422)
  const unique=(list:Row[])=>[...new Map(list.map(q=>[String(q.response_id),q])).values()]
@@ -244,11 +251,14 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
  const scopedAssignments=assignments.filter(a=>(a.responsibility==='ATL'&&atlIds.has(Number(a.user_id)))||(a.responsibility==='SDR'&&sdrIds.has(Number(a.user_id))))
  const assignedIds=new Set(scopedAssignments.map(a=>Number(a.client_id)))
  const clientIds=new Set([...assignedIds,...current.map(r=>Number(r.client_id)),...previous.map(r=>Number(r.client_id)),...meetingData.meetings.map(r=>Number(r.client_id))].filter(id=>Number.isSafeInteger(id)&&id>0))
+ if(departmentAccounts)for(const client of clients)clientIds.add(Number(client.client_id))
+ const visibleActiveIds=new Set(clients.filter(c=>clientIds.has(Number(c.client_id))).map(c=>Number(c.client_id)))
  const targetBody=targets.body as Row
- const targetRows=targets.status===200&&Array.isArray(targetBody.clients)?(targetBody.clients as Row[]).filter(r=>assignedIds.has(Number(r.client_id))).map(r=>({client_id:r.client_id,target_qbos:r.target_qbos,actual:r.actual,version:r.version})):null
+ const targetRows=targets.status===200&&Array.isArray(targetBody.clients)?(targetBody.clients as Row[]).filter(r=>visibleActiveIds.has(Number(r.client_id))).map(r=>({client_id:r.client_id,target_qbos:r.target_qbos,actual:r.actual,version:r.version})):null
  const planStaff=staffPlans?.filter(r=>ids.has(Number(r.user_id)))??null
- const planClients=clientPlans?.filter(r=>assignedIds.has(Number(r.client_id)))??null
+ const planClients=clientPlans?.filter(r=>(controlRead?visibleActiveIds:assignedIds).has(Number(r.client_id)))??null
+ const controls=controlRead?{people:orgPeople?.filter(r=>ids.has(Number(r.user_id)))??null,accounts:orgAccounts?.filter(r=>visibleActiveIds.has(Number(r.client_id)))??null}:null
  const actualMeetings=performanceMeetings??meetingData
  const metricMeetings=actualMeetings.meetings.map(r=>({id:r.id,sdr_user_id:r.sdr_user_id,client_id:r.client_id,approval:r.approval,outcome:r.outcome,meeting_date:r.meeting_date,overdue:r.overdue,followup_exhausted:r.followup_exhausted}))
- return reply({...base,role,preview:preview!==null,root:people.find(p=>p.user_id===rootId),managers,people:people.filter(p=>ids.has(p.user_id)),scope,assignments:scopedAssignments,clients:clients.filter(c=>clientIds.has(Number(c.client_id))),qbos:current,prior:previous,prior_from:priorFrom,prior_to:priorTo,meetingFrom:mf,meetingTo:mt,...meetingData,performance_meetings:metricMeetings,performance_meeting_truncated:actualMeetings.meeting_truncated,target_month:month,targets:targetRows,staff_plans:planStaff,client_plans:planClients})
+ return reply({...base,role,preview:preview!==null,root:people.find(p=>p.user_id===rootId),managers,people:people.filter(p=>ids.has(p.user_id)),scope,assignments:scopedAssignments,clients:clients.filter(c=>clientIds.has(Number(c.client_id))),qbos:current,prior:previous,prior_from:priorFrom,prior_to:priorTo,meetingFrom:mf,meetingTo:mt,...meetingData,performance_meetings:metricMeetings,performance_meeting_truncated:actualMeetings.meeting_truncated,target_month:month,targets:targetRows,staff_plans:planStaff,client_plans:planClients,controls})
 }
