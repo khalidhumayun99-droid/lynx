@@ -37,6 +37,8 @@ try{
  await page.route('**/api/lynx-auth/admin/control/audit',async r=>{
   await r.fulfill({status:200,contentType:'application/json',body:JSON.stringify(audit)})
  })
+ await page.route('**/api/lynx-auth/admin/qbo/capabilities',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,enabled:false,canEdit:false,canArchive:false,canRestore:false,reason:'Fixture: writes locked'})}))
+ await page.route('**/api/lynx-auth/admin/qbo/options',r=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,options:{}})}))
  await page.route('**/api/lynx-auth/admin/qbo/search?*',async r=>{
   await r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
    ok:true,readOnly:true,records:[{id:'A123',account:'Client Alpha',qbo:'Meeting',
@@ -77,10 +79,12 @@ try{
  assert.equal(await page.getByText('Admin Control audit').count(),0,
   'Legacy mapping events must not falsely appear in the new admin audit ledger')
  await page.getByRole('tab',{name:'QBO Records'}).click()
- await page.getByText('Canonical QBO Records · read and preview').waitFor()
+ await page.getByText('Canonical QBO Records · action-first editor').waitFor()
  await page.getByRole('button',{name:'A123'}).click()
  await page.getByText('Standard record fields').waitFor()
+ await page.getByRole('button',{name:'Edit details',exact:true}).click()
  assert.equal(await page.getByRole('button',{name:/Apply changes \(locked\)/}).isDisabled(),true)
+ await page.getByRole('button',{name:'Delete / Archive',exact:true}).click()
  assert.equal(await page.getByRole('button',{name:/Delete \/ archive \(locked\)/}).isDisabled(),true)
  console.log('PASS Admin Control: no password, real data sections, legacy audit and no write controls')
  console.log('PASS QBO: admin record drilldown and locked edit/delete controls')

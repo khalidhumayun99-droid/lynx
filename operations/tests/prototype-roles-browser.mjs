@@ -61,7 +61,11 @@ try{
  for(const role of ['SDR TL','SDR ATL','SDR','COE TL','COE ATL','COE','PM','APM','Super Admin']){
   await roleSelect.selectOption(role)
   assert.equal(await roleSelect.inputValue(),role)
-  for(const chapter of ['Today','Work','Clients','Performance','Intelligence'])await roleFrame.getByRole('navigation',{name:'Story chapters'}).getByRole('button',{name:chapter,exact:true}).click()
+  for(const chapter of ['Today','Work','Clients','Performance','Intelligence']){
+   const tab=roleFrame.getByRole('navigation',{name:'Story chapters'}).getByRole('button',{name:chapter,exact:true})
+   await tab.click()
+   assert.equal(await tab.getAttribute('aria-current'),'page')
+  }
  }
  await roleSelect.selectOption('SDR TL')
  await roleFrame.getByRole('navigation',{name:'Story chapters'}).getByRole('button',{name:'Performance',exact:true}).click()

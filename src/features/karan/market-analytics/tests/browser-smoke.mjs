@@ -105,17 +105,19 @@ try {
   await page.getByText('Not enough information — no campaign recommendation').waitFor()
   await page.getByText('Requirements unknown — no positive fit verdict').waitFor()
   await page.getByText('What not to assume', { exact: true }).waitFor()
-  // Confirm this is true raised/inset visual styling, not the previous
-  // almost-flat white-card theme that merely added a faint drop shadow.
+  // The accepted OG shell intentionally owns the atmosphere and replaces
+  // nested Market neumorphism. Verify the active design contract rather than
+  // requiring obsolete gradients inside the current shared workspace.
   const depth = await page.evaluate(() => {
     const style = selector => {
       const element = document.querySelector(selector)
       if (!element) throw new Error('Missing visual surface: ' + selector)
       const css = getComputedStyle(element)
       return { shadow: css.boxShadow, image: css.backgroundImage,
-        radius: css.borderTopLeftRadius }
+        radius: css.borderTopLeftRadius, background: css.backgroundColor, width: element.getBoundingClientRect().width }
     }
     return {
+      og: !!document.querySelector('.og-shell .lynx-mi-canvas'),
       canvas: style('.lynx-mi-canvas'),
       hero: style('.lynx-mi-header'),
       metric: style('.lynx-mi-client-metric'),
@@ -124,19 +126,37 @@ try {
       selected: style('[data-client-lead][aria-pressed="true"]'),
     }
   })
-  assert.match(depth.canvas.image, /radial-gradient/, 'Page must have its own modern material canvas')
-  assert.match(depth.hero.shadow, /px.*px/, 'Header must appear physically raised')
-  assert.match(depth.metric.image, /linear-gradient/, 'KPIs need a raised gradient rather than flat white')
-  assert.match(depth.metric.shadow, /px.*px/, 'KPIs need a visible dual-source shadow')
-  assert.match(depth.gutter.shadow, /inset/, 'Tab groove must be physically recessed')
-  assert.match(depth.inset.shadow, /inset/, 'Evidence comparison must be recessed')
-  assert.match(depth.selected.shadow, /inset/, 'Active research lead must press into its surface')
+  if(depth.og){
+    assert.equal(depth.canvas.image,'none','OG canvas inherits the shared atmosphere')
+    assert.match(depth.hero.shadow,/px.*px/,'OG header retains a defined elevation')
+    assert.ok(parseFloat(depth.hero.radius)>=10,'OG header retains rounded visual hierarchy')
+    assert.ok(parseFloat(depth.metric.radius)>=8,'OG metric surfaces retain rounded structure')
+    for(const surface of ['hero','metric','gutter','inset','selected'])assert.ok(depth[surface].width>0,surface+' must remain visible')
+    assert.ok(depth.metric.background!=='rgba(0, 0, 0, 0)','OG metric uses a visible theme surface')
+  }else{
+    assert.match(depth.canvas.image, /radial-gradient/, 'Page must have its own modern material canvas')
+    assert.match(depth.hero.shadow, /px.*px/, 'Header must appear physically raised')
+    assert.match(depth.metric.image, /linear-gradient/, 'KPIs need a raised gradient rather than flat white')
+    assert.match(depth.metric.shadow, /px.*px/, 'KPIs need a visible dual-source shadow')
+    assert.match(depth.gutter.shadow, /inset/, 'Tab groove must be physically recessed')
+    assert.match(depth.inset.shadow, /inset/, 'Evidence comparison must be recessed')
+    assert.match(depth.selected.shadow, /inset/, 'Active research lead must press into its surface')
+  }
   // Full-page screenshots should show the sticky app header at document top.
   await page.evaluate(() => window.scrollTo(0, 0))
   await screenshot(page, 'desktop-bremer-client-intelligence.png')
-  await page.getByRole('button', { name: 'Switch to dark mode' }).click()
-  await screenshot(page, 'desktop-bremer-client-intelligence-dark.png')
-  await page.getByRole('button', { name: 'Switch to light mode' }).click()
+  if(depth.og){
+    const toggle=page.getByRole('button',{name:'Toggle light and deep darkness'})
+    if(!await page.locator('.og-shell').evaluate(el=>el.classList.contains('dark')))await toggle.click()
+    await page.locator('.og-shell.dark').waitFor()
+    await screenshot(page,'desktop-bremer-client-intelligence-dark.png')
+    await toggle.click()
+    await page.locator('.og-shell:not(.dark)').waitFor()
+  }else{
+    await page.getByRole('button', { name: 'Switch to dark mode' }).click()
+    await screenshot(page, 'desktop-bremer-client-intelligence-dark.png')
+    await page.getByRole('button', { name: 'Switch to light mode' }).click()
+  }
   await page.getByRole('tab', { name: 'Overview' }).click()
 
   await page.getByRole('tab', { name: 'Build research' }).click()
@@ -247,11 +267,18 @@ try {
   await mobilePage.getByRole('tab', { name: 'Overview' }).click()
   await reviewNonProduction(mobilePage, 'Mobile overview')
   // Shared mobile navigation must scroll internally and permit a normal tap.
-  await mobilePage.getByRole('button', { name: 'Open navigation' }).click()
-  const marketLink = mobilePage.getByRole('navigation', { name: 'Primary navigation' })
-    .getByRole('link', { name: 'Market Analytics' })
-  assert.equal(await marketLink.count(), 1)
-  await marketLink.click()
+  if(await mobilePage.locator('.og-shell').count()){
+    await mobilePage.getByRole('button',{name:/Navigate LYNX/}).click()
+    await mobilePage.getByRole('searchbox',{name:'Search workspace shortcuts'}).fill('Market Analytics')
+    const marketLink=mobilePage.getByRole('dialog').getByRole('link',{name:/Market Analytics/})
+    assert.equal(await marketLink.count(),1)
+    await marketLink.click()
+  }else{
+    await mobilePage.getByRole('button', { name: 'Open navigation' }).click()
+    const marketLink = mobilePage.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'Market Analytics' })
+    assert.equal(await marketLink.count(), 1)
+    await marketLink.click()
+  }
   assert.equal(new URL(mobilePage.url()).pathname, '/market-analytics')
   await screenshot(mobilePage, 'mobile-responsive-market-link.png')
   await mobilePage.getByRole('heading', { name: 'Market Intelligence' }).waitFor()
