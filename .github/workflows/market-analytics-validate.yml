@@ -40,6 +40,13 @@ jobs:
             # Two-page Story release, exact feature and regression files only.
             # PM Story release: exact portfolio, client detail, native handoff and test files.
             # Floating Story launcher and PM Account Intelligence: exact files only.
+            # Account Intelligence performance relocation and calendar controls only.
+            if [ "$GITHUB_HEAD_REF" = "story-account-performance-filters" ]; then
+              case "$changed" in
+                src/features/prototype/story-simple-model.ts|src/features/prototype/story-simple.tsx|src/integrations/operations/story-simple.test.mjs|src/features/prototype/story-pm.tsx|src/features/prototype/story-pm.css|src/features/prototype/story.tsx|src/features/prototype/story-model.ts|src/features/prototype/role-workspace.tsx|src/features/prototype/story-targets-page.tsx|src/features/prototype/page.tsx|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;
+                *) echo "::error file=$changed::Outside approved Story performance filter release boundary"; exit 1 ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "story-account-intelligence-launcher" ]; then
               case "$changed" in
                 src/features/prototype/story-navigation.tsx|src/features/prototype/story-navigation.css|src/features/prototype/story-paths.ts|src/features/prototype/page.tsx|src/features/prototype/story-pm.tsx|src/features/prototype/story-pm.css|src/features/prototype/story-pm-model.ts|src/integrations/operations/prototype.ts|src/integrations/operations/prototype.test.mjs|src/integrations/operations/story-entry.test.mjs|src/integrations/operations/story-pm-model.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;
