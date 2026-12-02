@@ -12,6 +12,8 @@ import {saveStoryTarget} from '../operations/story-targets.ts'
 import {readStorySdrRegister,readStorySdrMeeting,submitStorySdrReschedule,submitStorySdrFollowup} from '../operations/story-sdr-workbench.ts'
 import {readSdrtlDashboardV2,saveSdrtlCellV2,readSdrtlPreferencesV2,saveSdrtlPreferencesV2} from './sdrtl-v2.ts'
 import {handleSdrtlQbo,SDRTL_QBO_SUFFIXES} from './sdrtl-qbo-delegated.ts'
+import {handleAtlQbo,ATL_QBO_PATH,ATL_QBO_SUFFIXES} from './atl-qbo-delegated.ts'
+import {atlOwnsQbo} from './atl-qbo-scope.ts'
 import {readChampionshipContext} from './championship-context.ts'
 import {readChampionshipDashboardFromChuck} from './championship-dashboard.ts'
 import {readPerformanceFromChuck} from './championship-performance.ts'
@@ -41,6 +43,7 @@ export type OtpEnv={
  CHUCK_INSIGHTS_INTERNAL_TOKEN?:string
  LYNX_QBO_ADMIN_WRITES_ENABLED?:string
  LYNX_SDRTL_QBO_WRITES_ENABLED?:string
+ LYNX_ATL_QBO_WRITES_ENABLED?:string
  LYNX_SDRTL_ORG_WRITES_ENABLED?:string
  LYNX_SDRTL_ONBOARD_SDR_ENABLED?:string
  LYNX_SDRTL_PLAN_WRITES_ENABLED?:string
@@ -373,6 +376,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/sdrtl/org/preview','/api/lynx-auth/sdrtl/org/apply',
    '/api/lynx-auth/sdrtl/org/options','/api/lynx-auth/sdrtl/org/capabilities',
    '/api/lynx-auth/sdrtl/org/preview','/api/lynx-auth/sdrtl/org/apply',
+    ...ATL_QBO_SUFFIXES.map(s=>ATL_QBO_PATH+s),
     ...SDRTL_QBO_SUFFIXES.map(s=>'/api/lynx-auth/sdrtl/qbo/'+s)])
  if(!valid.has(path))return reply({ok:false},404)
  if(path==='/api/lynx-auth/status'){
@@ -453,6 +457,17 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      await grantedManagementRead(db,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))},200,{'Set-Cookie':cookie}):
     reply({ok:false},401)
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
+ }
+ if(path.startsWith(ATL_QBO_PATH)){
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Verified Slack OTP required'},401)
+   if(found.row.role!=='atl')return reply({ok:false,error:'Active SDR ATL required'},403)
+   const rate=await env.LYNX_OTP_RATE_LIMITER!.limit({key:'lynx-atl-qbo:'+found.hash.slice(0,24)})
+   if(!rate.success)return reply({ok:false,error:'Too many requests'},429)
+   const result=await handleAtlQbo(db,request,{publicId:found.row.public_id,sessionHash:found.hash,slackMemberId:found.row.slack_member_id,createdMs:found.row.created_ms},env,now)
+   return result
+  }catch{return reply({ok:false,error:'ATL QBO controls unavailable; verify current record before retrying'},503)}
  }
  // Story-only SDR endpoints. Existing PM and native LYNX routes are unchanged.
  if(['/api/lynx-auth/story/sdr-register','/api/lynx-auth/story/sdr-meeting','/api/lynx-auth/story/sdr-reschedule','/api/lynx-auth/story/sdr-followup'].includes(path)){
@@ -585,6 +600,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      input=data as Record<string,unknown>
     }catch{return reply({ok:false,error:'Invalid JSON'},400)}
     if(path.endsWith('/invite-accepted')){
+     if(role==='atl'&&!ownerInviteMode&&!await atlOwnsQbo(db,String(input.id??''),found.row.slack_member_id,env.LYNX_PM_TEST_CHANNEL_ID||''))
+      return reply({ok:false,error:'Only your verified cluster meeting invitations can be updated'},403)
      result=await updatePmInviteAccepted(db,input,found.row.slack_member_id,role,env,ownerInviteMode)
     }else if(path.endsWith('/assign')){
      result=await submitPmAssignment(input,found.row.slack_member_id,role,env)
