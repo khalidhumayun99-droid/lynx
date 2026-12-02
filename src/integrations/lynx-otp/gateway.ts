@@ -9,7 +9,7 @@
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 import {authorizeSdrtl,readSdrtlHistory} from './sdrtl-management.ts'
 import {saveStoryTarget} from '../operations/story-targets.ts'
-import {readStorySdrRegister,readStorySdrMeeting,submitStorySdrReschedule} from '../operations/story-sdr-workbench.ts'
+import {readStorySdrRegister,readStorySdrMeeting,submitStorySdrReschedule,submitStorySdrFollowup} from '../operations/story-sdr-workbench.ts'
 import {readSdrtlDashboardV2,saveSdrtlCellV2,readSdrtlPreferencesV2,saveSdrtlPreferencesV2} from './sdrtl-v2.ts'
 import {handleSdrtlQbo,SDRTL_QBO_SUFFIXES} from './sdrtl-qbo-delegated.ts'
 import {readChampionshipContext} from './championship-context.ts'
@@ -346,7 +346,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/championship/race-control',
   '/api/lynx-auth/championship/race-control/action',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
-  '/api/lynx-auth/story/sdr-register','/api/lynx-auth/story/sdr-meeting','/api/lynx-auth/story/sdr-reschedule',
+  '/api/lynx-auth/story/sdr-register','/api/lynx-auth/story/sdr-meeting','/api/lynx-auth/story/sdr-reschedule','/api/lynx-auth/story/sdr-followup',
   '/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
   '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/atls','/api/lynx-auth/pm/outcome',
   '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/invite-accepted',
@@ -448,8 +448,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
  }
  // Story-only SDR endpoints. Existing PM and native LYNX routes are unchanged.
- if(['/api/lynx-auth/story/sdr-register','/api/lynx-auth/story/sdr-meeting','/api/lynx-auth/story/sdr-reschedule'].includes(path)){
-  const saving=path.endsWith('/sdr-reschedule')
+ if(['/api/lynx-auth/story/sdr-register','/api/lynx-auth/story/sdr-meeting','/api/lynx-auth/story/sdr-reschedule','/api/lynx-auth/story/sdr-followup'].includes(path)){
+  const saving=path.endsWith('/sdr-reschedule')||path.endsWith('/sdr-followup')
   if(request.method!==(saving?'POST':'GET'))return reply({ok:false,error:'Method not allowed'},405)
   if(saving&&!secureOrigin(request))return reply({ok:false,error:'Same-origin request required'},403)
   try{
@@ -468,7 +468,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     if(!(request.headers.get('content-type')||'').toLowerCase().startsWith('application/json'))return reply({ok:false,error:'JSON required'},415)
     const raw=await request.text();if(raw.length>4800)return reply({ok:false,error:'Form too large'},413)
     let input:unknown;try{input=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
-    result=await submitStorySdrReschedule(db,env,actor,input)
+    result=path.endsWith('/sdr-followup')?await submitStorySdrFollowup(db,env,actor,input):await submitStorySdrReschedule(db,env,actor,input)
    }else if(path.endsWith('/sdr-meeting'))result=await readStorySdrMeeting(db,env,actor,q.get('id')||'')
    else result=await readStorySdrRegister(db,env,actor,q.get('from')||'',q.get('to')||'',q.get('meetingTo')||'',q.get('meetingFrom')||q.get('from')||'')
    if(result.status!==200)return reply(result.body,result.status)
