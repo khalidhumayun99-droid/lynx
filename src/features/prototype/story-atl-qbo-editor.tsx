@@ -1,6 +1,6 @@
 import {useEffect,useState,type FormEvent} from 'react'
 import {Link} from 'react-router-dom'
-type RecordData={record:Record<string,string|number|null>;fields:string[];canEdit:boolean;canReplaceRecording:boolean;audioAvailable:boolean;recordingLink:string|null;slackSync:string|null;reason:string}
+type RecordData={history?:{recorded_at:string;actor_member_id:string;reason:string;action:string}[];record:Record<string,string|number|null>;fields:string[];canEdit:boolean;canReplaceRecording:boolean;audioAvailable:boolean;recordingLink:string|null;slackSync:string|null;reason:string}
 const labels:Record<string,string>={company_name:'Company',prospect_name:'Prospect name',prospect_email:'Prospect email',job_title:'Job title',phone_number:'Phone number',source:'Source',material:'Material',volume:'Volume',commodity_offered:'Commodity',specific_part:'Specific part',urgency:'Urgency',call_summary:'Call summary'}
 const root='/api/lynx-auth/atl/qbo/'
 async function call(id:string,action:string,body?:Record<string,unknown>){
@@ -66,5 +66,6 @@ export function AtlQboEditor({id,onCommitted}:{id:string;onCommitted:()=>void}){
  <div className="smg-recording"><h3>Call recording</h3>{d.audioAvailable?<audio key={revision} controls preload="none" src={root+'recording?id='+encodeURIComponent(id)}/>:<p>No private audio reference is available.</p>}{d.recordingLink&&<p><a href={d.recordingLink} target="_blank" rel="noopener noreferrer">Open supplied recording link</a></p>}
  {d.canReplaceRecording&&<form className="smg-qbo-form" onSubmit={replace}><label>New recording — Slack audio file ID, Slack file link or HTTPS recording URL<input value={replacement} maxLength={2000} required onChange={e=>setReplacement(e.target.value)} disabled={busy||!!preview}/></label><p className="ss-foot">For a Slack file, upload it to CHUCK in Slack first. Only your own or the submitting SDR's verified audio can be attached. External links may require separate sign-in.</p><label>Reason for replacement<textarea value={recordingReason} minLength={12} maxLength={500} required disabled={busy||!!preview} onChange={e=>setRecordingReason(e.target.value)}/></label><button type="submit" disabled={busy||!!preview||!replacement.trim()||recordingReason.trim().length<12}>Replace recording</button></form>}
  </div><div className="smg-save-notice"><b>Slack status: </b>{syncLabel(d.slackSync)} {d.slackSync==='PENDING'&&<button type="button" disabled={!editable} onClick={()=>void retry()}>Retry sync</button>}</div>
+ <details><summary>Correction history ({d.history?.length||0})</summary>{(d.history||[]).map((h,i)=><p key={i}><b>{h.recorded_at}</b> · {h.actor_member_id}<br/>{h.reason}</p>)}</details>
  </>}</section>
 }
