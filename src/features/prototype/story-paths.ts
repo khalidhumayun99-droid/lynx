@@ -1,7 +1,9 @@
 /** Story is an additive namespace. No route alias is an authorization grant. */
 import type {Destination,Identity} from '../lynx-og/navigation.ts'
-/** Two visible destinations; the previous chapters remain internal compatibility routes. */
+/** Two shared destinations; Account Intelligence is a verified PM destination. */
 export const STORY_PRIMARY=[{title:'Today’s Story',href:'/story/'},{title:'My Workspace',href:'/story/workspace'}] as const
+export const STORY_ACCOUNT={title:'Account Intelligence',href:'/story/account-intelligence'} as const
+export function storyPrimary(identity:Identity|undefined){return identity?.role==='pm'?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
 export const STORY_CHAPTERS=[
  {title:'Today',href:'/story/',description:'What deserves my attention?'},
  {title:'Work',href:'/story/work',description:'What do I need to move forward?'},
@@ -54,7 +56,7 @@ export function toRoleStoryHref(href:string){
 }
 export function storyChapter(path:string):Chapter{
  const p=chapterPath(canonical(path))
- if(p==='/story/targets')return 'Clients'
+ if(p==='/story/targets'||p==='/story/account-intelligence'||p.startsWith('/story/client/'))return 'Clients'
  if(p.startsWith('/story/work'))return 'Work'
  if(p.startsWith('/story/clients'))return 'Clients'
  if(p.startsWith('/story/performance'))return 'Performance'
@@ -100,7 +102,7 @@ export function storySpaces(identity:Identity|undefined,destinations:Destination
  if(identity.superAdmin===true)for(const href of Object.keys(liveTools))routes.add(href)
  if(['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role)||identity.superAdmin===true)routes.add('/Campaigns')
  const linked=Object.entries(liveTools).filter(([href])=>routes.has(href)).map(([href,space])=>({...space,href,legacy:true}))
- return [...STORY_SPACES.filter(s=>s.href!=='/story/workspace'||identity.role!=='management'),...linked]
+ return [...STORY_SPACES.filter(s=>s.href!=='/story/workspace'||identity.role!=='management'),...(identity.role==='pm'?[{...STORY_ACCOUNT,chapter:'Clients' as const,description:'Account delivery, performance and client health.'}]:[]),...linked]
 }
 export function searchStory(spaces:Space[],query:string){
  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean)
