@@ -63,6 +63,13 @@ jobs:
             # PM Story release: exact portfolio, client detail, native handoff and test files.
             # Floating Story launcher and PM Account Intelligence: exact files only.
             # Account Intelligence performance relocation and calendar controls only.
+            # Story PM action reuse; preserve the original guarded APIs and schema.
+            if [ "$GITHUB_HEAD_REF" = "story-pm-native-actions-compact-filters" ]; then
+              case "$file" in
+                src/features/pm-workspace/page.tsx|src/features/operations/campaign-launcher.tsx|src/features/prototype/story-pm.tsx|src/features/prototype/story-pm.css|src/integrations/operations/story-entry.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved Story PM operational integration boundary"; exit 1 ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "story-account-performance-filters" ]; then
               case "$file" in
                 src/features/prototype/story-simple-model.ts|src/features/prototype/story-simple.tsx|src/integrations/operations/story-simple.test.mjs|src/features/prototype/story-pm.tsx|src/features/prototype/story-pm.css|src/features/prototype/story.tsx|src/features/prototype/story-model.ts|src/features/prototype/role-workspace.tsx|src/features/prototype/story-targets-page.tsx|src/features/prototype/page.tsx|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;
