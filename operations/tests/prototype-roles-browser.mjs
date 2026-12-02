@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdirSync} from 'node:fs'
 const browser=await chromium.launch({headless:true})
 const page=await browser.newPage({viewport:{width:1440,height:960}})
-const errors=[],base='http://localhost:4173'
+const errors=[],base='https://lynx-role-preview.test:4173'
 let sessionRole='sdr',targetQbos=8,targetVersion=1,targetWriteCalls=0,storyReschedules=0,organizationReads=0,roleReads=0,lastRegisterQuery=null
 page.on('pageerror',e=>errors.push(e.message))
 const people=[{user_id:1,display_name:'Example SDR',role:'SDR',team:'SDR'},{user_id:2,display_name:'Example ATL',role:'ATL',team:'SDR'},{user_id:3,display_name:'Example TL',role:'TL',team:'SDR'},{user_id:4,display_name:'Example COE',role:'COE',team:'COE'},{user_id:5,display_name:'Example COE ATL',role:'COE_ATL',team:'COE'},{user_id:6,display_name:'Example COE TL',role:'COE_TL',team:'COE'},{user_id:7,display_name:'Example PM',role:'PM',team:'APM'},{user_id:8,display_name:'Example APM',role:'APM',team:'APM'}]
@@ -81,7 +81,9 @@ try{
  await page.getByRole('textbox',{name:'Local time',exact:true}).fill('10:00')
  assert.equal(await page.evaluate(()=>isSecureContext&&typeof crypto.randomUUID==='function'),true,'Reschedule requires secure browser UUID support')
  assert.equal(await page.locator('.ss-reschedule').evaluate(form=>form.checkValidity()),true,'Reschedule form must be valid')
+ const rescheduleRequest=page.waitForRequest(r=>r.url().endsWith('/api/lynx-auth/story/sdr-reschedule')&&r.method()==='POST',{timeout:15000})
  await page.getByRole('button',{name:'Submit CHUCK reschedule'}).click()
+ await rescheduleRequest.catch(async e=>{throw Error('Reschedule request missing: '+await page.locator('.swb-notice').textContent().catch(()=>'(no status)')+'; '+e.message)})
  await page.waitForFunction(()=>document.querySelector('.swb-notice')?.textContent?.includes('Meeting rescheduled through CHUCK.'),null,{timeout:15000}).catch(async e=>{throw Error('Reschedule did not confirm: '+await page.locator('.swb-notice').textContent().catch(()=>'(no status)')+'; '+e.message)})
  await mreg.getByRole('cell',{name:'10:00',exact:true}).first().waitFor()
  assert.equal(storyReschedules,1)
