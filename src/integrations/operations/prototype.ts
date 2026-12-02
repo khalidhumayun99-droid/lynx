@@ -199,10 +199,12 @@ export async function readPmStory(db:D1Database,from:string,to:string,today:stri
  * The selected manager is never used as a session, write actor or permission grant. */
 async function managementProjection(request:Request,env:Env,db:D1Database,verifiedRole:string,from:string,to:string,today:string,base:Row){
  const params=new URL(request.url).searchParams
- if(to>today||[...params.keys()].some(k=>!['view','from','to','meetingFrom','meetingTo','preview','manager'].includes(k)||params.getAll(k).length!==1))return fail('Invalid management parameters',400)
+ if(to>today||[...params.keys()].some(k=>!['view','from','to','meetingFrom','meetingTo','preview','manager','ownerManage'].includes(k)||params.getAll(k).length!==1))return fail('Invalid management parameters',400)
  const mf=params.get('meetingFrom')||today,mt=params.get('meetingTo')||today
  if(!validDate(mf)||!validDate(mt)||mf>mt||Date.parse(mt)-Date.parse(mf)>365*86400000)return fail('Invalid meeting period',400)
- const preview=params.get('preview'),selected=params.get('manager')
+ const preview=params.get('preview'),selected=params.get('manager'),ownerMode=params.get('ownerManage')
+ if(ownerMode!==null&&(ownerMode!=='1'||preview!=='TL'))return fail('Invalid live owner management mode',400)
+ const ownerManagement=ownerMode==='1'
  if(preview!==null&&preview!=='ATL'&&preview!=='TL'||preview===null&&selected!==null||selected!==null&&positiveId(selected)===null)return fail('Invalid preview selection',400)
  if(preview===null&&!['atl','tl'].includes(verifiedRole))return fail('Active SDR manager required',403)
  if(preview!==null&&!await currentLynxPreviewOwner(request,env))return fail('Verified Super Admin required for preview',403)
@@ -261,5 +263,5 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
  const controls=controlRead?{people:orgPeople?.filter(r=>ids.has(Number(r.user_id)))??null,accounts:orgAccounts?.filter(r=>editableClientIds.has(Number(r.client_id)))??null}:null
  const actualMeetings=performanceMeetings??meetingData
  const metricMeetings=actualMeetings.meetings.map(r=>({id:r.id,sdr_user_id:r.sdr_user_id,client_id:r.client_id,approval:r.approval,outcome:r.outcome,meeting_date:r.meeting_date,overdue:r.overdue,followup_exhausted:r.followup_exhausted}))
- return reply({...base,role,preview:preview!==null,root:people.find(p=>p.user_id===rootId),managers,people:people.filter(p=>ids.has(p.user_id)),scope,assignments:scopedAssignments,clients:clients.filter(c=>clientIds.has(Number(c.client_id))),qbos:current,prior:previous,prior_from:priorFrom,prior_to:priorTo,meetingFrom:mf,meetingTo:mt,...meetingData,performance_meetings:metricMeetings,performance_meeting_truncated:actualMeetings.meeting_truncated,target_month:month,targets:targetRows,staff_plans:planStaff,client_plans:planClients,controls})
+ return reply({...base,role,preview:preview!==null,owner_management:ownerManagement,root:people.find(p=>p.user_id===rootId),managers,people:people.filter(p=>ids.has(p.user_id)),scope,assignments:scopedAssignments,clients:clients.filter(c=>clientIds.has(Number(c.client_id))),qbos:current,prior:previous,prior_from:priorFrom,prior_to:priorTo,meetingFrom:mf,meetingTo:mt,...meetingData,performance_meetings:metricMeetings,performance_meeting_truncated:actualMeetings.meeting_truncated,target_month:month,targets:targetRows,staff_plans:planStaff,client_plans:planClients,controls})
 }

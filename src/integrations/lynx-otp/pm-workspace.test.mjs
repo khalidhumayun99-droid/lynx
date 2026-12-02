@@ -255,7 +255,7 @@ test('ATL filter uses the Meeting ATL and active SDR reporting fallback without 
  assert.ok(f.calls.some(x=>x.sql.includes("AND COALESCE(NULLIF(TRIM(q.atl),''")))
 })
 
-test('only ATL/TL can submit audited invite acceptance; all other roles are read-only for this field',async()=>{
+test('ordinary ATL/TL can submit audited invite acceptance; other roles require explicit verified owner authority',async()=>{
  const payload={...common,accepted:true,reason:'Verified via direct prospect reply'}
  for(const role of ['sdr','pm','apm','sdt','management']){
   const f=fixture()
@@ -485,3 +485,30 @@ test('integer CHUCK IDs preserve PM source and string API contract',async()=>{
  assert.equal(result.status,200);
  assert.equal(f.requests.length,1);
 });
+
+test('verified sole owner can update invitation only, with honest owner audit attribution',async()=>{
+ const {SUPER_ADMIN_OWNER_SLACK_ID}=await import('./superadmin-policy.ts')
+ const payload={...common,accepted:true,reason:'Verified invitation acceptance'}
+ const wrong=fixture()
+ assert.equal((await updatePmInviteAccepted(wrong.db,payload,'U1234567890','pm',wrong.env,true)).status,403)
+ assert.equal(wrong.calls.length,0)
+ const unverified=fixture()
+ assert.equal((await updatePmInviteAccepted(unverified.db,payload,SUPER_ADMIN_OWNER_SLACK_ID,'pm',unverified.env)).status,403)
+ assert.equal(unverified.calls.length,0)
+ const owner=fixture()
+ const out=await updatePmInviteAccepted(owner.db,payload,SUPER_ADMIN_OWNER_SLACK_ID,'pm',owner.env,true)
+ assert.equal(out.status,200)
+ const audit=JSON.parse(owner.calls.find(x=>x.sql.startsWith('UPDATE qbo_activity')).args[0])
+ assert.equal(audit.origin,'LYNX_SUPER_ADMIN')
+ assert.equal(audit.data.actor_member_id,SUPER_ADMIN_OWNER_SLACK_ID)
+ assert.equal(audit.data.actor_role,'SUPER_ADMIN')
+ assert.equal(audit.data.actor_org_role,'PM')
+ assert.equal(audit.data.source,'LYNX_VERIFIED_SUPER_ADMIN')
+ const fs=await import('node:fs')
+ const gateway=fs.readFileSync(new URL('./gateway.ts',import.meta.url),'utf8')
+ assert.match(gateway,/if\(!ownerActor\?\.isOwner\)/)
+ assert.match(gateway,/canPmWrite=\['pm','apm'\]\.includes\(role\)&&!ownerInviteMode/)
+ assert.match(gateway,/canAssignPm=role==='pm'&&env\.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'&&!ownerInviteMode/)
+ assert.match(gateway,/updatePmInviteAccepted\(db,input,found\.row\.slack_member_id,role,env,ownerInviteMode\)/)
+ assert.match(gateway,/\['\/api\/lynx-auth\/pm\/access','\/api\/lynx-auth\/pm\/meeting','\/api\/lynx-auth\/pm\/invite-accepted'\]\.includes\(path\)/)
+})

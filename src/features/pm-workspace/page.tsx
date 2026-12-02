@@ -133,10 +133,13 @@ function savedColumns():ColumnKey[]{
 }
 /** Optional Story handoff. A response ID never grants access; the existing PM
  * detail gateway verifies the authenticated role before any read or write. */
-type EmbeddedMeeting={id:string;onClose:()=>void;onChanged:()=>void}
+type EmbeddedMeeting={id:string;onClose:()=>void;onChanged:()=>void;ownerManagement?:boolean}
 /** Story mounts the same authorized native action drawer, without a second table. */
 export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeeting}={}){
  const embedded=!!embeddedMeeting
+ const ownerManagement=embeddedMeeting?.ownerManagement===true
+ const ownerQuery=ownerManagement?'?ownerManage=1':''
+ const ownerDetailQuery=ownerManagement?'&ownerManage=1':''
  const [deepLink]=useState(()=>{
   const params=new URLSearchParams(window.location.search),raw=params.get('responseId')||'',from=params.get('from')||'',to=params.get('to')||''
   const requested=embeddedMeeting?.id??raw
@@ -200,7 +203,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
  const latestRequest=useRef(0)
  useEffect(()=>{
   let alive=true
-  void Promise.all([call('/api/lynx-auth/pm/access'),embedded?Promise.resolve({options:[],assignedPmOptions:[]}):call('/api/lynx-auth/pm/atls')])
+  void Promise.all([call('/api/lynx-auth/pm/access'+ownerQuery),embedded?Promise.resolve({options:[],assignedPmOptions:[]}):call('/api/lynx-auth/pm/atls')])
    .then(([rights,atlData])=>{
     if(!alive)return
     setAccess(rights as unknown as MeetingAccess)
@@ -211,7 +214,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
     }).catch(()=>{if(alive)setError('PM assignment directory unavailable.')})
    }).catch(()=>{if(alive)setError('Unable to verify your meeting workspace permissions.')})
   return ()=>{alive=false}
- },[embedded])
+ },[embedded,ownerQuery])
  const close=useCallback(()=>{
   if(saving)return
   if(embeddedMeeting){embeddedMeeting.onClose();return}
@@ -294,7 +297,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
  const open=async(id:string)=>{
   setAction('none');setNotice('');setError('')
   try{
-   const data=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(id))
+   const data=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(id)+ownerDetailQuery)
    if(!data.meeting||typeof data.meeting!=='object'||!Array.isArray(data.timeline)||!Array.isArray(data.followups)||String((data.meeting as Meeting).id)!==id)throw Error('Incomplete meeting detail response')
    setSelected(data as unknown as Detail);setDetailStale(false)
   }catch(e){setError(e instanceof Error?e.message:'Meeting details unavailable')}
@@ -354,20 +357,20 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
     ...common,prospectShowed:prospectShowed==='YES',clientShowed:clientShowed==='YES',
     rating:rating?Number(rating):null,notes}:
     {...common,newDate,newClock,newAmpm,newZone,prospectName,prospectEmail}
-   const result=await call('/api/lynx-auth/pm/'+(action==='invite'?'invite-accepted':action),{
+   const result=await call('/api/lynx-auth/pm/'+(action==='invite'?'invite-accepted':action)+ownerQuery,{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
    })
    setAction('none');setDetailStale(true)
    const msg=action==='assign'?(result.notification==='SENT'?'Assigned PM notified by Slack DM.':
     result.notification==='UNCHANGED'?'PM assignment is unchanged.':
     'PM assignment saved; Slack DM pending or failed. Do not create a duplicate assignment.'):
-    action==='invite'?'Invite Accepted updated with an audited ATL/TL record.':
+    action==='invite'?(ownerManagement?'Invite Accepted updated with an audited Super Admin record.':'Invite Accepted updated with an audited ATL/TL record.'):
     action==='outcome'?'Outcome recorded through CHUCK Ops Meeting Update.':
     'Operational meeting schedule updated through CHUCK.'
    setNotice([msg,result.identityReviewRequired?'Prospect identity change awaits ATL/TL approval.':'',
     clean(result.warning),clean(result.sourceNote)].filter(Boolean).join(' '))
    if(embeddedMeeting)embeddedMeeting.onChanged();else await load()
-   const detail=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(m.id))
+   const detail=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(m.id)+ownerDetailQuery)
    if(!detail.meeting||typeof detail.meeting!=='object'||!Array.isArray(detail.timeline)||!Array.isArray(detail.followups)||String((detail.meeting as Meeting).id)!==m.id)throw Error('Saved; updated detail could not be verified. Close and reopen before making another change.')
    setSelected(detail as unknown as Detail);setDetailStale(false)
   }catch(err){setNotice(err instanceof Error?err.message:'Save failed; check the current meeting before retrying.')}
