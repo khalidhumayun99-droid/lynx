@@ -94,15 +94,34 @@ export async function handlePrototype(request:Request,env:Env){
  const targets=url.pathname==='/api/prototype/client-targets'
  if(!targets&&url.pathname!=='/api/prototype/data')return fail('Prototype endpoint not found',404)
  if(request.headers.get('Sec-Fetch-Site')==='cross-site')return fail('Cross-site request denied',403)
- if(!await currentLynxOrgRole(request,env))return fail('Verified LYNX login required',401)
+ const verifiedRole=await currentLynxOrgRole(request,env)
+ if(!verifiedRole)return fail('Verified LYNX login required',401)
  if(!env.injcoedb)return fail('Data source unavailable',503)
  const db=env.injcoedb,today=ctToday(),view=url.searchParams.get('view')||'portfolio'
  if(targets){if([...url.searchParams.keys()].some(k=>k!=='month'))return fail('Unexpected target query',400);const result=await readStoryTargets(db,url.searchParams.get('month')||today.slice(0,7),today);return reply(result.body,result.status)}
- if(!['portfolio','meetings','campaigns','operations','roles','organization'].includes(view))return fail('Invalid view',400)
+ if(!['portfolio','meetings','campaigns','operations','roles','organization','pm-story'].includes(view))return fail('Invalid view',400)
  const from=url.searchParams.get('from')||(view==='meetings'?today:shift(today,-89)),to=url.searchParams.get('to')||today
  if(!validDate(from)||!validDate(to)||from>to||Date.parse(to)-Date.parse(from)>365*86400000)return fail('Select a valid date range of at most 366 days',400)
  const base={ok:true,from,to,today,generated_at:new Date().toISOString(),read_only:true}
  try{
+  if(view==='pm-story'){
+   // The native PM register already permits company-wide meeting reads to active PMs.
+   // This additive read-only view uses the same active PM role; it grants no write privileges.
+   if(verifiedRole!=='pm')return fail('Active PM portfolio access required',403)
+   if(env.LYNX_PM_WORKSPACE_ENABLED!=='true')return fail('PM workspace unavailable',404)
+   const hash=await currentLynxInsightsSession(request,env)
+   if(!hash)return fail('Verified LYNX login required',401)
+   const actor=await db.prepare("SELECT 1 AS active FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN org_people p ON p.member_id=i.slack_member_id WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND p.active=1 AND p.role='PM' AND p.team='APM' LIMIT 1").bind(hash).first<{active:number}>()
+   if(actor?.active!==1)return fail('Active PM portfolio access required',403)
+   if(env.LYNX_OTP_RATE_LIMITER&&!(await env.LYNX_OTP_RATE_LIMITER.limit({key:'lynx-pm-story-read:'+hash.slice(0,24)})).success)return fail('Too many requests',429)
+   const params=url.searchParams
+   if([...params.keys()].some(k=>!['view','from','to','meetingFrom','meetingTo','clientId'].includes(k)||params.getAll(k).length!==1)||to>today)return fail('Invalid portfolio parameters',400)
+   const meetingFrom=params.get('meetingFrom')||from,meetingTo=params.get('meetingTo')||to
+   if(!validDate(meetingFrom)||!validDate(meetingTo)||meetingFrom>meetingTo||Date.parse(meetingTo)-Date.parse(meetingFrom)>365*86400000)return fail('Invalid meeting period',400)
+   const rawId=params.get('clientId'),id=rawId===null?null:positiveId(rawId)
+   if(rawId!==null&&id===null)return fail('Invalid canonical client ID',400)
+   return reply({...base,...await readPmStory(db,from,to,today,meetingFrom,meetingTo,id)})
+  }
   if(view==='organization'){
    if(to>today||[...url.searchParams.keys()].some(k=>!['view','from','to'].includes(k)||url.searchParams.getAll(k).length!==1))return fail('Invalid organization period',400)
    return reply({...base,...await readOrganizationStory(env,db,from,to,today)})
@@ -138,4 +157,29 @@ export async function readOrganizationStory(env:Env,db:D1Database,from:string,to
  const prepared=periodBooks?.map(w=>number(w.total_leads))??null
  const leaderboard=organizationLeaderboard(people,lines,evidence.slice(0,4000),{from,to},today,evidence.length>4000)
  return {leaderboard,contributing_clients:clientCount[0]?.n??0,qbos:q[0],prior_qbos:prev[0],previous_from:previousFrom,previous_to:previousTo,bookings:b[0],meetings:m[0],research:periodBooks===null?null:{workbooks:periodBooks.length,prepared_rows:prepared?.every(n=>n!==null)?prepared.reduce((sum,n)=>sum+(n??0),0):null},current:{active_clients:accounts[0]?.n??0,active_campaigns:campaigns[0]?.active_campaigns??0,overdue_tasks:campaigns[0]?.overdue_tasks??0}}
+}
+
+/** PM portfolio reads: aggregate independently of register row limits; keep
+ * booked, achieved and scheduled cohorts separate. Cancellation reflects
+ * the current canonical cancelled flag/status, not an inferred historical event.
+ */
+const pmOutcome="CASE WHEN coalesce(q.is_cancelled,0)=1 OR lower(trim(coalesce(q.canonical_status,''))) IN ('cancelled','canceled') OR lower(trim(coalesce(q.verdict,''))) IN ('cancelled','canceled') THEN 'Cancelled' ELSE "+outcome+" END"
+const pmOutcomesSql=outcomeSql.replace(outcome,pmOutcome)
+const pmMeetingsSql=meetingsSql.replace(outcome,pmOutcome).replace("WHERE "+qboSafe,"WHERE "+active+" AND "+qboSafe)
+const pmEvidenceSql="SELECT q.id response_id,q.client_id,q.company_name company,q.qbo,q.booked_date,q.achievement_date,"+approval+" approval,CASE WHEN ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) THEN 1 ELSE 0 END eligible FROM qbo_records q JOIN client_registry c USING(client_id) LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+active+" AND "+qboSafe+" AND q.client_id=? AND (q.achievement_date BETWEEN ? AND ? OR q.booked_date BETWEEN ? AND ?) ORDER BY coalesce(q.achievement_date,q.booked_date) DESC,q.id DESC LIMIT 4001"
+export async function readPmStory(db:D1Database,from:string,to:string,today:string,meetingFrom:string,meetingTo:string,clientId:number|null){
+ const length=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1,priorTo=shift(from,-1),priorFrom=shift(priorTo,1-length)
+ const trendFrom=new Date(Date.UTC(Number(to.slice(0,4)),Number(to.slice(5,7))-6,1)).toISOString().slice(0,10)
+ const month=from.slice(0,7)===to.slice(0,7)?to.slice(0,7):null
+ const [clients,assignments,campaigns,tasks,qbos,priorQbos,bookings,priorBookings,outcomes,priorOutcomes,trend,meetings,targets,evidence,coverage]=await Promise.all([
+  rows(db,clientsSql),rows(db,assignmentsSql),rows(db,campaignsSql),rows(db,tasksSql),
+  rows(db,qboSql,from,to),rows(db,qboSql,priorFrom,priorTo),rows(db,bookingSql,from,to),rows(db,bookingSql,priorFrom,priorTo),
+  rows(db,pmOutcomesSql,from,to),rows(db,pmOutcomesSql,priorFrom,priorTo),rows(db,qboSql,trendFrom,to),
+  rows(db,clientId===null?pmMeetingsSql:pmMeetingsSql.replace(" ORDER BY date_ct"," AND q.client_id=? ORDER BY date_ct"),meetingFrom,meetingTo,...(clientId===null?[]:[clientId])),
+  month?readStoryTargets(db,month,to):Promise.resolve(null),
+  clientId===null?Promise.resolve([] as Row[]):rows(db,pmEvidenceSql,clientId,from,to,from,to),
+  rows(db,"SELECT count(*) n FROM qbo_records q LEFT JOIN client_registry c USING(client_id) WHERE "+qboSafe+" AND q.achievement_date BETWEEN ? AND ? AND ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) AND (c.client_id IS NULL OR c.operational_active<>1 OR lower(trim(c.account_key))='test manufacturing')",from,to)
+ ])
+ const targetRows=targets?.status===200&&Array.isArray(targets.body.clients)?targets.body.clients.map((t:Row)=>({client_id:t.client_id,target_qbos:t.target_qbos,actual:t.actual,version:t.version})):null
+ return {clients,assignments,campaigns,tasks,qbos,prior_qbos:priorQbos,bookings,prior_bookings:priorBookings,outcomes,prior_outcomes:priorOutcomes,trend,trend_from:trendFrom,prior_from:priorFrom,prior_to:priorTo,meetings:meetings.slice(0,2000),meeting_truncated:meetings.length>2000,meeting_from:meetingFrom,meeting_to:meetingTo,targets:targetRows,target_month:month,evidence:evidence.slice(0,4000),evidence_truncated:evidence.length>4000,excluded_qbos:Number(coverage[0]?.n??0)}
 }
