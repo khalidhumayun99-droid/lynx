@@ -4,6 +4,7 @@ import {mkdirSync} from 'node:fs'
 const browser=await chromium.launch({headless:true})
 const page=await browser.newPage({viewport:{width:1440,height:960}})
 const errors=[],base='http://lynx-role-preview.test:4173'
+let sessionRole='sdr',targetQbos=8,targetVersion=1,targetWriteCalls=0
 page.on('pageerror',e=>errors.push(e.message))
 const people=[{user_id:1,display_name:'Example SDR',role:'SDR',team:'SDR'},{user_id:2,display_name:'Example ATL',role:'ATL',team:'SDR'},{user_id:3,display_name:'Example TL',role:'TL',team:'SDR'},{user_id:4,display_name:'Example COE',role:'COE',team:'COE'},{user_id:5,display_name:'Example COE ATL',role:'COE_ATL',team:'COE'},{user_id:6,display_name:'Example COE TL',role:'COE_TL',team:'COE'},{user_id:7,display_name:'Example PM',role:'PM',team:'APM'},{user_id:8,display_name:'Example APM',role:'APM',team:'APM'}]
 const line=(user_id,manager_user_id,relation_scope)=>({user_id,manager_user_id,relation_scope})
@@ -16,9 +17,13 @@ await page.route(base+'/**',async route=>{
  const url=new URL(route.request().url())
  const respond=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)})
  if(url.pathname==='/api/lynx-auth/status')return respond({ok:true,enabled:true})
- if(url.pathname==='/api/lynx-auth/session')return respond({ok:true,user:{id:'test-employee',name:'Example SDR',role:'sdr',admin:false,readOnly:false}})
+ if(url.pathname==='/api/lynx-auth/session')return respond({ok:true,user:{id:'test-employee',name:sessionRole==='tl'?'Example TL':'Example SDR',role:sessionRole,admin:false,readOnly:false}})
  if(url.pathname==='/api/lynx-auth/activity')return respond({ok:true})
- if(url.pathname==='/api/prototype/client-targets')return respond({ok:true,month:today.slice(0,7),today,from:today.slice(0,7)+'-01',through:today,clients:[{client_id:2001,client_name:'Example Client',target_qbos:8,actual:3,version:1,changed_at_utc:null}]})
+ if(url.pathname==='/api/lynx-auth/sdrtl/access')return sessionRole==='tl'?respond({ok:true,allowed:true,canPlan:true}):route.fulfill({status:403,contentType:'application/json',body:'{"ok":false}'})
+ if(url.pathname==='/api/lynx-auth/sdrtl/client-target'){
+  assert.equal(sessionRole,'tl');assert.equal(route.request().method(),'POST');const input=route.request().postDataJSON();assert.deepEqual(input,{clientId:2001,month:today.slice(0,7),targetQbos:12,expectedVersion:1,reason:'Agreed monthly target'});targetQbos=input.targetQbos;targetVersion++;targetWriteCalls++;return respond({ok:true,saved:true,version:targetVersion})
+ }
+ if(url.pathname==='/api/prototype/client-targets')return respond({ok:true,month:today.slice(0,7),today,from:today.slice(0,7)+'-01',through:today,clients:[{client_id:2001,client_name:'Example Client',target_qbos:targetQbos,actual:3,version:targetVersion,changed_at_utc:null}]})
  if(url.pathname==='/api/prototype/data'){assert.equal(route.request().method(),'GET');return respond(payload(url))}
  if(url.pathname.startsWith('/api/'))return route.fulfill({status:404,contentType:'application/json',body:'{"ok":false,"error":"Unmocked test endpoint"}'})
  const response=await route.fetch({url:'http://127.0.0.1:4173'+url.pathname+url.search,headers:{...route.request().headers(),host:'127.0.0.1:4173'}});return route.fulfill({response})
@@ -67,7 +72,10 @@ try{
    await tab.click()
    if(heading)await page.getByRole('heading',{name:heading,exact:true}).waitFor()
    await page.waitForURL(u=>u.pathname.toLowerCase()===(chapter==='Today'?'/story/roles/':'/story/roles/'+chapter.toLowerCase()))
+   await tab.and(page.locator('[aria-current="page"]')).waitFor({timeout:12000})
+   await page.locator('main[data-story-section="'+chapter.toLowerCase()+'"]').waitFor()
    assert.equal(await tab.getAttribute('aria-current'),'page')
+   console.log('PASS live Story perspective',role,chapter)
   }
  }
  await roleSelect.selectOption('PM')
@@ -81,6 +89,18 @@ try{
  await page.getByRole('row').filter({hasText:'Example Client'}).waitFor()
  assert.equal(await page.getByRole('button',{name:'Edit target'}).count(),0)
  await page.screenshot({path:'operations/tests/prototype-previews/story-live-targets.png',fullPage:true})
+ // Authorized TL uses the production form against an isolated mock API, never real target data.
+ sessionRole='tl'
+ await page.goto(base+'/story/targets',{waitUntil:'domcontentloaded'})
+ await page.getByRole('button',{name:'Edit target'}).click()
+ await page.getByRole('spinbutton',{name:'Monthly QBO target'}).fill('12')
+ await page.getByRole('textbox',{name:'Target change reason'}).fill('Agreed monthly target')
+ await page.getByRole('button',{name:'Save target',exact:true}).click()
+ await page.getByText('Client target saved as version 2.').waitFor()
+ await page.getByRole('row').filter({hasText:'Example Client'}).getByRole('cell',{name:'12',exact:true}).waitFor()
+ assert.equal(targetWriteCalls,1)
+ await page.screenshot({path:'operations/tests/prototype-previews/story-live-target-saved.png',fullPage:true})
+ sessionRole='sdr'
  await page.goto(base+'/story/',{waitUntil:'domcontentloaded'})
  await page.getByRole('heading',{name:'Your day, in focus.'}).waitFor()
  await page.goto(base+'/Login',{waitUntil:'domcontentloaded'})
