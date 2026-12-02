@@ -37,6 +37,11 @@ jobs:
           git diff --name-only origin/main HEAD | while IFS= read -r changed; do
             # Dedicated Story integration: only its exact presentation and validation files.
             # Native Story release: exact feature, target storage and regression files only.
+            if [ "$GITHUB_HEAD_REF" = "feature/story-operational-workbench-20261202" ]; then
+              case "$changed" in
+                src/features/prototype/page.tsx|src/features/prototype/story.tsx|src/features/prototype/role-workspace.tsx|src/features/prototype/story-paths.ts|src/features/prototype/story-navigation.tsx|src/integrations/lynx-otp/gateway.ts|src/integrations/operations/story-entry.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml|src/features/prototype/story-workbench-catalog.ts|src/features/prototype/story-workbench-tool.tsx|src/features/prototype/story-dense-register.tsx|src/integrations/operations/story-sdr-workbench.ts|src/features/prototype/story-sdr-register.tsx|src/features/prototype/story-workbench.tsx|src/features/prototype/story-workbench.css|src/integrations/operations/story-sdr-workbench.test.mjs) continue ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "feature/story-live-workspaces-targets-20261202" ]; then
               case "$changed" in
                 src/features/prototype/page.tsx|src/features/prototype/story-paths.ts|src/features/prototype/story-navigation.tsx|src/features/prototype/story-role-explorer.tsx|src/features/prototype/story.tsx|src/features/prototype/role-workspace.tsx|src/features/prototype/story-model.ts|src/features/prototype/story.css|src/integrations/operations/prototype.ts|src/integrations/lynx-otp/gateway.ts|src/integrations/operations/story-entry.test.mjs|src/integrations/operations/prototype-story.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml|migrations/lynx-story-client-qbo-targets-20261202.sql|src/integrations/operations/story-targets.ts|src/features/prototype/story-targets-page.tsx|src/integrations/operations/story-targets.test.mjs|src/features/sdr-insights/data.ts|src/features/sdr-insights/shell.tsx) continue ;;

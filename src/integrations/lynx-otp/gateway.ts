@@ -9,6 +9,7 @@
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 import {authorizeSdrtl,readSdrtlHistory} from './sdrtl-management.ts'
 import {saveStoryTarget} from '../operations/story-targets.ts'
+import {readStorySdrRegister,readStorySdrMeeting,submitStorySdrReschedule} from '../operations/story-sdr-workbench.ts'
 import {readSdrtlDashboardV2,saveSdrtlCellV2,readSdrtlPreferencesV2,saveSdrtlPreferencesV2} from './sdrtl-v2.ts'
 import {handleSdrtlQbo,SDRTL_QBO_SUFFIXES} from './sdrtl-qbo-delegated.ts'
 import {readChampionshipContext} from './championship-context.ts'
@@ -345,6 +346,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/championship/race-control',
   '/api/lynx-auth/championship/race-control/action',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
+  '/api/lynx-auth/story/sdr-register','/api/lynx-auth/story/sdr-meeting','/api/lynx-auth/story/sdr-reschedule',
   '/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
   '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/atls','/api/lynx-auth/pm/outcome',
   '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/invite-accepted',
@@ -444,6 +446,34 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      await grantedManagementRead(db,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))},200,{'Set-Cookie':cookie}):
     reply({ok:false},401)
   }catch{return reply({ok:false,error:'Login unavailable'},503)}
+ }
+ // Story-only SDR endpoints. Existing PM and native LYNX routes are unchanged.
+ if(['/api/lynx-auth/story/sdr-register','/api/lynx-auth/story/sdr-meeting','/api/lynx-auth/story/sdr-reschedule'].includes(path)){
+  const saving=path.endsWith('/sdr-reschedule')
+  if(request.method!==(saving?'POST':'GET'))return reply({ok:false,error:'Method not allowed'},405)
+  if(saving&&!secureOrigin(request))return reply({ok:false,error:'Same-origin request required'},403)
+  try{
+   const found=await session(request,env,now)
+   if(!found)return reply({ok:false,error:'Slack OTP sign-in required'},401)
+   if(found.row.role!=='sdr')return reply({ok:false,error:'Verified SDR role required'},403)
+   const actor=found.row.slack_member_id
+   const active=await db.prepare("SELECT 1 AS active FROM org_people p JOIN sdr_reporting_mapping m ON m.sdr_member_id=p.member_id AND m.active=1 JOIN user_registry u ON u.slack_member_id=p.member_id AND u.operational_active=1 AND u.primary_role_code='SDR' AND u.operational_team='SDR' WHERE p.member_id=? AND p.active=1 AND p.role='SDR' AND p.team='SDR' LIMIT 1").bind(actor).first<{active:number}>()
+   if(active?.active!==1)return reply({ok:false,error:'Active SDR reporting identity required'},403)
+   const limit=await env.LYNX_OTP_RATE_LIMITER!.limit({key:'lynx-story-sdr-'+(saving?'write:':'read:')+found.hash.slice(0,24)})
+   if(!limit.success)return reply({ok:false,error:'Too many requests'},429)
+   const q=new URL(request.url).searchParams,keys=saving?[]:path.endsWith('/sdr-meeting')?['id']:['from','to','meetingTo']
+   if([...q.keys()].some(k=>!keys.includes(k)||q.getAll(k).length!==1))return reply({ok:false,error:'Invalid query'},400)
+   let result:{status:number;body:Record<string,unknown>}
+   if(saving){
+    if(!(request.headers.get('content-type')||'').toLowerCase().startsWith('application/json'))return reply({ok:false,error:'JSON required'},415)
+    const raw=await request.text();if(raw.length>4800)return reply({ok:false,error:'Form too large'},413)
+    let input:unknown;try{input=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
+    result=await submitStorySdrReschedule(db,env,actor,input)
+   }else if(path.endsWith('/sdr-meeting'))result=await readStorySdrMeeting(db,env,actor,q.get('id')||'')
+   else result=await readStorySdrRegister(db,env,actor,q.get('from')||'',q.get('to')||'',q.get('meetingTo')||'')
+   if(result.status!==200)return reply(result.body,result.status)
+   const cookie=await refresh(found,env,now);return cookie?reply(result.body,200,{'Set-Cookie':cookie}):reply({ok:false,error:'Session expired'},401)
+  }catch{return reply({ok:false,error:'Story SDR register temporarily unavailable'},503)}
  }
  // Dedicated PM/APM operational workspace, strictly protected by an active
  // verified employee OTP session and the current CHUCK organization role.

@@ -1,0 +1,51 @@
+/** Story-only SDR register. Exact current verified SDR identity; never trusts
+ * a role explorer selection or accepts an actor from the browser. */
+import {getPmMeeting} from '../lynx-otp/pm-workspace.ts'
+import type {OtpEnv} from '../lynx-otp/gateway.ts'
+type Row=Record<string,unknown>
+const clean=(x:unknown)=>String(x??'').trim()
+const fail=(status:number,error:string)=>({status,body:{ok:false,error}})
+const ok=(body:Row)=>({status:200,body:{ok:true,...body}})
+const date=(x:string)=>/^20\d{2}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x
+const idPattern=/^[1-9]\d{0,14}$/
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const currentOutcome="(a.pm_prospect_showed IN (0,1) AND a.pm_client_showed IN (0,1) AND (q.refresh_run_id='CHUCK_SLACK' OR a.pm_attempt_key='qfr|'||trim(coalesce(q.actual_date,''))||'|'||trim(coalesce(q.meeting_time,''))||'|'||trim(coalesce(q.time_zone,''))))"
+const outcome="CASE WHEN "+currentOutcome+" THEN CASE WHEN a.pm_prospect_showed=1 AND a.pm_client_showed=1 THEN 'Show' ELSE 'No Show' END WHEN lower(trim(coalesce(nullif(q.verdict,''),q.canonical_status,''))) IN ('show','showed','attended','completed') THEN 'Show' WHEN lower(trim(coalesce(nullif(q.verdict,''),q.canonical_status,''))) IN ('no show','no-show','noshow') THEN 'No Show' WHEN coalesce(q.is_cancelled,0)=1 THEN 'Cancelled' WHEN coalesce(q.is_rescheduled,0)=1 OR lower(coalesce(q.canonical_status,'')) LIKE '%reschedul%' THEN 'Rescheduled' ELSE 'Pending / other' END"
+const meetingDate="substr(coalesce(nullif(q.meeting_datetime_ct,''),q.actual_date),1,10)"
+const approved="q.is_approved=1 AND a.approval_status='APPROVED'"
+const scope=" FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type='Meeting' LEFT JOIN client_registry c ON c.client_id=q.client_id LEFT JOIN org_people pm ON pm.member_id=a.assigned_pm_member_id LEFT JOIN v_canonical_qbo_evidence e ON e.response_id=q.id JOIN org_people p ON p.member_id=? AND p.active=1 AND p.role='SDR' AND p.team='SDR' JOIN user_registry u ON u.slack_member_id=p.member_id AND u.operational_active=1 AND u.primary_role_code='SDR' AND u.operational_team='SDR' JOIN sdr_reporting_mapping m ON m.sdr_member_id=p.member_id AND m.active=1 WHERE q.qbo IN ('Meeting','NDA','RFQ') AND lower(trim(coalesce(q.account,'')))<>'test manufacturing' AND lower(trim(coalesce(q.company_name,'')))<>'test' AND NOT (coalesce(q.refresh_run_id,'')='CHUCK_SLACK' AND (coalesce(q.workflow_source_channel_id,'')=? OR ?='')) AND (e.historically_recorded_sdr_user_id IS NULL OR e.historically_recorded_sdr_user_id=u.user_id) AND (q.workflow_sdr_member_id=p.member_id OR (coalesce(q.workflow_sdr_member_id,'')='' AND coalesce(q.refresh_run_id,'')<>'CHUCK_SLACK' AND trim(coalesce(p.email,''))<>'' AND lower(trim(q.email))=lower(trim(p.email)) AND lower(trim(m.sdr_email))=lower(trim(p.email))))"
+const fields="CAST(q.id AS TEXT) id,q.client_id,coalesce(nullif(c.display_name,''),q.account,'Unresolved client') client,q.company_name company,q.prospect_name prospect,q.qbo type,q.booked_date booked,q.achievement_date achievement,CASE WHEN q.qbo='Meeting' THEN "+meetingDate+" END meeting_date,CASE WHEN q.qbo='Meeting' THEN substr(q.meeting_datetime_ct,12,5) END meeting_time,CASE WHEN q.qbo<>'Meeting' THEN 'Not applicable' WHEN "+approved+" THEN 'Approved' WHEN a.approval_status='REJECTED' THEN 'Rejected' ELSE 'Pending / unverified' END approval,CASE WHEN q.qbo='Meeting' THEN "+outcome+" END outcome,coalesce(pm.name,'Unassigned') pm,q.client_invited invited,q.invite_accepted invite,CASE WHEN a.next_sdr_followup_status='PENDING' THEN a.next_sdr_followup_due_at_utc ELSE NULL END next_followup,coalesce(a.sdr_followup_count,0) followups,CASE WHEN "+approved+" AND ("+outcome+")<>'Show' THEN 1 ELSE 0 END reschedulable,CASE WHEN q.workflow_sdr_member_id=p.member_id THEN 'Recorded owner' ELSE 'Verified email mapping' END owner_evidence"
+const binds=(env:OtpEnv,actor:string)=>[actor,env.LYNX_PM_TEST_CHANNEL_ID||'',env.LYNX_PM_TEST_CHANNEL_ID||'']
+export async function readStorySdrRegister(db:D1Database,env:OtpEnv,actor:string,from:string,to:string,meetingTo:string){
+ if(!date(from)||!date(to)||!date(meetingTo)||from>to||to>meetingTo||Date.parse(meetingTo)-Date.parse(from)>456*86400000)return fail(400,'Invalid register dates; choose a bounded period.')
+ const q=await db.prepare('SELECT '+fields+scope+' AND (q.booked_date BETWEEN ? AND ? OR q.achievement_date BETWEEN ? AND ?) ORDER BY coalesce(q.booked_date,q.achievement_date) DESC,q.id DESC LIMIT 4001').bind(...binds(env,actor),from,to,from,to).all<Row>()
+ const m=await db.prepare('SELECT '+fields+scope+" AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(...binds(env,actor),from,meetingTo).all<Row>()
+ const qbos=q.results||[],meetings=m.results||[]
+ return ok({qbos:qbos.slice(0,4000),meetings:meetings.slice(0,4000),qbo_truncated:qbos.length>4000,meeting_truncated:meetings.length>4000,canReschedule:env.LYNX_PM_WORKSPACE_ENABLED==='true'&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true',from,to,meetingTo})
+}
+export async function readStorySdrMeeting(db:D1Database,env:OtpEnv,actor:string,id:string){
+ if(!idPattern.test(id))return fail(400,'Invalid Response ID')
+ const owned=await db.prepare('SELECT q.id'+scope+" AND q.id=? AND q.qbo='Meeting' AND q.record_type='Meeting' LIMIT 1").bind(...binds(env,actor),id).first<Row>()
+ if(!owned)return fail(404,'Meeting unavailable in your verified SDR scope')
+ return getPmMeeting(db,id,env)
+}
+export async function submitStorySdrReschedule(db:D1Database,env:OtpEnv,actor:string,raw:unknown){
+ if(env.LYNX_PM_WORKSPACE_ENABLED!=='true'||env.LYNX_PM_WORKSPACE_WRITES_ENABLED!=='true')return fail(403,'Meeting updates are not enabled')
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))return fail(400,'Invalid reschedule form')
+ const x=raw as Row,keys=['id','expectedVersion','expectedUpdatedAt','requestId','newDate','newClock','newAmpm','newZone','prospectName','prospectEmail']
+ if(Object.keys(x).length!==keys.length||keys.some(k=>!Object.hasOwn(x,k))||typeof x.id!=='string'||!idPattern.test(x.id)||typeof x.requestId!=='string'||!uuid.test(x.requestId)||!Number.isSafeInteger(x.expectedVersion)||Number(x.expectedVersion)<1||typeof x.expectedUpdatedAt!=='string'||x.expectedUpdatedAt.length<1||x.expectedUpdatedAt.length>=80||typeof x.newDate!=='string'||!date(x.newDate)||typeof x.newClock!=='string'||!/^(?:1[0-2]|[1-9]):[0-5]\d$/.test(x.newClock)||!['AM','PM'].includes(clean(x.newAmpm))||!['America/New_York','America/Chicago','America/Denver','America/Los_Angeles','America/Phoenix','Asia/Kolkata'].includes(clean(x.newZone))||typeof x.prospectName!=='string'||!x.prospectName.trim()||x.prospectName.length>250||typeof x.prospectEmail!=='string'||x.prospectEmail.length>254||!/^\S+@\S+\.\S+$/.test(x.prospectEmail.trim()))return fail(400,'Complete the original CHUCK reschedule form')
+ const detail=await readStorySdrMeeting(db,env,actor,x.id)
+ if(detail.status!==200)return detail
+ const m=(detail.body as Row).meeting as Row|undefined
+ if(!m||m.rescheduleAllowed!==true)return fail(403,'This meeting is not eligible for rescheduling')
+ if(m.activityVersion!==x.expectedVersion||m.masterUpdatedAt!==x.expectedUpdatedAt)return fail(409,'Meeting changed. Reload before saving.')
+ if(!env.CHUCK_OTP_DELIVERY||!env.LYNX_ADMIN_BRIDGE_TOKEN)return fail(503,'CHUCK reschedule service unavailable')
+ try{
+  const r=await env.CHUCK_OTP_DELIVERY.fetch(new Request('https://chuck-automation.internal/internal/lynx-pm/sdr-reschedule',{method:'POST',headers:{authorization:'Bearer '+env.LYNX_ADMIN_BRIDGE_TOKEN,'content-type':'application/json'},body:JSON.stringify({...x,actor})}))
+  const body:unknown=await r.json()
+  if(!body||typeof body!=='object'||Array.isArray(body))return fail(503,'Unexpected CHUCK response; reload before retrying.')
+  const b=body as Row
+  if(!r.ok||b.ok!==true||b.saved!==true)return fail(r.status>=400&&r.status<500?r.status:503,clean(b.error).slice(0,220)||'CHUCK rejected reschedule; reload before retrying.')
+  return ok({saved:true,already:b.already===true,identityReviewRequired:b.identityReviewRequired===true,meetingCt:clean(b.meetingCt),warning:clean(b.warning)})
+ }catch{return fail(503,'CHUCK response unavailable. Reload to confirm the saved meeting before retrying.')}
+}

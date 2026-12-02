@@ -4,7 +4,7 @@ import {mkdirSync} from 'node:fs'
 const browser=await chromium.launch({headless:true})
 const page=await browser.newPage({viewport:{width:1440,height:960}})
 const errors=[],base='http://lynx-role-preview.test:4173'
-let sessionRole='sdr',targetQbos=8,targetVersion=1,targetWriteCalls=0
+let sessionRole='sdr',targetQbos=8,targetVersion=1,targetWriteCalls=0,storyReschedules=0
 page.on('pageerror',e=>errors.push(e.message))
 const people=[{user_id:1,display_name:'Example SDR',role:'SDR',team:'SDR'},{user_id:2,display_name:'Example ATL',role:'ATL',team:'SDR'},{user_id:3,display_name:'Example TL',role:'TL',team:'SDR'},{user_id:4,display_name:'Example COE',role:'COE',team:'COE'},{user_id:5,display_name:'Example COE ATL',role:'COE_ATL',team:'COE'},{user_id:6,display_name:'Example COE TL',role:'COE_TL',team:'COE'},{user_id:7,display_name:'Example PM',role:'PM',team:'APM'},{user_id:8,display_name:'Example APM',role:'APM',team:'APM'}]
 const line=(user_id,manager_user_id,relation_scope)=>({user_id,manager_user_id,relation_scope})
@@ -23,6 +23,9 @@ await page.route(base+'/**',async route=>{
  if(url.pathname==='/api/lynx-auth/sdrtl/client-target'){
   assert.equal(sessionRole,'tl');assert.equal(route.request().method(),'POST');const input=route.request().postDataJSON();assert.deepEqual(input,{clientId:2001,month:today.slice(0,7),targetQbos:12,expectedVersion:1,reason:'Agreed monthly target'});targetQbos=input.targetQbos;targetVersion++;targetWriteCalls++;return respond({ok:true,saved:true,version:targetVersion})
  }
+ if(url.pathname==='/api/lynx-auth/story/sdr-register'){assert.equal(sessionRole,'sdr');const row={id:'101',client:'Example Client',client_id:2001,company:'Example Prospect',prospect:'Example Buyer',type:'Meeting',booked:today,achievement:today,meeting_date:today,meeting_time:storyReschedules?'10:00':'09:30',approval:'Approved',outcome:'Pending / other',pm:'Example PM',invite:'Yes',next_followup:null,followups:1,reschedulable:1,owner_evidence:'Recorded owner'};return respond({ok:true,qbos:[row],meetings:[row],qbo_truncated:false,meeting_truncated:false,canReschedule:true})}
+ if(url.pathname==='/api/lynx-auth/story/sdr-meeting')return respond({ok:true,meeting:{id:'101',account:'Example Client',company:'Example Prospect',prospect:'Example Buyer',prospectEmail:'buyer@example.test',origin:'CHUCK',meetingDateLocal:today,meetingTimeLocal:'9:30 AM',meetingTimezone:'America/Chicago',meetingDateCt:today,meetingTimeCt:'09:30',rescheduleAllowed:true,activityVersion:1,masterUpdatedAt:'2026-12-01T00:00:00Z',status:'Pending',approval:'Approved'}})
+ if(url.pathname==='/api/lynx-auth/story/sdr-reschedule'){const x=route.request().postDataJSON();assert.equal(sessionRole,'sdr');assert.equal(x.id,'101');assert.equal(x.expectedVersion,1);assert.equal(x.newClock,'10:00');assert.equal('actor' in x,false);storyReschedules++;return respond({ok:true,saved:true,meetingCt:today+'T10:00:00',warning:'Check external calendar'})}
  if(url.pathname==='/api/prototype/client-targets')return respond({ok:true,month:today.slice(0,7),today,from:today.slice(0,7)+'-01',through:today,clients:[{client_id:2001,client_name:'Example Client',target_qbos:targetQbos,actual:3,version:targetVersion,changed_at_utc:null}]})
  if(url.pathname==='/api/prototype/data'){assert.equal(route.request().method(),'GET');return respond(payload(url))}
  if(url.pathname.startsWith('/api/'))return route.fulfill({status:404,contentType:'application/json',body:'{"ok":false,"error":"Unmocked test endpoint"}'})
@@ -42,6 +45,16 @@ try{
  assert.equal(await palette.locator('.story-command-results>a').count(),5)
  await palette.getByRole('link',{name:'Work',exact:false}).first().click()
  await page.getByRole('heading',{name:'Move the work forward.'}).waitFor()
+ await page.getByRole('heading',{name:'My QBO Register',exact:true}).waitFor()
+ await page.getByRole('heading',{name:'My Meeting Register',exact:true}).waitFor()
+ await page.getByRole('combobox',{name:'Rows per page — My QBO Register'}).selectOption('100')
+ await page.getByRole('region',{name:'My QBO Register'}).getByRole('button',{name:'Reschedule',exact:true}).click()
+ await page.getByRole('textbox',{name:'Local time',exact:true}).fill('10:00')
+ await page.getByRole('button',{name:'Submit CHUCK reschedule'}).click()
+ await page.getByText('Meeting rescheduled through CHUCK.',{exact:false}).waitFor()
+ await page.getByRole('region',{name:'My Meeting Register'}).getByRole('cell',{name:'10:00',exact:true}).waitFor()
+ assert.equal(storyReschedules,1)
+ await page.screenshot({path:'operations/tests/prototype-previews/story-sdr-workbench.png',fullPage:true})
  await page.getByRole('link',{name:'Example Prospect',exact:true}).first().click()
  await page.getByRole('heading',{name:'Example Client',exact:true}).waitFor()
  assert.match(page.url(),/\/story\/clients\/2001/)

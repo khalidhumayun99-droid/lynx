@@ -12,6 +12,8 @@ import {StoryWorkspace} from './story'
 import {StoryRoleExplorer} from './story-role-explorer'
 import {StoryTargetsPage} from './story-targets-page'
 import {storyRoute} from './story-model'
+import {toolForPath} from './story-workbench-catalog.ts'
+import {StoryWorkbenchToolPage} from './story-workbench-tool'
 
 const ROOT='/prototype'
 const routes=[
@@ -152,6 +154,7 @@ function Home(){
 }
 export function PrototypePage(){
  const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),role=roleRoute(pathname),[params]=useSearchParams()
+ if(story&&toolForPath(pathname))return <StoryWorkbenchToolPage/>
  if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/targets')return <StoryTargetsPage/>
  if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/roles/workspace'){
   const selected=ROLES.find(r=>r.code===params.get('role'))

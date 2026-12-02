@@ -1,0 +1,41 @@
+import {Link} from 'react-router-dom'
+import {ArrowUpRight} from 'lucide-react'
+import {useOgShell} from '@/features/lynx-og/shell'
+import {DenseRegister,type RegisterRow,type Column} from './story-dense-register'
+import {StorySdrRegister,qboColumns,meetingColumns} from './story-sdr-register'
+import {WORKBENCH_TOOLS,canOpenStoryTool,toolHref,type ToolChapter} from './story-workbench-catalog.ts'
+import {NativeWorkbench} from './story-workbench-tool'
+import {deriveStory,type StoryData,type Perspective} from './story-model.ts'
+import {production,currentScope,ROLES} from './role-model.ts'
+import './story-workbench.css'
+type Props={d:StoryData;p:Perspective;s:ReturnType<typeof deriveStory>;personal:boolean}
+const cols=(...items:string[]):Column[]=>items.map(x=>({key:x,label:x.replaceAll('_',' ').replace(/^./,v=>v.toUpperCase())}))
+export function StoryToolShelf({chapter,role,all=false}:{chapter:ToolChapter;role?:string;all?:boolean}){
+ const shell=useOgShell(),tools=WORKBENCH_TOOLS.filter(t=>t.chapter===chapter&&(all||!role||t.roles.includes(role)))
+ if(!tools.length)return null
+ return <section className="swb-shelf"><div className="swb-subhead"><div><span className="p2-eyebrow">Operational parity</span><h2>{chapter==='Work'?'Working tools':'Detailed '+chapter.toLowerCase()+' tools'}</h2><p>Original tools retained inside Story. Your verified identity, not the selected perspective, controls access.</p></div></div><div className="swb-tool-grid">{tools.map(t=>{const allowed=canOpenStoryTool(t,shell?.identity,shell?.destinations||[]);return <article key={t.key}><span className="p2-eyebrow">{allowed?'Operational tool':'Requires existing access'}</span><h3>{t.title}</h3><p>{t.description}</p>{allowed?<Link to={toolHref(t)}>Open in Story <ArrowUpRight size={14}/></Link>:<span className="swb-muted">View the role's recorded registers below.</span>}</article>})}</div></section>
+}
+export function StoryWorkbenches({d,p,s,personal}:Props){
+ const shell=useOgShell(),role=p.role?.code,group=p.role?.group
+ const name=(id:number)=>d.clients.find(c=>c.client_id===id)?.client_name||'Unresolved client'
+ const accountRows:RegisterRow[]=d.clients.filter(c=>s.clientIds.has(c.client_id)).map(c=>({id:String(c.client_id),client:c.client_name,atl:d.assignments.filter(a=>a.client_id===c.client_id&&a.responsibility==='ATL').map(a=>a.display_name).join(', ')||'Unassigned',coe:d.assignments.filter(a=>a.client_id===c.client_id&&a.responsibility==='COE').map(a=>a.display_name).join(', ')||'Unassigned',apm:d.assignments.filter(a=>a.client_id===c.client_id&&a.responsibility==='APM').map(a=>a.display_name).join(', ')||'Unassigned',qbos:d.qbo_truncated?null:s.records.filter(q=>q.client_id===c.client_id&&q.eligible===1).length,campaigns:d.campaigns.filter(t=>t.client_id===c.client_id&&t.status==='LIVE').length}))
+ const qbos:RegisterRow[]=s.records.map(q=>({id:String(q.response_id),client:q.client_name,company:q.company,type:q.qbo,booked:q.booked_date,achievement:q.achievement_date,approval:q.approval,owner_evidence:q.sdr_evidence}))
+ const meetings:RegisterRow[]=[...new Map([...s.meetings,...s.unassigned].map(m=>[m.response_id,m])).values()].map(m=>({id:String(m.response_id),meeting_date:m.date_ct,meeting_time:m.time_ct,client:m.client_name,company:m.company,pm:m.pm,approval:m.approval,outcome:m.outcome,rating:m.rating}))
+ const team:RegisterRow[]=d.people.filter(u=>p.ids.has(u.user_id)).map(u=>{const rr=ROLES.find(r=>r.code===u.role),ids=rr?currentScope(rr,d.people,d.lines,u.user_id):new Set([u.user_id]),v=production(d.qbos,ids,d.from,d.to);return {id:String(u.user_id),name:u.display_name,role:u.role,accounts:d.assignments.filter(a=>a.user_id===u.user_id).length,qbos:d.qbo_truncated||u.team!=='SDR'?null:v.earned.length,pending:d.qbo_truncated||u.team!=='SDR'?null:v.pending}})
+ const books:RegisterRow[]=(s.books||[]).map((b,i)=>({id:b.workbook_id===null?'Unresolved '+i:String(b.workbook_id),client:b.client_name,workbook:b.workbook_name,processed:b.processed_at,rows:b.total_rows,sharing:b.sharing_status,verification:b.verification_status}))
+ const deliveries:RegisterRow[]=(s.deliveries||[]).map(x=>({id:String(x.client_id),client:x.client_name,next_due:x.next_due}))
+ const taskRows:RegisterRow[]=s.tasks.map(t=>({id:t.record_id,client:name(t.client_id),campaign:t.campaign_id,task:t.title,owner:t.owner,stage:t.stage,status:t.status,due:t.due_date}))
+ const campaignRows:RegisterRow[]=d.campaigns.filter(c=>s.clientIds.has(c.client_id)).map(c=>({id:c.campaign_id,client:name(c.client_id),campaign:c.title,status:c.status,owner:c.owner,due:c.due_date}))
+ const canPm=personal&&(role==='PM'||role==='APM')&&canOpenStoryTool(WORKBENCH_TOOLS[0],shell?.identity,shell?.destinations||[])
+ return <div className="swb-workbench" data-story-workbench={role||'business'}><header className="swb-subhead"><div><span className="p2-eyebrow">Work / operational mode</span><h2>Work from the registers.</h2><p>Search, sort, choose columns and control page size. Keep the narrative above the evidence and the actions close to the work.</p></div><Link className="og3-link" to="/story/targets">Client QBO targets <ArrowUpRight size={14}/></Link></header>
+ {role==='SDR'?<StorySdrRegister d={d} p={p} personal={personal&&p.self&&shell?.identity?.role==='sdr'&&!shell.identity.readOnly}/>:null}
+ {canPm&&<section className="swb-register"><div className="swb-register-head"><div><span className="p2-eyebrow">Original operational component</span><h2>PM Meeting Workbench</h2><p>All original filters, page sizes, columns, drawer and authorized actions are preserved. Its own filter state controls the register.</p></div><Link to={toolHref(WORKBENCH_TOOLS[0])}>Full workbench <ArrowUpRight size={14}/></Link></div><NativeWorkbench tool={WORKBENCH_TOOLS[0]}/></section>}
+ {(group==='SDR'&&role!=='SDR'||!role)&&<><DenseRegister title={role==='TL'?'Department & ATL management':'Team production'} description="Current reporting scope; capacity and confidential assessments remain in the authorized TL Control Center." rows={team} columns={cols('id','name','role','accounts','qbos','pending')} filterKey="role" truncated={d.qbo_truncated}/><DenseRegister title="QBO review queue" rows={qbos.filter(q=>q.approval==='Pending / unverified')} columns={qboColumns.filter(c=>!['prospect','meeting_date','outcome'].includes(c.key))} filterKey="approval" truncated={d.qbo_truncated}/><DenseRegister title="QBO production register" rows={qbos} columns={qboColumns.filter(c=>!['prospect','meeting_date','outcome'].includes(c.key))} filterKey="type" truncated={d.qbo_truncated}/></>}
+ {(group==='COE'||!role)&&<>{group==='COE'&&role!=='COE'&&<DenseRegister title="Research team coverage" rows={team} columns={cols('id','name','role','accounts')} filterKey="role"/>}{s.books===null?<p className="swb-warning">Workbook source unavailable; not zero.</p>:<DenseRegister title="Workbook register" description="Assigned-account workbook evidence, not inferred author attribution." rows={books} columns={cols('id','client','workbook','processed','rows','sharing','verification')} filterKey="verification"/>}{s.deliveries===null?<p className="swb-warning">Delivery source unavailable.</p>:<DenseRegister title="Delivery register" rows={deliveries} columns={cols('id','client','next_due')}/>}</>}
+ {(group==='APM'||!role)&&<DenseRegister title="Meeting outcome & schedule evidence" description="Projected evidence for the selected perspective. Original meeting actions remain in the PM workbench." rows={meetings} columns={[...meetingColumns.filter(c=>!['prospect','invite','next_followup','followups'].includes(c.key)),{key:'rating',label:'Rating'}]} filterKey="outcome" truncated={d.meeting_truncated}/>}
+ {role!=='SDR'&&<DenseRegister title="Client portfolio & account allocation" rows={accountRows} columns={cols('id','client','atl','coe','apm','qbos','campaigns')} truncated={d.qbo_truncated}/>}
+ {role!=='SDR'&&<DenseRegister title="Campaign task register" rows={taskRows} columns={cols('id','client','campaign','task','owner','stage','status','due')} filterKey="status"/>}
+ {role!=='SDR'&&<DenseRegister title="Campaign register" rows={campaignRows} columns={cols('id','client','campaign','status','owner','due')} filterKey="status"/>}
+ {role!=='SDR'&&<StoryToolShelf chapter="Work" role={role}/>}
+ </div>
+}
