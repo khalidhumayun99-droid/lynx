@@ -25,6 +25,8 @@ test('all active OTP roles can read real projections; source data and existing p
   const degraded=await (await handlePrototype(req('operations'),{...env,OPERATIONS_API:undefined})).json();assert.equal(degraded.workbooks,null)
   // Add production PM projection columns to the older prototype fixture.
   db.exec("ALTER TABLE org_people ADD COLUMN team TEXT; ALTER TABLE qbo_records ADD COLUMN invite_accepted TEXT; ALTER TABLE qbo_records ADD COLUMN is_confirmed INTEGER; ALTER TABLE qbo_activity ADD COLUMN sdr_followup_count INTEGER; ALTER TABLE qbo_activity ADD COLUMN reschedule_count INTEGER; ALTER TABLE qbo_activity ADD COLUMN next_sdr_followup_status TEXT; ALTER TABLE qbo_activity ADD COLUMN next_sdr_followup_due_at_utc TEXT; ALTER TABLE campaign_records ADD COLUMN updated_at_utc TEXT; CREATE TABLE story_client_qbo_target_versions(client_id INTEGER,month TEXT,version INTEGER,target_qbos INTEGER,changed_at_utc TEXT); INSERT INTO story_client_qbo_target_versions VALUES(2001,'2026-12',1,8,'2026-12-01T00:00:00Z'); UPDATE qbo_records SET is_cancelled=1,invite_accepted='true',is_confirmed=1 WHERE id=1")
+  // Existing canonical employee and reporting-line columns used by the PM account scope.
+  db.exec("ALTER TABLE user_registry ADD COLUMN primary_role_code TEXT; ALTER TABLE user_registry ADD COLUMN operational_team TEXT; UPDATE user_registry SET primary_role_code='COE',operational_team='COE'; CREATE TABLE user_reporting_lines(user_id INTEGER,manager_user_id INTEGER,relation_scope TEXT,effective_to_utc TEXT,evidence_status TEXT); INSERT INTO user_registry(user_id,slack_member_id,display_name,operational_active,primary_role_code,operational_team) VALUES(10,'U0000000010','Fixture ATL',1,'ATL','SDR'),(20,'U0000000020','Fixture TL',1,'TL','SDR'); INSERT INTO client_team_assignments VALUES(2001,10,'ATL',null,'VERIFIED'); INSERT INTO user_reporting_lines VALUES(10,20,'ATL_TL',null,'VERIFIED')")
   const pmEnv={...env,LYNX_PM_WORKSPACE_ENABLED:'true'}
   const pmReq=(suffix='')=>new Request('https://lynx.example/api/prototype/data?view=pm-story&from=2026-12-01&to=2026-12-01&meetingFrom=2026-12-01&meetingTo=2026-12-02'+suffix,{headers:{Cookie:'__Host-lynx-otp='+token}})
   for(const role of ['SDR','ATL','TL','COE','COE_ATL','COE_TL','APM']){db.prepare("UPDATE org_people SET role=?,team='APM'").run(role);assert.equal((await handlePrototype(pmReq(),pmEnv)).status,403,role)}
@@ -35,6 +37,7 @@ test('all active OTP roles can read real projections; source data and existing p
   const pmRes=await handlePrototype(pmReq('&clientId=2001'),pmEnv)
   assert.equal(pmRes.status,200);const pm=await pmRes.json()
   assert.equal(pm.clients.length,1);assert.equal(pm.qbos[0].qbos,2)
+  assert.ok(pm.assignments.some(a=>a.client_id===2001&&a.user_id===10&&a.responsibility==='ATL'));assert.ok(pm.people.some(p=>p.user_id===10&&p.role==='ATL'));assert.deepEqual(pm.lines,[{user_id:10,manager_user_id:20,relation_scope:'ATL_TL'}])
   assert.equal(pm.outcomes[0].outcome,'Cancelled');assert.equal(pm.outcomes[0].n,1)
   assert.equal(pm.meetings.find(m=>m.response_id===1).outcome,'Cancelled')
   assert.equal(pm.meetings.find(m=>m.response_id===1).invite_confirmation,'Accepted')
