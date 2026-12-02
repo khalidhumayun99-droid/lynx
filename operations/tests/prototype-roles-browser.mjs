@@ -66,6 +66,7 @@ try{
  for(const role of ['TL','ATL','SDR','COE_TL','COE_ATL','COE','PM','APM','business']){
   await roleSelect.selectOption(role)
   await page.waitForURL(u=>u.searchParams.get('role')===role)
+  await page.waitForFunction(expected=>document.querySelector('select[aria-label="Story perspective"]')?.value===expected,role,{timeout:12000})
   assert.equal(await roleSelect.inputValue(),role)
   for(const [chapter,heading] of [['Work','Move the work forward.'],['Clients','Every client has a story.'],['Performance','Progress with context.'],['Intelligence','Understand before deciding.'],['Today',null]]){
    const tab=page.getByRole('navigation',{name:'Story navigation'}).getByRole('link',{name:chapter,exact:true})
