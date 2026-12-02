@@ -102,6 +102,7 @@ export async function applyQboEdit(db:D1Database,raw:unknown,actor:Actor,now:num
  const original=await record(db,String(input.id))
  if(!original)return err(404,'QBO record not found.')
  if(original.updated_at!==input.expectedUpdatedAt)return err(409,'Stale record. Reload and preview again.')
+ if(atlScope&&(original.is_approved===1||original.approved==='Yes')&&object(input.patch)&&('prospect_name' in input.patch||'prospect_email' in input.patch))return err(409,'Approved prospect identity changes require the existing identity workflow.')
  const change=validateQboPatch(input.patch,original)
  if(!change.ok)return err(400,change.error)
  const references=await validateQboReferencePatch(db,change.patch)
