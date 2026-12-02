@@ -48,9 +48,11 @@ export function deriveStory(d:StoryData,p:Perspective,days:number){
  // Keep scope labels honest: observed clients are context, not inferred ownership.
  const clientIds=new Set(d.clients.filter(c=>context.has(c.client_id)).map(c=>c.client_id))
  const accountQbos=d.qbos.filter(q=>q.client_id!==null&&clientIds.has(q.client_id))
- const records=personOutput?prod.matched:accountQbos
+ const records=all?d.qbos:personOutput?prod.matched:accountQbos
  const meetings=all||role?.code==='PM'?assignedMeetings:d.meetings.filter(m=>m.client_id!==null&&clientIds.has(m.client_id))
  const todayMeetings=meetings.filter(m=>m.date_ct===d.today)
+ const unassigned=(all||role?.code==='PM')?d.meetings.filter(m=>m.approval==='Approved'&&m.pm_user_id===null&&dateIn(m.date_ct,d.today,dateOffset(d.today,6))&&!['Cancelled','Rescheduled'].includes(m.outcome)):[]
+ const outcomeReviews=(all||role?.group==='APM')?meetings.filter(m=>m.approval==='Approved'&&m.date_ct<d.today&&dateIn(m.date_ct,d.from,d.to)&&m.outcome==='Pending / other'):[]
  const upcoming=meetings.filter(m=>dateIn(m.date_ct,d.today,dateOffset(d.today,6)))
  const bookRecords=d.workbooks?.filter(w=>w.client_id!==null&&clientIds.has(w.client_id)&&dateIn(w.processed_at,d.from,d.to))??null
  const deliveries=d.delivery?.filter(x=>clientIds.has(x.client_id))??null
@@ -66,14 +68,16 @@ export function deriveStory(d:StoryData,p:Perspective,days:number){
   }
   if(all||role?.kind==='lead')for(const q of (all?d.qbos.filter(q=>q.qbo==='Meeting'&&dateIn(q.booked_date,d.from,d.to)&&q.approval_status==='PENDING'):reviews))priority.push({key:'r'+q.response_id,kind:'Review',title:q.company||q.client_name,detail:'Recorded pending approval · '+q.client_name+' · #'+q.response_id,clientId:q.client_id,when:q.booked_date||'',source:all?'/prototype/Explore':roleLink(p,days),priority:1,urgent:true})
  }
- if(all||role?.group==='APM')for(const m of upcoming)priority.push({key:'m'+m.response_id,kind:'Meeting',title:m.company||m.client_name,detail:m.client_name+' · '+m.pm+' · '+m.approval+' · #'+m.response_id,clientId:m.client_id,when:m.date_ct+'T'+(m.time_ct||'99:99'),source:'/prototype/PM/ClientManagement/Meetings?from='+m.date_ct+'&to='+m.date_ct,priority:m.date_ct===d.today?2:5,urgent:m.date_ct===d.today})
+ for(const m of unassigned)priority.push({key:'assign'+m.response_id,kind:'Meeting',title:m.company||m.client_name,detail:'Approved meeting awaiting recorded PM assignment · '+m.client_name+' · #'+m.response_id,clientId:m.client_id,when:m.date_ct+'T'+(m.time_ct||'99:99'),source:'/prototype/PM/ClientManagement/Meetings?from='+m.date_ct+'&to='+m.date_ct,priority:1,urgent:true})
+ for(const m of outcomeReviews)priority.push({key:'outcome'+m.response_id,kind:'Meeting',title:m.company||m.client_name,detail:'Past approved meeting with pending / other recorded outcome · '+m.client_name+' · #'+m.response_id,clientId:m.client_id,when:m.date_ct+'T'+(m.time_ct||'99:99'),source:'/prototype/PM/ClientManagement/Meetings?from='+m.date_ct+'&to='+m.date_ct,priority:1,urgent:true})
+ if(all||role?.group==='APM')for(const m of upcoming.filter(m=>!unassigned.some(x=>x.response_id===m.response_id)))priority.push({key:'m'+m.response_id,kind:'Meeting',title:m.company||m.client_name,detail:m.client_name+' · '+m.pm+' · '+m.approval+' · #'+m.response_id,clientId:m.client_id,when:m.date_ct+'T'+(m.time_ct||'99:99'),source:'/prototype/PM/ClientManagement/Meetings?from='+m.date_ct+'&to='+m.date_ct,priority:m.date_ct===d.today?2:5,urgent:m.date_ct===d.today})
  if(all||role?.group==='COE'||role?.code==='APM')for(const x of deliveries||[])if(x.next_due&&dateIn(x.next_due,d.today,dateOffset(d.today,6)))priority.push({key:'d'+x.client_id,kind:'Delivery',title:x.client_name,detail:'Recorded delivery date; completion not inferred',clientId:x.client_id,when:x.next_due,source:'/prototype/COEOps',priority:x.next_due===d.today?2:5,urgent:x.next_due===d.today})
  for(const t of tasks){
   const urgent=t.status==='BLOCKED'||!!t.due_date&&t.due_date<=d.today
   priority.push({key:'t'+t.record_id,kind:'Campaign',title:t.title,detail:nameOf(d,t.client_id)+' · '+(t.stage||'Stage not recorded')+' · '+t.status.replaceAll('_',' ').toLowerCase()+(t.owner?' · '+t.owner:''),clientId:t.client_id,when:t.due_date||'',source:'/prototype/Campaigns?campaign='+encodeURIComponent(t.campaign_id),priority:urgent?1:6,urgent})
  }
  const work=priority.sort(byPriority),metrics=measure(d,records,meetings,bookRecords)
- return {role,clientIds,assigned,records,meetings,todayMeetings,upcoming,books:bookRecords,deliveries,due,followups,reviews,tasks,work,urgent:work.filter(x=>x.urgent),metrics,recorded:personOutput?prod.recorded:null,directory:personOutput?prod.directory:null,source:roleLink(p,days)}
+ return {role,clientIds,assigned,records,meetings,todayMeetings,upcoming,unassigned,outcomeReviews,books:bookRecords,deliveries,due,followups,reviews,tasks,work,urgent:work.filter(x=>x.urgent),metrics,recorded:personOutput?prod.recorded:null,directory:personOutput?prod.directory:null,source:roleLink(p,days)}
 }
 export function measure(d:StoryData,records:Qbo[],meetings:Meeting[],books:Book[]|null){
  const earned=records.filter(q=>q.eligible===1),bookings=records.filter(q=>q.qbo==='Meeting'&&dateIn(q.booked_date,d.from,d.to)),approved=bookings.filter(q=>q.approval==='Approved').length,rejected=bookings.filter(q=>q.approval==='Rejected').length
@@ -89,7 +93,7 @@ export function clientStory(d:StoryData,id:number){
   ...metrics.earned.filter(q=>q.achievement_date).map(q=>({id:'q'+q.response_id,date:q.achievement_date!,type:'Production',title:q.qbo+' QBO · #'+q.response_id,detail:q.company||'Prospect company not recorded'})),
   ...(books||[]).filter(b=>b.processed_at).map((b,i)=>({id:'b'+(b.workbook_id??i),date:b.processed_at!.slice(0,10),type:'Research',title:b.workbook_name||'Completed workbook',detail:(b.total_rows??'Unknown')+' prepared rows'})),
   ...meetings.filter(m=>dateIn(m.date_ct,d.from,d.to)&&m.approval==='Approved'&&['Show','No Show'].includes(m.outcome)).map(m=>({id:'m'+m.response_id,date:m.date_ct,type:'Meeting',title:m.outcome+' · #'+m.response_id,detail:m.outcome_source+' · scheduled CT date'}))
- ].sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)).slice(0,8)
+ ].sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id))
  return {client,assignments,campaigns,tasks,records,meetings,books,delivery,metrics,events}
 }
 export function dailySummary(d:StoryData,p:Perspective,story:ReturnType<typeof deriveStory>){
@@ -100,4 +104,30 @@ export function dailySummary(d:StoryData,p:Perspective,story:ReturnType<typeof d
  if(role.group==='COE')return story.clientIds.size+' clients are in current assignment scope. '+(story.deliveries===null?'Delivery dates are unavailable.':story.deliveries.filter(x=>x.next_due&&dateIn(x.next_due,d.today,dateOffset(d.today,6))).length+' recorded delivery dates fall in the next seven days.')
  if(role.code==='PM')return story.todayMeetings.length+' assigned meetings are scheduled today in Central Time. '+story.tasks.length+' explicitly owned campaign tasks remain open.'
  return story.assigned.size+' clients are currently assigned to this perspective. '+story.todayMeetings.length+' meetings are scheduled for those accounts or recorded context today.'
+}
+
+/** Nonexclusive, deterministic observations; not an inferred health or churn score. */
+export function clientHealth(d:StoryData,c:NonNullable<ReturnType<typeof clientStory>>){
+ const labels:string[]=[]
+ if(c.metrics.earned.length)labels.push('Commercial activity')
+ if(c.books?.length)labels.push('Research active')
+ if(c.campaigns.some(x=>x.status==='LIVE'))labels.push('Campaign active')
+ if(c.tasks.some(t=>t.status==='BLOCKED'||(openTask(t)&&!!t.due_date&&t.due_date<d.today)))labels.push('Needs attention')
+ if(!c.metrics.earned.length&&!d.qbo_truncated)labels.push('No qualifying QBO recorded in period')
+ if(d.qbo_truncated||d.meeting_truncated||c.books===null)labels.push('Incomplete evidence')
+ return labels.length?labels:['No recorded activity in selected sources']
+}
+export function achievementHighlights(d:StoryData,p:Perspective,s:ReturnType<typeof deriveStory>){
+ const by=new Map<number,{dates:Set<string>;total:number;recorded:number}>()
+ if(d.qbo_truncated||p.role&&p.role.group!=='SDR')return []
+ for(const q of s.metrics.earned){if(q.sdr_user_id===null||!q.achievement_date||!dateIn(q.achievement_date,d.from,d.to)||!['RECORDED','CURRENT_DIRECTORY'].includes(q.sdr_evidence)||!p.ids.has(q.sdr_user_id))continue;const row=by.get(q.sdr_user_id)||{dates:new Set<string>(),total:0,recorded:0};row.total++;if(q.sdr_evidence==='RECORDED')row.recorded++;row.dates.add(q.achievement_date);by.set(q.sdr_user_id,row)}
+ return [...by].flatMap(([userId,row])=>{const person=d.people.find(x=>x.user_id===userId&&x.role==='SDR');if(!person)return [];let best=0,streak=0,prev='';for(const day of [...row.dates].sort()){streak=prev&&dateOffset(prev,1)===day?streak+1:1;best=Math.max(best,streak);prev=day}return [{userId,name:person.display_name,total:row.total,recorded:row.recorded,bestStreak:best}]}).sort((a,b)=>b.total-a.total||b.bestStreak-a.bestStreak||a.name.localeCompare(b.name))
+}
+export function compareStoryPeriods(d:StoryData,p:Perspective,prior:StoryData){
+ const days=Math.round((Date.parse(d.to)-Date.parse(d.from))/86400000)+1
+ if(days<1||prior.to!==dateOffset(d.from,-1)||prior.from!==dateOffset(prior.to,1-days))return null
+ const prev=perspective(prior,p.role?.code||'business',p.selected===null?'all':String(p.selected))
+ if(p.role&&(!prev.role||prev.role.code!==p.role.code||prev.selected!==p.selected))return null
+ const now=deriveStory(d,p,days).metrics,before=deriveStory(prior,prev,days).metrics
+ return [{label:'Qualifying QBOs',current:d.qbo_truncated?null:now.earned.length,previous:prior.qbo_truncated?null:before.earned.length},{label:'Recorded meeting shows',current:d.meeting_truncated?null:now.shows,previous:prior.meeting_truncated?null:before.shows},{label:'Prepared rows (client context)',current:now.rows,previous:before.rows}]
 }

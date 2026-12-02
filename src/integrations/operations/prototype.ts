@@ -1,6 +1,7 @@
 /** Separate read-only operational prototype. All verified LYNX roles; never a production permission grant. */
 import {currentLynxOrgRole,currentLynxInsightsSession,type OtpEnv} from '../lynx-otp/gateway.ts'
 import type {OperationsPilotEnv} from './private-gateway.ts'
+import {readStoryTargets} from './story-targets.ts'
 type Env=OtpEnv&OperationsPilotEnv
 type Row=Record<string,unknown>
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}})
@@ -89,11 +90,13 @@ async function operations(env:Env,db:D1Database,includeDelivery:boolean){
 export async function handlePrototype(request:Request,env:Env){
  if(request.method!=='GET')return fail('Read-only prototype',405)
  const url=new URL(request.url)
- if(url.pathname!=='/api/prototype/data')return fail('Prototype endpoint not found',404)
+ const targets=url.pathname==='/api/prototype/client-targets'
+ if(!targets&&url.pathname!=='/api/prototype/data')return fail('Prototype endpoint not found',404)
  if(request.headers.get('Sec-Fetch-Site')==='cross-site')return fail('Cross-site request denied',403)
  if(!await currentLynxOrgRole(request,env))return fail('Verified LYNX login required',401)
  if(!env.injcoedb)return fail('Data source unavailable',503)
  const db=env.injcoedb,today=ctToday(),view=url.searchParams.get('view')||'portfolio'
+ if(targets){if([...url.searchParams.keys()].some(k=>k!=='month'))return fail('Unexpected target query',400);const result=await readStoryTargets(db,url.searchParams.get('month')||today.slice(0,7),today);return reply(result.body,result.status)}
  if(!['portfolio','meetings','campaigns','operations','roles'].includes(view))return fail('Invalid view',400)
  const from=url.searchParams.get('from')||(view==='meetings'?today:shift(today,-89)),to=url.searchParams.get('to')||today
  if(!validDate(from)||!validDate(to)||from>to||Date.parse(to)-Date.parse(from)>365*86400000)return fail('Select a valid date range of at most 366 days',400)

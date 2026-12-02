@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,STORY_CHAPTERS} from '../../features/prototype/story-paths.ts'
+import {isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_CHAPTERS} from '../../features/prototype/story-paths.ts'
 import {storyRoute} from '../../features/prototype/story-model.ts'
 import {employeeDestinations} from '../../features/lynx-og/navigation.ts'
 import {readFileSync} from 'node:fs'
@@ -10,6 +10,12 @@ test('Story has five permanent chapters, additive detail routes, and preserves p
  assert.equal(isStoryPath('/story/'),true)
  assert.equal(storyRoute('/story/').section,'Today')
  assert.equal(storyRoute('/story/clients/2001').clientId,2001)
+ assert.equal(storyRoute('/story/roles').section,'Today')
+ assert.equal(storyRoute('/story/roles/performance').section,'Performance')
+ assert.equal(storyRoute('/story/roles/clients/2001').clientId,2001)
+ assert.equal(isStoryRolePath('/story/rolesx'),false)
+ assert.equal(toRoleStoryHref('/prototype/PM?person=7&days=30'),'/story/roles/workspace?person=7&days=30&role=PM')
+ assert.equal(toRoleStoryHref('/prototype/Performance?role=PM&person=7'),'/story/roles/performance?role=PM&person=7')
  assert.equal(storyRoute('/story/work/meetings'),null)
  assert.equal(prototypePathForStory('/story/work/meetings'),'/prototype/PM/ClientManagement/Meetings')
  assert.equal(toStoryHref('/prototype/Client360/2001?from=2026-11-01&to=2026-12-01'),'/story/clients/2001/evidence?from=2026-11-01&to=2026-12-01')
@@ -35,14 +41,15 @@ test('Story gate is fail-closed; login choice is post verified identity; persona
  assert.match(story,/person.user_id===data.viewer_user_id&&person.role.toLowerCase\(\)===shell\?\.identity\?\.role/)
 })
 
-test('All verified employees can explore synthetic role layouts without live impersonation',()=>{
+test('All verified employees can explore live role layouts without live impersonation',()=>{
  const user={id:'demo',name:'Demo',role:'sdr',admin:false,readOnly:false}
  assert.ok(storySpaces(user,employeeDestinations(user,false,false)).some(s=>s.href==='/story/roles'))
  assert.deepEqual(storySpaces(undefined,[]),[])
  const explorer=readFileSync(new URL('../../features/prototype/story-role-explorer.tsx',import.meta.url),'utf8')
  const sample=readFileSync(new URL('../../../public/story-role-preview.html',import.meta.url),'utf8')
- assert.match(explorer,/sandbox="allow-scripts"/)
- assert.doesNotMatch(explorer,/allow-same-origin|fetch\(/)
+ assert.match(explorer,/<StoryWorkspace\/>/)
+ assert.doesNotMatch(explorer,/iframe|allow-same-origin|fetch\(/)
+ assert.ok(storySpaces(user,employeeDestinations(user,false,false)).some(s=>s.href==='/story/targets'))
  assert.doesNotMatch(sample,/\bfetch\(|XMLHttpRequest|localStorage|sessionStorage|document\.cookie/)
  assert.match(sample,/Fictional records and session-only changes/)
  for(const role of ['SDR TL','SDR ATL','SDR','COE TL','COE ATL','COE','PM','APM','Super Admin'])assert.ok(sample.includes("'"+role+"':"))

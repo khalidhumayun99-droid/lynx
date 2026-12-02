@@ -8,6 +8,7 @@
  */
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 import {authorizeSdrtl,readSdrtlHistory} from './sdrtl-management.ts'
+import {saveStoryTarget} from '../operations/story-targets.ts'
 import {readSdrtlDashboardV2,saveSdrtlCellV2,readSdrtlPreferencesV2,saveSdrtlPreferencesV2} from './sdrtl-v2.ts'
 import {handleSdrtlQbo,SDRTL_QBO_SUFFIXES} from './sdrtl-qbo-delegated.ts'
 import {readChampionshipContext} from './championship-context.ts'
@@ -363,6 +364,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    '/api/lynx-auth/admin/qbo/archived',
    '/api/lynx-auth/sdrtl/access','/api/lynx-auth/sdrtl/overview',
    '/api/lynx-auth/sdrtl/cell','/api/lynx-auth/sdrtl/preferences',
+   '/api/lynx-auth/sdrtl/client-target',
    '/api/lynx-auth/sdrtl/qbo',
    '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history',
   '/api/lynx-auth/sdrtl/org/options','/api/lynx-auth/sdrtl/org/capabilities',
@@ -405,6 +407,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/admin/qbo/restore-preview','/api/lynx-auth/admin/qbo/archived',
   '/api/lynx-auth/sdrtl/access','/api/lynx-auth/sdrtl/overview',
   '/api/lynx-auth/sdrtl/cell','/api/lynx-auth/sdrtl/preferences',
+   '/api/lynx-auth/sdrtl/client-target',
    '/api/lynx-auth/sdrtl/qbo',
   '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history',
   ...SDRTL_QBO_SUFFIXES.map(s=>'/api/lynx-auth/sdrtl/qbo/'+s)
@@ -812,15 +815,16 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  const sdrtlPaths=new Set([
   '/api/lynx-auth/sdrtl/access','/api/lynx-auth/sdrtl/overview',
   '/api/lynx-auth/sdrtl/cell','/api/lynx-auth/sdrtl/preferences',
+   '/api/lynx-auth/sdrtl/client-target',
    '/api/lynx-auth/sdrtl/qbo',
   '/api/lynx-auth/sdrtl/record','/api/lynx-auth/sdrtl/history'
  ])
  if(sdrtlPaths.has(path)){
-  const saving=path.endsWith('/cell')||
-   (path.endsWith('/preferences')&&request.method==='POST')
-  if(path.endsWith('/cell')&&request.method!=='POST')return reply({ok:false},405)
+  const planWrite=path.endsWith('/cell')||path.endsWith('/client-target')
+  const saving=planWrite||(path.endsWith('/preferences')&&request.method==='POST')
+  if(planWrite&&request.method!=='POST')return reply({ok:false},405)
   if(path.endsWith('/preferences')&&!['GET','POST'].includes(request.method))return reply({ok:false},405)
-  if(!path.endsWith('/cell')&&!path.endsWith('/preferences')&&request.method!=='GET')
+  if(!planWrite&&!path.endsWith('/preferences')&&request.method!=='GET')
    return reply({ok:false},405)
   if(saving&&!secureOrigin(request))
    return reply({ok:false,error:'Same-origin confirmation is required'},403)
@@ -839,11 +843,11 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(keys.some(key=>!allowedKeys.includes(key)))
     return reply({ok:false,error:'Unexpected query fields'},400)
    if(saving){
-    if(path.endsWith('/cell')&&env.LYNX_SDRTL_PLAN_WRITES_ENABLED!=='true')
+    if(planWrite&&env.LYNX_SDRTL_PLAN_WRITES_ENABLED!=='true')
      return reply({ok:false,error:'Inline management writes are not enabled'},403)
     const fresh=Number.isSafeInteger(found.row.created_ms)&&now>=found.row.created_ms&&
      now-found.row.created_ms<=30*60*1000
-    if(path.endsWith('/cell')&&!fresh)
+    if(planWrite&&!fresh)
      return reply({ok:false,error:'Reauthenticate with Slack OTP before editing records'},403)
     const limited=await env.LYNX_OTP_RATE_LIMITER!.limit({
      key:'lynx-sdrtl-write:'+(request.headers.get('CF-Connecting-IP')||'unknown').slice(0,90)
@@ -855,7 +859,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     if(raw.length>12500)return reply({ok:false,error:'Plan update too large'},413)
     let input:unknown
     try{input=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
-    const result=path.endsWith('/cell')?
+    const result=path.endsWith('/client-target')?await saveStoryTarget(db,actor,input):path.endsWith('/cell')?
      await saveSdrtlCellV2(db,actor,input):
      await saveSdrtlPreferencesV2(db,actor,input)
     if(result.status!==200)return reply(result.body,result.status)

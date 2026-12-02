@@ -2,14 +2,18 @@ import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react'
 import {Link as RouterLink,useLocation,useNavigate,type LinkProps} from 'react-router-dom'
 import {ArrowRight,ArrowUpRight,BookOpen,CalendarDays,ChartNoAxesCombined,ClipboardList,Compass,Search,Users,X} from 'lucide-react'
 import type {Destination,Identity} from '../lynx-og/navigation'
-import {STORY_CHAPTERS,storySpaces,searchStory,storyChapter,isStoryPath,toStoryHref,type Chapter,type Space} from './story-paths.ts'
+import {STORY_CHAPTERS,storySpaces,searchStory,storyChapter,isStoryPath,isStoryRolePath,toStoryHref,toRoleStoryHref,type Chapter,type Space} from './story-paths.ts'
 import './story-navigation.css'
 const icons=[CalendarDays,ClipboardList,Users,ChartNoAxesCombined,Compass]
 export function StoryLink(props:LinkProps){
  const {pathname}=useLocation()
- return <RouterLink {...props} to={isStoryPath(pathname)&&typeof props.to==='string'?toStoryHref(props.to):props.to}/>
+ return <RouterLink {...props} to={isStoryPath(pathname)&&typeof props.to==='string'?(isStoryRolePath(pathname)?toRoleStoryHref(props.to):toStoryHref(props.to)):props.to}/>
 }
-const withPeriod=(path:string,search:string)=>{
+const withPeriod=(path:string,search:string,currentPath='')=>{
+ if(isStoryRolePath(currentPath)&&STORY_CHAPTERS.some(ch=>ch.href===path)){
+  const q=new URLSearchParams(search);for(const key of [...q.keys()])if(!['role','person','days'].includes(key))q.delete(key)
+  return path.replace(/^\/story\//,'/story/roles/')+(q.size?'?'+q.toString():'')
+ }
  if(!isStoryPath(path))return path
  const period=new URLSearchParams(search).get('days')
  if(!period||!['7','30','90'].includes(period)||path.includes('?'))return path
@@ -27,13 +31,13 @@ export function StoryNavigator({identity,destinations}:Props){
  useEffect(()=>{setOpen(false);setQuery('')},[location.pathname,location.search])
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setOpen(v=>!v)}};document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key)},[])
  useEffect(()=>{if(!open)return;const el=modal.current;if(!el)return;el.showModal();input.current?.focus();return()=>{if(el.open)el.close()}},[open])
- const go=(space:Space)=>{setOpen(false);navigate(withPeriod(space.href,location.search))}
+ const go=(space:Space)=>{setOpen(false);navigate(withPeriod(space.href,location.search,location.pathname))}
  return <div className="story-navigator">
   <div className="story-dock"><button ref={trigger} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)}><Compass size={18}/><span>Navigate <b>{chapter}</b></span><kbd>Ctrl K</kbd></button></div>
   <dialog className="story-command" ref={modal} aria-labelledby={titleId} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===modal.current)close()}}>
    <div className="story-command-inner"><header><div><span>LYNX STORY</span><h2 id={titleId}>Where to next?</h2></div><button type="button" aria-label="Close Story navigation" onClick={close}><X size={20}/></button></header>
    <label className="story-command-search"><Search size={18}/><input ref={input} type="search" value={query} aria-label="Find a Story space" placeholder="Find a space or tool…" onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='ArrowDown'&&shown.length){e.preventDefault();results.current[0]?.focus()}if(e.key==='Enter'&&shown.length){e.preventDefault();go(shown[0])}}}/><kbd>Esc</kbd></label>
-   <div className="story-command-results">{shown.map((s,i)=>{const idx=STORY_CHAPTERS.findIndex(c=>c.title===s.chapter),Icon=icons[idx]||BookOpen;return <RouterLink key={s.href} to={withPeriod(s.href,location.search)} ref={el=>{results.current[i]=el}} onClick={()=>setOpen(false)} onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();results.current[(i+(e.key==='ArrowDown'?1:shown.length-1))%shown.length]?.focus()}}} aria-current={!query.trim()&&chapter===s.chapter?'page':undefined}><Icon size={19} strokeWidth={1.65}/><div><strong>{s.title}</strong><small>{s.description}</small></div>{query.trim()&&s.legacy?<span className="story-command-origin">LYNX</span>:<ArrowRight size={15}/>}</RouterLink>})}{!shown.length&&<p>No matching spaces. Try another search.</p>}</div>
+   <div className="story-command-results">{shown.map((s,i)=>{const idx=STORY_CHAPTERS.findIndex(c=>c.title===s.chapter),Icon=icons[idx]||BookOpen;return <RouterLink key={s.href} to={withPeriod(s.href,location.search,location.pathname)} ref={el=>{results.current[i]=el}} onClick={()=>setOpen(false)} onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();results.current[(i+(e.key==='ArrowDown'?1:shown.length-1))%shown.length]?.focus()}}} aria-current={!query.trim()&&chapter===s.chapter?'page':undefined}><Icon size={19} strokeWidth={1.65}/><div><strong>{s.title}</strong><small>{s.description}</small></div>{query.trim()&&s.legacy?<span className="story-command-origin">LYNX</span>:<ArrowRight size={15}/>}</RouterLink>})}{!shown.length&&<p>No matching spaces. Try another search.</p>}</div>
    <footer><RouterLink to="/story/spaces" onClick={()=>setOpen(false)}>All spaces <ArrowRight size={13}/></RouterLink><RouterLink to="/MyWorkspace" onClick={()=>setOpen(false)}>Open LYNX <ArrowUpRight size={13}/></RouterLink></footer></div>
   </dialog>
  </div>
