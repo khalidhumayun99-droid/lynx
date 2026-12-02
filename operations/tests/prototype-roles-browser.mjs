@@ -17,7 +17,7 @@ await page.route(base+'/**',async route=>{
  const url=new URL(route.request().url())
  const respond=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)})
  if(url.pathname==='/api/lynx-auth/status')return respond({ok:true,enabled:true})
- if(url.pathname==='/api/lynx-auth/session')return respond({ok:true,user:{id:'test-employee',name:sessionRole==='tl'?'Example TL':'Example SDR',role:sessionRole,admin:false,readOnly:false}})
+ if(url.pathname==='/api/lynx-auth/session')return respond({ok:true,user:{id:'test-employee',name:sessionRole==='tl'?'Example TL':sessionRole==='pm'?'Example PM':'Example SDR',role:sessionRole,admin:false,readOnly:false}})
  if(url.pathname==='/api/lynx-auth/activity')return respond({ok:true})
  if(url.pathname==='/api/lynx-auth/sdrtl/access')return sessionRole==='tl'?respond({ok:true,allowed:true,canPlan:true}):route.fulfill({status:403,contentType:'application/json',body:'{"ok":false}'})
  if(url.pathname==='/api/lynx-auth/sdrtl/client-target'){
@@ -28,6 +28,12 @@ await page.route(base+'/**',async route=>{
  if(url.pathname==='/api/lynx-auth/story/sdr-meeting')return respond({ok:true,meeting:{id:url.searchParams.get('id'),account:'Example Client',company:'Example Prospect',prospect:'Example Buyer',prospectEmail:'buyer@example.test',origin:'CHUCK',meetingDateLocal:today,meetingTimeLocal:'9:30 AM',meetingTimezone:'America/Chicago',meetingDateCt:today,meetingTimeCt:'09:30',rescheduleAllowed:true,activityVersion:1,masterUpdatedAt:'2026-12-01T00:00:00Z',status:'Pending',approval:'Approved'},timeline:[{id:'book',type:'APPROVED',at:'2026-12-01T10:00:00Z',actor:'Example ATL',status:'',notes:'',from:'',to:''}],followups:[{number:1,at:'2026-12-01T14:30:00Z',status:'NO_ANSWER',notes:'Previous DNP',actor:'Example SDR'}],followup:{version:1,masterUpdatedAt:'2026-12-01T00:00:00Z',count:1+storyFollowups,pending:storyFollowups?null:{id:'pending-1',stage:'H2',due:'2026-12-02T10:00:00Z'},planned:storyFollowups?[]:[{id:'pending-1',stage:'H2',due:'2026-12-02T10:00:00Z',reminder:'SENT'}],reason:storyFollowups?'No due follow-up':''}})
  if(url.pathname==='/api/lynx-auth/story/sdr-followup'){const x=route.request().postDataJSON();assert.equal(sessionRole,'sdr');assert.equal(x.id,'101');assert.equal(x.pendingTaskId,'pending-1');assert.equal(x.status,'NO_ANSWER');assert.equal(x.notes,'DNP from Story');assert.equal('actor' in x,false);storyFollowups++;return respond({ok:true,saved:true})}
  if(url.pathname==='/api/lynx-auth/story/sdr-reschedule'){const x=route.request().postDataJSON();assert.equal(sessionRole,'sdr');assert.equal(x.id,'101');assert.equal(x.expectedVersion,1);assert.equal(x.newClock,'10:00');assert.equal('actor' in x,false);assert.match(x.requestId,/^[0-9a-f-]{36}$/i);storyReschedules++;return respond({ok:true,saved:true,meetingCt:today+'T10:00:00',warning:'Check external calendar'})}
+ if(url.pathname==='/api/prototype/data'&&url.searchParams.get('view')==='pm-story'){
+  assert.equal(sessionRole,'pm');assert.equal(route.request().method(),'GET')
+  const from=url.searchParams.get('from'),to=url.searchParams.get('to'),clientId=url.searchParams.get('clientId')
+  const clients=[...data.clients,{client_id:2002,client_name:'Zero Client'}],prod=[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}]
+  return respond({...data,from,to,prior_from:'2026-11-01',prior_to:'2026-11-30',meeting_from:url.searchParams.get('meetingFrom'),meeting_to:url.searchParams.get('meetingTo'),clients,qbos:prod,prior_qbos:[],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],prior_bookings:[],outcomes:[{client_id:2001,outcome:'Show',n:1}],prior_outcomes:[],trend:prod,trend_from:today.slice(0,7)+'-01',targets:[{client_id:2001,target_qbos:8,actual:1,version:1},{client_id:2002,target_qbos:null,actual:0,version:0}],target_month:today.slice(0,7),evidence:clientId==='2001'?[q]:[],evidence_truncated:false,excluded_qbos:1,meetings:clientId==='2002'?[]:data.meetings})
+ }
  if(url.pathname==='/api/prototype/data'){assert.equal(route.request().method(),'GET');if(url.searchParams.get('view')==='organization'){organizationReads++;return respond({ok:true,from:url.searchParams.get('from'),to:url.searchParams.get('to'),today,generated_at:new Date().toISOString(),leaderboard:{sdr:[{id:'SDR-1',rank:1,name:'Example SDR',cluster:'Example ATL',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:3}],atl:[{id:'ATL-2',rank:1,name:'Example ATL',cluster:'Example TL',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:null}],tl:[{id:'TL-3',rank:1,name:'Example TL',cluster:'Department',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:null}],contributors:1,active_sdrs:1,attributed:15,unassigned:0,unallocated_atl:0,unallocated_tl:0},contributing_clients:1,qbos:{total:15,meetings:10,ndas:3,rfqs:2},prior_qbos:{total:12,meetings:8,ndas:2,rfqs:2},previous_from:'2026-11-30',previous_to:'2026-11-30',bookings:{booked:11,approved:10,rejected:1},meetings:{scheduled:6,approved:5,shows:3,no_shows:1,pending:1,upcoming:1},research:{workbooks:3,prepared_rows:450},current:{active_clients:57,active_campaigns:6,overdue_tasks:2}})}if(url.searchParams.get('view')==='roles')roleReads++;return respond(payload(url))}
  if(url.pathname.startsWith('/api/'))return route.fulfill({status:404,contentType:'application/json',body:'{"ok":false,"error":"Unmocked test endpoint"}'})
  const response=await route.fetch({url:'http://127.0.0.1:4173'+url.pathname+url.search,headers:{...route.request().headers(),host:'127.0.0.1:4173'}});return route.fulfill({response})
@@ -101,6 +107,49 @@ try{
  await page.waitForURL('**/story/workspace')
  await page.getByRole('heading',{name:'My Workspace',exact:true}).waitFor()
  assert.equal(roleReads,0)
+ // PM Story is a separate verified workspace; register switches preserve state.
+ sessionRole='pm'
+ await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'})
+ const pm=page.locator('main[data-story-section="pm-portfolio"]')
+ const tabs=pm.getByRole('group',{name:'Portfolio registers'})
+ await tabs.getByRole('button',{name:'Performance Table',exact:true}).waitFor()
+ const perf=pm.getByRole('region',{name:'Performance Table',exact:true})
+ await perf.getByRole('link',{name:'Example Client ↗',exact:true}).waitFor()
+ const search=perf.getByRole('textbox',{name:'Search Performance Table'})
+ await search.fill('Example')
+ await tabs.getByRole('button',{name:'Meeting Register',exact:true}).click()
+ await pm.getByRole('region',{name:'Meeting Register',exact:true}).getByRole('link',{name:'Manage ↗'}).waitFor()
+ assert.match(await pm.getByRole('link',{name:'Manage ↗'}).getAttribute('href'),/\/PM\?responseId=101&from=/)
+ assert.equal(await perf.isVisible(),false)
+ await tabs.getByRole('button',{name:'Campaign Register',exact:true}).click()
+ await pm.getByRole('region',{name:'Campaign Register',exact:true}).getByRole('button',{name:'Details',exact:true}).click()
+ await page.getByRole('dialog',{name:'Example campaign'}).getByText('Example task',{exact:true}).waitFor()
+ await page.keyboard.press('Escape')
+ await page.getByRole('dialog',{name:'Example campaign'}).waitFor({state:'hidden'})
+ await tabs.getByRole('button',{name:'Performance Table',exact:true}).click()
+ assert.equal(await search.inputValue(),'Example')
+ await page.screenshot({path:'operations/tests/prototype-previews/story-pm-portfolio.png',fullPage:true})
+ await perf.getByRole('link',{name:'Example Client ↗',exact:true}).click()
+ await page.waitForURL('**/story/client/2001?*')
+ const client=page.locator('main[data-story-section="pm-client"]')
+ await client.getByRole('heading',{name:'Example Client',exact:true}).waitFor()
+ await client.getByRole('heading',{name:'Opportunity creation over time'}).waitFor()
+ const clientTabs=client.getByRole('group',{name:'Client views'})
+ await clientTabs.getByRole('button',{name:'Performance',exact:true}).click()
+ await client.getByRole('region',{name:'QBO evidence'}).getByText('101',{exact:true}).waitFor()
+ await clientTabs.getByRole('button',{name:'Research',exact:true}).click()
+ await client.getByRole('region',{name:'Recorded client workbooks'}).getByText('Example workbook.xlsx',{exact:true}).waitFor()
+ await clientTabs.getByRole('button',{name:'Overview',exact:true}).click()
+ await page.screenshot({path:'operations/tests/prototype-previews/story-pm-client.png',fullPage:true})
+ await page.setViewportSize({width:390,height:844})
+ await clientTabs.getByRole('button',{name:'Performance',exact:true}).click()
+ const pmDimensions=await page.evaluate(()=>({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}))
+ assert.ok(pmDimensions.scroll<=pmDimensions.width+2,'PM client mobile width: '+JSON.stringify(pmDimensions))
+ await page.setViewportSize({width:1440,height:960})
+ sessionRole='sdr'
+ await page.goto(base+'/story/client/2001',{waitUntil:'domcontentloaded'})
+ await page.waitForURL('**/story/workspace')
+ await page.locator('main[data-story-section="sdr-workspace"]').waitFor()
  // Authorized TL target editor remains reachable by its existing direct route.
  sessionRole='tl'
  await page.goto(base+'/story/targets',{waitUntil:'domcontentloaded'})
