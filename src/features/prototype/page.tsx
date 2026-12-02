@@ -155,7 +155,8 @@ function Home(){
 export function PrototypePage(){
  const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),role=roleRoute(pathname),[params]=useSearchParams(),canonical=pathname.replace(/\/+$/,'').toLowerCase()
  if(story&&(canonical==='/story'||canonical==='/story/today'))return <OrganizationStory/>
- if(story&&shell?.identity?.role==='pm'&&(canonical==='/story/workspace'||canonical==='/story/work'))return <PmStory/>
+ if(story&&canonical==='/story/account-intelligence')return shell?.identity?.role==='pm'?<PmStory key="account-intelligence" intelligence/>:<Navigate replace to="/story/workspace"/>
+ if(story&&shell?.identity?.role==='pm'&&(canonical==='/story/workspace'||canonical==='/story/work'))return <PmStory key="pm-registers"/>
  const pmClient=/^\/story\/client\/([1-9]\d*)$/.exec(canonical)
  if(pmClient){const clientId=Number(pmClient[1]);return shell?.identity?.role==='pm'&&Number.isSafeInteger(clientId)?<PmStory key={clientId} clientId={clientId}/>:<Navigate replace to="/story/workspace"/>}
  if(story&&shell?.identity?.role==='sdr'&&(canonical==='/story/workspace'||canonical==='/story/work'))return <SdrPersonalStory/>
