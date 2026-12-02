@@ -2,7 +2,7 @@ import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react'
 import {Link,useLocation,useNavigate} from 'react-router-dom'
 import {DenseRegister,type RegisterRow,type Column} from './story-dense-register'
 import {chicagoDay,dayOffset,periodRange,validRange,type Range} from './story-simple-model.ts'
-import {clientStats,health,trendSeries,campaignProgress,accountScopeIds,accountDistribution,accountMembership,emptyAccountScope,type AccountScope,type Portfolio,type Stats,type Campaign,type Meeting,type Evidence} from './story-pm-model.ts'
+import {clientStats,health,trendSeries,campaignProgress,accountScopeIds,accountDistribution,emptyAccountScope,type AccountScope,type Portfolio,type Stats,type Campaign,type Meeting,type Evidence} from './story-pm-model.ts'
 import './story-workbench.css'
 import './story-pm.css'
 
