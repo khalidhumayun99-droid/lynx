@@ -108,6 +108,7 @@ try{
  await page.getByRole('heading',{name:'My Workspace',exact:true}).waitFor()
  assert.equal(roleReads,0)
  // PM Story is a separate verified workspace; register switches preserve state.
+ {
  sessionRole='pm'
  await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'})
  const pm=page.locator('main[data-story-section="pm-portfolio"]')
@@ -150,6 +151,7 @@ try{
  await page.goto(base+'/story/client/2001',{waitUntil:'domcontentloaded'})
  await page.waitForURL('**/story/workspace')
  await page.locator('main[data-story-section="sdr-workspace"]').waitFor()
+ }
  // Authorized TL target editor remains reachable by its existing direct route.
  sessionRole='tl'
  await page.goto(base+'/story/targets',{waitUntil:'domcontentloaded'})
