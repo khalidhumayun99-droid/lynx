@@ -38,10 +38,10 @@ export function StoryNavigator({identity}:Props){
  useEffect(()=>{setOpen(false)},[pathname])
  const active=path==='/story'||path==='/story/today'?'/story/':path==='/story/account-intelligence'||path.startsWith('/story/client/')?'/story/account-intelligence':'/story/workspace'
  return <div className="story-floating-launcher" ref={root} data-open={open} data-moved={moved}>
+  <button ref={trigger} className="story-floating-trigger" type="button" aria-label="Story menu" aria-controls="story-floating-menu" aria-expanded={open} onClick={()=>change(!open)}><img className="story-floating-mark" src={launcherLogo} alt="" width={81} height={67} draggable={false}/></button>
   <nav id="story-floating-menu" className="story-floating-menu" aria-label="Story navigation" aria-hidden={!open}>
    {storyPrimary(identity).map((item,i)=>{const Icon=i===0?BookOpen:i===1?ClipboardList:BarChart3;return <RouterLink key={item.href} to={item.href} aria-current={active===item.href?'page':undefined} tabIndex={open?0:-1} onClick={()=>{change(false);trigger.current?.focus()}}><Icon size={19} aria-hidden="true"/><span>{item.title}</span></RouterLink>})}
   </nav>
-  <button ref={trigger} className="story-floating-trigger" type="button" aria-label="Story menu" aria-controls="story-floating-menu" aria-expanded={open} onClick={()=>change(!open)}><img className="story-floating-mark" src={launcherLogo} alt="" width={81} height={67} draggable={false}/></button>
  </div>
 }
 function Group({title,children}:{title:string;children:ReactNode}){return <section className="story-space-group"><h2>{title}</h2>{children}</section>}
