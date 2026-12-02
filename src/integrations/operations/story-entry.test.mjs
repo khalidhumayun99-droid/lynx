@@ -16,6 +16,8 @@ test('Story has five permanent chapters, additive detail routes, and preserves p
  assert.equal(isStoryRolePath('/story/rolesx'),false)
  assert.equal(toRoleStoryHref('/prototype/PM?person=7&days=30'),'/story/roles/workspace?person=7&days=30&role=PM')
  assert.equal(toRoleStoryHref('/prototype/Performance?role=PM&person=7'),'/story/roles/performance?role=PM&person=7')
+ assert.equal(toRoleStoryHref('/story/'),'/story/')
+ assert.equal(storyChapter('/story/targets'),'Clients')
  assert.equal(storyRoute('/story/work/meetings'),null)
  assert.equal(prototypePathForStory('/story/work/meetings'),'/prototype/PM/ClientManagement/Meetings')
  assert.equal(toStoryHref('/prototype/Client360/2001?from=2026-11-01&to=2026-12-01'),'/story/clients/2001/evidence?from=2026-11-01&to=2026-12-01')

@@ -42,6 +42,7 @@ export function toStoryHref(href:string){
 }
 export function toRoleStoryHref(href:string){
  const [path,...rest]=href.split('?'),q=new URLSearchParams(rest.join('?'))
+ if(isStoryPath(path))return href
  const roles:Record<string,string>={'/prototype/sdr':'SDR','/prototype/sdr/atl':'ATL','/prototype/sdr/tl':'TL','/prototype/coe':'COE','/prototype/coe/atl':'COE_ATL','/prototype/coe/tl':'COE_TL','/prototype/pm':'PM','/prototype/apm':'APM'}
  const code=roles[canonical(path)]
  if(code){q.set('role',code);return '/story/roles/workspace?'+q.toString()}
@@ -51,6 +52,7 @@ export function toRoleStoryHref(href:string){
 }
 export function storyChapter(path:string):Chapter{
  const p=chapterPath(canonical(path))
+ if(p==='/story/targets')return 'Clients'
  if(p.startsWith('/story/work'))return 'Work'
  if(p.startsWith('/story/clients'))return 'Clients'
  if(p.startsWith('/story/performance'))return 'Performance'

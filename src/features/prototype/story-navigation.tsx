@@ -47,7 +47,7 @@ function SpaceRow({s,search}:{s:Space;search:string}){return <RouterLink classNa
 export function StoryTools({identity,destinations,chapter,legacyOnly=false}:Props&{chapter:Chapter;legacyOnly?:boolean}){
  const {search}=useLocation(),spaces=storySpaces(identity,destinations).filter(s=>s.chapter===chapter&&(!legacyOnly||s.legacy))
  if(!spaces.length)return null
- return <div className="story-tools"><Group title={legacyOnly?'Continue in LYNX':'Related spaces'}>{spaces.map(s=><SpaceRow key={s.href} s={s} search={search}/>)}</Group><p>Story is read-only during this transition. Existing tools retain their own verified permissions and actions.</p></div>
+ return <div className="story-tools"><Group title={legacyOnly?'Continue in LYNX':'Related spaces'}>{spaces.map(s=><SpaceRow key={s.href} s={s} search={search}/>)}</Group><p>Story evidence is read-only. Client targets use the existing authorized TL editing gate; other tools retain their verified permissions and actions.</p></div>
 }
 export function StorySpaces({identity,destinations}:Props){
  const {search}=useLocation(),[query,setQuery]=useState(''),spaces=storySpaces(identity,destinations)

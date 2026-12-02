@@ -66,10 +66,12 @@ try{
    const tab=page.getByRole('navigation',{name:'Story navigation'}).getByRole('link',{name:chapter,exact:true})
    await tab.click()
    if(heading)await page.getByRole('heading',{name:heading,exact:true}).waitFor()
+   await page.waitForURL(u=>u.pathname.toLowerCase()==='/story/roles/'+chapter.toLowerCase())
    assert.equal(await tab.getAttribute('aria-current'),'page')
   }
  }
  await roleSelect.selectOption('PM')
+ await page.waitForURL(u=>u.searchParams.get('role')==='PM')
  await page.getByRole('combobox',{name:'Story person'}).selectOption('7')
  await page.getByRole('heading',{name:"Example PM's workday."}).waitFor()
  await page.getByRole('link',{name:'Detailed work & evidence'}).click()

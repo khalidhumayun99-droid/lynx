@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {useLocation,useSearchParams} from 'react-router-dom'
 import {StoryLink as Link,StorySpaces,StoryTools} from './story-navigation'
-import {isStoryPath,prototypePathForStory,storyChapter} from './story-paths'
+import {isStoryPath,isStoryRolePath,prototypePathForStory,storyChapter} from './story-paths'
 import {useOgShell} from '@/features/lynx-og/shell'
 import {ArrowRight,ArrowUpRight,CalendarDays,ChartNoAxesCombined,ClipboardList,Database,Layers3,Search,Users} from 'lucide-react'
 import {stageProgress,nextStep,percentage,monthSeries,dayLabel,clockLabel,dateOffset,weekAgenda} from './presentation.ts'
@@ -155,9 +155,9 @@ export function PrototypePage(){
  if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/targets')return <StoryTargetsPage/>
  if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/roles/workspace'){
   const selected=ROLES.find(r=>r.code===params.get('role'))
-  return selected?<RoleWorkspace key={selected.code} role={selected} explorer/>:<StoryRoleExplorer/>
+  return selected?<RoleWorkspace key={selected.code} role={selected} explorer/>:<main className="prototype-main p2-main"><h1>Choose a role first.</h1><Link to="/story/roles">Open the live role explorer</Link></main>
  }
- if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/roles')return <StoryRoleExplorer/>
+ if(isStoryRolePath(pathname)&&storyRoute(pathname))return <StoryRoleExplorer/>
  if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/spaces')return <StorySpaces identity={shell?.identity} destinations={shell?.destinations||[]}/>
  if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/workspace'){
   const verifiedRole=ROLES.find(r=>r.code.toLowerCase()===shell?.identity?.role)
