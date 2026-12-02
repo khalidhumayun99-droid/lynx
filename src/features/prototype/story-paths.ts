@@ -1,5 +1,7 @@
 /** Story is an additive namespace. No route alias is an authorization grant. */
 import type {Destination,Identity} from '../lynx-og/navigation.ts'
+/** Two visible destinations; the previous chapters remain internal compatibility routes. */
+export const STORY_PRIMARY=[{title:'Today’s Story',href:'/story/'},{title:'My Workspace',href:'/story/workspace'}] as const
 export const STORY_CHAPTERS=[
  {title:'Today',href:'/story/',description:'What deserves my attention?'},
  {title:'Work',href:'/story/work',description:'What do I need to move forward?'},

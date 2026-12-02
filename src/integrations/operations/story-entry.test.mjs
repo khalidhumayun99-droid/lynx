@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_CHAPTERS} from '../../features/prototype/story-paths.ts'
+import {isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS} from '../../features/prototype/story-paths.ts'
 import {storyRoute} from '../../features/prototype/story-model.ts'
 import {employeeDestinations} from '../../features/lynx-og/navigation.ts'
 import {readFileSync} from 'node:fs'
-test('Story has five permanent chapters, additive detail routes, and preserves prototype URLs',()=>{
- assert.equal(STORY_CHAPTERS.length,5)
+test('Story has two primary destinations, preserves old detail aliases and prototype URLs',()=>{
+ assert.deepEqual(STORY_PRIMARY.map(x=>x.href),['/story/','/story/workspace'])
+ assert.equal(STORY_CHAPTERS.length,5) // internal compatibility routes, not navigation
  assert.equal(isStoryPath('/storyboard'),false)
  assert.equal(isStoryPath('/story/'),true)
  assert.equal(storyRoute('/story/').section,'Today')
@@ -57,3 +58,5 @@ test('All verified employees can explore live role layouts without live imperson
  assert.match(sample,/Fictional records and session-only changes/)
  for(const role of ['SDR TL','SDR ATL','SDR','COE TL','COE ATL','COE','PM','APM','Super Admin'])assert.ok(sample.includes("'"+role+"':"))
 })
+
+test('new Story landing and SDR work use aggregate and verified actor data, not role URL parameters',()=>{const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8'),ui=readFileSync(new URL('../../features/prototype/story-simple.tsx',import.meta.url),'utf8'),nav=readFileSync(new URL('../../features/prototype/story-navigation.tsx',import.meta.url),'utf8');assert.match(page,/<OrganizationStory\/>/);assert.match(page,/<SdrPersonalStory\/>/);assert.match(ui,/view:'organization'/);assert.match(ui,/\/api\/lynx-auth\/story\/sdr-register/);assert.doesNotMatch(ui,/view:'roles'|Story person|Story perspective/);assert.match(nav,/STORY_PRIMARY\.map/);assert.doesNotMatch(nav,/Where to next\?/);const table=readFileSync(new URL('../../features/prototype/story-dense-register.tsx',import.meta.url),'utf8');assert.match(table,/\[5,10,15\]/)})

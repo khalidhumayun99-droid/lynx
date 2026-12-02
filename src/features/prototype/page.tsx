@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
-import {useLocation,useSearchParams} from 'react-router-dom'
+import {Navigate,useLocation,useSearchParams} from 'react-router-dom'
 import {StoryLink as Link,StorySpaces,StoryTools} from './story-navigation'
 import {isStoryPath,isStoryRolePath,prototypePathForStory,storyChapter} from './story-paths'
 import {useOgShell} from '@/features/lynx-og/shell'
@@ -12,6 +12,7 @@ import {StoryWorkspace} from './story'
 import {StoryRoleExplorer} from './story-role-explorer'
 import {StoryTargetsPage} from './story-targets-page'
 import {storyRoute} from './story-model'
+import {OrganizationStory,SdrPersonalStory} from './story-simple'
 
 const ROOT='/prototype'
 const routes=[
@@ -151,7 +152,11 @@ function Home(){
  return <><header className="p2-home-hero"><div><span className="p2-eyebrow">LYNX / OG 2.0 · Prototype</span><h1>One operation.<br/>Two perspectives.</h1><p>Execute the work. Understand the client. Explore the connected operational system using live business records.</p></div><div className="p2-orbit" aria-hidden="true"><div className="p2-orbit-ring ring1"/><div className="p2-orbit-ring ring2"/><div className="p2-orbit-ring ring3"/><div className="p2-orbit-core">LX</div><span className="p2-orbit-label first">Execution</span><span className="p2-orbit-label last">Intelligence</span></div></header><RoleLauncher/><div className="p2-home-grid">{(['Execution','Intelligence'] as const).map((category,i)=><section className={'p2-home-group '+category.toLowerCase()} key={category}><div className="p2-home-group-title"><span className="p2-eyebrow">0{i+1} / {category}</span><h2>{i?'Understand the business':'Move the work forward'}</h2></div>{routes.filter(r=>r.category===category).map(r=><Link key={r.path} className="p2-launch" to={ROOT+'/'+r.path}><div className="p2-launch-icon"><r.icon size={22} strokeWidth={1.5}/></div><div><strong>{r.title}</strong><p>{r.desc}</p></div><ArrowUpRight size={19}/></Link>)}</section>)}</div><div className="p2-home-foot"><i/>Live data · Verified employee access · Read-only prototype <span>Production workflows remain unchanged</span></div></>
 }
 export function PrototypePage(){
- const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),role=roleRoute(pathname),[params]=useSearchParams()
+ const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),role=roleRoute(pathname),[params]=useSearchParams(),canonical=pathname.replace(/\/+$/,'').toLowerCase()
+ if(story&&(canonical==='/story'||canonical==='/story/today'))return <OrganizationStory/>
+ if(story&&shell?.identity?.role==='sdr'&&(canonical==='/story/workspace'||canonical==='/story/work'))return <SdrPersonalStory/>
+ if(story&&shell?.identity?.role==='sdr'&&!shell.identity.superAdmin)return <Navigate replace to="/story/workspace"/>
+ if(story&&canonical==='/story/work')return <Navigate replace to="/story/workspace"/>
  if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/targets')return <StoryTargetsPage/>
  if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/roles/workspace'){
   const selected=ROLES.find(r=>r.code===params.get('role'))

@@ -59,6 +59,12 @@ jobs:
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
             # Story is an explicitly reviewed integration; allow only its exact files.
             # Native Story release: exact feature, target storage and regression files only.
+            # Two-page Story release, exact feature and regression files only.
+            if [ "$GITHUB_HEAD_REF" = "feature/story-two-page-experience-20261202" ]; then
+              case "$file" in
+                src/features/prototype/page.tsx|src/features/prototype/story-navigation.tsx|src/features/prototype/story-paths.ts|src/integrations/operations/prototype.ts|src/integrations/operations/story-entry.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml|src/integrations/lynx-otp/gateway.ts|src/integrations/operations/story-sdr-workbench.ts|src/integrations/operations/story-sdr-workbench.test.mjs|src/features/prototype/story-dense-register.tsx|src/features/prototype/story-workbench.css|src/features/prototype/story-simple-model.ts|src/features/prototype/story-simple.tsx|src/integrations/operations/story-simple.test.mjs) continue ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "feature/story-live-workspaces-targets-20261202" ]; then
               case "$file" in
                 src/features/prototype/page.tsx|src/features/prototype/story-paths.ts|src/features/prototype/story-navigation.tsx|src/features/prototype/story-role-explorer.tsx|src/features/prototype/story.tsx|src/features/prototype/role-workspace.tsx|src/features/prototype/story-model.ts|src/features/prototype/story.css|src/integrations/operations/prototype.ts|src/integrations/lynx-otp/gateway.ts|src/integrations/operations/story-entry.test.mjs|src/integrations/operations/prototype-story.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml|migrations/lynx-story-client-qbo-targets-20261202.sql|src/integrations/operations/story-targets.ts|src/features/prototype/story-targets-page.tsx|src/integrations/operations/story-targets.test.mjs|src/features/sdr-insights/data.ts|src/features/sdr-insights/shell.tsx) continue ;;
