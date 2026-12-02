@@ -66,7 +66,7 @@ try{
    const tab=page.getByRole('navigation',{name:'Story navigation'}).getByRole('link',{name:chapter,exact:true})
    await tab.click()
    if(heading)await page.getByRole('heading',{name:heading,exact:true}).waitFor()
-   await page.waitForURL(u=>u.pathname.toLowerCase()==='/story/roles/'+chapter.toLowerCase())
+   await page.waitForURL(u=>u.pathname.toLowerCase()===(chapter==='Today'?'/story/roles/':'/story/roles/'+chapter.toLowerCase()))
    assert.equal(await tab.getAttribute('aria-current'),'page')
   }
  }
