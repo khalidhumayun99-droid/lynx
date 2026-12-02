@@ -9,6 +9,7 @@
  */
 import {QBO_ADMIN_COLUMNS,QBO_RECORD_STORAGE_COLUMNS,validateQboPatch} from '../admin-control/qbo-field-contract.ts'
 import {validateQboReferencePatch} from './qbo-field-options.ts'
+import {atlOwnsQbo,atlQboScopeSql,validAtlQboPatch} from './atl-qbo-scope.ts'
 type Row=Record<string,unknown>
 type Actor={publicId:string;slackMemberId:string;otpCreatedMs:number}
 type Result={status:number;body:Record<string,unknown>}
@@ -91,14 +92,17 @@ function audit(db:D1Database,input:Row,actor:Actor,action:string,at:string,befor
  ).bind(crypto.randomUUID(),input.requestId,input.id,action,actor.slackMemberId,input.reason,
   before===null?null:JSON.stringify(before),after===null?null:JSON.stringify(after),at)
 }
-export async function applyQboEdit(db:D1Database,raw:unknown,actor:Actor,now:number):Promise<Result>{
+export async function applyQboEdit(db:D1Database,raw:unknown,actor:Actor,now:number,atlScope?:{testChannel:string}):Promise<Result>{
  const input=valid(raw,'APPLY')
  if(!input)return err(400,'Invalid edit, record version or explicit confirmation.')
+ if(atlScope&&(!validAtlQboPatch(input.patch)||!await atlOwnsQbo(db,String(input.id),actor.slackMemberId,atlScope.testChannel)))
+  return err(403,'Only your verified cluster submission fields may be corrected.')
  const state=await check(db,input,actor,now,'edit')
  if(state)return state
  const original=await record(db,String(input.id))
  if(!original)return err(404,'QBO record not found.')
  if(original.updated_at!==input.expectedUpdatedAt)return err(409,'Stale record. Reload and preview again.')
+ if(atlScope&&(original.is_approved===1||original.approved==='Yes')&&object(input.patch)&&('prospect_name' in input.patch||'prospect_email' in input.patch))return err(409,'Approved prospect identity changes require the existing identity workflow.')
  const change=validateQboPatch(input.patch,original)
  if(!change.ok)return err(400,change.error)
  const references=await validateQboReferencePatch(db,change.patch)
@@ -118,14 +122,16 @@ export async function applyQboEdit(db:D1Database,raw:unknown,actor:Actor,now:num
   ).bind(input.id,field,JSON.stringify(value),actor.slackMemberId,input.reason,at))
  }
  const safeFields=changes.map(([field])=>field)
+ const sync=atlScope?{status:'PENDING',request_id:input.requestId,actor_member_id:actor.slackMemberId,at}:null
  const sql='UPDATE qbo_records SET '+safeFields.map(x=>x+'=?').join(',')+
-  ',updated_at=? WHERE id=? AND updated_at IS ?'
- statements.push(db.prepare(sql).bind(...changes.map(([,value])=>value),at,input.id,input.expectedUpdatedAt))
+  ',updated_at=?'+(sync?",workflow_delivery_json=json_set(coalesce(workflow_delivery_json,'{}'),'$.ATL_CONTENT_SYNC',json(?))":'')+
+  ' WHERE id=? AND updated_at IS ?'+(atlScope?' AND '+atlQboScopeSql():'')
+ statements.push(db.prepare(sql).bind(...changes.map(([,value])=>value),at,...(sync?[JSON.stringify(sync)]:[]),input.id,input.expectedUpdatedAt,...(atlScope?[actor.slackMemberId,atlScope.testChannel,atlScope.testChannel]:[])))
  statements.push(audit(db,input,actor,'edit',at,change.before,change.after))
  try{
   await db.batch(statements)
   return ok({applied:true,action:'edit',id:input.id,newVersion:at,
-   fields:safeFields,advancedFields:change.advancedFields,warnings:change.warnings})
+   fields:safeFields,advancedFields:change.advancedFields,warnings:change.warnings,...(sync?{slackSync:'PENDING'}:{})})
  }catch{return err(409,'Edit not committed. Reload and retry.')}
 }
 export async function archiveQbo(db:D1Database,raw:unknown,actor:Actor,now:number):Promise<Result>{

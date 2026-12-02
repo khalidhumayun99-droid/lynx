@@ -1,3 +1,4 @@
+import {atlQboScopeSql} from './atl-qbo-scope.ts'
 import {SUPER_ADMIN_OWNER_SLACK_ID} from './superadmin-policy.ts'
 /**
  * PM workspace: live Meeting-only projection of qbo_records + qbo_activity.
@@ -371,7 +372,7 @@ export async function getPmMeeting(db:D1Database,id:string,env:PmWorkspaceEnv={}
 export type InviteAcceptedInput={id?:unknown;expectedVersion?:unknown;
  expectedUpdatedAt?:unknown;requestId?:unknown;accepted?:unknown;reason?:unknown}
 export async function updatePmInviteAccepted(db:D1Database,input:InviteAcceptedInput,
- actor:string,role:string,env:PmWorkspaceEnv={},verifiedOwner=false){
+ actor:string,role:string,env:PmWorkspaceEnv={},verifiedOwner=false,atlScope?:{testChannel:string}){
  // verifiedOwner is supplied only by the server-side owner-grant gate.
  // Retain the actual employee identity and never impersonate the selected TL.
  if(verifiedOwner&&actor!==SUPER_ADMIN_OWNER_SLACK_ID||(!['atl','tl'].includes(role)&&!verifiedOwner)||!/^[UW][A-Z0-9]{8,16}$/.test(actor))
@@ -413,10 +414,10 @@ export async function updatePmInviteAccepted(db:D1Database,input:InviteAcceptedI
   "version=version+1,updated_at_utc=? "+
   "WHERE response_id=? AND qbo_type='Meeting' AND version=? "+
   "AND EXISTS(SELECT 1 FROM qbo_records q WHERE q.id=? AND q.qbo='Meeting' "+
-  "AND q.record_type='Meeting' AND q.updated_at=?) "+
+  "AND q.record_type='Meeting' AND q.updated_at=?"+(atlScope?" AND "+atlQboScopeSql().replaceAll("qbo_records.","q."):"")+") "+
   "AND NOT EXISTS(SELECT 1 FROM json_each(qbo_activity.journey_events_json) e "+
   "WHERE json_extract(e.value,'$.data.event_id')=?)")
-  .bind(JSON.stringify(record),at,id,version,id,clean(input.expectedUpdatedAt),eventId)
+  .bind(JSON.stringify(record),at,id,version,id,clean(input.expectedUpdatedAt),...(atlScope?[actor,atlScope.testChannel,atlScope.testChannel]:[]),eventId)
  const recorded="EXISTS(SELECT 1 FROM qbo_activity a,json_each(a.journey_events_json) ev "+
   "WHERE a.response_id=? AND a.qbo_type='Meeting' AND a.version=? "+
   "AND json_extract(ev.value,'$.data.event_id')=?)"
