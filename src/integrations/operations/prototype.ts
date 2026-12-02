@@ -235,8 +235,8 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
   mf===from&&mt===to?Promise.resolve(null):readStoryManagementMeetings(db,env,memberIds,from,to),
   rows(db,roleAssignmentsSql),rows(db,clientsSql),
   readStoryTargets(db,month,today),
-  rows(db,'SELECT user_id,account_capacity,risk_level,review_due_date FROM "SDRTL-Team-Management" WHERE active=1').catch(()=>null),
-  rows(db,'SELECT client_id,priority,risk_level,outreach_mode,review_due_date FROM "SDRTL-Client-Overview" WHERE active=1').catch(()=>null)
+  rows(db,'SELECT user_id,account_capacity,risk_level,review_due_date,plan_version FROM "SDRTL-Team-Management" WHERE active=1').catch(()=>null),
+  rows(db,'SELECT client_id,priority,risk_level,outreach_mode,review_due_date,plan_version FROM "SDRTL-Client-Overview" WHERE active=1').catch(()=>null)
  ])
  if(qbos.length>4000||prior.length>4000)return fail('Management evidence exceeds coverage limit; narrow the period',422)
  const unique=(list:Row[])=>[...new Map(list.map(q=>[String(q.response_id),q])).values()]
