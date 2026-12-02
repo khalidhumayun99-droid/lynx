@@ -61,6 +61,13 @@ jobs:
             # Native Story release: exact feature, target storage and regression files only.
             # Two-page Story release, exact feature and regression files only.
             # PM Story release: exact portfolio, client detail, native handoff and test files.
+            # Floating Story launcher and PM Account Intelligence: exact files only.
+            if [ "$GITHUB_HEAD_REF" = "story-account-intelligence-launcher" ]; then
+              case "$file" in
+                src/features/prototype/story-navigation.tsx|src/features/prototype/story-navigation.css|src/features/prototype/story-paths.ts|src/features/prototype/page.tsx|src/features/prototype/story-pm.tsx|src/features/prototype/story-pm.css|src/features/prototype/story-pm-model.ts|src/integrations/operations/prototype.ts|src/integrations/operations/story-entry.test.mjs|src/integrations/operations/story-pm-model.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved Account Intelligence Story release boundary"; exit 1 ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "story-pm-client-portfolio" ]; then
               case "$file" in
                 src/features/prototype/page.tsx|src/features/prototype/story-pm.tsx|src/features/prototype/story-pm-model.ts|src/features/prototype/story-pm.css|src/features/prototype/story-dense-register.tsx|src/features/pm-workspace/page.tsx|src/integrations/operations/prototype.ts|src/integrations/operations/prototype.test.mjs|src/integrations/operations/story-pm-model.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;
