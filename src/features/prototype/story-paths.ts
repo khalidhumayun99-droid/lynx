@@ -1,5 +1,6 @@
 /** Story is an additive namespace. No route alias is an authorization grant. */
 import type {Destination,Identity} from '../lynx-og/navigation.ts'
+import {WORKBENCH_TOOLS,canOpenStoryTool,toolHref} from './story-workbench-catalog.ts'
 export const STORY_CHAPTERS=[
  {title:'Today',href:'/story/',description:'What deserves my attention?'},
  {title:'Work',href:'/story/work',description:'What do I need to move forward?'},
@@ -8,7 +9,7 @@ export const STORY_CHAPTERS=[
  {title:'Intelligence',href:'/story/intelligence',description:'What should we understand next?'}
 ] as const
 export type Chapter=typeof STORY_CHAPTERS[number]['title']
-export type Space={title:string;href:string;chapter:Chapter;description:string;legacy?:boolean}
+export type Space={title:string;href:string;chapter:Chapter;description:string;legacy?:boolean;operational?:boolean}
 const ROOT='/prototype'
 const canonical=(p:string)=>p.toLowerCase().replace(/\/+$/,'')||'/'
 export function isStoryPath(path:string){const p=canonical(path);return p==='/story'||p.startsWith('/story/')}
@@ -98,7 +99,8 @@ export function storySpaces(identity:Identity|undefined,destinations:Destination
  if(identity.superAdmin===true)for(const href of Object.keys(liveTools))routes.add(href)
  if(['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role)||identity.superAdmin===true)routes.add('/Campaigns')
  const linked=Object.entries(liveTools).filter(([href])=>routes.has(href)).map(([href,space])=>({...space,href,legacy:true}))
- return [...STORY_SPACES.filter(s=>s.href!=='/story/workspace'||identity.role!=='management'),...linked]
+ const operational=WORKBENCH_TOOLS.filter(t=>canOpenStoryTool(t,identity,destinations)).map(t=>({title:t.title+' — Story workbench',href:toolHref(t),chapter:t.chapter,description:t.description,operational:true}))
+ return [...STORY_SPACES.filter(s=>s.href!=='/story/workspace'||identity.role!=='management'),...operational,...linked]
 }
 export function searchStory(spaces:Space[],query:string){
  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean)

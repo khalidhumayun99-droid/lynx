@@ -4,6 +4,7 @@ import {isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,st
 import {storyRoute} from '../../features/prototype/story-model.ts'
 import {employeeDestinations} from '../../features/lynx-og/navigation.ts'
 import {readFileSync} from 'node:fs'
+import {WORKBENCH_TOOLS,canOpenStoryTool,toolForPath,toolHref} from '../../features/prototype/story-workbench-catalog.ts'
 test('Story has five permanent chapters, additive detail routes, and preserves prototype URLs',()=>{
  assert.equal(STORY_CHAPTERS.length,5)
  assert.equal(isStoryPath('/storyboard'),false)
@@ -57,3 +58,5 @@ test('All verified employees can explore live role layouts without live imperson
  assert.match(sample,/Fictional records and session-only changes/)
  for(const role of ['SDR TL','SDR ATL','SDR','COE TL','COE ATL','COE','PM','APM','Super Admin'])assert.ok(sample.includes("'"+role+"':"))
 })
+
+test('operational Story aliases preserve native paths, exact route gates and preview identity',()=>{const sdr={id:'demo',name:'SDR',role:'sdr',admin:false,readOnly:false},pm={...sdr,role:'pm'},d=employeeDestinations(sdr,false,false),pd=employeeDestinations(pm,false,false),tool=WORKBENCH_TOOLS.find(t=>t.key==='pm');assert.equal(tool.path,'/PM');assert.equal(toolForPath(toolHref(tool)),tool);assert.equal(canOpenStoryTool(tool,sdr,d),false);assert.equal(canOpenStoryTool(tool,pm,pd),true);assert.ok(storySpaces(pm,pd).some(x=>x.href==='/story/work/tools/pm'));assert.ok(storySpaces(pm,pd).some(x=>x.href==='/PM'));assert.ok(!storySpaces(sdr,d).some(x=>x.href==='/story/work/tools/pm'));assert.equal(toolForPath('/PM'),undefined);assert.equal(storyChapter('/story/work/tools/pm'),'Work')})

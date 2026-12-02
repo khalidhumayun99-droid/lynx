@@ -6,6 +6,9 @@ import {ArrowRight,ArrowUpRight,CalendarDays,ChartNoAxesCombined,ClipboardList,D
 import {ROLES,currentScope,clientScope,production,choosePerspective,type Role,type Person,type Line,type Assignment,type Qbo} from './role-model.ts'
 import {percentage,dayLabel,clockLabel,dateOffset,weekAgenda} from './presentation.ts'
 import './prototype.css'
+import {StorySdrRegister} from './story-sdr-register'
+import {StoryToolShelf} from './story-workbench'
+import {perspective,type StoryData} from './story-model.ts'
 type Client={client_id:number;client_name:string}
 type Task={client_id:number;campaign_id:string;record_id:string;title:string;status:string;due_date:string|null;owner_user_id:number|null;owner:string|null;stage:string|null}
 type Campaign={client_id:number;campaign_id:string;title:string;status:string}
@@ -127,6 +130,8 @@ export function RoleWorkspace({role,personalOnly=false,explorer=false}:{role:Rol
   {(personalOnly||explorer)&&<><div className="og3-hero-links"><Link className="og3-link" to={explorer?'/story/roles?role='+role.code+'&person='+(selected??'all')+'&days='+period:'/story/'}>Back to Story <ArrowRight size={14}/></Link><Link className="og3-link" to="/story/targets">Client QBO targets <ArrowUpRight size={14}/></Link></div><StoryTools identity={shell?.identity} destinations={shell?.destinations||[]} chapter="Work" legacyOnly/></>}
   <div className="rw-search-row"><label className="p2-search"><Search size={16}/><input type="search" aria-label="Search worklist" placeholder="Search client, task, workbook or response…" value={search} onChange={e=>setSearch(e.target.value)}/></label>{data&&<span>{dayLabel(data.from)} — {dayLabel(data.to)} · {scope.size} people in current scope</span>}</div>
   {loading&&<Empty>Loading live workspace…</Empty>}{error&&<div role="alert" className="p2-empty p2-warn">{error}</div>}
+  {data&&personalOnly&&role.code==='SDR'&&selected===data.viewer_user_id&&selected!==null&&<StorySdrRegister d={data as StoryData} p={perspective(data as StoryData,'SDR',String(selected))} personal={shell?.identity?.role==='sdr'&&!shell.identity.readOnly}/>}
+  {(personalOnly||explorer)&&<StoryToolShelf chapter="Work" role={role.code}/>}
   {data&&<>{(data.qbo_truncated||data.meeting_truncated||data.followup_truncated)&&<Note>One or more source registers are truncated. Counts cover returned records only; narrow the reporting period.</Note>}{personalOnly&&(selected===null||selected!==data.viewer_user_id)?<Empty>Your verified directory identity is not mapped to this role. Open LYNX for existing tools.</Empty>:scope.size===0?<Empty>No active registered people in this role perspective.</Empty>:role.group==='SDR'?<SdrWork d={data} role={role} scope={scope} clientIds={clients} query={match}/>:role.group==='COE'?<CoeWork d={data} role={role} scope={scope} clientIds={clients} query={match}/>:<PmWork d={data} role={role} scope={scope} clientIds={clients} query={match}/>}<details className="p2-details"><summary>Data coverage & access <span>Definitions</span></summary><Note>All prototype perspectives are read-only for verified employees. Current reporting and assignment scope is not historic attribution. Individual QBO totals separate recorded ownership from current-directory matches; workbook data is assigned-account evidence. Campaign attribution, missing source data, and unrecorded tasks are not inferred. No prospect email, phone, session token or raw private payload is returned.</Note></details></>}
  </main>
 }
