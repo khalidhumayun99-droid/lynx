@@ -602,7 +602,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     if(path.endsWith('/invite-accepted')){
      if(role==='atl'&&!ownerInviteMode&&!await atlOwnsQbo(db,String(input.id??''),found.row.slack_member_id,env.LYNX_PM_TEST_CHANNEL_ID||''))
       return reply({ok:false,error:'Only your verified cluster meeting invitations can be updated'},403)
-     result=await updatePmInviteAccepted(db,input,found.row.slack_member_id,role,env,ownerInviteMode)
+     result=await updatePmInviteAccepted(db,input,found.row.slack_member_id,role,env,ownerInviteMode,role==='atl'&&!ownerInviteMode?{testChannel:env.LYNX_PM_TEST_CHANNEL_ID||''}:undefined)
     }else if(path.endsWith('/assign')){
      result=await submitPmAssignment(input,found.row.slack_member_id,role,env)
     }else{
