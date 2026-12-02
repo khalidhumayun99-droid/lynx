@@ -253,11 +253,12 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
  const clientIds=new Set([...assignedIds,...current.map(r=>Number(r.client_id)),...previous.map(r=>Number(r.client_id)),...meetingData.meetings.map(r=>Number(r.client_id))].filter(id=>Number.isSafeInteger(id)&&id>0))
  if(departmentAccounts)for(const client of clients)clientIds.add(Number(client.client_id))
  const visibleActiveIds=new Set(clients.filter(c=>clientIds.has(Number(c.client_id))).map(c=>Number(c.client_id)))
+ const editableClientIds=departmentAccounts?visibleActiveIds:assignedIds
  const targetBody=targets.body as Row
- const targetRows=targets.status===200&&Array.isArray(targetBody.clients)?(targetBody.clients as Row[]).filter(r=>visibleActiveIds.has(Number(r.client_id))).map(r=>({client_id:r.client_id,target_qbos:r.target_qbos,actual:r.actual,version:r.version})):null
+ const targetRows=targets.status===200&&Array.isArray(targetBody.clients)?(targetBody.clients as Row[]).filter(r=>(controlRead?editableClientIds:assignedIds).has(Number(r.client_id))).map(r=>({client_id:r.client_id,target_qbos:r.target_qbos,actual:r.actual,version:r.version})):null
  const planStaff=staffPlans?.filter(r=>ids.has(Number(r.user_id)))??null
- const planClients=clientPlans?.filter(r=>(controlRead?visibleActiveIds:assignedIds).has(Number(r.client_id)))??null
- const controls=controlRead?{people:orgPeople?.filter(r=>ids.has(Number(r.user_id)))??null,accounts:orgAccounts?.filter(r=>visibleActiveIds.has(Number(r.client_id)))??null}:null
+ const planClients=clientPlans?.filter(r=>(controlRead?editableClientIds:assignedIds).has(Number(r.client_id)))??null
+ const controls=controlRead?{people:orgPeople?.filter(r=>ids.has(Number(r.user_id)))??null,accounts:orgAccounts?.filter(r=>editableClientIds.has(Number(r.client_id)))??null}:null
  const actualMeetings=performanceMeetings??meetingData
  const metricMeetings=actualMeetings.meetings.map(r=>({id:r.id,sdr_user_id:r.sdr_user_id,client_id:r.client_id,approval:r.approval,outcome:r.outcome,meeting_date:r.meeting_date,overdue:r.overdue,followup_exhausted:r.followup_exhausted}))
  return reply({...base,role,preview:preview!==null,root:people.find(p=>p.user_id===rootId),managers,people:people.filter(p=>ids.has(p.user_id)),scope,assignments:scopedAssignments,clients:clients.filter(c=>clientIds.has(Number(c.client_id))),qbos:current,prior:previous,prior_from:priorFrom,prior_to:priorTo,meetingFrom:mf,meetingTo:mt,...meetingData,performance_meetings:metricMeetings,performance_meeting_truncated:actualMeetings.meeting_truncated,target_month:month,targets:targetRows,staff_plans:planStaff,client_plans:planClients,controls})
