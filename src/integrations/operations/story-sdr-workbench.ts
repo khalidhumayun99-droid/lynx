@@ -121,7 +121,7 @@ export async function submitStorySdrFollowup(db:D1Database,env:OtpEnv,actor:stri
 
 /** Manager read projection only. Member IDs come from the verified server-side hierarchy,
  * not from a request parameter. Reuse SDR current-schedule readiness and test exclusions. */
-export async function readStoryManagementMeetings(db:D1Database,env:OtpEnv,memberIds:string[],from:string,to:string){
+export async function readStoryManagementMeetings(db:D1Database,env:OtpEnv,memberIds:string[],from:string,to:string):Promise<{meetings:Row[];meeting_truncated:boolean}>{
  if(!memberIds.length)return {meetings:[],meeting_truncated:false}
  const teamScope=scope.replace('p.member_id=?','p.member_id IN (SELECT value FROM json_each(?))')
  const result=await db.prepare('SELECT '+fields+',u.user_id sdr_user_id,p.member_id _owner_member_id,q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json'+teamScope+" AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(JSON.stringify(memberIds),env.LYNX_PM_TEST_CHANNEL_ID||'',env.LYNX_PM_TEST_CHANNEL_ID||'',from,to).all<Row>()
