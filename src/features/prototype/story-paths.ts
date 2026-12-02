@@ -46,6 +46,7 @@ export function storyChapter(path:string):Chapter{
  return 'Today'
 }
 export const STORY_SPACES:Space[]=[
+ {title:'Explore all roles',href:'/story/roles',chapter:'Today',description:'Interactive design review: all eight employee experiences and Super Admin. Sample records only.'},
  {title:'My workspace',href:'/story/workspace',chapter:'Work',description:'Detailed role-specific work and evidence.'},
  {title:'Client management',href:'/story/work/client-management',chapter:'Work',description:'Client ownership, open tasks and operational priorities.'},
  {title:'Meeting register',href:'/story/work/meetings',chapter:'Work',description:'Scheduled meeting evidence; live actions remain in LYNX.'},

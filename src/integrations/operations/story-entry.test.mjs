@@ -34,3 +34,16 @@ test('Story gate is fail-closed; login choice is post verified identity; persona
  assert.match(story,/if\(!story\)return perspective\(data,params.get\('role'\),params.get\('person'\)\)/)
  assert.match(story,/person.user_id===data.viewer_user_id&&person.role.toLowerCase\(\)===shell\?\.identity\?\.role/)
 })
+
+test('All verified employees can explore synthetic role layouts without live impersonation',()=>{
+ const user={id:'demo',name:'Demo',role:'sdr',admin:false,readOnly:false}
+ assert.ok(storySpaces(user,employeeDestinations(user,false,false)).some(s=>s.href==='/story/roles'))
+ assert.deepEqual(storySpaces(undefined,[]),[])
+ const explorer=readFileSync(new URL('../../features/prototype/story-role-explorer.tsx',import.meta.url),'utf8')
+ const sample=readFileSync(new URL('../../../public/story-role-preview.html',import.meta.url),'utf8')
+ assert.match(explorer,/sandbox="allow-scripts"/)
+ assert.doesNotMatch(explorer,/allow-same-origin|fetch\(/)
+ assert.doesNotMatch(sample,/\bfetch\(|XMLHttpRequest|localStorage|sessionStorage|document\.cookie/)
+ assert.match(sample,/Fictional records and session-only changes/)
+ for(const role of ['SDR TL','SDR ATL','SDR','COE TL','COE ATL','COE','PM','APM','Super Admin'])assert.ok(sample.includes("'"+role+"':"))
+})

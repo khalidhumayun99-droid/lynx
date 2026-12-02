@@ -9,6 +9,7 @@ import './prototype.css'
 import {RoleLauncher,RoleWorkspace} from './role-workspace'
 import {roleRoute,ROLES} from './role-model'
 import {StoryWorkspace} from './story'
+import {StoryRoleExplorer} from './story-role-explorer'
 import {storyRoute} from './story-model'
 
 const ROOT='/prototype'
@@ -150,6 +151,7 @@ function Home(){
 }
 export function PrototypePage(){
  const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),role=roleRoute(pathname)
+ if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/roles')return <StoryRoleExplorer/>
  if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/spaces')return <StorySpaces identity={shell?.identity} destinations={shell?.destinations||[]}/>
  if(story&&pathname.replace(/\/+$/,'').toLowerCase()==='/story/workspace'){
   const verifiedRole=ROLES.find(r=>r.code.toLowerCase()===shell?.identity?.role)
