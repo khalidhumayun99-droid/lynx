@@ -183,7 +183,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
  const [selected,setSelected]=useState<Detail|null>(null)
  const [action,setAction]=useState<'none'|'outcome'|'reschedule'|'invite'|'assign'>('none')
  const [notice,setNotice]=useState('')
- const [saving,setSaving]=useState(false)
+ const [saving,setSaving]=useState(false),[detailStale,setDetailStale]=useState(false)
  const [prospectShowed,setProspectShowed]=useState('')
  const [clientShowed,setClientShowed]=useState('')
  const [rating,setRating]=useState('')
@@ -296,7 +296,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
   try{
    const data=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(id))
    if(!data.meeting||typeof data.meeting!=='object'||!Array.isArray(data.timeline)||!Array.isArray(data.followups)||String((data.meeting as Meeting).id)!==id)throw Error('Incomplete meeting detail response')
-   setSelected(data as unknown as Detail)
+   setSelected(data as unknown as Detail);setDetailStale(false)
   }catch(e){setError(e instanceof Error?e.message:'Meeting details unavailable')}
  }
  useEffect(()=>{
@@ -337,7 +337,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
  }
  const save=async(e:FormEvent)=>{
   e.preventDefault()
-  if(!selected||saving||action==='none')return
+  if(!selected||saving||detailStale||action==='none')return
   if(action==='invite'&&!access?.canUpdateInvite)return
   if(action==='assign'&&(!access?.canAssignPm||!assignedMemberId||(selected.meeting.assignedPmMemberId&&!access.canReassignPm)))return
   if(action==='outcome'&&(!access?.canOutcome||!selected.meeting.writable))return
@@ -357,7 +357,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
    const result=await call('/api/lynx-auth/pm/'+(action==='invite'?'invite-accepted':action),{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
    })
-   setAction('none')
+   setAction('none');setDetailStale(true)
    const msg=action==='assign'?(result.notification==='SENT'?'Assigned PM notified by Slack DM.':
     result.notification==='UNCHANGED'?'PM assignment is unchanged.':
     'PM assignment saved; Slack DM pending or failed. Do not create a duplicate assignment.'):
@@ -369,7 +369,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
    if(embeddedMeeting)embeddedMeeting.onChanged();else await load()
    const detail=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(m.id))
    if(!detail.meeting||typeof detail.meeting!=='object'||!Array.isArray(detail.timeline)||!Array.isArray(detail.followups)||String((detail.meeting as Meeting).id)!==m.id)throw Error('Saved; updated detail could not be verified. Close and reopen before making another change.')
-   setSelected(detail as unknown as Detail)
+   setSelected(detail as unknown as Detail);setDetailStale(false)
   }catch(err){setNotice(err instanceof Error?err.message:'Save failed; check the current meeting before retrying.')}
   finally{setSaving(false)}
  }
@@ -655,13 +655,13 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
       {selected.meeting.proposal&&<p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
        Prior request for {short(selected.meeting.proposal.requestedDate)} is pending QFR source confirmation. The original schedule remains authoritative.</p>}
       <div className="mt-4 flex flex-wrap gap-2">
-       {access?.canOutcome&&<button type="button" onClick={beginOutcome} disabled={!selected.meeting.writable||saving}
+       {access?.canOutcome&&<button type="button" onClick={beginOutcome} disabled={!selected.meeting.writable||saving||detailStale}
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Record Show / No Show</button>}
-       {access?.canReschedule&&<button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving}
+       {access?.canReschedule&&<button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving||detailStale}
         className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">Reschedule meeting</button>}
-       {access?.canAssignPm&&(!selected.meeting.assignedPmMemberId||access.canReassignPm)&&<button type="button" onClick={beginAssign} disabled={saving}
+       {access?.canAssignPm&&(!selected.meeting.assignedPmMemberId||access.canReassignPm)&&<button type="button" onClick={beginAssign} disabled={saving||detailStale}
         className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:opacity-40">{selected.meeting.assignedPmMemberId?'Reassign PM':'Assign PM'}</button>}
-       {access?.canUpdateInvite&&<button type="button" onClick={beginInvite} disabled={saving}
+       {access?.canUpdateInvite&&<button type="button" onClick={beginInvite} disabled={saving||detailStale}
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Update Invite Accepted</button>}
       </div>
       {access?.readOnly&&<p className="mt-3 text-xs text-slate-600">View only: this role cannot modify meeting outcomes, rescheduling, or invitation acceptance here.</p>}
@@ -670,7 +670,8 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
        CHUCK can update the operational schedule for approved numeric QFR meetings. The source workbook and external calendar still require separate reconciliation.</p>}
      </section>
      {notice&&<p role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">{notice}</p>}
-     {action!=='none'&&<form onSubmit={e=>void save(e)} className={card+' p-4'}>
+     {detailStale&&<div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">A write was accepted. Reload the authoritative meeting before making any further changes. <button type="button" disabled={saving} className={control} onClick={()=>void open(selected.meeting.id)}>Reload meeting</button></div>}
+     {action!=='none'&&!detailStale&&<form onSubmit={e=>void save(e)} className={card+' p-4'}>
       <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='assign'?(selected.meeting.assignedPmMemberId?'Reassign responsible PM':'Assign responsible PM'):action==='invite'?'Update invitation acceptance':action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
        <button type="button" onClick={()=>setAction('none')} className="text-xs font-semibold text-slate-500">Cancel</button>
       </div>
