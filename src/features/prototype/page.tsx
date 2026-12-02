@@ -13,6 +13,7 @@ import {StoryRoleExplorer} from './story-role-explorer'
 import {StoryTargetsPage} from './story-targets-page'
 import {storyRoute} from './story-model'
 import {OrganizationStory,SdrPersonalStory} from './story-simple'
+import {PmStory} from './story-pm'
 
 const ROOT='/prototype'
 const routes=[
@@ -154,6 +155,9 @@ function Home(){
 export function PrototypePage(){
  const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),role=roleRoute(pathname),[params]=useSearchParams(),canonical=pathname.replace(/\/+$/,'').toLowerCase()
  if(story&&(canonical==='/story'||canonical==='/story/today'))return <OrganizationStory/>
+ if(story&&shell?.identity?.role==='pm'&&(canonical==='/story/workspace'||canonical==='/story/work'))return <PmStory/>
+ const pmClient=/^\/story\/client\/([1-9]\d*)$/.exec(canonical)
+ if(pmClient){const clientId=Number(pmClient[1]);return shell?.identity?.role==='pm'&&Number.isSafeInteger(clientId)?<PmStory key={clientId} clientId={clientId}/>:<Navigate replace to="/story/workspace"/>}
  if(story&&shell?.identity?.role==='sdr'&&(canonical==='/story/workspace'||canonical==='/story/work'))return <SdrPersonalStory/>
  if(story&&shell?.identity?.role==='sdr'&&!shell.identity.superAdmin)return <Navigate replace to="/story/workspace"/>
  if(story&&canonical==='/story/work')return <Navigate replace to="/story/workspace"/>
