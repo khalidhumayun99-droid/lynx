@@ -243,7 +243,7 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
   rows(db,'SELECT user_id,account_capacity,risk_level,review_due_date,plan_version'+(controlRead?',joining_date,manager_notes':'')+' FROM "SDRTL-Team-Management" WHERE active=1').catch(()=>null),
   rows(db,'SELECT client_id,priority,risk_level,outreach_mode,review_due_date,plan_version FROM "SDRTL-Client-Overview" WHERE active=1').catch(()=>null),
   controlRead?rows(db,"SELECT u.user_id,p.member_id,p.role,p.manager_member_id,p.updated_at FROM org_people p JOIN user_registry u ON u.slack_member_id=p.member_id AND u.operational_active=1 WHERE p.active=1 AND p.team='SDR' AND p.role=u.primary_role_code AND p.role IN ('SDR','ATL','TL')").catch(()=>null):Promise.resolve(null),
-  controlRead?rows(db,"SELECT c.client_id,c.account_key,m.sdr_member_id,m.atl_member_id,m.updated_at FROM client_registry c JOIN account_team_mapping m ON m.account=c.account_key AND m.active=1 WHERE "+active).catch(()=>null):Promise.resolve(null)
+  controlRead?rows(db,"SELECT c.client_id,c.account_key,m.sdr_member_id,m.atl_member_id,m.updated_at,EXISTS(SELECT 1 FROM client_team_assignments x WHERE x.client_id=c.client_id AND x.responsibility IN ('ATL','SDR') AND x.effective_to_utc IS NULL AND x.evidence_status='CONFLICT_REVIEW') canonical_conflict FROM client_registry c JOIN account_team_mapping m ON m.account=c.account_key AND m.active=1 WHERE "+active).catch(()=>null):Promise.resolve(null)
  ])
  if(qbos.length>4000||prior.length>4000)return fail('Management evidence exceeds coverage limit; narrow the period',422)
  const unique=(list:Row[])=>[...new Map(list.map(q=>[String(q.response_id),q])).values()]
