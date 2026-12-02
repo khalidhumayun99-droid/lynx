@@ -1,8 +1,10 @@
 /** Separate read-only operational prototype. All verified LYNX roles; never a production permission grant. */
-import {currentLynxOrgRole,currentLynxInsightsSession,type OtpEnv} from '../lynx-otp/gateway.ts'
+import {currentLynxOrgRole,currentLynxInsightsSession,currentLynxPreviewOwner,type OtpEnv} from '../lynx-otp/gateway.ts'
 import type {OperationsPilotEnv} from './private-gateway.ts'
 import {readStoryTargets} from './story-targets.ts'
 import {organizationLeaderboard} from '../../features/prototype/story-simple-model.ts'
+import {managementScope,type Person,type Line,type ManagementRole} from '../../features/prototype/story-sdr-management-model.ts'
+import {readStoryManagementMeetings} from './story-sdr-workbench.ts'
 type Env=OtpEnv&OperationsPilotEnv
 type Row=Record<string,unknown>
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}})
@@ -99,11 +101,12 @@ export async function handlePrototype(request:Request,env:Env){
  if(!env.injcoedb)return fail('Data source unavailable',503)
  const db=env.injcoedb,today=ctToday(),view=url.searchParams.get('view')||'portfolio'
  if(targets){if([...url.searchParams.keys()].some(k=>k!=='month'))return fail('Unexpected target query',400);const result=await readStoryTargets(db,url.searchParams.get('month')||today.slice(0,7),today);return reply(result.body,result.status)}
- if(!['portfolio','meetings','campaigns','operations','roles','organization','pm-story'].includes(view))return fail('Invalid view',400)
+ if(!['portfolio','meetings','campaigns','operations','roles','organization','pm-story','sdr-management'].includes(view))return fail('Invalid view',400)
  const from=url.searchParams.get('from')||(view==='meetings'?today:shift(today,-89)),to=url.searchParams.get('to')||today
  if(!validDate(from)||!validDate(to)||from>to||Date.parse(to)-Date.parse(from)>365*86400000)return fail('Select a valid date range of at most 366 days',400)
  const base={ok:true,from,to,today,generated_at:new Date().toISOString(),read_only:true}
  try{
+  if(view==='sdr-management')return await managementProjection(request,env,db,verifiedRole,from,to,today,base)
   if(view==='pm-story'){
    // The native PM register already permits company-wide meeting reads to active PMs.
    // This additive read-only view uses the same active PM role; it grants no write privileges.
@@ -188,4 +191,64 @@ export async function readPmStory(db:D1Database,from:string,to:string,today:stri
  const targetBody:Row|undefined=targets?.body
  const targetRows=targets?.status===200&&Array.isArray(targetBody?.clients)?targetBody.clients.filter((t:unknown):t is Row=>!!t&&typeof t==='object'&&!Array.isArray(t)).map(t=>({client_id:t.client_id,target_qbos:t.target_qbos,actual:t.actual,version:t.version})):null
  return {clients,assignments,people,lines,campaigns,tasks,qbos,prior_qbos:priorQbos,bookings,prior_bookings:priorBookings,outcomes,prior_outcomes:priorOutcomes,trend,trend_from:trendFrom,prior_from:priorFrom,prior_to:priorTo,meetings:meetings.slice(0,2000),meeting_truncated:meetings.length>2000,meeting_from:meetingFrom,meeting_to:meetingTo,targets:targetRows,target_month:month,evidence:evidence.slice(0,4000),evidence_truncated:evidence.length>4000,excluded_qbos:Number(coverage[0]?.n??0),workbooks:research}
+}
+
+
+/** Only the authenticated manager or verified owner may select a management scope.
+ * The selected manager is never used as a session, write actor or permission grant. */
+async function managementProjection(request:Request,env:Env,db:D1Database,verifiedRole:string,from:string,to:string,today:string,base:Row){
+ const params=new URL(request.url).searchParams
+ if(to>today||[...params.keys()].some(k=>!['view','from','to','meetingFrom','meetingTo','preview','manager'].includes(k)||params.getAll(k).length!==1))return fail('Invalid management parameters',400)
+ const mf=params.get('meetingFrom')||today,mt=params.get('meetingTo')||today
+ if(!validDate(mf)||!validDate(mt)||mf>mt||Date.parse(mt)-Date.parse(mf)>365*86400000)return fail('Invalid meeting period',400)
+ const preview=params.get('preview'),selected=params.get('manager')
+ if(preview!==null&&preview!=='ATL'&&preview!=='TL'||preview===null&&selected!==null||selected!==null&&positiveId(selected)===null)return fail('Invalid preview selection',400)
+ if(preview===null&&!['atl','tl'].includes(verifiedRole))return fail('Active SDR manager required',403)
+ if(preview!==null&&!await currentLynxPreviewOwner(request,env))return fail('Verified Super Admin required for preview',403)
+ const hash=await currentLynxInsightsSession(request,env)
+ if(!hash)return fail('Verified LYNX login required',401)
+ if(env.LYNX_OTP_RATE_LIMITER&&!(await env.LYNX_OTP_RATE_LIMITER.limit({key:'lynx-sdr-management:'+hash.slice(0,24)})).success)return fail('Too many requests',429)
+ const directorySql="SELECT u.user_id,u.display_name,u.primary_role_code role,u.slack_member_id FROM user_registry u JOIN org_people p ON p.member_id=u.slack_member_id AND p.active=1 AND p.team='SDR' AND p.role=u.primary_role_code WHERE u.operational_active=1 AND u.operational_team='SDR' AND u.primary_role_code IN ('SDR','ATL','TL') ORDER BY lower(u.display_name),u.user_id"
+ const [directory,lines]=await Promise.all([rows(db,directorySql),rows(db,roleLinesSql)])
+ const people:Person[]=directory.map(r=>({user_id:Number(r.user_id),display_name:String(r.display_name),role:String(r.role)}))
+ const hierarchy:Line[]=lines.map(r=>({user_id:Number(r.user_id),manager_user_id:Number(r.manager_user_id),relation_scope:String(r.relation_scope)}))
+ const role=(preview??verifiedRole.toUpperCase()) as ManagementRole
+ const managers=preview===null?[]:people.filter(p=>p.role===role)
+ let root:number|null
+ if(preview!==null)root=selected===null?managers[0]?.user_id??null:positiveId(selected)
+ else {
+  const actor=await db.prepare("SELECT u.user_id FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN user_registry u ON u.slack_member_id=i.slack_member_id JOIN org_people p ON p.member_id=i.slack_member_id WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND i.verified_at_utc IS NOT NULL AND p.active=1 AND p.role=? AND p.team='SDR' AND u.operational_active=1 AND u.primary_role_code=? AND u.operational_team='SDR' LIMIT 1").bind(hash,role,role).first<{user_id:number}>()
+  root=actor?.user_id??null
+ }
+ const scope=root===null?null:managementScope(people,hierarchy,role,root)
+ if(!scope)return fail('Active verified manager not found',preview!==null?404:403)
+ const rootId=root as number,ids=new Set(scope.ids),sdrIds=new Set(scope.sdrs),atlIds=new Set(scope.atls)
+ const memberIds=directory.filter(p=>sdrIds.has(Number(p.user_id))).map(p=>String(p.slack_member_id))
+ const priorTo=shift(from,-1),priorFrom=shift(priorTo,-Math.round((Date.parse(to)-Date.parse(from))/86400000))
+ const query=roleQbosSql.replace(" ORDER BY coalesce(q.booked_date,q.achievement_date) DESC,q.id DESC LIMIT 4001","")
+ const scopedQuery="SELECT * FROM ("+query+") WHERE sdr_user_id IN (SELECT value FROM json_each(?)) AND sdr_evidence IN ('RECORDED','CURRENT_DIRECTORY') ORDER BY coalesce(booked_date,achievement_date) DESC,response_id DESC LIMIT 4001"
+ const getQbos=(a:string,b:string)=>rows(db,scopedQuery,a,b,a,b,a,b,JSON.stringify(scope.sdrs))
+ const month=to.slice(0,7)
+ const [qbos,prior,meetingData,performanceMeetings,assignments,clients,targets,staffPlans,clientPlans]=await Promise.all([
+  getQbos(from,to),getQbos(priorFrom,priorTo),
+  readStoryManagementMeetings(db,env,memberIds,mf,mt),
+  mf===from&&mt===to?Promise.resolve(null):readStoryManagementMeetings(db,env,memberIds,from,to),
+  rows(db,roleAssignmentsSql),rows(db,clientsSql),
+  readStoryTargets(db,month,today),
+  rows(db,'SELECT user_id,account_capacity,risk_level,review_due_date,plan_version FROM "SDRTL-Team-Management" WHERE active=1').catch(()=>null),
+  rows(db,'SELECT client_id,priority,risk_level,outreach_mode,review_due_date,plan_version FROM "SDRTL-Client-Overview" WHERE active=1').catch(()=>null)
+ ])
+ if(qbos.length>4000||prior.length>4000)return fail('Management evidence exceeds coverage limit; narrow the period',422)
+ const unique=(list:Row[])=>[...new Map(list.map(q=>[String(q.response_id),q])).values()]
+ const current=unique(qbos),previous=unique(prior)
+ const scopedAssignments=assignments.filter(a=>(a.responsibility==='ATL'&&atlIds.has(Number(a.user_id)))||(a.responsibility==='SDR'&&sdrIds.has(Number(a.user_id))))
+ const assignedIds=new Set(scopedAssignments.map(a=>Number(a.client_id)))
+ const clientIds=new Set([...assignedIds,...current.map(r=>Number(r.client_id)),...previous.map(r=>Number(r.client_id)),...meetingData.meetings.map(r=>Number(r.client_id))].filter(id=>Number.isSafeInteger(id)&&id>0))
+ const targetBody=targets.body as Row
+ const targetRows=targets.status===200&&Array.isArray(targetBody.clients)?(targetBody.clients as Row[]).filter(r=>assignedIds.has(Number(r.client_id))).map(r=>({client_id:r.client_id,target_qbos:r.target_qbos,actual:r.actual,version:r.version})):null
+ const planStaff=staffPlans?.filter(r=>ids.has(Number(r.user_id)))??null
+ const planClients=clientPlans?.filter(r=>assignedIds.has(Number(r.client_id)))??null
+ const actualMeetings=performanceMeetings??meetingData
+ const metricMeetings=actualMeetings.meetings.map(r=>({id:r.id,sdr_user_id:r.sdr_user_id,client_id:r.client_id,approval:r.approval,outcome:r.outcome,meeting_date:r.meeting_date,overdue:r.overdue,followup_exhausted:r.followup_exhausted}))
+ return reply({...base,role,preview:preview!==null,root:people.find(p=>p.user_id===rootId),managers,people:people.filter(p=>ids.has(p.user_id)),scope,assignments:scopedAssignments,clients:clients.filter(c=>clientIds.has(Number(c.client_id))),qbos:current,prior:previous,prior_from:priorFrom,prior_to:priorTo,meetingFrom:mf,meetingTo:mt,...meetingData,performance_meetings:metricMeetings,performance_meeting_truncated:actualMeetings.meeting_truncated,target_month:month,targets:targetRows,staff_plans:planStaff,client_plans:planClients})
 }
