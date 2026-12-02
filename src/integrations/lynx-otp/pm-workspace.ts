@@ -1,3 +1,4 @@
+import {SUPER_ADMIN_OWNER_SLACK_ID} from './superadmin-policy.ts'
 /**
  * PM workspace: live Meeting-only projection of qbo_records + qbo_activity.
  *
@@ -373,7 +374,7 @@ export async function updatePmInviteAccepted(db:D1Database,input:InviteAcceptedI
  actor:string,role:string,env:PmWorkspaceEnv={},verifiedOwner=false){
  // verifiedOwner is supplied only by the server-side owner-grant gate.
  // Retain the actual employee identity and never impersonate the selected TL.
- if((!['atl','tl'].includes(role)&&!verifiedOwner)||!/^[UW][A-Z0-9]{8,16}$/.test(actor))
+ if(verifiedOwner&&actor!==SUPER_ADMIN_OWNER_SLACK_ID||(!['atl','tl'].includes(role)&&!verifiedOwner)||!/^[UW][A-Z0-9]{8,16}$/.test(actor))
   return response(403,'Only verified SDR ATL/TL employees or Super Admin can update Invite Accepted.')
  if(!input||typeof input!=='object'||
   Object.keys(input).length!==6||
