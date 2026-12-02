@@ -362,7 +362,7 @@ export async function getPmMeeting(db:D1Database,id:string,env:PmWorkspaceEnv={}
   timeline:timeline.map(x=>({...x,actor:displayActor(x.actor)})),
   followups:followups.map(x=>({...x,actor:displayActor(x.actor)}))})
 }
-/** Scoped ATL/TL-only Invite Accepted update. Preserve imported QFR fields with
+/** Scoped ATL/TL and verified owner Invite Accepted update. Preserve imported QFR fields with
  * the existing admin override trigger and append a canonical Journey audit.
  * All three SQL statements run in one D1 transaction; a stale version writes
  * nothing and no API caller can set another Meeting field.
@@ -370,9 +370,11 @@ export async function getPmMeeting(db:D1Database,id:string,env:PmWorkspaceEnv={}
 export type InviteAcceptedInput={id?:unknown;expectedVersion?:unknown;
  expectedUpdatedAt?:unknown;requestId?:unknown;accepted?:unknown;reason?:unknown}
 export async function updatePmInviteAccepted(db:D1Database,input:InviteAcceptedInput,
- actor:string,role:string,env:PmWorkspaceEnv={}){
- if(!['atl','tl'].includes(role)||!/^[UW][A-Z0-9]{8,16}$/.test(actor))
-  return response(403,'Only verified SDR ATL/TL employees can update Invite Accepted.')
+ actor:string,role:string,env:PmWorkspaceEnv={},verifiedOwner=false){
+ // verifiedOwner is supplied only by the server-side owner-grant gate.
+ // Retain the actual employee identity and never impersonate the selected TL.
+ if((!['atl','tl'].includes(role)&&!verifiedOwner)||!/^[UW][A-Z0-9]{8,16}$/.test(actor))
+  return response(403,'Only verified SDR ATL/TL employees or Super Admin can update Invite Accepted.')
  if(!input||typeof input!=='object'||
   Object.keys(input).length!==6||
   ['id','expectedVersion','expectedUpdatedAt','requestId','accepted','reason'].some(k=>!(k in input))||
@@ -398,11 +400,12 @@ export async function updatePmInviteAccepted(db:D1Database,input:InviteAcceptedI
  if(oldValue===nextValue)return success({saved:false,already:true,accepted:nextValue})
  const at=new Date().toISOString()
  const value=nextValue===null?null:(nextValue?'true':'false')
- const record={origin:'LYNX_ATL_TL',data:{
+ const record={origin:verifiedOwner?'LYNX_SUPER_ADMIN':'LYNX_ATL_TL',data:{
   event_id:eventId,event_type:'INVITE_ACCEPTANCE_UPDATED',request_id:requestId,
-  actor_member_id:actor,actor_role:role.toUpperCase(),happened_at_utc:at,
+  actor_member_id:actor,actor_role:verifiedOwner?'SUPER_ADMIN':role.toUpperCase(),
+  ...(verifiedOwner?{actor_org_role:role.toUpperCase()}:{}),happened_at_utc:at,
   field:'invite_accepted',old:oldValue,new:nextValue,
-  reason:clean(input.reason),source:'LYNX_VERIFIED_ATL_TL'
+  reason:clean(input.reason),source:verifiedOwner?'LYNX_VERIFIED_SUPER_ADMIN':'LYNX_VERIFIED_ATL_TL'
  }}
  const audit=db.prepare("UPDATE qbo_activity SET "+
   "journey_events_json=json_insert(journey_events_json,'$[#]',json(?)),"+
