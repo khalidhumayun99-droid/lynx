@@ -174,17 +174,18 @@ export async function readPmStory(db:D1Database,from:string,to:string,today:stri
  const length=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1,priorTo=shift(from,-1),priorFrom=shift(priorTo,1-length)
  const trendFrom=new Date(Date.UTC(Number(to.slice(0,4)),Number(to.slice(5,7))-6,1)).toISOString().slice(0,10)
  const month=from.slice(0,7)===to.slice(0,7)?to.slice(0,7):null
- const [clients,assignments,campaigns,tasks,qbos,priorQbos,bookings,priorBookings,outcomes,priorOutcomes,trend,meetings,targets,evidence,coverage,research]=await Promise.all([
-  rows(db,clientsSql),rows(db,assignmentsSql),rows(db,pmCampaignSql),rows(db,tasksSql),
+ const [clients,assignments,campaigns,tasks,qbos,priorQbos,bookings,priorBookings,outcomes,priorOutcomes,trend,meetings,targets,evidence,coverage,research,people,lines]=await Promise.all([
+  rows(db,clientsSql),rows(db,roleAssignmentsSql),rows(db,pmCampaignSql),rows(db,tasksSql),
   rows(db,qboSql,from,to),rows(db,qboSql,priorFrom,priorTo),rows(db,bookingSql,from,to),rows(db,bookingSql,priorFrom,priorTo),
   rows(db,pmOutcomesSql,from,to),rows(db,pmOutcomesSql,priorFrom,priorTo),rows(db,qboSql,trendFrom,to),
   rows(db,clientId===null?pmMeetingsSql:pmMeetingsSql.replace(" ORDER BY date_ct"," AND q.client_id=? ORDER BY date_ct"),meetingFrom,meetingTo,...(clientId===null?[]:[clientId])),
   month?readStoryTargets(db,month,today):Promise.resolve(null),
   clientId===null?Promise.resolve([] as Row[]):rows(db,pmEvidenceSql,clientId,from,to,from,to),
   rows(db,"SELECT count(*) n FROM qbo_records q LEFT JOIN client_registry c USING(client_id) WHERE "+qboSafe+" AND q.achievement_date BETWEEN ? AND ? AND ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) AND (c.client_id IS NULL OR coalesce(c.operational_active,0)<>1 OR lower(trim(c.account_key))='test manufacturing')",from,to),
-  clientId!==null&&env?operations(env,db,false).then(x=>x.workbooks?.filter(w=>w.client_id===clientId)??null).catch(()=>null):Promise.resolve(null)
+  clientId!==null&&env?operations(env,db,false).then(x=>x.workbooks?.filter(w=>w.client_id===clientId)??null).catch(()=>null):Promise.resolve(null),
+  rows(db,rolePeopleSql),rows(db,roleLinesSql)
  ])
  const targetBody:Row|undefined=targets?.body
  const targetRows=targets?.status===200&&Array.isArray(targetBody?.clients)?targetBody.clients.filter((t:unknown):t is Row=>!!t&&typeof t==='object'&&!Array.isArray(t)).map(t=>({client_id:t.client_id,target_qbos:t.target_qbos,actual:t.actual,version:t.version})):null
- return {clients,assignments,campaigns,tasks,qbos,prior_qbos:priorQbos,bookings,prior_bookings:priorBookings,outcomes,prior_outcomes:priorOutcomes,trend,trend_from:trendFrom,prior_from:priorFrom,prior_to:priorTo,meetings:meetings.slice(0,2000),meeting_truncated:meetings.length>2000,meeting_from:meetingFrom,meeting_to:meetingTo,targets:targetRows,target_month:month,evidence:evidence.slice(0,4000),evidence_truncated:evidence.length>4000,excluded_qbos:Number(coverage[0]?.n??0),workbooks:research}
+ return {clients,assignments,people,lines,campaigns,tasks,qbos,prior_qbos:priorQbos,bookings,prior_bookings:priorBookings,outcomes,prior_outcomes:priorOutcomes,trend,trend_from:trendFrom,prior_from:priorFrom,prior_to:priorTo,meetings:meetings.slice(0,2000),meeting_truncated:meetings.length>2000,meeting_from:meetingFrom,meeting_to:meetingTo,targets:targetRows,target_month:month,evidence:evidence.slice(0,4000),evidence_truncated:evidence.length>4000,excluded_qbos:Number(coverage[0]?.n??0),workbooks:research}
 }
