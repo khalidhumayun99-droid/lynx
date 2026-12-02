@@ -6,6 +6,9 @@ const page=await browser.newPage({viewport:{width:1440,height:960}})
 const errors=[],base='https://lynx-role-preview.test:4173'
 let sessionRole='sdr',targetQbos=8,targetVersion=1,targetWriteCalls=0,storyReschedules=0,storyFollowups=0,organizationReads=0,roleReads=0,lastRegisterQuery=null
 const pmQueries=[]
+let pmVersion=1,pmOutcomes=0,pmReschedules=0,pmAssignments=0,pmCanReassign=true,pmOutcome=null,pmAssigned='',newCampaign=null
+const pmUpdatedAt=()=> '2026-12-02T10:00:'+String(pmVersion).padStart(2,'0')+'Z'
+const pmMeeting=()=>({id:'101',account:'Example Client',company:'Example Prospect',prospect:'Example Buyer',prospectEmail:'buyer@example.test',sdrEmail:'sdr@example.test',atl:'Example ATL',assignedPmMemberId:pmAssigned,assignedPmName:pmAssigned?'Example PM':'Unassigned',clientInvited:true,inviteAccepted:null,inviteAcceptedSource:'QFR_SOURCE',inviteAcceptedUpdatedAt:'',inviteAcceptedUpdatedBy:'',inviteAcceptedReason:'',meetingDateCt:today,meetingDateLocal:today,meetingTimeCt:pmReschedules?'10:00':'09:30',meetingTimeLocal:pmReschedules?'10:00 AM':'9:30 AM',meetingTimezone:'America/Chicago',meetingDatetimeIst:'',approved:true,approval:'Approved',status:pmOutcome?'Show':'Pending',origin:'CHUCK',writable:true,rescheduleAllowed:true,proposal:null,followupCount:1,latestFollowup:null,followupConfirmed:false,rescheduleCount:pmReschedules,pmOutcome,activityVersion:pmVersion,masterUpdatedAt:pmUpdatedAt()})
 page.on('pageerror',e=>errors.push(e.message))
 const people=[{user_id:1,display_name:'Example SDR',role:'SDR',team:'SDR'},{user_id:2,display_name:'Example ATL',role:'ATL',team:'SDR'},{user_id:3,display_name:'Example TL',role:'TL',team:'SDR'},{user_id:4,display_name:'Example COE',role:'COE',team:'COE'},{user_id:5,display_name:'Example COE ATL',role:'COE_ATL',team:'COE'},{user_id:6,display_name:'Example COE TL',role:'COE_TL',team:'COE'},{user_id:7,display_name:'Example PM',role:'PM',team:'APM'},{user_id:8,display_name:'Example APM',role:'APM',team:'APM'}]
 const line=(user_id,manager_user_id,relation_scope)=>({user_id,manager_user_id,relation_scope})
@@ -30,11 +33,27 @@ await page.route(base+'/**',async route=>{
  if(url.pathname==='/api/lynx-auth/story/sdr-meeting')return respond({ok:true,meeting:{id:url.searchParams.get('id'),account:'Example Client',company:'Example Prospect',prospect:'Example Buyer',prospectEmail:'buyer@example.test',origin:'CHUCK',meetingDateLocal:today,meetingTimeLocal:'9:30 AM',meetingTimezone:'America/Chicago',meetingDateCt:today,meetingTimeCt:'09:30',rescheduleAllowed:true,activityVersion:1,masterUpdatedAt:'2026-12-01T00:00:00Z',status:'Pending',approval:'Approved'},timeline:[{id:'book',type:'APPROVED',at:'2026-12-01T10:00:00Z',actor:'Example ATL',status:'',notes:'',from:'',to:''}],followups:[{number:1,at:'2026-12-01T14:30:00Z',status:'NO_ANSWER',notes:'Previous DNP',actor:'Example SDR'}],followup:{version:1,masterUpdatedAt:'2026-12-01T00:00:00Z',count:1+storyFollowups,pending:storyFollowups?null:{id:'pending-1',stage:'H2',due:'2026-12-02T10:00:00Z'},planned:storyFollowups?[]:[{id:'pending-1',stage:'H2',due:'2026-12-02T10:00:00Z',reminder:'SENT'}],reason:storyFollowups?'No due follow-up':''}})
  if(url.pathname==='/api/lynx-auth/story/sdr-followup'){const x=route.request().postDataJSON();assert.equal(sessionRole,'sdr');assert.equal(x.id,'101');assert.equal(x.pendingTaskId,'pending-1');assert.equal(x.status,'NO_ANSWER');assert.equal(x.notes,'DNP from Story');assert.equal('actor' in x,false);storyFollowups++;return respond({ok:true,saved:true})}
  if(url.pathname==='/api/lynx-auth/story/sdr-reschedule'){const x=route.request().postDataJSON();assert.equal(sessionRole,'sdr');assert.equal(x.id,'101');assert.equal(x.expectedVersion,1);assert.equal(x.newClock,'10:00');assert.equal('actor' in x,false);assert.match(x.requestId,/^[0-9a-f-]{36}$/i);storyReschedules++;return respond({ok:true,saved:true,meetingCt:today+'T10:00:00',warning:'Check external calendar'})}
+ if(url.pathname.startsWith('/api/lynx-auth/pm/')){
+  assert.equal(sessionRole,'pm')
+  const action=url.pathname.split('/').at(-1)
+  if(action==='access')return respond({ok:true,role:'pm',readOnly:false,canOutcome:true,canReschedule:true,canUpdateInvite:false,canAssignPm:true,canReassignPm:pmCanReassign})
+  if(action==='pms')return respond({ok:true,options:[{value:'U0000000007',label:'Example PM'}]})
+  if(action==='meeting'){assert.equal(url.searchParams.get('id'),'101');return respond({ok:true,meeting:pmMeeting(),timeline:[{eventId:'fixture-event',type:'APPROVED',at:pmUpdatedAt(),actor:'Example ATL',notes:'Original event',from:null,to:null,verdict:'',status:''}],followups:[{number:1,at:pmUpdatedAt(),status:'NO_ANSWER',notes:'Original follow-up',actor:'Example SDR'}]})}
+  assert.ok(['assign','outcome','reschedule'].includes(action),'Story should not fetch a duplicate native meeting table')
+  assert.equal(route.request().method(),'POST')
+  const x=route.request().postDataJSON();assert.equal(x.id,'101');assert.equal(x.expectedVersion,pmVersion);assert.equal(x.expectedUpdatedAt,pmUpdatedAt());assert.equal('actor' in x,false);assert.match(x.requestId,/^[0-9a-f-]{36}$/i)
+  if(action==='assign'){assert.equal(x.assignedPmMemberId,'U0000000007');pmAssigned=x.assignedPmMemberId;pmAssignments++}
+  if(action==='outcome'){assert.equal(x.prospectShowed,true);assert.equal(x.clientShowed,true);assert.equal(x.rating,8);assert.equal(x.notes,'Story outcome fixture');pmOutcomes++;pmOutcome={prospectShowed:true,clientShowed:true,rating:8,notes:x.notes,at:pmUpdatedAt(),actor:'Example PM'}}
+  if(action==='reschedule'){assert.equal(x.newClock,'10:00');assert.equal(x.newZone,'America/Chicago');assert.equal(x.prospectEmail,'buyer@example.test');pmReschedules++}
+  pmVersion++;return respond({ok:true,notification:'SENT'})
+ }
+ if(url.pathname==='/api/ops-campaigns/clients'){assert.equal(sessionRole,'pm');return respond({ok:true,clients:data.clients,canCreate:true})}
+ if(url.pathname==='/api/ops-campaigns'&&route.request().method()==='POST'){assert.equal(sessionRole,'pm');assert.equal(newCampaign,null);const x=route.request().postDataJSON();assert.equal(x.clientId,2001);assert.equal(x.name,'Story campaign fixture');assert.match(x.requestId,/^[0-9a-f-]{36}$/i);newCampaign={client_id:2001,campaign_id:'20012649002',title:x.name,status:'DRAFT',due_date:x.launchDate,owner:'Example PM',objective:x.objective,hypothesis:x.hypothesis,industry:x.industry,geography:x.geography};return respond({ok:true,campaign_id:newCampaign.campaign_id,storage_status:'INITIALIZED'})}
  if(url.pathname==='/api/prototype/data'&&url.searchParams.get('view')==='pm-story'){
   assert.equal(sessionRole,'pm');assert.equal(route.request().method(),'GET')
   const from=url.searchParams.get('from'),to=url.searchParams.get('to'),clientId=url.searchParams.get('clientId');pmQueries.push(Object.fromEntries(url.searchParams))
   const clients=[...data.clients,{client_id:2002,client_name:'Zero Client'}],prod=[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}]
-  return respond({...data,from,to,prior_from:'2026-11-01',prior_to:'2026-11-30',meeting_from:url.searchParams.get('meetingFrom'),meeting_to:url.searchParams.get('meetingTo'),clients,qbos:prod,prior_qbos:[],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],prior_bookings:[],outcomes:[{client_id:2001,outcome:'Show',n:1}],prior_outcomes:[],trend:prod,trend_from:today.slice(0,7)+'-01',targets:[{client_id:2001,target_qbos:8,actual:1,version:1},{client_id:2002,target_qbos:null,actual:0,version:0}],target_month:today.slice(0,7),evidence:clientId==='2001'?[q]:[],evidence_truncated:false,excluded_qbos:1,meetings:clientId==='2002'?[]:data.meetings})
+  return respond({...data,from,to,prior_from:'2026-11-01',prior_to:'2026-11-30',meeting_from:url.searchParams.get('meetingFrom'),meeting_to:url.searchParams.get('meetingTo'),clients,qbos:prod,prior_qbos:[],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],prior_bookings:[],outcomes:[{client_id:2001,outcome:'Show',n:1}],prior_outcomes:[],trend:prod,trend_from:today.slice(0,7)+'-01',targets:[{client_id:2001,target_qbos:8,actual:1,version:1},{client_id:2002,target_qbos:null,actual:0,version:0}],target_month:today.slice(0,7),evidence:clientId==='2001'?[q]:[],evidence_truncated:false,excluded_qbos:1,campaigns:newCampaign?[...data.campaigns,newCampaign]:data.campaigns,meetings:clientId==='2002'?[]:data.meetings.map(m=>({...m,time_ct:pmReschedules?'10:00':'09:30',pm:pmAssigned?'Example PM':'Unassigned',outcome:pmOutcome?'Show':'Pending / other'}))})
  }
  if(url.pathname==='/api/prototype/data'){assert.equal(route.request().method(),'GET');if(url.searchParams.get('view')==='organization'){organizationReads++;return respond({ok:true,from:url.searchParams.get('from'),to:url.searchParams.get('to'),today,generated_at:new Date().toISOString(),leaderboard:{sdr:[{id:'SDR-1',rank:1,name:'Example SDR',cluster:'Example ATL',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:3}],atl:[{id:'ATL-2',rank:1,name:'Example ATL',cluster:'Example TL',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:null}],tl:[{id:'TL-3',rank:1,name:'Example TL',cluster:'Department',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:null}],contributors:1,active_sdrs:1,attributed:15,unassigned:0,unallocated_atl:0,unallocated_tl:0},contributing_clients:1,qbos:{total:15,meetings:10,ndas:3,rfqs:2},prior_qbos:{total:12,meetings:8,ndas:2,rfqs:2},previous_from:'2026-11-30',previous_to:'2026-11-30',bookings:{booked:11,approved:10,rejected:1},meetings:{scheduled:6,approved:5,shows:3,no_shows:1,pending:1,upcoming:1},research:{workbooks:3,prepared_rows:450},current:{active_clients:57,active_campaigns:6,overdue_tasks:2}})}if(url.searchParams.get('view')==='roles')roleReads++;return respond(payload(url))}
  if(url.pathname.startsWith('/api/'))return route.fulfill({status:404,contentType:'application/json',body:'{"ok":false,"error":"Unmocked test endpoint"}'})
@@ -145,7 +164,7 @@ try{
  await tabs.getByRole('button',{name:'Meeting Register',exact:true}).waitFor()
  assert.equal(await tabs.getByRole('button').count(),2)
  assert.equal(await pm.getByRole('region',{name:'Performance Table',exact:true}).count(),0)
- await meeting.getByRole('link',{name:'Manage ↗'}).waitFor()
+ await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).waitFor()
  const picker=async(root,label,names)=>{
   await root.getByRole('button',{name:label,exact:true}).click()
   const group=root.getByRole('group',{name:label+' options',exact:true})
@@ -155,13 +174,19 @@ try{
   await group.getByRole('button',{name:'Done',exact:true}).click()
  }
  await picker(pm,'Meeting clients',['Zero Client'])
- assert.equal(await meeting.getByRole('link',{name:'Manage ↗'}).count(),0)
+ assert.equal(await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).count(),0)
  await tabs.getByRole('button',{name:'Campaign Register',exact:true}).click()
  assert.match(await pm.getByRole('button',{name:'Campaign clients',exact:true}).innerText(),/All active clients/)
  await campaigns.getByRole('button',{name:'Details',exact:true}).waitFor()
+ await pm.getByRole('button',{name:'Create campaign',exact:true}).click()
+ await pm.getByRole('combobox',{name:'Client *',exact:true}).selectOption('2001')
+ await pm.getByRole('textbox',{name:'Campaign name *',exact:true}).fill('Story campaign fixture')
+ await pm.getByRole('button',{name:'Create draft',exact:true}).click()
+ await campaigns.getByText('Story campaign fixture',{exact:true}).waitFor()
+ assert.ok(newCampaign)
  await picker(pm,'Campaign clients',['Example Client','Zero Client'])
  assert.match(await pm.getByRole('button',{name:'Campaign clients',exact:true}).innerText(),/All 2 clients/)
- await campaigns.getByRole('button',{name:'Details',exact:true}).click()
+ await campaigns.locator('tbody tr').filter({hasText:'Example campaign'}).getByRole('button',{name:'Details',exact:true}).click()
  await page.getByRole('dialog',{name:'Example campaign'}).getByText('Example task',{exact:true}).waitFor()
  await page.keyboard.press('Escape')
  await page.getByRole('dialog',{name:'Example campaign'}).waitFor({state:'hidden'})
@@ -172,11 +197,48 @@ try{
  await tabs.getByRole('button',{name:'Meeting Register',exact:true}).click()
  assert.match(await pm.getByRole('button',{name:'Meeting clients',exact:true}).innerText(),/Zero Client/)
  await picker(pm,'Meeting clients',[])
- await meeting.getByRole('link',{name:'Manage ↗'}).waitFor()
- assert.match(await meeting.getByRole('link',{name:'Manage ↗'}).getAttribute('href'),/\/PM\?responseId=101&from=/)
- await Promise.all([page.waitForResponse(r=>r.url().includes('view=pm-story')&&new URL(r.url()).searchParams.get('meetingFrom')===lastMonthStart&&new URL(r.url()).searchParams.get('meetingTo')===lastMonthEnd),pm.getByRole('group',{name:'Meeting period',exact:true}).getByRole('button',{name:'Last Month',exact:true}).click()])
- assert.equal(await pm.getByLabel('Meeting period from',{exact:true}).inputValue(),lastMonthStart)
- assert.equal(await pm.getByLabel('Meeting period through',{exact:true}).inputValue(),lastMonthEnd)
+ await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).waitFor()
+ await pm.getByRole('combobox',{name:'Meeting status',exact:true}).selectOption('Show')
+ assert.equal(await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).count(),0)
+ await pm.getByRole('combobox',{name:'Meeting status',exact:true}).selectOption('all')
+ await pm.getByRole('button',{name:'More filters',exact:false}).click()
+ await pm.getByRole('combobox',{name:'Meeting approval',exact:true}).selectOption('Rejected')
+ assert.equal(await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).count(),0)
+ await pm.getByRole('button',{name:'Clear additional filters'}).click()
+ await pm.getByRole('button',{name:'Done',exact:true}).click()
+ const dialog=page.getByRole('dialog',{name:'Meeting details and PM actions'})
+ await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).click()
+ await dialog.getByText('Original follow-up',{exact:true}).waitFor()
+ assert.match(page.url(),/\/story\/workspace$/)
+ assert.equal(await dialog.getByRole('button',{name:'Update Invite Accepted',exact:true}).count(),0)
+ await dialog.getByRole('button',{name:'Assign PM',exact:true}).click()
+ await dialog.getByLabel('Responsible PM',{exact:true}).selectOption('U0000000007')
+ await dialog.getByRole('button',{name:'Save PM assignment',exact:true}).click()
+ await dialog.getByRole('button',{name:'Reassign PM',exact:true}).waitFor()
+ await dialog.getByRole('button',{name:'Record Show / No Show',exact:true}).click()
+ await dialog.getByLabel('Prospect showed?',{exact:true}).selectOption('YES')
+ await dialog.getByLabel('Client showed?',{exact:true}).selectOption('YES')
+ await dialog.getByLabel('Rating (1–10) · required',{exact:true}).selectOption('8')
+ await dialog.getByLabel('Notes (optional)',{exact:true}).fill('Story outcome fixture')
+ await dialog.getByRole('button',{name:'Save original Ops outcome',exact:true}).click()
+ await dialog.getByText('Outcome recorded through CHUCK Ops Meeting Update.',{exact:true}).waitFor()
+ await dialog.getByRole('button',{name:'Reschedule meeting',exact:true}).click()
+ await dialog.getByLabel('Meeting time (h:mm)',{exact:true}).fill('10:00')
+ await dialog.getByRole('button',{name:'Submit original CHUCK reschedule',exact:true}).click()
+ await dialog.getByText('Operational meeting schedule updated through CHUCK.',{exact:true}).waitFor()
+ await dialog.getByRole('button',{name:'Close',exact:true}).click()
+ await dialog.waitFor({state:'hidden'})
+ assert.deepEqual([pmAssignments,pmOutcomes,pmReschedules],[1,1,1])
+ await meeting.getByText('10:00',{exact:true}).waitFor()
+ pmCanReassign=false
+ await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).click()
+ await dialog.getByText('Original follow-up',{exact:true}).waitFor()
+ assert.equal(await dialog.getByRole('button',{name:'Reassign PM',exact:true}).count(),0)
+ await page.keyboard.press('Escape')
+ await dialog.waitFor({state:'hidden'})
+ await Promise.all([page.waitForResponse(r=>r.url().includes('view=pm-story')&&new URL(r.url()).searchParams.get('meetingFrom')===lastMonthStart&&new URL(r.url()).searchParams.get('meetingTo')===lastMonthEnd),pm.getByRole('combobox',{name:'Meeting period',exact:true}).selectOption('lastMonth')])
+ assert.equal(await pm.getByRole('combobox',{name:'Meeting period',exact:true}).inputValue(),'lastMonth')
+ await pm.getByText(lastMonthStart+' – '+lastMonthEnd,{exact:true}).waitFor()
  await page.screenshot({path:'operations/tests/prototype-previews/story-pm-portfolio.png',fullPage:true})
  const pmMenu=page.getByRole('button',{name:'Story menu',exact:true})
  await pmMenu.click()
