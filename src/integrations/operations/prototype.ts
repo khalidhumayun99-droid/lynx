@@ -2,6 +2,7 @@
 import {currentLynxOrgRole,currentLynxInsightsSession,type OtpEnv} from '../lynx-otp/gateway.ts'
 import type {OperationsPilotEnv} from './private-gateway.ts'
 import {readStoryTargets} from './story-targets.ts'
+import {organizationLeaderboard} from '../../features/prototype/story-simple-model.ts'
 type Env=OtpEnv&OperationsPilotEnv
 type Row=Record<string,unknown>
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}})
@@ -120,21 +121,21 @@ export async function handlePrototype(request:Request,env:Env){
  }catch{return fail('Prototype data unavailable; no records changed',503)}
 }
 
-/** Aggregate-only organization briefing. No employee IDs, names, prospects,
- * client details, HR assessments or personal records are returned. */
+/** Organization briefing with named aggregate production. No underlying QBO rows, prospect details or HR assessments are returned. */
 export async function readOrganizationStory(env:Env,db:D1Database,from:string,to:string,today:string){
  const eligible="((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1))"
  const qboAggregate="SELECT count(*) total,coalesce(sum(q.qbo='Meeting'),0) meetings,coalesce(sum(q.qbo='NDA'),0) ndas,coalesce(sum(q.qbo='RFQ'),0) rfqs FROM qbo_records q WHERE "+qboSafe+" AND "+eligible+" AND q.achievement_date BETWEEN ? AND ?"
  const bookingAggregate="SELECT count(*) booked,coalesce(sum(CASE WHEN "+approved+" THEN 1 ELSE 0 END),0) approved,coalesce(sum(CASE WHEN a.approval_status='REJECTED' THEN 1 ELSE 0 END),0) rejected FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+qboSafe+" AND q.record_type='Meeting' AND q.qbo='Meeting' AND q.booked_date BETWEEN ? AND ?"
  const meetingAggregate="SELECT count(*) scheduled,coalesce(sum(CASE WHEN approval='Approved' THEN 1 ELSE 0 END),0) approved,coalesce(sum(CASE WHEN approval='Approved' AND outcome='Show' THEN 1 ELSE 0 END),0) shows,coalesce(sum(CASE WHEN approval='Approved' AND outcome='No Show' THEN 1 ELSE 0 END),0) no_shows,coalesce(sum(CASE WHEN approval='Approved' AND outcome='Pending / other' THEN 1 ELSE 0 END),0) pending,coalesce(sum(CASE WHEN approval='Approved' AND outcome='Pending / other' AND meeting_day>=? THEN 1 ELSE 0 END),0) upcoming FROM (SELECT "+approval+" approval,"+outcome+" outcome,"+dateCt+" meeting_day FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+qboSafe+" AND q.record_type='Meeting' AND q.qbo='Meeting' AND "+dateCt+" BETWEEN ? AND ?)"
  const days=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1,previousTo=shift(from,-1),previousFrom=shift(previousTo,1-days)
- const [q,prev,b,m,accounts,campaigns,books]=await Promise.all([
+ const [q,prev,b,m,accounts,campaigns,books,people,lines,evidence,clientCount]=await Promise.all([
   rows(db,qboAggregate,from,to),rows(db,qboAggregate,previousFrom,previousTo),rows(db,bookingAggregate,from,to),rows(db,meetingAggregate,today,from,to),
   rows(db,"SELECT count(*) n FROM client_registry c WHERE "+active),
   rows(db,"SELECT coalesce(sum(r.record_type='CAMPAIGN' AND r.status='LIVE'),0) active_campaigns,coalesce(sum(r.record_type='TASK' AND r.status IN ('PENDING','IN_PROGRESS','BLOCKED') AND r.due_date<?),0) overdue_tasks FROM campaign_records r JOIN client_registry c USING(client_id) WHERE "+active,today),
-  opsRead(env,'/api/operations/sheets','sheets').catch(()=>null)
+  opsRead(env,'/api/operations/sheets','sheets').catch(()=>null),rows(db,rolePeopleSql),rows(db,roleLinesSql),rows(db,roleQbosSql,from,to,from,to,from,to),rows(db,'SELECT count(DISTINCT q.client_id) n FROM qbo_records q WHERE '+qboSafe+' AND '+eligible+' AND q.achievement_date BETWEEN ? AND ?',from,to)
  ])
  const periodBooks=books?.filter(w=>{const day=String(w.processed_at??'').slice(0,10);return validDate(day)&&day>=from&&day<=to})??null
  const prepared=periodBooks?.map(w=>number(w.total_leads))??null
- return {qbos:q[0],prior_qbos:prev[0],previous_from:previousFrom,previous_to:previousTo,bookings:b[0],meetings:m[0],research:periodBooks===null?null:{workbooks:periodBooks.length,prepared_rows:prepared?.every(n=>n!==null)?prepared.reduce((sum,n)=>sum+(n??0),0):null},current:{active_clients:accounts[0]?.n??0,active_campaigns:campaigns[0]?.active_campaigns??0,overdue_tasks:campaigns[0]?.overdue_tasks??0}}
+ const leaderboard=organizationLeaderboard(people,lines,evidence.slice(0,4000),{from,to},today,evidence.length>4000)
+ return {leaderboard,contributing_clients:clientCount[0]?.n??0,qbos:q[0],prior_qbos:prev[0],previous_from:previousFrom,previous_to:previousTo,bookings:b[0],meetings:m[0],research:periodBooks===null?null:{workbooks:periodBooks.length,prepared_rows:prepared?.every(n=>n!==null)?prepared.reduce((sum,n)=>sum+(n??0),0):null},current:{active_clients:accounts[0]?.n??0,active_campaigns:campaigns[0]?.active_campaigns??0,overdue_tasks:campaigns[0]?.overdue_tasks??0}}
 }
