@@ -118,3 +118,19 @@ export async function submitStorySdrFollowup(db:D1Database,env:OtpEnv,actor:stri
  if(!owned)return fail(404,'Meeting unavailable in your verified SDR scope')
  return callStoryFollowup(env,'sdr-followup',{...x,actor})
 }
+
+/** Manager read projection only. Member IDs come from the verified server-side hierarchy,
+ * not from a request parameter. Reuse SDR current-schedule readiness and test exclusions. */
+export async function readStoryManagementMeetings(db:D1Database,env:OtpEnv,memberIds:string[],from:string,to:string){
+ if(!memberIds.length)return {meetings:[],meeting_truncated:false}
+ const teamScope=scope.replace('p.member_id=?','p.member_id IN (SELECT value FROM json_each(?))')
+ const result=await db.prepare('SELECT '+fields+',u.user_id sdr_user_id,p.member_id _owner_member_id,q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json'+teamScope+" AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(JSON.stringify(memberIds),env.LYNX_PM_TEST_CHANNEL_ID||'',env.LYNX_PM_TEST_CHANNEL_ID||'',from,to).all<Row>()
+ const raw=result.results||[],unique=new Map<string,Row>(),conflicts=new Set<string>()
+ for(const r of raw.slice(0,4000)){
+  const id=clean(r.id),old=unique.get(id)
+  if(old&&old.sdr_user_id!==r.sdr_user_id)conflicts.add(id)
+  else unique.set(id,r)
+ }
+ const meetings=[...unique.values()].filter(r=>!conflicts.has(clean(r.id))).map(r=>{const {_owner_member_id,...safe}=r;return storyFollowupIndicator(safe,clean(_owner_member_id))})
+ return {meetings,meeting_truncated:raw.length>4000}
+}
