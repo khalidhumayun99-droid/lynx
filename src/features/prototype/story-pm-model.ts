@@ -32,7 +32,7 @@ export function clientStats(d:Portfolio,ids:number[]){
  const required=target!==null&&targetActual!==null&&remaining?Math.max(0,target-targetActual)/remaining:null
  const projection=month===d.today.slice(0,7)&&targetActual!==null&&last&&elapsed?targetActual/elapsed*weekdayCount(month+'-01',last):null
  const campaigns=filter(d.campaigns),tasks=filter(d.tasks),overdue=tasks.filter(t=>openTask(t)&&t.due_date!==null&&t.due_date<d.today).length,blocked=tasks.filter(t=>t.status==='BLOCKED').length
- return {current,prior,weekdays,pace,priorPace,change:growth(current.qbos,prior.qbos),target,targetActual,targetCoverage:configured.length,required,projection,remaining,achievement:target!==null&&targetActual!==null?percentage(targetActual,target):null,campaigns:campaigns.length,live:campaigns.filter(c=>c.status==='LIVE').length,overdue,blocked}
+ return {current,prior,weekdays,priorDays,pace,priorPace,change:growth(current.qbos,prior.qbos),target,targetActual,targetCoverage:configured.length,required,projection,remaining,achievement:target!==null&&targetActual!==null?percentage(targetActual,target):null,campaigns:campaigns.length,live:campaigns.filter(c=>c.status==='LIVE').length,overdue,blocked}
 }
 export type Stats=ReturnType<typeof clientStats>
 /** Provisional explainable review signals; no composite score or causal inference.
@@ -41,7 +41,7 @@ export type Stats=ReturnType<typeof clientStats>
 export function health(s:Stats){
  const reasons:string[]=[],positive:string[]=[],c=s.current,p=s.prior
  let severe=false
- if(s.pace!==null&&s.priorPace!==null&&s.weekdays>=5&&p.qbos>=5&&s.priorPace>0){
+ if(s.pace!==null&&s.priorPace!==null&&s.weekdays>=5&&s.priorDays>=5&&p.qbos>=5&&s.priorPace>0){
   const drop=1-s.pace/s.priorPace
   if(drop>=.3){reasons.push('QBO pace fell at least 30%');if(drop>=.5)severe=true}
   else if(drop<=-.2)positive.push('QBO pace improved at least 20%')
