@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
-import {readStorySdrRegister,readStorySdrMeeting,submitStorySdrReschedule} from './story-sdr-workbench.ts'
+import {readStorySdrRegister,readStorySdrMeeting,submitStorySdrReschedule,submitStorySdrFollowup} from './story-sdr-workbench.ts'
 test('Story SDR register is actor-scoped and includes meetings booked outside the QBO date range',async()=>{
  const s=new DatabaseSync(':memory:')
  try{
@@ -23,6 +23,11 @@ test('Story SDR register is actor-scoped and includes meetings booked outside th
   assert.equal((await readStorySdrRegister(db,env,'own','2026-12-02','2026-12-01','2026-12-31')).status,400)
   assert.equal((await submitStorySdrReschedule(db,env,'own',{id:'1',actor:'other'})).status,400)
   assert.equal((await submitStorySdrReschedule(db,{},'own',{})).status,403)
+  const call={id:'2',requestId:'12345678-1234-4123-8123-123456789abc',expectedVersion:1,expectedUpdatedAt:'2026-12-02T00:00:00Z',pendingTaskId:'pending',status:'NO_ANSWER',notes:'DNP',callbackChoice:'',callbackDate:'',callbackTime:''}
+  assert.equal((await submitStorySdrFollowup(db,env,'own',call)).status,404)
+  assert.equal((await submitStorySdrFollowup(db,env,'own',{...call,id:'1',actor:'other'})).status,400)
+  assert.equal((await submitStorySdrFollowup(db,{},'own',call)).status,403)
+  const saved=await submitStorySdrFollowup(db,{...env,LYNX_ADMIN_BRIDGE_TOKEN:'test',CHUCK_OTP_DELIVERY:{async fetch(req){assert.equal(new URL(req.url).pathname,'/internal/lynx-pm/sdr-followup');const body=await req.json();assert.equal(body.actor,'own');assert.equal(body.pendingTaskId,'pending');return Response.json({ok:true,saved:true})}}},'own',{...call,id:'1'});assert.equal(saved.body.saved,true)
   assert.deepEqual((await readStorySdrRegister(db,env,'inactive','2026-12-01','2026-12-02','2026-12-31')).body.qbos,[])
  }finally{s.close()}
 })

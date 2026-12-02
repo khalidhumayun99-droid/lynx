@@ -60,6 +60,11 @@ jobs:
             # Story is an explicitly reviewed integration; allow only its exact files.
             # Native Story release: exact feature, target storage and regression files only.
             # Two-page Story release, exact feature and regression files only.
+            if [ "$GITHUB_HEAD_REF" = "feature/story-followup-journey-20261202" ]; then
+              case "$file" in
+                src/integrations/operations/story-sdr-workbench.ts|src/integrations/lynx-otp/gateway.ts|src/features/prototype/story-simple.tsx|src/features/prototype/story-workbench.css|src/integrations/operations/story-sdr-workbench.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "feature/story-two-page-experience-20261202" ]; then
               case "$file" in
                 src/features/prototype/page.tsx|src/features/prototype/story-navigation.tsx|src/features/prototype/story-paths.ts|src/integrations/operations/prototype.ts|src/integrations/operations/story-entry.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml|src/integrations/lynx-otp/gateway.ts|src/integrations/operations/story-sdr-workbench.ts|src/integrations/operations/story-sdr-workbench.test.mjs|src/features/prototype/story-dense-register.tsx|src/features/prototype/story-workbench.css|src/features/prototype/story-simple-model.ts|src/features/prototype/story-simple.tsx|src/integrations/operations/story-simple.test.mjs) continue ;;
