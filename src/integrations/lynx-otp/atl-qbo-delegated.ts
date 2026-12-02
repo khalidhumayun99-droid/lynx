@@ -1,6 +1,6 @@
 /** Independently authenticated ATL-only correction route. No broad QBO Admin
  * grant, archive, ownership, approval, scheduling or reporting writes. */
-import {ATL_QBO_FIELDS,atlOwnsQbo,atlQboScopeSql,validAtlQboPatch} from './atl-qbo-scope.ts'
+import {ATL_QBO_FIELDS,atlQboScopeSql,validAtlQboPatch} from './atl-qbo-scope.ts'
 import {verifiedQboSchema,previewQboForAdmin} from './qbo-record-read.ts'
 import {applyQboEdit,qboAdminWriteReady} from './qbo-record-write.ts'
 import {issueQboIntent,readQboIntent} from './qbo-intent.ts'
@@ -49,6 +49,7 @@ export async function handleAtlQbo(db:D1Database,request:Request,actor:Actor,env
   const range=request.headers.get('Range')||''
   if(range&&!/^bytes=\d*-\d*$/.test(range))return fail(416,'Invalid audio range')
   const r=await bridge(env,actor,id,'recording',{},range)
+  if(r.status===416){const headers=new Headers({'Cache-Control':'private, no-store'});const cr=r.headers.get('Content-Range');if(cr)headers.set('Content-Range',cr);return new Response(null,{status:416,headers})}
   if(r.status!==200&&r.status!==206)return fail(r.status===404?404:503,'Private recording unavailable')
   const type=(r.headers.get('Content-Type')||'').split(';')[0].toLowerCase()
   if(!/^audio\/[a-z0-9.+-]+$/.test(type)&&!['video/mp4','video/webm','application/ogg'].includes(type))return fail(415,'Recording type is not supported')
@@ -64,7 +65,8 @@ export async function handleAtlQbo(db:D1Database,request:Request,actor:Actor,env
   const archive=delivery.R2_RECORDING,marker=delivery.ATL_CONTENT_SYNC
   const hasAudio=typeof row.call_recording_file_id==='string'&&/^F[A-Z0-9]{6,127}$/.test(row.call_recording_file_id)||
    typeof row.call_recording==='string'&&/^F[A-Z0-9]{6,127}$/.test(row.call_recording)||object(archive)&&archive.status==='SENT'
-  return json(200,{record:{...fields,id,account:row.account,qbo:row.qbo,booked_date:row.booked_date,actual_date:row.actual_date,approved:row.approved,is_approved:row.is_approved,updated_at:row.updated_at},fields:ATL_QBO_FIELDS,
+  const history=await db.prepare("SELECT recorded_at,actor_member_id,reason,action FROM qbo_admin_action_audit WHERE record_id=? AND action='edit' ORDER BY recorded_at DESC LIMIT 20").bind(id).all<Row>()
+  return json(200,{history:history.results||[],record:{...fields,id,account:row.account,qbo:row.qbo,booked_date:row.booked_date,actual_date:row.actual_date,approved:row.approved,is_approved:row.is_approved,updated_at:row.updated_at},fields:ATL_QBO_FIELDS,
    canEdit:ready,canReplaceRecording:ready&&row.qbo==='Meeting',audioAvailable:!!hasAudio,recordingLink:external(row.call_recording),
    slackSync:object(marker)&&typeof marker.status==='string'?marker.status:null,
    reason:!fresh(actor,now)?'Sign in again with Slack OTP to edit.':!ready?'ATL correction writes are not available.':''})
