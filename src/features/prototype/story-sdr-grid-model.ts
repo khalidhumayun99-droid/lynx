@@ -49,7 +49,7 @@ export function clientMapping(d:GridContext,id:number){
  const canonicalAtl=atls.length===1?memberId(personRow(d,atls[0])):null
  const canonicalSdr=sdrs.length===1?memberId(personRow(d,sdrs[0])):null
  const storedAtl=text(row?.atl_member_id)||null,storedSdr=text(row?.sdr_member_id)||null
- const aligned=!!row&&atls.length<=1&&sdrs.length<=1&&(!atls.length||!!canonicalAtl)&&(!sdrs.length||!!canonicalSdr)&&canonicalAtl===storedAtl&&canonicalSdr===storedSdr
+ const aligned=!!row&&row.canonical_conflict!==1&&atls.length<=1&&sdrs.length<=1&&(!atls.length||!!canonicalAtl)&&(!sdrs.length||!!canonicalSdr)&&canonicalAtl===storedAtl&&canonicalSdr===storedSdr
  return {row,aligned,storedAtl,storedSdr,atl:atls.length===1?atls[0]:null,sdr:sdrs.length===1?sdrs[0]:null}
 }
 export function gridEdit(d:GridContext,view:GridView,id:number,key:string):GridEditSpec|null{
