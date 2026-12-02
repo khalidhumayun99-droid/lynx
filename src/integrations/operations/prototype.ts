@@ -120,7 +120,9 @@ export async function handlePrototype(request:Request,env:Env){
    if(!validDate(meetingFrom)||!validDate(meetingTo)||meetingFrom>meetingTo||Date.parse(meetingTo)-Date.parse(meetingFrom)>365*86400000)return fail('Invalid meeting period',400)
    const rawId=params.get('clientId'),id=rawId===null?null:positiveId(rawId)
    if(rawId!==null&&id===null)return fail('Invalid canonical client ID',400)
-   return reply({...base,...await readPmStory(db,from,to,today,meetingFrom,meetingTo,id)})
+   const result=await readPmStory(db,from,to,today,meetingFrom,meetingTo,id,env)
+   if(id!==null&&!result.clients.some(c=>Number(c.client_id)===id))return fail('Active client not found',404)
+   return reply({...base,...result})
   }
   if(view==='organization'){
    if(to>today||[...url.searchParams.keys()].some(k=>!['view','from','to'].includes(k)||url.searchParams.getAll(k).length!==1))return fail('Invalid organization period',400)
@@ -165,21 +167,23 @@ export async function readOrganizationStory(env:Env,db:D1Database,from:string,to
  */
 const pmOutcome="CASE WHEN coalesce(q.is_cancelled,0)=1 OR lower(trim(coalesce(q.canonical_status,''))) IN ('cancelled','canceled') OR lower(trim(coalesce(q.verdict,''))) IN ('cancelled','canceled') THEN 'Cancelled' ELSE "+outcome+" END"
 const pmOutcomesSql=outcomeSql.replace(outcome,pmOutcome)
-const pmMeetingsSql=meetingsSql.replace(outcome,pmOutcome).replace("WHERE "+qboSafe,"WHERE "+active+" AND "+qboSafe)
+const pmMeetingsSql=meetingsSql.replace(outcome,pmOutcome).replace("SELECT q.id response_id","SELECT CASE WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('true','yes','1') THEN 'Accepted' WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('false','no','0') THEN 'Not accepted' ELSE 'Not recorded' END invite_confirmation,CASE WHEN coalesce(q.is_confirmed,0)=1 THEN 'Confirmed' ELSE 'Not recorded / unconfirmed' END call_confirmation,coalesce(a.sdr_followup_count,0) followup_count,coalesce(a.reschedule_count,0) reschedule_count,CASE WHEN a.next_sdr_followup_status='PENDING' THEN a.next_sdr_followup_due_at_utc ELSE NULL END next_followup,q.id response_id").replace("WHERE "+qboSafe,"WHERE "+active+" AND "+qboSafe)
+const pmCampaignSql=campaignsSql.replace("SELECT r.client_id","SELECT r.created_at_utc created_at,r.updated_at_utc updated_at,r.client_id")
 const pmEvidenceSql="SELECT q.id response_id,q.client_id,q.company_name company,q.qbo,q.booked_date,q.achievement_date,"+approval+" approval,CASE WHEN ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) THEN 1 ELSE 0 END eligible FROM qbo_records q JOIN client_registry c USING(client_id) LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+active+" AND "+qboSafe+" AND q.client_id=? AND (q.achievement_date BETWEEN ? AND ? OR q.booked_date BETWEEN ? AND ?) ORDER BY coalesce(q.achievement_date,q.booked_date) DESC,q.id DESC LIMIT 4001"
-export async function readPmStory(db:D1Database,from:string,to:string,today:string,meetingFrom:string,meetingTo:string,clientId:number|null){
+export async function readPmStory(db:D1Database,from:string,to:string,today:string,meetingFrom:string,meetingTo:string,clientId:number|null,env?:Env){
  const length=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1,priorTo=shift(from,-1),priorFrom=shift(priorTo,1-length)
  const trendFrom=new Date(Date.UTC(Number(to.slice(0,4)),Number(to.slice(5,7))-6,1)).toISOString().slice(0,10)
  const month=from.slice(0,7)===to.slice(0,7)?to.slice(0,7):null
- const [clients,assignments,campaigns,tasks,qbos,priorQbos,bookings,priorBookings,outcomes,priorOutcomes,trend,meetings,targets,evidence,coverage]=await Promise.all([
-  rows(db,clientsSql),rows(db,assignmentsSql),rows(db,campaignsSql),rows(db,tasksSql),
+ const [clients,assignments,campaigns,tasks,qbos,priorQbos,bookings,priorBookings,outcomes,priorOutcomes,trend,meetings,targets,evidence,coverage,research]=await Promise.all([
+  rows(db,clientsSql),rows(db,assignmentsSql),rows(db,pmCampaignSql),rows(db,tasksSql),
   rows(db,qboSql,from,to),rows(db,qboSql,priorFrom,priorTo),rows(db,bookingSql,from,to),rows(db,bookingSql,priorFrom,priorTo),
   rows(db,pmOutcomesSql,from,to),rows(db,pmOutcomesSql,priorFrom,priorTo),rows(db,qboSql,trendFrom,to),
   rows(db,clientId===null?pmMeetingsSql:pmMeetingsSql.replace(" ORDER BY date_ct"," AND q.client_id=? ORDER BY date_ct"),meetingFrom,meetingTo,...(clientId===null?[]:[clientId])),
-  month?readStoryTargets(db,month,to):Promise.resolve(null),
+  month?readStoryTargets(db,month,today):Promise.resolve(null),
   clientId===null?Promise.resolve([] as Row[]):rows(db,pmEvidenceSql,clientId,from,to,from,to),
-  rows(db,"SELECT count(*) n FROM qbo_records q LEFT JOIN client_registry c USING(client_id) WHERE "+qboSafe+" AND q.achievement_date BETWEEN ? AND ? AND ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) AND (c.client_id IS NULL OR c.operational_active<>1 OR lower(trim(c.account_key))='test manufacturing')",from,to)
+  rows(db,"SELECT count(*) n FROM qbo_records q LEFT JOIN client_registry c USING(client_id) WHERE "+qboSafe+" AND q.achievement_date BETWEEN ? AND ? AND ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) AND (c.client_id IS NULL OR coalesce(c.operational_active,0)<>1 OR lower(trim(c.account_key))='test manufacturing')",from,to),
+  clientId!==null&&env?operations(env,db,false).then(x=>x.workbooks?.filter(w=>w.client_id===clientId)??null).catch(()=>null):Promise.resolve(null)
  ])
  const targetRows=targets?.status===200&&Array.isArray(targets.body.clients)?targets.body.clients.map((t:Row)=>({client_id:t.client_id,target_qbos:t.target_qbos,actual:t.actual,version:t.version})):null
- return {clients,assignments,campaigns,tasks,qbos,prior_qbos:priorQbos,bookings,prior_bookings:priorBookings,outcomes,prior_outcomes:priorOutcomes,trend,trend_from:trendFrom,prior_from:priorFrom,prior_to:priorTo,meetings:meetings.slice(0,2000),meeting_truncated:meetings.length>2000,meeting_from:meetingFrom,meeting_to:meetingTo,targets:targetRows,target_month:month,evidence:evidence.slice(0,4000),evidence_truncated:evidence.length>4000,excluded_qbos:Number(coverage[0]?.n??0)}
+ return {clients,assignments,campaigns,tasks,qbos,prior_qbos:priorQbos,bookings,prior_bookings:priorBookings,outcomes,prior_outcomes:priorOutcomes,trend,trend_from:trendFrom,prior_from:priorFrom,prior_to:priorTo,meetings:meetings.slice(0,2000),meeting_truncated:meetings.length>2000,meeting_from:meetingFrom,meeting_to:meetingTo,targets:targetRows,target_month:month,evidence:evidence.slice(0,4000),evidence_truncated:evidence.length>4000,excluded_qbos:Number(coverage[0]?.n??0),workbooks:research}
 }
