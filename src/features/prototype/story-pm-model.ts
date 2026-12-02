@@ -34,7 +34,7 @@ export function clientStats(d:Portfolio,ids:number[]){
  const required=target!==null&&targetActual!==null&&remaining?Math.max(0,target-targetActual)/remaining:null
  const projection=month===d.today.slice(0,7)&&targetActual!==null&&last&&elapsed?targetActual/elapsed*weekdayCount(month+'-01',last):null
  const campaigns=filter(d.campaigns),tasks=filter(d.tasks),overdue=tasks.filter(t=>openTask(t)&&t.due_date!==null&&t.due_date<d.today).length,blocked=tasks.filter(t=>t.status==='BLOCKED').length
- return {current,prior,weekdays,priorDays,pace,priorPace,change:growth(current.qbos,prior.qbos),target,targetActual,targetCoverage:configured.length,required,projection,remaining,achievement:target!==null&&targetActual!==null?percentage(targetActual,target):null,campaigns:campaigns.length,live:campaigns.filter(c=>c.status==='LIVE').length,overdue,blocked}
+ return {current,prior,weekdays,priorDays,pace,priorPace,change:growth(current.qbos,prior.qbos),target,targetActual,targetSourceAvailable:targetRows!==null&&month!==null,targetCoverage:configured.length,required,projection,remaining,achievement:target!==null&&targetActual!==null?percentage(targetActual,target):null,campaigns:campaigns.length,live:campaigns.filter(c=>c.status==='LIVE').length,overdue,blocked}
 }
 export type Stats=ReturnType<typeof clientStats>
 /** Provisional explainable review signals; no composite score or causal inference.
@@ -80,6 +80,7 @@ export function accountMembership(d:Portfolio,id:number){
  return {atl,tl,apm:[...new Set(assignments.filter(a=>a.responsibility==='APM'&&active.get(a.user_id!)?.role==='APM').map(a=>a.user_id!))],coe:[...new Set(assignments.filter(a=>a.responsibility==='COE'&&['COE','COE_ATL','COE_TL'].includes(active.get(a.user_id!)?.role||'')).map(a=>a.user_id!))]}
 }
 export function deliveryOutlook(s:Stats){
+ if(!s.targetSourceAvailable)return 'Not assessed'
  if(s.target===null||s.targetActual===null)return 'No target'
  if(s.targetActual>=s.target)return 'Achieved'
  if(s.projection===null)return 'Not assessed'
@@ -92,6 +93,6 @@ export function accountScopeIds(d:Portfolio,scope:AccountScope){
  }).map(c=>c.client_id)
 }
 export function accountDistribution(d:Portfolio,ids:number[]){
- const stats=ids.map(id=>({id,s:clientStats(d,[id])})),productive=stats.filter(x=>x.s.current.qbos>0).length,totalQbos=total(stats,x=>x.s.current.qbos),topFive=total([...stats].sort((a,b)=>b.s.current.qbos-a.s.current.qbos).slice(0,5),x=>x.s.current.qbos)
- return {productive,zero:ids.length-productive,coverage:percentage(productive,ids.length),concentration:percentage(topFive,totalQbos),unassigned:ids.filter(id=>accountMembership(d,id).atl.length===0).length,delivery:stats.map(x=>({id:x.id,outlook:deliveryOutlook(x.s)}))}
+ const unique=[...new Set(ids)],stats=unique.map(id=>({id,s:clientStats(d,[id])})),productive=stats.filter(x=>x.s.current.qbos>0).length,totalQbos=total(stats,x=>x.s.current.qbos),topFive=total([...stats].sort((a,b)=>b.s.current.qbos-a.s.current.qbos).slice(0,5),x=>x.s.current.qbos)
+ return {productive,zero:unique.length-productive,coverage:percentage(productive,unique.length),concentration:percentage(topFive,totalQbos),unassigned:unique.filter(id=>accountMembership(d,id).atl.length===0).length,delivery:stats.map(x=>({id:x.id,outlook:deliveryOutlook(x.s)}))}
 }
