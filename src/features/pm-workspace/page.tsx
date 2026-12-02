@@ -133,10 +133,15 @@ function savedColumns():ColumnKey[]{
 }
 /** Optional Story handoff. A response ID never grants access; the existing PM
  * detail gateway verifies the authenticated role before any read or write. */
-export function PmWorkspacePage(){
+type EmbeddedMeeting={id:string;onClose:()=>void;onChanged:()=>void}
+/** Story mounts the same authorized native action drawer, without a second table. */
+export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeeting}={}){
+ const embedded=!!embeddedMeeting
  const [deepLink]=useState(()=>{
   const params=new URLSearchParams(window.location.search),raw=params.get('responseId')||'',from=params.get('from')||'',to=params.get('to')||''
-  const id=/^[1-9]\d{0,15}$/.test(raw)&&Number.isSafeInteger(Number(raw))?raw:''
+  const requested=embeddedMeeting?.id??raw
+  const id=/^[1-9]\d{0,15}$/.test(requested)&&Number.isSafeInteger(Number(requested))?requested:''
+  if(embeddedMeeting)return {id,range:null}
   const day=(d:string)=>/^20\d{2}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d
   return {id,range:id&&day(from)&&day(to)&&from<=to&&Date.parse(to)-Date.parse(from)<=365*86400000?{from,to}:null}
  })
@@ -178,7 +183,7 @@ export function PmWorkspacePage(){
  const [selected,setSelected]=useState<Detail|null>(null)
  const [action,setAction]=useState<'none'|'outcome'|'reschedule'|'invite'|'assign'>('none')
  const [notice,setNotice]=useState('')
- const [saving,setSaving]=useState(false)
+ const [saving,setSaving]=useState(false),[detailStale,setDetailStale]=useState(false)
  const [prospectShowed,setProspectShowed]=useState('')
  const [clientShowed,setClientShowed]=useState('')
  const [rating,setRating]=useState('')
@@ -195,7 +200,7 @@ export function PmWorkspacePage(){
  const latestRequest=useRef(0)
  useEffect(()=>{
   let alive=true
-  void Promise.all([call('/api/lynx-auth/pm/access'),call('/api/lynx-auth/pm/atls')])
+  void Promise.all([call('/api/lynx-auth/pm/access'),embedded?Promise.resolve({options:[],assignedPmOptions:[]}):call('/api/lynx-auth/pm/atls')])
    .then(([rights,atlData])=>{
     if(!alive)return
     setAccess(rights as unknown as MeetingAccess)
@@ -206,18 +211,25 @@ export function PmWorkspacePage(){
     }).catch(()=>{if(alive)setError('PM assignment directory unavailable.')})
    }).catch(()=>{if(alive)setError('Unable to verify your meeting workspace permissions.')})
   return ()=>{alive=false}
- },[])
+ },[embedded])
+ const close=useCallback(()=>{
+  if(saving)return
+  if(embeddedMeeting){embeddedMeeting.onClose();return}
+  setSelected(null);setAction('none')
+ },[saving,embeddedMeeting])
  // The drawer is modal: keep the underlying meeting table from scrolling.
  useEffect(()=>{
-  if(!selected)return
+  if(!selected&&!embedded)return
   const previous=document.body.style.overflow
   document.body.style.overflow='hidden'
-  const onEscape=(event:KeyboardEvent)=>{
-   if(event.key==='Escape'){setSelected(null);setAction('none')}
-  }
+  return ()=>{document.body.style.overflow=previous}
+ },[selected?.meeting.id,embedded])
+ useEffect(()=>{
+  if(!selected&&!embedded)return
+  const onEscape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();close()}}
   document.addEventListener('keydown',onEscape)
-  return ()=>{document.body.style.overflow=previous;document.removeEventListener('keydown',onEscape)}
- },[selected?.meeting.id])
+  return ()=>document.removeEventListener('keydown',onEscape)
+ },[selected?.meeting.id,embedded,close])
  const rangeStep=useCallback((delta:number)=>{
   const amount=preset==='custom'?rangeLength(range.from,range.to):
    preset.endsWith('week')?7:1
@@ -242,6 +254,7 @@ export function PmWorkspacePage(){
   setOffset(0)
  }
  useEffect(()=>{
+  if(embedded)return
   const handle=(e:KeyboardEvent)=>{
    if(!e.altKey||!['ArrowLeft','ArrowRight'].includes(e.key))return
    const target=e.target as HTMLElement|null
@@ -250,8 +263,8 @@ export function PmWorkspacePage(){
   }
   window.addEventListener('keydown',handle)
   return ()=>window.removeEventListener('keydown',handle)
- },[rangeStep])
- useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify(visible))}catch{/* optional user preference */}},[visible])
+ },[rangeStep,embedded])
+ useEffect(()=>{if(!embedded)try{localStorage.setItem(storageKey,JSON.stringify(visible))}catch{/* optional user preference */}},[visible,embedded])
  useEffect(()=>{
   const timer=window.setTimeout(()=>{
    setSearch(searchInput);setClient(clientInput);setProspect(prospectInput);setResponseId(idInput)
@@ -277,12 +290,13 @@ export function PmWorkspacePage(){
    setRows([]);setTotal(0);setError(e instanceof Error?e.message:'Meetings unavailable')
   }finally{if(id===latestRequest.current)setLoading(false)}
  },[range,offset,pageSize,search,client,prospect,responseId,atlFilter,assignedPmFilter,followupFilter,outcomeFilter,originFilter,sort,direction])
- useEffect(()=>{void load()},[load])
+ useEffect(()=>{if(!embedded)void load()},[load,embedded])
  const open=async(id:string)=>{
   setAction('none');setNotice('');setError('')
   try{
    const data=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(id))
-   setSelected(data as unknown as Detail)
+   if(!data.meeting||typeof data.meeting!=='object'||!Array.isArray(data.timeline)||!Array.isArray(data.followups)||String((data.meeting as Meeting).id)!==id)throw Error('Incomplete meeting detail response')
+   setSelected(data as unknown as Detail);setDetailStale(false)
   }catch(e){setError(e instanceof Error?e.message:'Meeting details unavailable')}
  }
  useEffect(()=>{
@@ -323,7 +337,7 @@ export function PmWorkspacePage(){
  }
  const save=async(e:FormEvent)=>{
   e.preventDefault()
-  if(!selected||saving||action==='none')return
+  if(!selected||saving||detailStale||action==='none')return
   if(action==='invite'&&!access?.canUpdateInvite)return
   if(action==='assign'&&(!access?.canAssignPm||!assignedMemberId||(selected.meeting.assignedPmMemberId&&!access.canReassignPm)))return
   if(action==='outcome'&&(!access?.canOutcome||!selected.meeting.writable))return
@@ -343,7 +357,7 @@ export function PmWorkspacePage(){
    const result=await call('/api/lynx-auth/pm/'+(action==='invite'?'invite-accepted':action),{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
    })
-   setAction('none')
+   setAction('none');setDetailStale(true)
    const msg=action==='assign'?(result.notification==='SENT'?'Assigned PM notified by Slack DM.':
     result.notification==='UNCHANGED'?'PM assignment is unchanged.':
     'PM assignment saved; Slack DM pending or failed. Do not create a duplicate assignment.'):
@@ -352,9 +366,10 @@ export function PmWorkspacePage(){
     'Operational meeting schedule updated through CHUCK.'
    setNotice([msg,result.identityReviewRequired?'Prospect identity change awaits ATL/TL approval.':'',
     clean(result.warning),clean(result.sourceNote)].filter(Boolean).join(' '))
-   await load()
+   if(embeddedMeeting)embeddedMeeting.onChanged();else await load()
    const detail=await call('/api/lynx-auth/pm/meeting?id='+encodeURIComponent(m.id))
-   setSelected(detail as unknown as Detail)
+   if(!detail.meeting||typeof detail.meeting!=='object'||!Array.isArray(detail.timeline)||!Array.isArray(detail.followups)||String((detail.meeting as Meeting).id)!==m.id)throw Error('Saved; updated detail could not be verified. Close and reopen before making another change.')
+   setSelected(detail as unknown as Detail);setDetailStale(false)
   }catch(err){setNotice(err instanceof Error?err.message:'Save failed; check the current meeting before retrying.')}
   finally{setSaving(false)}
  }
@@ -465,7 +480,7 @@ export function PmWorkspacePage(){
   return <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
    onClick={()=>void open(row.id)}>Open <ArrowRight className="size-3.5"/></button>
  }
- return <main className="min-h-dvh w-full bg-[#f4f6fa] pb-10 text-[#25324b]">
+ return <>{!embedded&&<main className="min-h-dvh w-full bg-[#f4f6fa] pb-10 text-[#25324b]">
   <div className="w-full max-w-none px-3 pt-4 sm:px-5 lg:px-7">
    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
     <Link to="/MyWorkspace" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-indigo-700"><BackArrow className="size-4"/> My Workspace</Link>
@@ -605,8 +620,10 @@ export function PmWorkspacePage(){
     </footer>
    </section>
   </div>
+ </main>}
+  {embedded&&!selected&&createPortal(<div className="fixed inset-0 z-[100] flex justify-end bg-slate-900/35" onMouseDown={e=>{if(e.target===e.currentTarget)close()}}><section role="dialog" aria-modal="true" aria-label="Meeting details and PM actions" className="flex h-full w-full max-w-[720px] flex-col gap-4 bg-[#f7f8fb] p-5 text-slate-800 shadow-2xl"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-semibold">Meeting {deepLink.id||'unavailable'}</h2><button autoFocus type="button" className={control} onClick={close}>Close</button></div>{error||!deepLink.id?<p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error||'Invalid Response ID.'}</p>:<p role="status" className="text-sm text-slate-500">Checking permissions and loading the authoritative meeting history…</p>}{error&&access&&deepLink.id&&<button type="button" className={control} onClick={()=>void open(deepLink.id)}>Retry meeting detail</button>}</section></div>,document.querySelector('.og-shell')??document.body)}
   {selected&&createPortal(<div className="fixed inset-0 z-[100] flex justify-end bg-slate-900/35"
-   onMouseDown={e=>{if(e.target===e.currentTarget){setSelected(null);setAction('none')}}}>
+   onMouseDown={e=>{if(e.target===e.currentTarget)close()}}>
    <section role="dialog" aria-modal="true" aria-label="Meeting details and PM actions"
     className="flex h-full w-full max-w-[720px] flex-col overflow-y-auto overscroll-y-contain bg-[#f7f8fb] shadow-2xl">
     <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4">
@@ -614,7 +631,7 @@ export function PmWorkspacePage(){
       <h2 className="mt-1 text-xl font-semibold">{selected.meeting.account} ↔ {selected.meeting.company}</h2>
       <p className="mt-1 text-xs text-slate-500">{selected.meeting.prospect} · {short(selected.meeting.meetingDateCt)} · {clock(selected.meeting.meetingTimeCt)} CT</p>
      </div>
-     <button type="button" className={control+' inline-flex items-center gap-1'} onClick={()=>{setSelected(null);setAction('none')}}><X className="size-4"/> Close</button>
+     <button type="button" className={control+' inline-flex items-center gap-1'} disabled={saving} onClick={close}><X className="size-4"/> Close</button>
     </div>
     <div className="space-y-3 p-4 sm:p-5">
      <section className={card+' p-4'}>
@@ -638,13 +655,13 @@ export function PmWorkspacePage(){
       {selected.meeting.proposal&&<p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
        Prior request for {short(selected.meeting.proposal.requestedDate)} is pending QFR source confirmation. The original schedule remains authoritative.</p>}
       <div className="mt-4 flex flex-wrap gap-2">
-       {access?.canOutcome&&<button type="button" onClick={beginOutcome} disabled={!selected.meeting.writable||saving}
+       {access?.canOutcome&&<button type="button" onClick={beginOutcome} disabled={!selected.meeting.writable||saving||detailStale}
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Record Show / No Show</button>}
-       {access?.canReschedule&&<button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving}
+       {access?.canReschedule&&<button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving||detailStale}
         className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">Reschedule meeting</button>}
-       {access?.canAssignPm&&(!selected.meeting.assignedPmMemberId||access.canReassignPm)&&<button type="button" onClick={beginAssign} disabled={saving}
+       {access?.canAssignPm&&(!selected.meeting.assignedPmMemberId||access.canReassignPm)&&<button type="button" onClick={beginAssign} disabled={saving||detailStale}
         className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:opacity-40">{selected.meeting.assignedPmMemberId?'Reassign PM':'Assign PM'}</button>}
-       {access?.canUpdateInvite&&<button type="button" onClick={beginInvite} disabled={saving}
+       {access?.canUpdateInvite&&<button type="button" onClick={beginInvite} disabled={saving||detailStale}
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Update Invite Accepted</button>}
       </div>
       {access?.readOnly&&<p className="mt-3 text-xs text-slate-600">View only: this role cannot modify meeting outcomes, rescheduling, or invitation acceptance here.</p>}
@@ -653,7 +670,8 @@ export function PmWorkspacePage(){
        CHUCK can update the operational schedule for approved numeric QFR meetings. The source workbook and external calendar still require separate reconciliation.</p>}
      </section>
      {notice&&<p role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">{notice}</p>}
-     {action!=='none'&&<form onSubmit={e=>void save(e)} className={card+' p-4'}>
+     {detailStale&&<div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">A write was accepted. Reload the authoritative meeting before making any further changes. <button type="button" disabled={saving} className={control} onClick={()=>void open(selected.meeting.id)}>Reload meeting</button></div>}
+     {action!=='none'&&!detailStale&&<form onSubmit={e=>void save(e)} className={card+' p-4'}>
       <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='assign'?(selected.meeting.assignedPmMemberId?'Reassign responsible PM':'Assign responsible PM'):action==='invite'?'Update invitation acceptance':action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
        <button type="button" onClick={()=>setAction('none')} className="text-xs font-semibold text-slate-500">Cancel</button>
       </div>
@@ -736,5 +754,5 @@ export function PmWorkspacePage(){
     </div>
    </section>
   </div>,document.querySelector('.og-shell')??document.body)}
- </main>
+ </>
 }

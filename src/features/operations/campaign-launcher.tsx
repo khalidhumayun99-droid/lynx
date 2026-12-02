@@ -31,14 +31,15 @@ const blank=():NewCampaign=>({
  launchDate:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),
  requestId:crypto.randomUUID()
 });
-export function CampaignLauncher({search}:{search:string}){
+/** Story can reuse only the authorized draft creator, without duplicating the campaign table. */
+export function CampaignLauncher({search,createOnly=false,clientId=null,onCreated}:{search:string;createOnly?:boolean;clientId?:number|null;onCreated?:(id:string)=>void}){
  const [clients,setClients]=useState<CampaignClient[]>([]);
  const [canCreate,setCanCreate]=useState(false);
  const [campaigns,setCampaigns]=useState<CampaignRecord[]>([]);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [createOpen,setCreateOpen]=useState(false);
- const [form,setForm]=useState<NewCampaign>(blank);
+ const [form,setForm]=useState<NewCampaign>(()=>({...blank(),clientId:clientId??0}));
  const [selectedId,setSelectedId]=useState<string|null>(null);
  const [detail,setDetail]=useState<CampaignDetail|null>(null);
  const [detailLoading,setDetailLoading]=useState(false);
@@ -48,11 +49,12 @@ export function CampaignLauncher({search}:{search:string}){
  const refresh=useCallback(async()=>{
   setLoading(true);setError('');
   try{
-   const [c,rows]=await Promise.all([getCampaignClients(),getCampaigns()]);
-   setClients(c.clients);setCanCreate(c.canCreate);setCampaigns(rows);
+   const [c,rows]=await Promise.all([getCampaignClients(),createOnly?Promise.resolve([]):getCampaigns()]);
+   const eligible=clientId===null?c.clients:c.clients.filter(x=>x.client_id===clientId);
+   setClients(eligible);setCanCreate(c.canCreate===true&&eligible.length>0);setCampaigns(rows);
   }catch(e){setError(e instanceof Error?e.message:'Campaign workspace unavailable')}
   finally{setLoading(false)}
- },[]);
+ },[createOnly,clientId]);
  useEffect(()=>{void refresh()},[refresh]);
  useEffect(()=>{
   if(!selectedId)return;
@@ -79,13 +81,14 @@ export function CampaignLauncher({search}:{search:string}){
  },[campaigns,search]);
  const create=async(e:FormEvent)=>{
   e.preventDefault();
-  if(busy)return;
+  if(busy||!canCreate||!clients.some(c=>c.client_id===form.clientId))return;
   setBusy(true);setNotice('');setError('');
   try{
    const result=await createCampaign(form);
    setNotice(result.storage_status==='INITIALIZED'?
     'Campaign created with its R2 manifest.':'Campaign created. The R2 path is reserved; connect the private bucket to initialize its manifest.');
-   setForm(blank());setCreateOpen(false);await refresh();await open(result.campaign_id);
+   setForm({...blank(),clientId:clientId??0});setCreateOpen(false);
+   if(createOnly){onCreated?.(result.campaign_id)}else{await refresh();await open(result.campaign_id)}
   }catch(err){setError(err instanceof Error?err.message:'Could not create campaign')}
   finally{setBusy(false)}
  };
@@ -118,15 +121,17 @@ export function CampaignLauncher({search}:{search:string}){
   }catch(err){setNotice(err instanceof Error?err.message:'Unable to save note')}
   finally{setBusy(false)}
  };
- return <div className="mt-6 space-y-4">
-  <div className="flex flex-wrap items-center justify-between gap-3">
-   <div><h2 className="text-lg font-semibold tracking-tight">Campaign Launcher</h2>
-    <p className="mt-1 text-xs text-muted-foreground">Numeric campaign IDs · One campaign records table · Files organized by client ID</p></div>
+ return <div className={createOnly?'pm-campaign-create space-y-3':'mt-6 space-y-4'}>
+  <div className={'flex flex-wrap items-center gap-3 '+(createOnly?'justify-end':'justify-between')}>
+   {!createOnly&&<div><h2 className="text-lg font-semibold tracking-tight">Campaign Launcher</h2>
+    <p className="mt-1 text-xs text-muted-foreground">Numeric campaign IDs · One campaign records table · Files organized by client ID</p></div>}
    <div className="flex gap-2">
-    <button type="button" className={button} onClick={()=>void refresh()} disabled={loading}><RefreshCw className="size-4"/>Refresh</button>
-    {canCreate&&<button type="button" className={primary} onClick={()=>{setCreateOpen(x=>!x);setError('')}}><Plus className="size-4"/>Create campaign</button>}
+    {!createOnly&&<button type="button" className={button} onClick={()=>void refresh()} disabled={loading}><RefreshCw className="size-4"/>Refresh</button>}
+    {createOnly&&loading&&<span role="status" className="text-xs text-muted-foreground">Checking creation access…</span>}{canCreate&&<button type="button" className={primary} disabled={busy||loading} aria-expanded={createOpen} onClick={()=>{setCreateOpen(x=>!x);setError('')}}><Plus className="size-4"/>Create campaign</button>}
    </div>
   </div>
+  {createOnly&&notice&&<p role="status" className="rounded-xl border border-border bg-card p-3 text-xs">{notice}</p>}
+  {createOnly&&!loading&&!canCreate&&!error&&<p className="text-xs text-muted-foreground">Campaign creation is not available for the current verified scope.</p>}
   {error&&<p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}
   {createOpen&&canCreate&&<form onSubmit={e=>void create(e)} className={panel+' space-y-4'}>
    <div><h3 className="text-base font-semibold">New campaign</h3>
@@ -157,10 +162,10 @@ export function CampaignLauncher({search}:{search:string}){
     </label>
    </div>
    <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Creates ten initial tasks across six campaign stages, with owner suggestions from the verified client directory. No Cleaner files are linked automatically.</p>
-   <div className="flex justify-end gap-2"><button type="button" className={button} onClick={()=>setCreateOpen(false)}>Cancel</button>
+   <div className="flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={()=>setCreateOpen(false)}>Cancel</button>
     <button type="submit" disabled={busy||!form.clientId} className={primary}>{busy?<Loader2 className="size-4 animate-spin"/>:<Plus className="size-4"/>}Create draft</button></div>
   </form>}
-  <section className="overflow-hidden rounded-2xl border border-border bg-card">
+  {!createOnly&&<><section className="overflow-hidden rounded-2xl border border-border bg-card">
    <div className="border-b border-border px-4 py-3"><p className="text-sm font-semibold">Campaigns</p>
     <p className="mt-1 text-xs text-muted-foreground">{loading?'Loading…':displayed.length+' campaigns'} · Select Open to view the task workspace.</p>
    </div>
@@ -272,5 +277,6 @@ export function CampaignLauncher({search}:{search:string}){
     </div>
    </section>
   </div>,document.querySelector('.og-shell')??document.body)}
+  </>}
  </div>;
 }
