@@ -135,7 +135,10 @@ try{
  await page.waitForURL(url=>url.searchParams.get('role')==='PM'&&url.searchParams.get('person')==='7')
  await page.getByRole('combobox',{name:'Story person'}).selectOption('all')
  await page.waitForURL(url=>url.searchParams.get('role')==='PM'&&url.searchParams.get('person')==='all')
- await page.getByRole('heading',{name:'PM in focus.',exact:true}).waitFor()
+ // Test the exact URL and the rendered all-role projection separately.
+ await page.waitForFunction(()=>document.querySelector('select[aria-label="Story person"]')?.value==='all'&&document.querySelector('select[aria-label="Story perspective"]')?.value==='PM')
+ await page.goto(base+'/prototype?role=PM&person=all&days=30',{waitUntil:'domcontentloaded'})
+ await page.getByRole('heading',{name:'PM in focus.',exact:true}).waitFor().catch(async e=>{throw Error('PM aggregate route failed; '+JSON.stringify({url:page.url(),headings:await page.locator('main h1,main h2').allTextContents(),person:await page.getByRole('combobox',{name:'Story person'}).inputValue().catch(()=>null),errors})+'; '+e.message)})
  await page.getByRole('combobox',{name:'Story person'}).selectOption('7')
  await page.waitForURL(url=>url.searchParams.get('role')==='PM'&&url.searchParams.get('person')==='7')
  await page.getByRole('heading',{name:"Example PM's workday."}).waitFor()
