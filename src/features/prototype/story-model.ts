@@ -33,9 +33,9 @@ export function perspective(d:StoryData,requested:string|null,person:string|null
 export type Perspective=ReturnType<typeof perspective>
 const nameOf=(d:StoryData,id:number|null)=>d.clients.find(c=>c.client_id===id)?.client_name||'Unresolved client'
 export const openTask=(t:Task)=>t.status!=='COMPLETED'
-const roleLink=(p:Perspective,days:number)=>p.role?'/prototype/'+p.role.path+'?days='+days+'&person='+(p.selected??'all'):'/prototype/Explore'
+const roleLink=(p:Perspective,days:number|'lastMonth')=>p.role?'/prototype/'+p.role.path+'?days='+days+'&person='+(p.selected??'all'):'/prototype/Explore'
 const byPriority=(a:Priority,b:Priority)=>a.priority-b.priority||a.when.localeCompare(b.when)||a.key.localeCompare(b.key)
-export function deriveStory(d:StoryData,p:Perspective,days:number){
+export function deriveStory(d:StoryData,p:Perspective,days:number|'lastMonth'){
  const ids=p.ids,role=p.role,all=!role,personOutput=role?.group==='SDR'
  const assigned=role?clientScope(role,ids,d.assignments):new Set(d.clients.map(c=>c.client_id))
  const prod=production(d.qbos,ids,d.from,d.to)

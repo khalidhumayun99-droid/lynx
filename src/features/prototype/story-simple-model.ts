@@ -1,10 +1,11 @@
 /** Calendar periods are Chicago reporting dates; date windows remain independent. */
-export type Period='today'|'yesterday'|'week'|'month'|'custom'|'tomorrow'|'nextWeek'
+export type Period='today'|'yesterday'|'week'|'month'|'lastMonth'|'custom'|'tomorrow'|'nextWeek'
 export type Range={from:string;to:string}
 type Row={id:string;[key:string]:string|number|null}
 export const dayOffset=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
 export function chicagoDay(now=new Date()){const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);return ['year','month','day'].map(k=>p.find(v=>v.type===k)?.value||'').join('-')}
 export function periodRange(period:Exclude<Period,'custom'>,today:string):Range{
+ if(period==='lastMonth'){const end=dayOffset(today.slice(0,7)+'-01',-1);return {from:end.slice(0,7)+'-01',to:end}}
  if(period==='tomorrow'){const d=dayOffset(today,1);return {from:d,to:d}}
  if(period==='nextWeek'){const start=dayOffset(periodRange('week',today).from,7);return {from:start,to:dayOffset(start,6)}}
  if(period==='yesterday'){const d=dayOffset(today,-1);return {from:d,to:d}}

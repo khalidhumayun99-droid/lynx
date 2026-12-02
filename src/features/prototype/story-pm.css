@@ -22,3 +22,25 @@
 .pm-register-controls{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;padding:8px 0 12px}.pm-register-controls>label{min-width:min(180px,100%);max-width:100%}.pm-register-controls select{max-width:min(320px,100%)}.pm-register-controls .ss-period{margin:0;flex:1 1 400px}.pm-workspace-note{font-size:13px;color:var(--og-muted);margin:12px 0}
 @media(max-width:850px){.pm-account-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.pm-account-health,.pm-account-outlooks{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.pm-account-filters{grid-template-columns:1fr}.pm-account-outlooks{grid-template-columns:repeat(2,minmax(0,1fr))}.pm-register-controls>label{flex:1 1 140px;min-width:0}.pm-register-controls .ss-period{flex-basis:100%}.pm-account-health article{padding:9px}}
+
+
+/* Compact checkbox dropdowns preserve the Story OG surface and do not require modifier keys. */
+.pm-client-picker{position:relative;display:grid;gap:6px;min-width:0;align-self:start;color:var(--og-text)}
+.pm-picker-label{font-size:11px;font-weight:650;color:var(--og-muted)}
+.pm-picker-trigger,.pm-picker-panel button,.pm-date-shortcut{font:inherit;font-size:12px;padding:9px 12px;border:1px solid var(--og-line);border-radius:8px;background:var(--og-paper);color:var(--og-text);cursor:pointer}
+.pm-picker-trigger{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-width:0;text-align:left;line-height:1.5}
+.pm-picker-trigger>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pm-picker-trigger[aria-expanded=true],.pm-date-shortcut[aria-pressed=true]{background:var(--og-soft);border-color:var(--og-muted)}
+.pm-picker-panel{position:absolute;top:calc(100% + 5px);left:0;z-index:70;display:grid;gap:9px;width:max(100%,260px);max-width:calc(100vw - 38px);padding:11px;background:var(--og-paper);border:1px solid var(--og-line);border-radius:11px;box-shadow:0 10px 35px #0003;box-sizing:border-box}
+.pm-picker-panel>input{width:100%;box-sizing:border-box;font:inherit;font-size:12px;padding:9px 10px;border:1px solid var(--og-line);border-radius:7px;background:var(--og-soft);color:var(--og-text)}
+.pm-picker-actions,.pm-picker-footer{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.pm-picker-panel button{font-size:11px;padding:7px 9px}.pm-picker-list{max-height:min(260px,38vh);overflow:auto;overscroll-behavior:contain}
+.pm-picker-list label,.pm-account-filters .pm-picker-list label{display:flex;align-items:center;gap:9px;cursor:pointer;padding:8px 5px;font-size:12px;line-height:1.35;color:var(--og-text);font-weight:500}
+.pm-picker-list label:hover{background:var(--og-soft)}.pm-picker-list label span{overflow-wrap:anywhere}
+.pm-picker-list input{flex-shrink:0;width:16px;height:16px;accent-color:var(--og-accent-read)}
+.pm-picker-list p,.pm-picker-footer small{font-size:11px;color:var(--og-muted)}
+.pm-register-controls .pm-client-picker{flex:0 1 230px;min-width:min(180px,100%)}
+.pm-independent-performance{border-top:1px solid var(--og-line);padding-top:20px;min-width:0}
+.pm-independent-performance .swb-register-head .p2-eyebrow,.pm-independent-performance .swb-register-head h2,.pm-independent-performance .swb-register-head p{display:block}
+.pm-independent-performance .swb-register-head{padding:14px 16px}.pm-independent-performance .swb-register-head h2{font-size:24px}
+@media(max-width:520px){.pm-register-controls .pm-client-picker{flex:1 1 100%;min-width:0}.pm-picker-panel{width:100%;max-width:100%}.pm-independent-performance .swb-register-head h2{font-size:21px}}

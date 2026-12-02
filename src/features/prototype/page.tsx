@@ -14,6 +14,7 @@ import {StoryTargetsPage} from './story-targets-page'
 import {storyRoute} from './story-model'
 import {OrganizationStory,SdrPersonalStory} from './story-simple'
 import {PmStory} from './story-pm'
+import {periodRange} from './story-simple-model.ts'
 
 const ROOT='/prototype'
 const routes=[
@@ -209,7 +210,7 @@ function SharedPrototypePage(){
  {story&&known&&<details className="p2-details"><summary>Existing operational tools</summary><StoryTools identity={shell?.identity} destinations={shell?.destinations||[]} chapter={storyChapter(pathname)} legacyOnly/></details>}
  {!known?<Empty>Unknown prototype route.</Empty>:<>
  <div className="p2-toolbar">
-  {(directory||meeting||id!==null)&&<div className="p2-date-fields"><label>From (CT)<input type="date" value={from} onChange={e=>setDate('from',e.target.value)}/></label><label>To (CT)<input type="date" value={to} onChange={e=>setDate('to',e.target.value)}/></label></div>}
+  {(directory||meeting||id!==null)&&<div className="p2-date-fields"><label>From (CT)<input type="date" value={from} onChange={e=>setDate('from',e.target.value)}/></label><label>To (CT)<input type="date" value={to} onChange={e=>setDate('to',e.target.value)}/></label>{story&&<button type="button" className="og3-more" onClick={()=>setParams(p=>{const q=new URLSearchParams(p),r=periodRange('lastMonth',today);q.set('from',r.from);q.set('to',r.to);return q})}>Last Month</button>}</div>}
   {id===null&&<label className="p2-search"><Search size={17}/><input type="search" aria-label="Search records" placeholder={manage||directory?'Search client…':meeting?'Search meeting…':campaign?'Search campaign…':'Search workbook…'} value={search} onChange={e=>setSearch(e.target.value)}/></label>}
   {(meeting||campaign||ops)&&data&&<label className="p2-client-filter"><span>Client</span><select value={clientFilter} onChange={e=>setClientFilter(e.target.value)}><option value="">All clients</option>{data.clients.map(c=><option key={c.client_id} value={c.client_id}>{c.client_name}</option>)}</select></label>}
   {data&&<span className="p2-timestamp">Snapshot {new Date(data.generated_at).toLocaleString()}</span>}
