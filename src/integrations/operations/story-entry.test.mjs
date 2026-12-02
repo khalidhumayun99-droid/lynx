@@ -34,6 +34,7 @@ test('Story search discovers existing authorized work tools, never inactive cham
  const ts=storySpaces(tl,employeeDestinations(tl,true,true))
  assert.ok(searchStory(ts,'sdr tl management').some(s=>s.href==='/SDRTL'))
  assert.ok(!storySpaces(tl,employeeDestinations(tl,false,true)).some(s=>s.href==='/SDRTL'))
+ const owner={...pm,admin:true,superAdmin:true};const os=storySpaces(owner,employeeDestinations(owner,true,true));for(const href of ['/AdminControl','/SDRTL','/PM','/COE/Dashboard','/DomainEngine','/Insights/sdr/CallInsights/SAGI'])assert.ok(os.some(s=>s.href===href),href)
 })
 test('Story gate is fail-closed; login choice is post verified identity; personal perspective does not accept arbitrary URL role',()=>{
  const app=readFileSync(new URL('../../App.tsx',import.meta.url),'utf8'),gate=readFileSync(new URL('../../features/lynx-otp/login.tsx',import.meta.url),'utf8'),story=readFileSync(new URL('../../features/prototype/story.tsx',import.meta.url),'utf8')

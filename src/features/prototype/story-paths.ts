@@ -93,6 +93,9 @@ const liveTools:Record<string,{title:string;chapter:Chapter;description:string}>
 export function storySpaces(identity:Identity|undefined,destinations:Destination[]):Space[]{
  if(!identity)return []
  const routes=new Set(destinations.map(d=>d.href))
+ // The verified owner may navigate to every existing tool; each destination
+ // still enforces its own server-side permissions and feature gates.
+ if(identity.superAdmin===true)for(const href of Object.keys(liveTools))routes.add(href)
  if(['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role)||identity.superAdmin===true)routes.add('/Campaigns')
  const linked=Object.entries(liveTools).filter(([href])=>routes.has(href)).map(([href,space])=>({...space,href,legacy:true}))
  return [...STORY_SPACES.filter(s=>s.href!=='/story/workspace'||identity.role!=='management'),...linked]
