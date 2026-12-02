@@ -58,6 +58,12 @@ jobs:
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
             # Story is an explicitly reviewed integration; allow only its exact files.
+            # Native Story release: exact feature, target storage and regression files only.
+            if [ "$GITHUB_HEAD_REF" = "feature/story-live-workspaces-targets-20261202" ]; then
+              case "$file" in
+                src/features/prototype/page.tsx|src/features/prototype/story-paths.ts|src/features/prototype/story-navigation.tsx|src/features/prototype/story-role-explorer.tsx|src/features/prototype/story.tsx|src/features/prototype/role-workspace.tsx|src/features/prototype/story-model.ts|src/features/prototype/story.css|src/integrations/operations/prototype.ts|src/integrations/lynx-otp/gateway.ts|src/integrations/operations/story-entry.test.mjs|src/integrations/operations/prototype-story.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml|migrations/lynx-story-client-qbo-targets-20261202.sql|src/integrations/operations/story-targets.ts|src/features/prototype/story-targets-page.tsx|src/integrations/operations/story-targets.test.mjs|src/features/sdr-insights/data.ts|src/features/sdr-insights/shell.tsx) continue ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "feature/lynx-story-entry-navigation-20261202" ]; then
               case "$file" in
                 operations/tests/prototype-roles-browser.mjs|src/App.tsx|src/features/lynx-og/magnetic-login.tsx|src/features/lynx-og/navigation.ts|src/features/lynx-og/reference-login.css|src/features/lynx-og/shell.tsx|src/features/lynx-otp/employee-home.tsx|src/features/lynx-otp/login.tsx|src/features/prototype/page.tsx|src/features/prototype/role-workspace.tsx|src/features/prototype/story-model.ts|src/features/prototype/story-navigation.css|src/features/prototype/story-navigation.tsx|src/features/prototype/story-paths.ts|src/features/prototype/story.tsx|src/integrations/operations/story-entry.test.mjs|src/features/prototype/story-role-explorer.tsx|public/story-role-preview.html|src/features/karan/market-analytics/tests/browser-smoke.mjs|src/integration/lynx-admin-control.browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;

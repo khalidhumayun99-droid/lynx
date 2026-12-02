@@ -12,6 +12,9 @@ export type Space={title:string;href:string;chapter:Chapter;description:string;l
 const ROOT='/prototype'
 const canonical=(p:string)=>p.toLowerCase().replace(/\/+$/,'')||'/'
 export function isStoryPath(path:string){const p=canonical(path);return p==='/story'||p.startsWith('/story/')}
+export function isStoryRolePath(path:string){const p=canonical(path);return p==='/story/roles'||p.startsWith('/story/roles/')}
+const chapterPath=(p:string)=>p.replace(/^\/story\/roles(?=\/|$)/,'/story')
+
 const aliases:Record<string,string>={
  '/story':ROOT,'/story/today':ROOT+'/Today','/story/work':ROOT+'/Work','/story/clients':ROOT+'/Clients',
  '/story/performance':ROOT+'/Performance','/story/intelligence':ROOT+'/Intelligence',
@@ -21,7 +24,7 @@ const aliases:Record<string,string>={
 }
 export function prototypePathForStory(path:string){
  if(!isStoryPath(path))return path
- const p=canonical(path),client=/^\/story\/clients\/([1-9]\d*)(\/evidence)?$/.exec(p)
+ const p=chapterPath(canonical(path)),client=/^\/story\/clients\/([1-9]\d*)(\/evidence)?$/.exec(p)
  return aliases[p]||(client?(client[2]?ROOT+'/Client360/':ROOT+'/Clients/')+client[1]:path)
 }
 export function toStoryHref(href:string){
@@ -37,8 +40,19 @@ export function toStoryHref(href:string){
  }
  return href
 }
+export function toRoleStoryHref(href:string){
+ const [path,...rest]=href.split('?'),q=new URLSearchParams(rest.join('?'))
+ if(isStoryPath(path))return href
+ const roles:Record<string,string>={'/prototype/sdr':'SDR','/prototype/sdr/atl':'ATL','/prototype/sdr/tl':'TL','/prototype/coe':'COE','/prototype/coe/atl':'COE_ATL','/prototype/coe/tl':'COE_TL','/prototype/pm':'PM','/prototype/apm':'APM'}
+ const code=roles[canonical(path)]
+ if(code){q.set('role',code);return '/story/roles/workspace?'+q.toString()}
+ const normal=toStoryHref(href),base=normal.split('?')[0]
+ if(/^\/story\/(?:today|work|clients|performance|intelligence)?\/?$/.test(base)||/^\/story\/clients\/[1-9]\d*$/.test(base))return normal.replace(/^\/story\//,'/story/roles/')
+ return normal
+}
 export function storyChapter(path:string):Chapter{
- const p=canonical(path)
+ const p=chapterPath(canonical(path))
+ if(p==='/story/targets')return 'Clients'
  if(p.startsWith('/story/work'))return 'Work'
  if(p.startsWith('/story/clients'))return 'Clients'
  if(p.startsWith('/story/performance'))return 'Performance'
@@ -46,8 +60,9 @@ export function storyChapter(path:string):Chapter{
  return 'Today'
 }
 export const STORY_SPACES:Space[]=[
- {title:'Explore all roles',href:'/story/roles',chapter:'Today',description:'Interactive design review: all eight employee experiences and Super Admin. Sample records only.'},
+ {title:'Explore all roles',href:'/story/roles',chapter:'Today',description:'Live read-only views across all eight employee roles and the business overview.'},
  {title:'My workspace',href:'/story/workspace',chapter:'Work',description:'Detailed role-specific work and evidence.'},
+ {title:'Client QBO targets',href:'/story/targets',chapter:'Clients',description:'Monthly client targets, qualifying achievement-date production, remaining gap and authorized editing.'},
  {title:'Client management',href:'/story/work/client-management',chapter:'Work',description:'Client ownership, open tasks and operational priorities.'},
  {title:'Meeting register',href:'/story/work/meetings',chapter:'Work',description:'Scheduled meeting evidence; live actions remain in LYNX.'},
  {title:'Campaign register',href:'/story/work/campaigns',chapter:'Work',description:'Hypotheses, lifecycle and task details.'},
@@ -57,6 +72,7 @@ export const STORY_SPACES:Space[]=[
 // Only link to legacy tools already offered to the verified identity, or to an
 // existing OTP route whose role rule is explicitly known. Server checks still apply.
 const liveTools:Record<string,{title:string;chapter:Chapter;description:string}>={
+ '/AdminControl':{title:'Administration',chapter:'Work',description:'Existing authorized employee and system administration.'},
  '/PM':{title:'PM meeting workspace',chapter:'Work',description:'Assignment, invitation, outcomes and rescheduling.'},
  '/SDRTL':{title:'SDR TL management',chapter:'Work',description:'Existing organization, client plans and QBO management.'},
  '/COEOps':{title:'Live Operations Hub',chapter:'Work',description:'Existing delivery and verification workflows.'},
@@ -77,6 +93,9 @@ const liveTools:Record<string,{title:string;chapter:Chapter;description:string}>
 export function storySpaces(identity:Identity|undefined,destinations:Destination[]):Space[]{
  if(!identity)return []
  const routes=new Set(destinations.map(d=>d.href))
+ // The verified owner may navigate to every existing tool; each destination
+ // still enforces its own server-side permissions and feature gates.
+ if(identity.superAdmin===true)for(const href of Object.keys(liveTools))routes.add(href)
  if(['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role)||identity.superAdmin===true)routes.add('/Campaigns')
  const linked=Object.entries(liveTools).filter(([href])=>routes.has(href)).map(([href,space])=>({...space,href,legacy:true}))
  return [...STORY_SPACES.filter(s=>s.href!=='/story/workspace'||identity.role!=='management'),...linked]

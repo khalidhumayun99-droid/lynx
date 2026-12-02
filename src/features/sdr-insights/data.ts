@@ -18,6 +18,8 @@ export function useInsightsSnapshot(){
  const [revision,setRevision]=useState(0)
  useEffect(()=>{
   let alive=true
+  const controller=new AbortController()
+  const boundedSignal=()=>AbortSignal.any([controller.signal,AbortSignal.timeout(25000)])
   async function load(){
    if(alive){setLoading(true);setError(null)}
    try{
@@ -30,7 +32,7 @@ export function useInsightsSnapshot(){
      if(alive)setSnapshot(cache.snapshot)
      return
     }
-    const session=await fetch('/api/chuck-insights/session',{credentials:'same-origin',cache:'no-store'})
+    const session=await fetch('/api/chuck-insights/session',{credentials:'same-origin',cache:'no-store',signal:boundedSignal()})
     if(session.status===401)throw Error('LOGIN_REQUIRED')
     if(session.status===403)throw Error('ACCESS_DENIED')
     if(session.status===404)throw Error('PILOT_LOGIN')
@@ -40,7 +42,7 @@ export function useInsightsSnapshot(){
     const end=now.toISOString().slice(0,10)
     const from=new Date(now.getTime()-730*86400000).toISOString().slice(0,10)
     const res=await fetch('/api/chuck-insights/snapshot',{
-     method:'POST',credentials:'same-origin',cache:'no-store',
+     method:'POST',credentials:'same-origin',cache:'no-store',signal:boundedSignal(),
      headers:{'Content-Type':'application/json'},
      body:JSON.stringify({start:from,end,asOf:end})
     })
@@ -62,11 +64,11 @@ export function useInsightsSnapshot(){
     cache=null
     if(alive)setSnapshot(data)
    }catch(e){
-    if(alive){setSnapshot(null);setError(e instanceof Error?e.message:'Unable to open CHUCK Insights')}
+    if(alive){setSnapshot(null);setError(e instanceof Error&&e.name==='TimeoutError'?'CHUCK Insights request timed out. Retry the authorized data request.':e instanceof Error?e.message:'Unable to open CHUCK Insights')}
    }finally{if(alive)setLoading(false)}
   }
   void load()
-  return ()=>{alive=false}
+  return ()=>{alive=false;controller.abort()}
  },[revision,sample])
  return {snapshot,error,loading,reload:()=>{cache=null;setRevision(v=>v+1)}}
 }
