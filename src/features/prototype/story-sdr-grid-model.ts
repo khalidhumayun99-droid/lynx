@@ -4,7 +4,7 @@ type Value=string|number|null
 type Raw=Record<string,Value>
 export type GridView='atl'|'sdr'|'client'
 export type GridContext={
- role:ManagementRole;preview:boolean;root:Person;people:Person[];
+ role:ManagementRole;preview:boolean;owner_management?:boolean;root:Person;people:Person[];
  scope:{atls:number[];sdrs:number[];ids:number[];sdrAtl:Record<string,number>};
  assignments:{client_id:number;user_id:number;responsibility:string;display_name:string}[];
  targets:Raw[]|null;target_month:string;staff_plans:Raw[]|null;client_plans:Raw[]|null;
@@ -24,7 +24,8 @@ const text=(v:Value|undefined)=>v===null||v===undefined?'':String(v)
 const title=(v:string)=>v.toLowerCase().replaceAll('_',' ').replace(/^\w/,c=>c.toUpperCase())
 const options=(values:string[],empty=true):GridOption[]=>[...(empty?[{value:'',label:'Not set'}]:[]),...values.map(value=>({value,label:title(value)}))]
 const num=(v:Value|undefined)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:null
-export const mayEditGrid=(d:GridContext,spec:GridEditSpec,canPlan:boolean,canOrg:boolean)=>d.role==='TL'&&!d.preview&&!!d.controls&&(spec.permission==='plan'?canPlan:canOrg)
+export const mayManageGrid=(d:GridContext)=>d.role==='TL'&&(!d.preview||d.owner_management===true)&&!!d.controls
+export const mayEditGrid=(d:GridContext,spec:GridEditSpec,canPlan:boolean,canOrg:boolean)=>mayManageGrid(d)&&(spec.permission==='plan'?canPlan:canOrg)
 const asValue=(s:string)=>s.trim()===''?null:s.trim()
 const bounded=(s:string,min:number,max:number,nullable=false)=>{
  if(nullable&&!s.trim())return null
