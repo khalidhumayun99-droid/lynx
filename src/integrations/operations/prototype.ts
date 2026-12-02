@@ -97,11 +97,15 @@ export async function handlePrototype(request:Request,env:Env){
  if(!env.injcoedb)return fail('Data source unavailable',503)
  const db=env.injcoedb,today=ctToday(),view=url.searchParams.get('view')||'portfolio'
  if(targets){if([...url.searchParams.keys()].some(k=>k!=='month'))return fail('Unexpected target query',400);const result=await readStoryTargets(db,url.searchParams.get('month')||today.slice(0,7),today);return reply(result.body,result.status)}
- if(!['portfolio','meetings','campaigns','operations','roles'].includes(view))return fail('Invalid view',400)
+ if(!['portfolio','meetings','campaigns','operations','roles','organization'].includes(view))return fail('Invalid view',400)
  const from=url.searchParams.get('from')||(view==='meetings'?today:shift(today,-89)),to=url.searchParams.get('to')||today
  if(!validDate(from)||!validDate(to)||from>to||Date.parse(to)-Date.parse(from)>365*86400000)return fail('Select a valid date range of at most 366 days',400)
  const base={ok:true,from,to,today,generated_at:new Date().toISOString(),read_only:true}
  try{
+  if(view==='organization'){
+   if(to>today||[...url.searchParams.keys()].some(k=>!['view','from','to'].includes(k)||url.searchParams.getAll(k).length!==1))return fail('Invalid organization period',400)
+   return reply({...base,...await readOrganizationStory(env,db,from,to,today)})
+  }
   const clients=await rows(db,clientsSql)
   if(view==='roles')return await roleProjection(request,env,db,from,to,today,clients)
   if(view==='meetings'){
@@ -114,4 +118,23 @@ export async function handlePrototype(request:Request,env:Env){
   const [qbos,bookings,outcomes,ops]=await Promise.all([rows(db,qboSql,from,to),rows(db,bookingSql,from,to),rows(db,outcomeSql,from,to),operations(env,db,true)])
   return reply({...base,clients,assignments,campaigns,tasks,qbos,bookings,outcomes,...ops})
  }catch{return fail('Prototype data unavailable; no records changed',503)}
+}
+
+/** Aggregate-only organization briefing. No employee IDs, names, prospects,
+ * client details, HR assessments or personal records are returned. */
+export async function readOrganizationStory(env:Env,db:D1Database,from:string,to:string,today:string){
+ const eligible="((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1))"
+ const qboAggregate="SELECT count(*) total,coalesce(sum(q.qbo='Meeting'),0) meetings,coalesce(sum(q.qbo='NDA'),0) ndas,coalesce(sum(q.qbo='RFQ'),0) rfqs FROM qbo_records q WHERE "+qboSafe+" AND "+eligible+" AND q.achievement_date BETWEEN ? AND ?"
+ const bookingAggregate="SELECT count(*) booked,coalesce(sum(CASE WHEN "+approved+" THEN 1 ELSE 0 END),0) approved,coalesce(sum(CASE WHEN a.approval_status='REJECTED' THEN 1 ELSE 0 END),0) rejected FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+qboSafe+" AND q.record_type='Meeting' AND q.qbo='Meeting' AND q.booked_date BETWEEN ? AND ?"
+ const meetingAggregate="SELECT count(*) scheduled,coalesce(sum(CASE WHEN approval='Approved' THEN 1 ELSE 0 END),0) approved,coalesce(sum(CASE WHEN approval='Approved' AND outcome='Show' THEN 1 ELSE 0 END),0) shows,coalesce(sum(CASE WHEN approval='Approved' AND outcome='No Show' THEN 1 ELSE 0 END),0) no_shows,coalesce(sum(CASE WHEN approval='Approved' AND outcome='Pending / other' THEN 1 ELSE 0 END),0) pending,coalesce(sum(CASE WHEN approval='Approved' AND outcome='Pending / other' AND meeting_day>=? THEN 1 ELSE 0 END),0) upcoming FROM (SELECT "+approval+" approval,"+outcome+" outcome,"+dateCt+" meeting_day FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+qboSafe+" AND q.record_type='Meeting' AND q.qbo='Meeting' AND "+dateCt+" BETWEEN ? AND ?)"
+ const days=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1,previousTo=shift(from,-1),previousFrom=shift(previousTo,1-days)
+ const [q,prev,b,m,accounts,campaigns,books]=await Promise.all([
+  rows(db,qboAggregate,from,to),rows(db,qboAggregate,previousFrom,previousTo),rows(db,bookingAggregate,from,to),rows(db,meetingAggregate,today,from,to),
+  rows(db,"SELECT count(*) n FROM client_registry c WHERE "+active),
+  rows(db,"SELECT coalesce(sum(r.record_type='CAMPAIGN' AND r.status='LIVE'),0) active_campaigns,coalesce(sum(r.record_type='TASK' AND r.status IN ('PENDING','IN_PROGRESS','BLOCKED') AND r.due_date<?),0) overdue_tasks FROM campaign_records r JOIN client_registry c USING(client_id) WHERE "+active,today),
+  opsRead(env,'/api/operations/sheets','sheets').catch(()=>null)
+ ])
+ const periodBooks=books?.filter(w=>{const day=String(w.processed_at??'').slice(0,10);return validDate(day)&&day>=from&&day<=to})??null
+ const prepared=periodBooks?.map(w=>number(w.total_leads))??null
+ return {qbos:q[0],prior_qbos:prev[0],previous_from:previousFrom,previous_to:previousTo,bookings:b[0],meetings:m[0],research:periodBooks===null?null:{workbooks:periodBooks.length,prepared_rows:prepared?.every(n=>n!==null)?prepared.reduce((sum,n)=>sum+(n??0),0):null},current:{active_clients:accounts[0]?.n??0,active_campaigns:campaigns[0]?.active_campaigns??0,overdue_tasks:campaigns[0]?.overdue_tasks??0}}
 }
