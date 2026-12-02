@@ -419,8 +419,15 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   if(visitor?.row.role==='management'&&(!managementRoutes.has(path)||
     (request.method!=='GET'&&!['/api/lynx-auth/activity','/api/lynx-auth/logout'].includes(path))))
    return reply({ok:false,error:'Management access is read-only'},403)
-  if(visitor&&internalOrgLoginRoles.has(visitor.row.role)&&!internalOrgRoutes.has(path))
-   return reply({ok:false,error:'This department is not authorized for the requested workspace'},403)
+  if(visitor&&internalOrgLoginRoles.has(visitor.row.role)&&!internalOrgRoutes.has(path)){
+   // The sole existing Super Admin grant can use the SDR TL organization bridge
+   // even when the owner's operational department is PM/COE. The downstream
+   // handler still checks the actor, step-up OTP, intent and write flags.
+   const ownerOrgRoute=['/api/lynx-auth/sdrtl/org/options','/api/lynx-auth/sdrtl/org/capabilities',
+    '/api/lynx-auth/sdrtl/org/preview','/api/lynx-auth/sdrtl/org/apply'].includes(path)&&
+    await grantedFullAdmin(db,visitor.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+   if(!ownerOrgRoute)return reply({ok:false,error:'This department is not authorized for the requested workspace'},403)
+  }
  }
  if(path==='/api/lynx-auth/directory'){
   if(request.method!=='GET')return reply({ok:false},405)
@@ -494,12 +501,22 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false,error:'Slack OTP sign-in required'},401)
    const role=found.row.role
+   const params=new URL(request.url).searchParams
+   const ownerParam=params.get('ownerManage'),ownerInviteMode=ownerParam==='1'
+   if(ownerParam!==null){
+    if(!ownerInviteMode||params.getAll('ownerManage').length!==1||!['/api/lynx-auth/pm/access','/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/invite-accepted'].includes(path))
+     return reply({ok:false,error:'Invalid owner invitation mode'},400)
+    const ownerGrant=await grantedFullAdmin(db,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+    const ownerActor=await authorizeSdrtl(db,found.row.public_id,found.row.slack_member_id,ownerGrant)
+    if(!ownerActor?.isOwner)return reply({ok:false,error:'Verified Super Admin required'},403)
+   }
    const teamRoles:Record<string,{role:string;team:string}>={
     atl:{role:'ATL',team:'SDR'},
     tl:{role:'TL',team:'SDR'},pm:{role:'PM',team:'APM'},
     apm:{role:'APM',team:'APM'}
    }
    const verifiedRole=teamRoles[role]
+   if(!ownerInviteMode){
    if(!verifiedRole)return reply({ok:false,error:'Meeting workspace permission required'},403)
    // The verified session is necessary but not sufficient: every request checks
    // the active CHUCK org role and team. A browser cannot assert a role.
@@ -508,11 +525,12 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     .bind(found.row.slack_member_id,verifiedRole.role,verifiedRole.team)
     .first<{active:number}>()
    if(verified?.active!==1)return reply({ok:false,error:'Active department role required'},403)
-   const canPmWrite=['pm','apm'].includes(role)&&
+   }
+   const canPmWrite=['pm','apm'].includes(role)&&!ownerInviteMode&&
     env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
    const canInviteWrite=['atl','tl'].includes(role)&&
-    env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
-   const canAssignPm=role==='pm'&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
+    env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'||ownerInviteMode&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
+   const canAssignPm=role==='pm'&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'&&!ownerInviteMode
    const canReassignPm=canAssignPm&&isPmReassignmentActor(found.row.slack_member_id)
    if((path.endsWith('/outcome')||path.endsWith('/reschedule'))&&!canPmWrite)
     return reply({ok:false,error:'PM/APM-only meeting outcome or rescheduling permission'},403)
@@ -524,11 +542,11 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     key:'lynx-pm-'+(saving?'write:':'read:')+found.hash.slice(0,24)
    })
    if(!limited.success)return reply({ok:false,error:'Too many requests'},429)
-   const params=new URL(request.url).searchParams
    const queryKeys=[...params.keys()]
    const allowed=path.endsWith('/meetings')?['from','to','search','offset','pageSize',
     'client','prospect','responseId','atl','assignedPm','followup','status','origin','sort','direction']:
     path.endsWith('/meeting')?['id']:[]
+   if(ownerInviteMode)allowed.push('ownerManage')
    if(queryKeys.some(x=>!allowed.includes(x))||queryKeys.some(x=>params.getAll(x).length!==1))
     return reply({ok:false,error:'Invalid query parameters'},400)
    let result:{status:number;body:Record<string,unknown>}
@@ -537,7 +555,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      readOnly:!canPmWrite&&!canInviteWrite,canWrite:canPmWrite||canInviteWrite,
      canOutcome:canPmWrite,canReschedule:canPmWrite,canUpdateInvite:canInviteWrite,
      canAssignPm,canReassignPm,
-     role,timezone:'America/Chicago',source:'qbo_records+qbo_activity'}}
+     role:ownerInviteMode?'super_admin':role,timezone:'America/Chicago',source:'qbo_records+qbo_activity'}}
    }else if(path.endsWith('/atls')){
     result=await listPmAtlOptions(db,env)
    }else if(path.endsWith('/pms')){
@@ -566,7 +584,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      input=data as Record<string,unknown>
     }catch{return reply({ok:false,error:'Invalid JSON'},400)}
     if(path.endsWith('/invite-accepted')){
-     result=await updatePmInviteAccepted(db,input,found.row.slack_member_id,role,env)
+     result=await updatePmInviteAccepted(db,input,found.row.slack_member_id,role,env,ownerInviteMode)
     }else if(path.endsWith('/assign')){
      result=await submitPmAssignment(input,found.row.slack_member_id,role,env)
     }else{
