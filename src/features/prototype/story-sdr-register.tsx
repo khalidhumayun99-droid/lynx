@@ -2,7 +2,6 @@ import {useEffect,useMemo,useState,type FormEvent} from 'react'
 import {DenseRegister,type RegisterRow,type Column} from './story-dense-register'
 import {dateOffset} from './presentation.ts'
 import type {StoryData,Perspective} from './story-model.ts'
-import {deriveStory} from './story-model.ts'
 import './story-workbench.css'
 export const qboColumns:Column[]=[{key:'id',label:'Response ID'},{key:'client',label:'Client'},{key:'company',label:'Company'},{key:'prospect',label:'Prospect'},{key:'type',label:'QBO'},{key:'booked',label:'Booked'},{key:'achievement',label:'Achievement'},{key:'meeting_date',label:'Meeting date (CT)'},{key:'approval',label:'Approval'},{key:'outcome',label:'Outcome'},{key:'owner_evidence',label:'Owner evidence'}]
 export const meetingColumns:Column[]=[{key:'id',label:'Response ID'},{key:'meeting_date',label:'Meeting date (CT)'},{key:'meeting_time',label:'Time (CT)'},{key:'client',label:'Client'},{key:'company',label:'Company'},{key:'prospect',label:'Prospect'},{key:'pm',label:'Assigned PM'},{key:'approval',label:'Approval'},{key:'invite',label:'Invite accepted'},{key:'next_followup',label:'Pending follow-up (UTC)'},{key:'followups',label:'Follow-up attempts'},{key:'outcome',label:'Outcome'}]
