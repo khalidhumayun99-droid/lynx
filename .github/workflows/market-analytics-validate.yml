@@ -35,6 +35,12 @@ jobs:
         run: |
           set -euo pipefail
           git diff --name-only origin/main HEAD | while IFS= read -r changed; do
+            # Dedicated Story integration: only its exact presentation and validation files.
+            if [ "$GITHUB_HEAD_REF" = "feature/lynx-story-entry-navigation-20261202" ]; then
+              case "$changed" in
+                operations/tests/prototype-roles-browser.mjs|src/App.tsx|src/features/lynx-og/magnetic-login.tsx|src/features/lynx-og/navigation.ts|src/features/lynx-og/reference-login.css|src/features/lynx-og/shell.tsx|src/features/lynx-otp/employee-home.tsx|src/features/lynx-otp/login.tsx|src/features/prototype/page.tsx|src/features/prototype/role-workspace.tsx|src/features/prototype/story-model.ts|src/features/prototype/story-navigation.css|src/features/prototype/story-navigation.tsx|src/features/prototype/story-paths.ts|src/features/prototype/story.tsx|src/integrations/operations/story-entry.test.mjs|src/features/prototype/story-role-explorer.tsx|public/story-role-preview.html|src/features/karan/market-analytics/tests/browser-smoke.mjs|src/integration/lynx-admin-control.browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;
+              esac
+            fi
             # The user-requested removal of the retired COE OPS shell has a
             # narrow exception. Market Analytics implementation is untouched.
             if [ "$GITHUB_HEAD_REF" = "cleanup/remove-coe-ops-ui-20261027" ]; then

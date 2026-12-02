@@ -307,6 +307,13 @@ function AppRoutes(){
   if(otpMode!=='enabled')return <OgLoginStatus message="Secure employee sign-in is unavailable. No access was granted." error/>
   return <SlackOtpGate><EmployeeHomePage/></SlackOtpGate>
  }
+ // LYNX Story uses the existing verified session and read-only projection.
+ if(route==='/story'||route.startsWith('/story/')){
+  if(isOgPreview)return <Navigate to="/MyWorkspace" replace/>
+  if(otpMode==='loading')return <OgLoginStatus message="Checking Story access…"/>
+  if(otpMode!=='enabled')return <OgLoginStatus message="Secure Story sign-in is unavailable." error/>
+  return <SlackOtpGate><OgRouteBoundary path={pathname}><Suspense fallback={<OgRouteLoading/>}><PrototypePage/></Suspense></OgRouteBoundary></SlackOtpGate>
+ }
  // Isolated operational prototype. All verified roles; no production route changes.
  if(route==='/prototype'||route.startsWith('/prototype/')){
   if(otpMode==='loading')return <OgLoginStatus message="Checking prototype access…"/>

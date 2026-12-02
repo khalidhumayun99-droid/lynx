@@ -4,7 +4,7 @@ import {ArrowRight,BriefcaseBusiness,CheckCircle2,LockKeyhole,UsersRound,Clock3,
 import {useOgAppearance} from '@/features/lynx-og/appearance'
 import {referenceVariables} from '@/features/lynx-og/reference-palette'
 import {employeeDestinations,visibleSavedPaths,type Destination} from '@/features/lynx-og/navigation'
-import {ogStoragePrefix} from '@/features/lynx-og/preview-client'
+import {isOgPreview,ogStoragePrefix} from '@/features/lynx-og/preview-client'
 
 type Employee = {
  id:string
@@ -76,7 +76,7 @@ export function EmployeeHomePage(){
   <div className="fade-up">
    <div className="home-intro"><div className="spaced wrap"><div className="home-label"><Clock3 size={15}/> {date} <span aria-hidden="true">/</span> {label}</div><span className="chip accent-chip"><CheckCircle2 size={13}/> Verified employee</span></div>
     <h1 className="home-title">Make space for<br/><em>what matters.</em></h1><p className="home-lede">{caption} LYNX brings your work, intelligence and team competition into one quiet, capable workspace.</p>
-    <div className="hero-actions">{actions[0]?<Link className="btn primary" to={actions[0].href}>Continue work <ArrowRight size={16}/></Link>:<Link className="btn primary" to="/Workspaces">Open workspace selector <ArrowRight size={16}/></Link>}<button className="btn" type="button" onClick={openHub}><LayoutGrid size={16}/> Explore workspaces</button></div>
+    <div className="hero-actions">{!isOgPreview&&<Link className="btn" to="/story/">LYNX Story <ArrowRight size={16}/></Link>}{actions[0]?<Link className="btn primary" to={actions[0].href}>Continue work <ArrowRight size={16}/></Link>:<Link className="btn primary" to="/Workspaces">Open workspace selector <ArrowRight size={16}/></Link>}<button className="btn" type="button" onClick={openHub}><LayoutGrid size={16}/> Explore workspaces</button></div>
    </div>
    <div className="focus-line"><span className="kicker">{focus}</span><span className="line"/><span className="date-text">YOUR DAILY OVERVIEW</span></div>
    <section className="card"><div className="metric-strip">

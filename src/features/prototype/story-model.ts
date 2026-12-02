@@ -1,6 +1,7 @@
 /** OG 3.0 narrative derives facts from the existing read-only role projection. */
 import {ROLES,currentScope,clientScope,production,choosePerspective,type Person,type Line,type Assignment,type Qbo} from './role-model.ts'
 import {dateOffset,percentage} from './presentation.ts'
+import {prototypePathForStory} from './story-paths.ts'
 export type Client={client_id:number;client_name:string}
 export type Campaign={client_id:number;campaign_id:string;title:string;status:string;due_date:string|null;owner:string|null;objective:string|null;hypothesis:string|null;industry:string|null;geography:string|null}
 export type Task={client_id:number;campaign_id:string;record_id:string;title:string;status:string;due_date:string|null;owner_user_id:number|null;owner:string|null;stage:string|null}
@@ -12,7 +13,7 @@ export type StoryData={ok:true;from:string;to:string;today:string;generated_at:s
 export const INTENTIONS=['Today','Work','Clients','Performance','Intelligence'] as const
 export type Intention=typeof INTENTIONS[number]
 export function storyRoute(pathname:string):{section:Intention;clientId:number|null}|null{
- const path=pathname.replace(/\/+$/,'').toLowerCase()
+ const path=prototypePathForStory(pathname).replace(/\/+$/,'').toLowerCase()
  if(path==='/prototype')return {section:'Today',clientId:null}
  for(const section of INTENTIONS)if(path==='/prototype/'+section.toLowerCase())return {section,clientId:null}
  const m=/^\/prototype\/clients\/([1-9]\d*)$/.exec(path)
@@ -63,7 +64,7 @@ export function deriveStory(d:StoryData,p:Perspective,days:number){
    const now=due.includes(f)
    priority.push({key:'f'+f.response_id,kind:'Follow-up',title:f.company||f.client_name,detail:'Recorded pending SDR follow-up · '+f.client_name+' · #'+f.response_id,clientId:f.client_id,when:f.due_at,source:roleLink(p,days),priority:now?0:4,urgent:now})
   }
-  if(all||role?.kind==='lead')for(const q of (all?d.qbos.filter(q=>q.qbo==='Meeting'&&dateIn(q.booked_date,d.from,d.to)&&q.approval_status==='PENDING'):reviews))priority.push({key:'r'+q.response_id,kind:'Review',title:q.company||q.client_name,detail:'Recorded pending approval · '+q.client_name+' · #'+q.response_id,clientId:q.client_id,when:q.booked_date||'',source:all?'/prototype/SDR/ATL?person=all&days='+days:roleLink(p,days),priority:1,urgent:true})
+  if(all||role?.kind==='lead')for(const q of (all?d.qbos.filter(q=>q.qbo==='Meeting'&&dateIn(q.booked_date,d.from,d.to)&&q.approval_status==='PENDING'):reviews))priority.push({key:'r'+q.response_id,kind:'Review',title:q.company||q.client_name,detail:'Recorded pending approval · '+q.client_name+' · #'+q.response_id,clientId:q.client_id,when:q.booked_date||'',source:all?'/prototype/Explore':roleLink(p,days),priority:1,urgent:true})
  }
  if(all||role?.group==='APM')for(const m of upcoming)priority.push({key:'m'+m.response_id,kind:'Meeting',title:m.company||m.client_name,detail:m.client_name+' · '+m.pm+' · '+m.approval+' · #'+m.response_id,clientId:m.client_id,when:m.date_ct+'T'+(m.time_ct||'99:99'),source:'/prototype/PM/ClientManagement/Meetings?from='+m.date_ct+'&to='+m.date_ct,priority:m.date_ct===d.today?2:5,urgent:m.date_ct===d.today})
  if(all||role?.group==='COE'||role?.code==='APM')for(const x of deliveries||[])if(x.next_due&&dateIn(x.next_due,d.today,dateOffset(d.today,6)))priority.push({key:'d'+x.client_id,kind:'Delivery',title:x.client_name,detail:'Recorded delivery date; completion not inferred',clientId:x.client_id,when:x.next_due,source:'/prototype/COEOps',priority:x.next_due===d.today?2:5,urgent:x.next_due===d.today})

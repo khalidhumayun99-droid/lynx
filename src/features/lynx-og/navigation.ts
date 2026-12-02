@@ -1,7 +1,7 @@
 /** Navigation is presentation only. Server routes and release flags remain authoritative. */
 export type Category='Core Work'|'Intelligence'|'Performance'|'Team & Control'|'Personal'
 export type Destination={href:string;title:string;description:string;category:Category}
-export type Identity={id:string;name:string;role:string;admin:boolean;readOnly:boolean}
+export type Identity={id:string;name:string;role:string;admin:boolean;readOnly:boolean;superAdmin?:boolean}
 export const CATEGORIES:Category[]=['Core Work','Intelligence','Performance','Team & Control','Personal']
 export const HOME:Destination={href:'/MyWorkspace',title:'My Workspace',description:'Your verified identity and available workspaces.',category:'Personal'}
 export const LEGACY_SELECTOR:Destination={href:'/Workspaces',title:'Workspace selector',description:'Return to the existing workspace chooser.',category:'Personal'}
