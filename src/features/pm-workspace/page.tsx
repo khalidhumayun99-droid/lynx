@@ -364,7 +364,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
    const msg=action==='assign'?(result.notification==='SENT'?'Assigned PM notified by Slack DM.':
     result.notification==='UNCHANGED'?'PM assignment is unchanged.':
     'PM assignment saved; Slack DM pending or failed. Do not create a duplicate assignment.'):
-    action==='invite'?'Invite Accepted updated with an audited ATL/TL record.':
+    action==='invite'?(ownerManagement?'Invite Accepted updated with an audited Super Admin record.':'Invite Accepted updated with an audited ATL/TL record.'):
     action==='outcome'?'Outcome recorded through CHUCK Ops Meeting Update.':
     'Operational meeting schedule updated through CHUCK.'
    setNotice([msg,result.identityReviewRequired?'Prospect identity change awaits ATL/TL approval.':'',
