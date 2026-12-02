@@ -14,6 +14,7 @@ import {StoryTargetsPage} from './story-targets-page'
 import {storyRoute} from './story-model'
 import {OrganizationStory,SdrPersonalStory} from './story-simple'
 import {PmStory} from './story-pm'
+import {SdrManagementStory,SdrManagementPreviewGate} from './story-sdr-management'
 import {periodRange} from './story-simple-model.ts'
 
 const ROOT='/prototype'
@@ -157,6 +158,11 @@ export function PrototypePage(){
  const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),role=roleRoute(pathname),[params]=useSearchParams(),canonical=pathname.replace(/\/+$/,'').toLowerCase()
  if(story&&(canonical==='/story'||canonical==='/story/today'))return <OrganizationStory/>
  if(story&&canonical==='/story/account-intelligence')return shell?.identity?.role==='pm'?<PmStory key="account-intelligence" intelligence/>:<Navigate replace to="/story/workspace"/>
+ if(story&&(canonical==='/story/workspace'||canonical==='/story/work')&&shell?.identity?.superAdmin&&!shell.identity.readOnly){
+  const actual=shell.identity.role,verified=ROLES.find(r=>r.code.toLowerCase()===actual)
+  return <SdrManagementPreviewGate key={shell.identity.id}>{actual==='pm'?<PmStory key="pm-registers"/>:actual==='sdr'?<SdrPersonalStory/>:actual==='atl'||actual==='tl'?<SdrManagementStory key={actual}/>:verified?<RoleWorkspace key={verified.code} role={verified} personalOnly/>:<main className="ss-page"><h1>My Workspace</h1><p>Select a management view to inspect the current verified scope.</p><Link to="/story/">Today's Story</Link></main>}</SdrManagementPreviewGate>
+ }
+ if(story&&(canonical==='/story/workspace'||canonical==='/story/work')&&(shell?.identity?.role==='atl'||shell?.identity?.role==='tl'))return <SdrManagementStory key={shell.identity.id}/>
  if(story&&shell?.identity?.role==='pm'&&(canonical==='/story/workspace'||canonical==='/story/work'))return <PmStory key="pm-registers"/>
  const pmClient=/^\/story\/client\/([1-9]\d*)$/.exec(canonical)
  if(pmClient){const clientId=Number(pmClient[1]);return shell?.identity?.role==='pm'&&Number.isSafeInteger(clientId)?<PmStory key={clientId} clientId={clientId}/>:<Navigate replace to="/story/workspace"/>}
