@@ -184,6 +184,7 @@ export async function readPmStory(db:D1Database,from:string,to:string,today:stri
   rows(db,"SELECT count(*) n FROM qbo_records q LEFT JOIN client_registry c USING(client_id) WHERE "+qboSafe+" AND q.achievement_date BETWEEN ? AND ? AND ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) AND (c.client_id IS NULL OR coalesce(c.operational_active,0)<>1 OR lower(trim(c.account_key))='test manufacturing')",from,to),
   clientId!==null&&env?operations(env,db,false).then(x=>x.workbooks?.filter(w=>w.client_id===clientId)??null).catch(()=>null):Promise.resolve(null)
  ])
- const targetRows=targets?.status===200&&Array.isArray(targets.body.clients)?targets.body.clients.map((t:Row)=>({client_id:t.client_id,target_qbos:t.target_qbos,actual:t.actual,version:t.version})):null
+ const targetBody:Row|undefined=targets?.body
+ const targetRows=targets?.status===200&&Array.isArray(targetBody?.clients)?targetBody.clients.filter((t:unknown):t is Row=>!!t&&typeof t==='object'&&!Array.isArray(t)).map(t=>({client_id:t.client_id,target_qbos:t.target_qbos,actual:t.actual,version:t.version})):null
  return {clients,assignments,campaigns,tasks,qbos,prior_qbos:priorQbos,bookings,prior_bookings:priorBookings,outcomes,prior_outcomes:priorOutcomes,trend,trend_from:trendFrom,prior_from:priorFrom,prior_to:priorTo,meetings:meetings.slice(0,2000),meeting_truncated:meetings.length>2000,meeting_from:meetingFrom,meeting_to:meetingTo,targets:targetRows,target_month:month,evidence:evidence.slice(0,4000),evidence_truncated:evidence.length>4000,excluded_qbos:Number(coverage[0]?.n??0),workbooks:research}
 }
