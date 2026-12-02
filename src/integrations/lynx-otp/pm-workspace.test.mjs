@@ -509,6 +509,6 @@ test('verified sole owner can update invitation only, with honest owner audit at
  assert.match(gateway,/if\(!ownerActor\?\.isOwner\)/)
  assert.match(gateway,/canPmWrite=\['pm','apm'\]\.includes\(role\)&&!ownerInviteMode/)
  assert.match(gateway,/canAssignPm=role==='pm'&&env\.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'&&!ownerInviteMode/)
- assert.match(gateway,/updatePmInviteAccepted\(db,input,found\.row\.slack_member_id,role,env,ownerInviteMode\)/)
+ assert.match(gateway,/updatePmInviteAccepted\(db,input,found\.row\.slack_member_id,role,env,ownerInviteMode,role==='atl'/)
  assert.match(gateway,/\['\/api\/lynx-auth\/pm\/access','\/api\/lynx-auth\/pm\/meeting','\/api\/lynx-auth\/pm\/invite-accepted'\]\.includes\(path\)/)
 })
