@@ -78,6 +78,24 @@ await page.route(base+'/**',async route=>{
  if(url.pathname.startsWith('/api/'))return route.fulfill({status:404,contentType:'application/json',body:'{"ok":false,"error":"Unmocked test endpoint"}'})
  const response=await route.fetch({url:'http://127.0.0.1:4173'+url.pathname+url.search,headers:{...route.request().headers(),host:'127.0.0.1:4173'}});return route.fulfill({response})
 })
+async function assertPlot(region,kind,{positive=true}={}){
+ const plot=region.locator('.story-graph[data-chart-type="'+kind+'"]')
+ await plot.waitFor()
+ const stage=plot.locator('.story-graph-stage')
+ const bounds=await stage.boundingBox()
+ assert.ok(bounds&&bounds.height>=110&&bounds.height<=140&&bounds.width>100,'Story graph must have a visible compact plot area')
+ assert.equal(await plot.locator('.story-graph-yaxis span').count(),3)
+ assert.ok(await plot.locator('.story-graph-xaxis span').count()>0)
+ assert.ok(await stage.locator('[data-plot-value]').count()>0)
+ const visual=await stage.evaluate((el,kind)=>{
+  const line=el.querySelector('[data-plot-line]'),mark=Array.from(el.querySelectorAll('[data-plot-value]')).find(v=>Number(v.dataset.plotValue)>0)
+  const color=mark?getComputedStyle(kind==='column'?(mark.querySelector('i')||mark):mark).backgroundColor:''
+  const r=mark?.getBoundingClientRect()
+  return {line:line?.getAttribute('d')||'',stroke:line?getComputedStyle(line).stroke:'',positive:!!mark,markWidth:r?.width||0,markHeight:r?.height||0,color}
+ },kind)
+ if(kind==='line'){assert.ok(visual.line.startsWith(' M '));assert.notEqual(visual.stroke,'none');assert.notEqual(visual.stroke,'rgba(0, 0, 0, 0)')}
+ if(positive){assert.equal(visual.positive,true);assert.ok(visual.markWidth>=4&&visual.markHeight>=4,'Positive values must actually render');assert.notEqual(visual.color,'rgba(0, 0, 0, 0)')}
+}
 mkdirSync('operations/tests/prototype-previews',{recursive:true})
 try{
  await page.goto(base+'/Login',{waitUntil:'domcontentloaded'})
@@ -93,7 +111,8 @@ try{
  assert.equal(await page.getByRole('button',{name:'Story menu',exact:true}).count(),0)
  assert.equal(await storyNav.evaluate(el=>getComputedStyle(el).flexDirection),'row')
  assert.equal(await storyNav.locator('svg').count(),3)
- await page.getByRole('region',{name:'QBO leaderboard',exact:true}).waitFor()
+ await assertPlot(page.getByRole('region',{name:'QBO production comparison',exact:true}),'column')
+ await assertPlot(page.getByRole('region',{name:'QBO leaderboard',exact:true}),'column')
  assert.equal(await page.locator('main table:visible').count(),0)
  await page.getByText('Leaderboard figures and rankings',{exact:true}).click()
  assert.equal(await page.locator('main table:visible').count(),1)
@@ -115,7 +134,7 @@ try{
  await storyNav.locator('a[aria-current="page"]').filter({has:page.locator('svg')}).waitFor()
  assert.equal(await storyNav.getByRole('link',{name:'My Workspace'}).getAttribute('aria-current'),'page')
  const qreg=page.getByRole('region',{name:'My QBO Register'}),mreg=page.getByRole('region',{name:'My Meeting Register'})
- await page.getByRole('region',{name:'QBO production by day'}).waitFor();await mreg.waitFor()
+ await assertPlot(page.getByRole('region',{name:'QBO production by day'}),'line');await mreg.waitFor()
  assert.equal(await page.locator('main table:visible').count(),1,'Meeting register remains the only default visible table')
  await page.getByText('QBO breakdown and evidence',{exact:true}).click()
  await qreg.waitFor()
@@ -137,12 +156,14 @@ try{
  await page.getByRole('button',{name:'Client Performance',exact:true}).click()
  await qreg.getByRole('cell',{name:'Example Client',exact:true}).waitFor()
  await qreg.getByRole('cell',{name:'Zero Client',exact:true}).waitFor()
+ await assertPlot(page.getByRole('region',{name:'QBOs by client',exact:true}),'column')
  await page.getByRole('region',{name:'QBOs by client',exact:true}).getByRole('button',{name:/View QBO evidence.*Example Client/}).click()
  await page.getByRole('dialog',{name:'QBO evidence'}).waitFor()
  await page.keyboard.press('Escape')
  await page.getByRole('dialog',{name:'QBO evidence'}).waitFor({state:'hidden'})
  await page.getByRole('button',{name:'General Performance',exact:true}).click()
  await page.getByRole('button',{name:'Weekly',exact:true}).click()
+ await assertPlot(page.getByRole('region',{name:'QBO production by week',exact:true}),'line')
  await qreg.getByRole('columnheader',{name:'Date / period'}).waitFor()
  const search=mreg.getByRole('textbox',{name:'Search My Meeting Register'})
  await search.fill('101')
@@ -296,7 +317,8 @@ try{
  const perf=intelligence.getByRole('region',{name:'Performance Table',exact:true})
  const tableControls=intelligence.getByRole('region',{name:'Independent performance controls',exact:true})
  await intelligence.getByRole('heading',{name:'Account delivery outlook',exact:true}).waitFor()
- await intelligence.getByRole('region',{name:'Account performance',exact:true}).waitFor()
+ await assertPlot(intelligence.getByRole('region',{name:'Account performance',exact:true}),'column')
+ await assertPlot(intelligence.getByRole('region',{name:'Monthly QBO trend',exact:true}),'line')
  await intelligence.getByText('Detailed account performance figures',{exact:true}).click()
  await perf.getByRole('link',{name:'Example Client ↗',exact:true}).waitFor()
  await perf.getByRole('link',{name:'Zero Client ↗',exact:true}).waitFor()
@@ -370,11 +392,18 @@ try{
   await section.getByRole('heading',{name:'Account Intelligence',exact:true}).waitFor()
   await section.getByRole('region',{name:'Client contribution',exact:true}).waitFor()
   await section.getByRole('combobox',{name:'Account Intelligence client'}).selectOption('2001')
-  await section.getByRole('region',{name:'Selected client production',exact:true}).waitFor()
+  await assertPlot(section.getByRole('region',{name:'Selected client production',exact:true}),'line')
+  await assertPlot(section.getByRole('region',{name:'Client contribution',exact:true}),'column')
   assert.equal(await page.getByRole('navigation',{name:'Story navigation'}).getByRole('link').count(),3)
   assert.equal(await section.locator('table:visible').count(),0)
   assert.equal(await section.locator('.g2-panel').count(),0)
   await page.screenshot({path:'operations/tests/prototype-previews/story-'+role+'-accounts.png',fullPage:true})
+  if(role!=='sdr'){
+   await page.getByRole('navigation',{name:'Story navigation'}).getByRole('link',{name:'My Workspace',exact:true}).click()
+   await assertPlot(page.getByRole('region',{name:'Team QBO trend',exact:true}),'line')
+   await assertPlot(page.getByRole('region',{name:role==='tl'?'ATL performance':'SDR performance',exact:true}),'column')
+   await page.screenshot({path:'operations/tests/prototype-previews/story-'+role+'-plotted-performance.png',fullPage:true})
+  }
  }
  sessionRole='sdr'
  await page.goto(base+'/story/client/2001',{waitUntil:'domcontentloaded'})
