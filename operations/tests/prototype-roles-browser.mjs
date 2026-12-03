@@ -84,8 +84,19 @@ try{
  assert.equal(await storyMenu.getAttribute('aria-expanded'),'true')
  assert.equal(await storyNav.getByRole('link').count(),2)
  assert.equal(await storyNav.evaluate(el=>getComputedStyle(el).flexDirection),'row')
- assert.equal(await storyMenu.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)')
- assert.ok(await storyMenu.locator('img').evaluate(el=>el.complete&&el.naturalWidth>0))
+ // The deployed #189 X is a canonical inline SVG with a quiet open/hover fill.
+ await page.waitForFunction(()=>{
+  const el=document.querySelector('.story-floating-trigger'),host=el?.closest('.og-scope')
+  if(!el||!host)return false
+  const probe=document.createElement('span');probe.style.backgroundColor='var(--og-soft)';host.appendChild(probe)
+  const expected=getComputedStyle(probe).backgroundColor;probe.remove()
+  return getComputedStyle(el).backgroundColor===expected
+ })
+ const mark=storyMenu.locator('svg.story-floating-mark')
+ assert.equal(await mark.count(),1)
+ assert.equal(await mark.getAttribute('viewBox'),'520 -5 230 187')
+ assert.equal(await mark.locator('path').count(),2)
+ assert.equal(await storyMenu.locator('img').count(),0)
  await page.keyboard.press('Escape')
  assert.equal(await storyMenu.getAttribute('aria-expanded'),'false')
  assert.equal(await page.locator('main table').count(),1)
