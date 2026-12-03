@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
-import {readStorySdrRegister,readStorySdrClusterMeetings,readStorySdrMeeting,submitStorySdrReschedule,submitStorySdrFollowup,storyFollowupIndicator} from './story-sdr-workbench.ts'
+import {readStorySdrRegister,readStorySdrClusterMeetings,readStoryAtlMeetings,readStorySdrMeeting,submitStorySdrReschedule,submitStorySdrFollowup,storyFollowupIndicator} from './story-sdr-workbench.ts'
 test('Story SDR register is actor-scoped and includes meetings booked outside the QBO date range',async()=>{
  const s=new DatabaseSync(':memory:')
  try{
@@ -15,6 +15,7 @@ test('Story SDR register is actor-scoped and includes meetings booked outside th
   add.run(5,'2026-12-01','CHUCK_SLACK','production','own','own@example.test')
   s.exec("INSERT INTO v_canonical_qbo_evidence VALUES(5,2); INSERT INTO qbo_activity(response_id,qbo_type,approval_status) VALUES(1,'Meeting','APPROVED'),(2,'Meeting','APPROVED'),(3,'Meeting','APPROVED'),(4,'Meeting','APPROVED'),(5,'Meeting','APPROVED')")
   s.exec("ALTER TABLE qbo_records ADD COLUMN phone_number TEXT; ALTER TABLE qbo_records ADD COLUMN prospect_email TEXT; ALTER TABLE qbo_records ADD COLUMN job_title TEXT; UPDATE qbo_records SET phone_number='5550100',prospect_email='prospect@example.test',job_title='Buyer' WHERE id=1; ALTER TABLE v_canonical_qbo_evidence ADD COLUMN current_email_candidate_user_id INTEGER; ALTER TABLE v_canonical_qbo_evidence ADD COLUMN sdr_evidence TEXT; INSERT INTO v_canonical_qbo_evidence VALUES(3,NULL,1,'CURRENT_EMAIL_CANDIDATE_ONLY'); ALTER TABLE sdr_reporting_mapping ADD COLUMN atl_member_id TEXT; CREATE TABLE user_reporting_lines(user_id INTEGER,manager_user_id INTEGER,relation_scope TEXT,effective_to_utc TEXT,evidence_status TEXT); INSERT INTO org_people VALUES('atl1',1,'ATL','SDR','atl1@example.test','ATL One'),('atl2',1,'ATL','SDR','atl2@example.test','ATL Two'),('peer',1,'SDR','SDR','peer@example.test','Peer'),('conflict',1,'SDR','SDR','conflict@example.test','Conflict'); INSERT INTO user_registry VALUES('atl1',11,1,'ATL','SDR'),('atl2',12,1,'ATL','SDR'),('peer',3,1,'SDR','SDR'),('conflict',4,1,'SDR','SDR'); UPDATE sdr_reporting_mapping SET atl_member_id=CASE WHEN sdr_member_id='own' THEN 'atl1' ELSE 'atl2' END; INSERT INTO sdr_reporting_mapping VALUES('peer',1,'peer@example.test','atl1'),('conflict',1,'conflict@example.test','atl1'); INSERT INTO user_reporting_lines VALUES(1,11,'SDR_ATL',NULL,'VERIFIED'),(2,12,'SDR_ATL',NULL,'VERIFIED'),(3,11,'SDR_ATL',NULL,'VERIFIED'),(4,11,'SDR_ATL',NULL,'VERIFIED'),(4,12,'SDR_ATL',NULL,'CONFLICT_REVIEW'); INSERT INTO qbo_records SELECT 6,client_id,account,company_name,prospect_name,qbo,record_type,booked_date,achievement_date,meeting_datetime_ct,meeting_datetime_ist,actual_date,meeting_time,time_zone,is_approved,is_confirmed,is_rescheduled,is_cancelled,verdict,canonical_status,client_invited,invite_accepted,refresh_run_id,workflow_source_channel_id,'peer','peer@example.test','5550200','peer-prospect@example.test','Engineer' FROM qbo_records WHERE id=1; INSERT INTO qbo_records SELECT 7,client_id,account,company_name,prospect_name,qbo,record_type,booked_date,achievement_date,meeting_datetime_ct,meeting_datetime_ist,actual_date,meeting_time,time_zone,is_approved,is_confirmed,is_rescheduled,is_cancelled,verdict,canonical_status,client_invited,invite_accepted,refresh_run_id,workflow_source_channel_id,'conflict','conflict@example.test','5550300','conflict-prospect@example.test','Buyer' FROM qbo_records WHERE id=1; INSERT INTO qbo_activity(response_id,qbo_type,approval_status) VALUES(6,'Meeting','APPROVED'),(7,'Meeting','APPROVED')")
+  s.exec("ALTER TABLE qbo_records ADD COLUMN workflow_atl_member_id TEXT; ALTER TABLE qbo_records ADD COLUMN atl TEXT; UPDATE qbo_records SET workflow_atl_member_id='atl1',atl='ATL One' WHERE id=1; UPDATE qbo_records SET workflow_atl_member_id='atl2',atl='ATL Two' WHERE id=2")
   const db={prepare(sql){const stmt=s.prepare(sql);return {bind(...args){return {async all(){return {results:stmt.all(...args)}},async first(){return stmt.get(...args)||null}}}}}}
   const env={LYNX_PM_TEST_CHANNEL_ID:'test',LYNX_PM_WORKSPACE_ENABLED:'true',LYNX_PM_WORKSPACE_WRITES_ENABLED:'true'}
   const r=await readStorySdrRegister(db,env,'own','2026-12-01','2026-12-02','2026-12-31')
@@ -22,6 +23,16 @@ test('Story SDR register is actor-scoped and includes meetings booked outside th
   assert.equal(r.body.meetings[0].contact_number,'5550100')
   assert.equal(r.body.meetings[0].prospect_email,'prospect@example.test')
   assert.equal(r.body.meetings[0].job_title,'Buyer')
+  const shared=await readStoryAtlMeetings(db,env,'2026-12-01','2026-12-31')
+  assert.deepEqual(shared.meetings.map(x=>x.id),['1','2','3','5','6','7'])
+  assert.equal(shared.meetings.find(x=>x.id==='2').atl_user_id,12)
+  assert.equal(shared.meetings.find(x=>x.id==='5').sdr_user_id,null)
+  assert.equal(shared.meetings.some(x=>'_owner_member_id' in x||'_scheduled_actions_json' in x),false)
+  s.exec("UPDATE user_registry SET operational_active=0 WHERE user_id=2")
+  assert.ok((await readStoryAtlMeetings(db,env,'2026-12-01','2026-12-31')).meetings.some(x=>x.id==='2'))
+  s.exec("UPDATE user_registry SET operational_active=1 WHERE user_id=2; UPDATE qbo_records SET workflow_source_channel_id='' WHERE id=4")
+  assert.ok(!(await readStoryAtlMeetings(db,env,'2026-12-01','2026-12-31')).meetings.some(x=>x.id==='4'))
+  s.exec("UPDATE qbo_records SET workflow_source_channel_id='test' WHERE id=4")
   const cluster=await readStorySdrClusterMeetings(db,env,'own','2026-12-01','2026-12-31')
   assert.equal(cluster.status,200)
   assert.equal(cluster.body.cluster_name,'ATL One')
