@@ -1,3 +1,4 @@
+import type {Brief,ScriptKind,ScriptContent} from '../../integrations/operations/campaign-content.ts';
 export type CampaignStatus='DRAFT'|'PLANNING'|'PROSPECTING'|'LIVE'|'IN_REVIEW'|'CLOSED';
 export type TaskStatus='PENDING'|'IN_PROGRESS'|'BLOCKED'|'AWAITING_APPROVAL'|'COMPLETED';
 export type CampaignClient={client_id:number;client_name:string;coe_name?:string|null;atl_name?:string|null};
@@ -37,7 +38,7 @@ export async function getCampaignDetail(id:string):Promise<CampaignDetail>{
 }
 export type NewCampaign={
  clientId:number;name:string;objective:string;hypothesis:string;
- industry:string;geography:string;launchDate:string;requestId:string;
+ industry:string;geography:string;launchDate:string;requestId:string;brief?:Brief;
 };
 export async function createCampaign(form:NewCampaign):Promise<{campaign_id:string;storage_status:string;storage_prefix:string}>{
  return campaignCall('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
@@ -52,4 +53,14 @@ export async function addCampaignNote(campaignId:string,taskId:string,text:strin
  await campaignCall('/'+encodeURIComponent(campaignId)+'/tasks/'+encodeURIComponent(taskId)+'/notes',{
   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})
  });
+}
+
+export type ContentVersion=CampaignRecord&{payload:{kind:ScriptKind;revision:number;briefVersion:number;content:ScriptContent}};
+export type ScriptState={kind:ScriptKind;editable:boolean;published:ContentVersion|null;latest:ContentVersion|null;history:ContentVersion[];historyTruncated:boolean};
+export type CampaignContent={campaignId:string;expectedVersion:number;brief:Brief;briefVersion:number;permissions:{brief:boolean;call:boolean;email:boolean};scripts:ScriptState[]};
+export async function getCampaignContent(id:string):Promise<CampaignContent>{
+ return campaignCall('/'+encodeURIComponent(id)+'/content');
+}
+export async function saveCampaignContent(id:string,kind:ScriptKind|'BRIEF',expectedVersion:number,content:Brief|ScriptContent,publish:boolean,requestId:string):Promise<void>{
+ await campaignCall('/'+encodeURIComponent(id)+'/content/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion,requestId,content,publish})});
 }
