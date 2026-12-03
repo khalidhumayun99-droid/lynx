@@ -78,6 +78,13 @@ jobs:
             # Meeting intelligence read-only projection: exact UI, projection and test files.
             # Exact release boundaries for the reviewed cluster feature and CI repair.
             # ATL delegation: exact reviewed interface, gateway, bridge and regression files.
+            # ATL native meeting drawer: reuse the existing private action only.
+            if [ "$GITHUB_HEAD_REF" = "fix/atl-followup-native-drawer-20261203" ]; then
+              case "$file" in
+                src/features/pm-workspace/page.tsx|operations/tests/atl-followup-drawer-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/operations-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved ATL native meeting drawer repair"; exit 1 ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "feature/atl-delegated-followup-20261203" ]; then
               case "$file" in
                 src/features/prototype/story-simple.tsx|src/features/prototype/story-sdr-management.tsx|src/integrations/lynx-otp/gateway.ts|src/integrations/operations/story-sdr-workbench.ts|src/integrations/operations/story-sdr-workbench.test.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
