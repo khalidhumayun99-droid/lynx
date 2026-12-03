@@ -21,7 +21,7 @@ const shortLabel=(label:string,temporal:boolean)=>{
  if(/^\d{4}-\d{2}-\d{2}$/.test(label))return label.slice(5)
  if(/^\d{4}-\d{2}-\d{2} — \d{4}-\d{2}-\d{2}$/.test(label)){
   const [a,b]=label.split(' — ')
-  return a.slice(5)+'–'+b.slice(5)
+  return a.slice(0,7)===b.slice(0,7)&&a.endsWith('-01')&&Number(b.slice(8))>=28?a.slice(0,7):a.slice(5)
  }
  return label
 }
@@ -46,7 +46,7 @@ export function StoryChart({title,items,description,unavailable=false,onSelect,a
   const label=fullLabel(r),position=(r.value??0)/max*100
   const mark=temporal?<>{r.value!==null&&<span className="story-graph-point" data-plot-value={r.value} style={{bottom:position+'%'}}/>}</>:<>{r.value!==null&&r.value>0&&<span className="story-graph-column" data-plot-value={r.value} style={{height:position+'%'}}>{r.parts&&r.value>0?r.parts.map((n,j)=><i key={j} data-series={['meeting','nda','rfq'][j]} style={{height:(n/r.value!*100)+'%'}}/>):<i data-series="meeting" style={{height:'100%'}}/>}</span>}{r.value===0&&<span className="story-graph-zero" data-plot-value="0"/>}{r.target!==undefined&&r.target!==null&&<span className="story-graph-target" style={{bottom:(r.target/max*100)+'%'}}/>}<span className="story-graph-value" style={{bottom:'min(calc('+position+'% + 3px), calc(100% - 14px))'}}>{r.value===null?'—':format(r.value)}</span></>
   const props={className:'story-graph-hit',title:label,'aria-label':onSelect?actionLabel+' — '+label:label,onMouseEnter:()=>setFocus(r.id),onMouseLeave:()=>setFocus(null),onFocus:()=>setFocus(r.id),onBlur:()=>setFocus(null)}
-  return onSelect?<button key={r.id} type="button" {...props} onClick={()=>onSelect(r.id)}>{mark}</button>:<div key={r.id} tabIndex={0} {...props}>{mark}</div>
+  return onSelect?<button key={r.id} type="button" {...props} onClick={()=>onSelect(r.id)}>{mark}</button>:<div key={r.id} role="img" tabIndex={0} {...props}>{mark}</div>
  })}
  </div><div className={'story-graph-xaxis'+(temporal?' story-graph-time-axis':'')} style={{gridTemplateColumns:'repeat('+visible.length+',minmax(0,1fr))'}} aria-hidden="true">{visible.map((r,i)=><span key={r.id} title={r.label}>{!temporal||visible.length<=6||i===0||i===visible.length-1||i===Math.floor((visible.length-1)/2)?shortLabel(r.label,temporal):''}</span>)}</div></div></div></div>
  <div className="story-graph-caption"><span aria-live="polite">{active?fullLabel(active):temporal?'Chronological production · hover or focus a point for its value.':onSelect?'Select a column to inspect the recorded evidence.':'Values use the selected reporting scope.'}</span></div>
