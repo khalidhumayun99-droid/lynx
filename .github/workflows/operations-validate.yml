@@ -4,6 +4,10 @@ on:
     paths:
       - "operations/**"
       - "src/features/operations/**"
+      - "src/features/pm-workspace/page.tsx"
+      - "src/features/prototype/story-simple.tsx"
+      - "src/integrations/lynx-otp/pm-workspace.ts"
+      - "src/integrations/lynx-otp/viktor-meeting-intelligence.ts"
       - "src/integrations/operations/**"
       - "src/App.tsx"
       - "src/components/identity-gate.tsx"

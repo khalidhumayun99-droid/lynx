@@ -685,14 +685,14 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
       {action==='assign'?<div className="grid gap-3">
        <p className="rounded-lg bg-indigo-50 p-3 text-xs text-indigo-800">All active PMs can assign an unassigned meeting. Only Baruch and Pedro can reassign an existing meeting. APMs are excluded.</p>
        <label className="text-xs font-semibold">Responsible PM
-        <select required className={input+' mt-1'} value={assignedMemberId} onChange={e=>setAssignedMemberId(e.target.value)}>
+        <select aria-label="Responsible PM" required className={input+' mt-1'} value={assignedMemberId} onChange={e=>setAssignedMemberId(e.target.value)}>
          <option value="">Choose PM</option>{pmOptions.map(pm=><option key={pm.value} value={pm.value}>{pm.label}</option>)}
         </select>
        </label>
       </div>:action==='invite'?<div className="grid gap-3 sm:grid-cols-2">
        <p className="rounded-lg bg-indigo-50 p-3 text-xs leading-5 text-indigo-800 sm:col-span-2">Only verified SDR ATLs/TLs can change this field here. Updates are audited and retained across QFR imports; the original workbook and calendar are not edited.</p>
        <label className="text-xs font-semibold">Invite accepted
-        <select required className={input+' mt-1'} value={inviteChoice} onChange={e=>setInviteChoice(e.target.value)}>
+        <select aria-label="Invite accepted" required className={input+' mt-1'} value={inviteChoice} onChange={e=>setInviteChoice(e.target.value)}>
          <option value="YES">Yes</option><option value="NO">No</option><option value="NOT_RECORDED">Not recorded</option>
         </select></label>
        <label className="text-xs font-semibold sm:col-span-2">Reason / verification evidence
@@ -701,15 +701,15 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
          placeholder="How was the acceptance status verified?"/></label>
       </div>:action==='outcome'?<div className="grid gap-3 sm:grid-cols-2">
        <label className="block text-xs font-semibold">Prospect showed?
-        <select required className={input+' mt-1'} value={prospectShowed} onChange={e=>setProspectShowed(e.target.value)}>
+        <select aria-label="Prospect showed?" required className={input+' mt-1'} value={prospectShowed} onChange={e=>setProspectShowed(e.target.value)}>
          <option value="">Choose</option><option value="YES">Yes</option><option value="NO">No</option></select>
        </label>
        <label className="block text-xs font-semibold">Client showed?
-        <select required className={input+' mt-1'} value={clientShowed} onChange={e=>setClientShowed(e.target.value)}>
+        <select aria-label="Client showed?" required className={input+' mt-1'} value={clientShowed} onChange={e=>setClientShowed(e.target.value)}>
          <option value="">Choose</option><option value="YES">Yes</option><option value="NO">No</option></select>
        </label>
        <label className="block text-xs font-semibold">Rating (1–10){prospectShowed==='YES'?' · required':''}
-        <select required={prospectShowed==='YES'} className={input+' mt-1'} value={rating} onChange={e=>setRating(e.target.value)}>
+        <select aria-label={'Rating (1–10)'+(prospectShowed==='YES'?' · required':'')} required={prospectShowed==='YES'} className={input+' mt-1'} value={rating} onChange={e=>setRating(e.target.value)}>
          <option value="">Not provided</option>{Array.from({length:10},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select>
        </label>
        <label className="block text-xs font-semibold sm:col-span-2">Notes (optional)
@@ -724,10 +724,10 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
         <input required type="text" placeholder="2:30" pattern="(?:1[0-2]|[1-9]):[0-5][0-9]"
          className={input+' mt-1'} value={newClock} onChange={e=>setNewClock(e.target.value)}/></label>
        <label className="block text-xs font-semibold">AM / PM
-        <select required className={input+' mt-1'} value={newAmpm} onChange={e=>setNewAmpm(e.target.value)}>
+        <select aria-label="AM / PM" required className={input+' mt-1'} value={newAmpm} onChange={e=>setNewAmpm(e.target.value)}>
          <option value="AM">AM</option><option value="PM">PM</option></select></label>
        <label className="block text-xs font-semibold">Prospect time zone
-        <select required className={input+' mt-1'} value={newZone} onChange={e=>setNewZone(e.target.value)}>
+        <select aria-label="Prospect time zone" required className={input+' mt-1'} value={newZone} onChange={e=>setNewZone(e.target.value)}>
          {zones.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
        <label className="block text-xs font-semibold">Prospect name
         <input required maxLength={250} readOnly={selected.meeting.origin==='QFR'} className={input+' mt-1'} value={prospectName} onChange={e=>setProspectName(e.target.value)}/></label>

@@ -17,6 +17,7 @@ const ct=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numer
 const monthStart=today.slice(0,7)+'-01',lastMonthEnd=new Date(Date.parse(monthStart+'T00:00:00Z')-86400000).toISOString().slice(0,10),lastMonthStart=lastMonthEnd.slice(0,7)+'-01'
 const q={response_id:101,client_id:2001,client_name:'Example Client',company:'Example Prospect',qbo:'Meeting',booked_date:today,achievement_date:today,eligible:1,approval:'Approved',approval_status:'APPROVED',sdr_user_id:1,sdr_evidence:'RECORDED'}
 const data={ok:true,from:today,to:today,today,generated_at:new Date().toISOString(),read_only:true,viewer_user_id:1,people,lines:[line(1,2,'SDR_ATL'),line(2,3,'ATL_TL'),line(4,5,'ORG_MANAGER'),line(5,6,'ORG_MANAGER')],clients:[{client_id:2001,client_name:'Example Client'}],assignments:[assign(2,'ATL'),assign(4,'COE'),assign(8,'APM')],campaigns:[{client_id:2001,campaign_id:'example-campaign',title:'Example campaign',status:'DRAFT',due_date:today,owner:'Example PM',hypothesis:'Example hypothesis',objective:'Example objective',industry:'Industry',geography:'Region'}],tasks:[{client_id:2001,campaign_id:'example-campaign',record_id:'task',title:'Example task',status:'PENDING',due_date:today,stage:'Planning',owner_user_id:7,owner:'Example PM',requires_approval:1}],qbos:[q,{...q,response_id:102,eligible:0,approval:'Pending / unverified',approval_status:'PENDING',sdr_evidence:'CURRENT_DIRECTORY'}],followups:[{response_id:101,client_id:2001,client_name:'Example Client',company:'Example Prospect',owner_user_id:1,due_at:today+'T00:00:00Z'}],meetings:[{response_id:101,client_id:2001,client_name:'Example Client',company:'Example Prospect',date_ct:today,time_ct:'09:30',pm_user_id:7,pm:'Example PM',approval:'Approved',outcome:'Show',outcome_source:'PM recorded',rating:8}],workbooks:[{workbook_id:2001261201001,client_id:2001,client_name:'Example Client',workbook_name:'Example workbook.xlsx',processed_at:today+'T00:00:00Z',total_rows:200,sharing_status:'SHARED',verification_status:'APPROVED'}],delivery:[{client_id:2001,client_name:'Example Client',next_due:today}],verifications:[],qbo_truncated:false,followup_truncated:false,meeting_truncated:false}
+const sdrRow=()=>({id:'101',is_own:1,sdr:'Example SDR',sdr_user_id:1,contact_number:'555-0123',prospect_email:'buyer@example.test',job_title:'Buyer',client:'Example Client',client_id:2001,company:'Example Prospect',prospect:'Example Buyer',type:'Meeting',booked:today,achievement:today,qualifying:1,meeting_date:today,meeting_time:storyReschedules?'10:00':'09:30',approval:'Approved',outcome:'Pending / other',pm:'Example PM',invite:'Yes',confirmation:'Confirmed',next_followup:null,followups:1,last_followup:'NO_ANSWER',followup_state:storyFollowups?'No pending task':'Due today',due_today:storyFollowups?0:1,overdue:0,upcoming_callback:0,awaiting_confirmation:1,call_confirmed:0,followup_exhausted:0,followup_unknown:0,reschedulable:1})
 const payload=url=>{const view=url.searchParams.get('view');if(view==='portfolio')return {...data,qbos:[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],outcomes:[{client_id:2001,outcome:'Show',n:1}]};return data}
 await page.route(base+'/**',async route=>{
  const url=new URL(route.request().url())
@@ -29,7 +30,13 @@ await page.route(base+'/**',async route=>{
   assert.equal(sessionRole,'tl');assert.equal(route.request().method(),'POST');const input=route.request().postDataJSON();assert.deepEqual(input,{clientId:2001,month:today.slice(0,7),targetQbos:12,expectedVersion:1,reason:'Agreed monthly target'});targetQbos=input.targetQbos;targetVersion++;targetWriteCalls++;return respond({ok:true,saved:true,version:targetVersion})
  }
  if(url.pathname==='/api/prototype/client-targets')return respond({ok:true,month:url.searchParams.get('month'),today,from:url.searchParams.get('month')+'-01',through:today,clients:[{client_id:2001,client_name:'Example Client',target_qbos:targetQbos,actual:3,version:targetVersion,changed_at_utc:null}]})
- if(url.pathname==='/api/lynx-auth/story/sdr-register'){assert.equal(sessionRole,'sdr');lastRegisterQuery=Object.fromEntries(url.searchParams);const row={id:'101',client:'Example Client',client_id:2001,company:'Example Prospect',prospect:'Example Buyer',type:'Meeting',booked:today,achievement:today,qualifying:1,meeting_date:today,meeting_time:storyReschedules?'10:00':'09:30',approval:'Approved',outcome:'Pending / other',pm:'Example PM',invite:'Yes',confirmation:'Confirmed',next_followup:null,followups:1,last_followup:'NO_ANSWER',followup_state:storyFollowups?'No pending task':'Due today',due_today:storyFollowups?0:1,overdue:0,upcoming_callback:0,awaiting_confirmation:1,call_confirmed:0,followup_exhausted:0,followup_unknown:0,reschedulable:1};return respond({ok:true,prior_total:12,prior_from:'2026-11-01',prior_to:'2026-11-30',assigned_clients:[{client_id:2001,client_name:'Example Client'},{client_id:2002,client_name:'Zero Client'}],schedule_summary:[{day:today,total:21}],qbos:Array.from({length:31},(_,i)=>({...row,id:String(101+i)})),meetings:Array.from({length:21},(_,i)=>({...row,id:String(101+i)})),qbo_truncated:false,meeting_truncated:false,canReschedule:true})}
+ if(url.pathname==='/api/lynx-auth/story/sdr-register'){assert.equal(sessionRole,'sdr');lastRegisterQuery=Object.fromEntries(url.searchParams);const row=sdrRow();return respond({ok:true,prior_total:12,prior_from:'2026-11-01',prior_to:'2026-11-30',assigned_clients:[{client_id:2001,client_name:'Example Client'},{client_id:2002,client_name:'Zero Client'}],schedule_summary:[{day:today,total:21}],qbos:Array.from({length:31},(_,i)=>({...row,id:String(101+i)})),meetings:Array.from({length:21},(_,i)=>({...row,id:String(101+i)})),qbo_truncated:false,meeting_truncated:false,canReschedule:true})}
+ if(url.pathname==='/api/lynx-auth/story/sdr-cluster-meetings'){
+  assert.equal(sessionRole,'sdr')
+  assert.equal(route.request().method(),'GET')
+  const owner=sdrRow(),peer={...owner,id:'901',company:'Cluster Peer Prospect',sdr:'Peer SDR',sdr_user_id:9,is_own:0,contact_number:null,prospect_email:null,reschedulable:0}
+  return respond({ok:true,scope:'cluster',cluster_name:'Example ATL',member_count:2,meetingFrom:url.searchParams.get('from'),meetingTo:url.searchParams.get('to'),meetings:[owner,peer],meeting_truncated:false,schedule_summary:[{day:today,total:2}]})
+ }
  if(url.pathname==='/api/lynx-auth/story/sdr-meeting')return respond({ok:true,meeting:{id:url.searchParams.get('id'),account:'Example Client',company:'Example Prospect',prospect:'Example Buyer',prospectEmail:'buyer@example.test',origin:'CHUCK',meetingDateLocal:today,meetingTimeLocal:'9:30 AM',meetingTimezone:'America/Chicago',meetingDateCt:today,meetingTimeCt:'09:30',rescheduleAllowed:true,activityVersion:1,masterUpdatedAt:'2026-12-01T00:00:00Z',status:'Pending',approval:'Approved'},timeline:[{id:'book',type:'APPROVED',at:'2026-12-01T10:00:00Z',actor:'Example ATL',status:'',notes:'',from:'',to:''}],followups:[{number:1,at:'2026-12-01T14:30:00Z',status:'NO_ANSWER',notes:'Previous DNP',actor:'Example SDR'}],followup:{version:1,masterUpdatedAt:'2026-12-01T00:00:00Z',count:1+storyFollowups,pending:storyFollowups?null:{id:'pending-1',stage:'H2',due:'2026-12-02T10:00:00Z'},planned:storyFollowups?[]:[{id:'pending-1',stage:'H2',due:'2026-12-02T10:00:00Z',reminder:'SENT'}],reason:storyFollowups?'No due follow-up':''}})
  if(url.pathname==='/api/lynx-auth/story/sdr-followup'){const x=route.request().postDataJSON();assert.equal(sessionRole,'sdr');assert.equal(x.id,'101');assert.equal(x.pendingTaskId,'pending-1');assert.equal(x.status,'NO_ANSWER');assert.equal(x.notes,'DNP from Story');assert.equal('actor' in x,false);storyFollowups++;return respond({ok:true,saved:true})}
  if(url.pathname==='/api/lynx-auth/story/sdr-reschedule'){const x=route.request().postDataJSON();assert.equal(sessionRole,'sdr');assert.equal(x.id,'101');assert.equal(x.expectedVersion,1);assert.equal(x.newClock,'10:00');assert.equal('actor' in x,false);assert.match(x.requestId,/^[0-9a-f-]{36}$/i);storyReschedules++;return respond({ok:true,saved:true,meetingCt:today+'T10:00:00',warning:'Check external calendar'})}
@@ -131,6 +138,7 @@ try{
  await mreg.getByRole('combobox',{name:'Rows per page — My Meeting Register'}).selectOption('10')
  assert.equal(await mreg.locator('tbody tr').count(),10)
  await mreg.getByRole('combobox',{name:'Rows per page — My Meeting Register'}).selectOption('15')
+ assert.equal(await mreg.getByRole('button',{name:'Update',exact:true}).count(),15,'Each personal owner row retains its update action')
  await mreg.getByRole('button',{name:'Update',exact:true}).first().click()
  const drawer=page.getByRole('dialog',{name:'Meeting journey'});await drawer.getByText('Previous DNP',{exact:true}).waitFor();await drawer.getByText('Two-hour call · Actionable now',{exact:true}).waitFor();await drawer.getByRole('combobox',{name:'Call result'}).selectOption('NO_ANSWER');await drawer.getByRole('textbox',{name:'SDR update'}).fill('DNP from Story');await drawer.getByRole('button',{name:'Submit follow-up update'}).click();await page.getByText('Follow-up recorded through CHUCK.',{exact:true}).waitFor();assert.equal(storyFollowups,1)
  await mreg.getByRole('button',{name:'Update',exact:true}).first().click();await drawer.getByText('No due follow-up',{exact:true}).first().waitFor();assert.equal(await drawer.getByRole('button',{name:'Submit follow-up update'}).count(),0);await drawer.getByRole('button',{name:'Reschedule',exact:true}).click()
@@ -143,6 +151,22 @@ try{
  await page.waitForFunction(()=>document.querySelector('.swb-notice')?.textContent?.includes('Meeting rescheduled through CHUCK.'),null,{timeout:15000}).catch(async e=>{throw Error('Reschedule did not confirm: '+await page.locator('.swb-notice').textContent().catch(()=>'(no status)')+'; '+e.message)})
  await mreg.getByRole('cell',{name:'10:00',exact:true}).first().waitFor()
  assert.equal(storyReschedules,1)
+ // Exercise the new cluster contract without changing the role or owner-only detail/write routes.
+ await page.getByRole('button',{name:'Cluster Meetings',exact:true}).click()
+ const cluster=page.getByRole('region',{name:'Cluster Meeting Register',exact:true})
+ await cluster.getByRole('cell',{name:'Cluster Peer Prospect',exact:true}).waitFor()
+ const ownerRow=cluster.locator('tbody tr').filter({has:page.getByRole('cell',{name:'101',exact:true})})
+ const peerRow=cluster.locator('tbody tr').filter({has:page.getByRole('cell',{name:'901',exact:true})})
+ await ownerRow.getByRole('button',{name:'Update',exact:true}).waitFor()
+ assert.equal(await peerRow.getByRole('button').count(),0,'A teammate must not have a detail or write action')
+ await peerRow.getByText('Read only',{exact:true}).waitFor()
+ await peerRow.getByText('Owner only',{exact:true}).waitFor()
+ await ownerRow.getByText('555-0123',{exact:true}).waitFor()
+ await page.getByRole('combobox',{name:'Filter cluster by SDR'}).selectOption('9')
+ assert.equal(await cluster.locator('tbody tr').count(),1)
+ assert.equal(await cluster.getByRole('button',{name:'Update',exact:true}).count(),0)
+ await page.getByRole('button',{name:'My Meetings',exact:true}).click()
+ await mreg.getByRole('button',{name:'Update',exact:true}).first().waitFor()
  const originalQboFrom=lastRegisterQuery.from
  await page.locator('section.ss-section').filter({has:page.getByRole('heading',{name:'My Meetings',exact:true})}).getByRole('button',{name:'Tomorrow',exact:true}).click()
  await page.waitForFunction(()=>document.querySelector('main[data-story-section="sdr-workspace"] .ss-section:last-child .ss-period button[aria-pressed=true]')?.textContent==='Tomorrow')
@@ -212,9 +236,14 @@ try{
  assert.match(page.url(),/\/story\/workspace$/)
  assert.equal(await dialog.getByRole('button',{name:'Update Invite Accepted',exact:true}).count(),0)
  await dialog.getByRole('button',{name:'Assign PM',exact:true}).click()
- await dialog.getByLabel('Responsible PM',{exact:true}).selectOption('U0000000007')
+ await dialog.getByRole('heading',{name:'Assign responsible PM',exact:true}).waitFor()
+ const responsiblePm=dialog.getByRole('combobox',{name:'Responsible PM',exact:true})
+ await responsiblePm.waitFor()
+ await responsiblePm.selectOption('U0000000007')
+ assert.equal(await responsiblePm.inputValue(),'U0000000007')
  await dialog.getByRole('button',{name:'Save PM assignment',exact:true}).click()
  await dialog.getByRole('button',{name:'Reassign PM',exact:true}).waitFor()
+ await dialog.getByText('Assigned PM notified by Slack DM.',{exact:true}).waitFor()
  await dialog.getByRole('button',{name:'Record Show / No Show',exact:true}).click()
  await dialog.getByLabel('Prospect showed?',{exact:true}).selectOption('YES')
  await dialog.getByLabel('Client showed?',{exact:true}).selectOption('YES')
