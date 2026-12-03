@@ -134,8 +134,10 @@ function savedColumns():ColumnKey[]{
 }
 /** Optional Story handoff. A response ID never grants access; the existing PM
  * detail gateway verifies the authenticated role before any read or write. */
-type EmbeddedMeeting={id:string;onClose:()=>void;onChanged:()=>void;ownerManagement?:boolean}
+type EmbeddedMeeting={id:string;onClose:()=>void;onChanged:()=>void;ownerManagement?:boolean;sdrName?:string;atlName?:string}
 const AtlFollowupActions=lazy(()=>import('../prototype/story-simple').then(m=>({default:m.AtlFollowupDrawer})))
+const AtlMeetingEditor=lazy(()=>import('../prototype/story-atl-qbo-editor').then(m=>({default:m.AtlQboEditor})))
+const atlSections=[['overview','Overview'],['followups','Follow-ups'],['details','QBO Details'],['recording','Recording'],['history','Activity History']] as const
 /** Story mounts the same authorized native action drawer, without a second table. */
 export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeeting}={}){
  const embedded=!!embeddedMeeting
@@ -186,10 +188,11 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
  const [loading,setLoading]=useState(true)
  const [error,setError]=useState('')
  const [selected,setSelected]=useState<Detail|null>(null)
- const [showAtlFollowup,setShowAtlFollowup]=useState(false)
+ const [atlTab,setAtlTab]=useState<(typeof atlSections)[number][0]>('overview'),[atlChildBusy,setAtlChildBusy]=useState(false)
  // The existing private Story gateway is authoritative for every delegated read/write.
  // This handoff only exposes the existing action to an authenticated, writable ATL in Story.
- const canDelegate=!!embeddedMeeting&&!ownerManagement&&access?.role==='atl'&&!access.readOnly&&selected?.meeting.approved===true
+ const canAtlPanel=!!embeddedMeeting&&!ownerManagement&&access?.role==='atl'
+ const canDelegate=canAtlPanel&&!access?.readOnly&&selected?.meeting.approved===true
  const [action,setAction]=useState<'none'|'outcome'|'reschedule'|'invite'|'assign'>('none')
  const [notice,setNotice]=useState('')
  const [saving,setSaving]=useState(false),[detailStale,setDetailStale]=useState(false)
@@ -222,10 +225,10 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
   return ()=>{alive=false}
  },[embedded,ownerQuery])
  const close=useCallback(()=>{
-  if(saving)return
+  if(saving||atlChildBusy)return
   if(embeddedMeeting){embeddedMeeting.onClose();return}
   setSelected(null);setAction('none')
- },[saving,embeddedMeeting])
+ },[saving,atlChildBusy,embeddedMeeting])
  // The drawer is modal: keep the underlying meeting table from scrolling.
  useEffect(()=>{
   if(!selected&&!embedded)return
@@ -235,10 +238,10 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
  },[selected?.meeting.id,embedded])
  useEffect(()=>{
   if(!selected&&!embedded)return
-  const onEscape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!showAtlFollowup){event.preventDefault();close()}}
+  const onEscape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();close()}}
   document.addEventListener('keydown',onEscape)
   return ()=>document.removeEventListener('keydown',onEscape)
- },[selected?.meeting.id,embedded,close,showAtlFollowup])
+ },[selected?.meeting.id,embedded,close])
  const rangeStep=useCallback((delta:number)=>{
   const amount=preset==='custom'?rangeLength(range.from,range.to):
    preset.endsWith('week')?7:1
@@ -633,20 +636,20 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
   </div>
  </main>}
   {embedded&&!selected&&createPortal(<div className="fixed inset-0 z-[100] flex justify-end bg-slate-900/35" onMouseDown={e=>{if(e.target===e.currentTarget)close()}}><section role="dialog" aria-modal="true" aria-label="Meeting details and PM actions" className="flex h-full w-full max-w-[720px] flex-col gap-4 bg-[#f7f8fb] p-5 text-slate-800 shadow-2xl"><div className="flex items-center justify-between gap-3"><h2 className="text-xl font-semibold">Meeting {deepLink.id||'unavailable'}</h2><button autoFocus type="button" className={control} onClick={close}>Close</button></div>{error||!deepLink.id?<p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error||'Invalid Response ID.'}</p>:<p role="status" className="text-sm text-slate-500">Checking permissions and loading the authoritative meeting history…</p>}{error&&access&&deepLink.id&&<button type="button" className={control} onClick={()=>void open(deepLink.id)}>Retry meeting detail</button>}</section></div>,document.querySelector('.og-shell')??document.body)}
-  {selected&&showAtlFollowup&&canDelegate&&embeddedMeeting&&createPortal(<Suspense fallback={<div className="fixed inset-0 z-[120] flex justify-end bg-slate-900/35"><section role="dialog" aria-modal="true" aria-label="Loading ATL follow-up update" className="w-full max-w-[720px] bg-white p-5 text-slate-800"><p role="status">Loading follow-up actions…</p><button type="button" className={control} onClick={()=>setShowAtlFollowup(false)}>Back to meeting</button></section></div>}><AtlFollowupActions key={selected.meeting.id} id={selected.meeting.id} onClose={()=>setShowAtlFollowup(false)} onChanged={()=>{setDetailStale(true);embeddedMeeting.onChanged();void open(selected.meeting.id).then(()=>setNotice('Follow-up recorded through CHUCK.'))}}/></Suspense>,document.querySelector('.og-shell')??document.body)}
-  {selected&&(!showAtlFollowup||!canDelegate)&&createPortal(<div className="fixed inset-0 z-[100] flex justify-end bg-slate-900/35"
+  {selected&&createPortal(<div className="fixed inset-0 z-[100] flex justify-end bg-slate-900/35"
    onMouseDown={e=>{if(e.target===e.currentTarget)close()}}>
    <section role="dialog" aria-modal="true" aria-label="Meeting details and PM actions"
     className="flex h-full w-full max-w-[720px] flex-col overflow-y-auto overscroll-y-contain bg-[#f7f8fb] text-slate-800 shadow-2xl" style={{colorScheme:'light'}}>
     <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4">
      <div><p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Meeting · {selected.meeting.id}</p>
       <h2 className="mt-1 text-xl font-semibold text-slate-900">{selected.meeting.account} ↔ {selected.meeting.company}</h2>
-      <p className="mt-1 text-xs text-slate-500">{selected.meeting.prospect} · {short(selected.meeting.meetingDateCt)} · {clock(selected.meeting.meetingTimeCt)} CT</p>
+      <p className="mt-1 text-xs text-slate-500">{selected.meeting.prospect} · {short(selected.meeting.meetingDateCt)} · {clock(selected.meeting.meetingTimeCt)} CT</p>{canAtlPanel&&<p className="mt-1 text-xs text-slate-600">{embeddedMeeting?.sdrName||selected.meeting.sdrEmail||'SDR not recorded'} · {embeddedMeeting?.atlName||selected.meeting.atl||'ATL unresolved'} · {selected.meeting.status}</p>}
      </div>
-     <button type="button" className={control+' inline-flex items-center gap-1'} disabled={saving} onClick={close}><X className="size-4"/> Close</button>
+     <button type="button" className={control+' inline-flex items-center gap-1'} disabled={saving||atlChildBusy} onClick={close}><X className="size-4"/> Close</button>
     </div>
+    {canAtlPanel&&<nav aria-label="Meeting sections" className="flex flex-wrap gap-1 border-b border-slate-200 bg-white px-4 py-3">{atlSections.map(([key,label])=><button key={key} type="button" aria-pressed={atlTab===key} disabled={saving||atlChildBusy||detailStale} className={control+(atlTab===key?' border-indigo-300 bg-indigo-50 font-semibold text-indigo-800':'')} onClick={()=>{setAction('none');setAtlTab(key)}}>{label}</button>)}</nav>}
     <div className="space-y-3 p-4 sm:p-5">
-     <section className={card+' p-4'}>
+     {(!canAtlPanel||atlTab==='overview')&&<section className={card+' p-4'}>
       <div className="flex flex-wrap items-center gap-2">
        <span className={badge+' '+tone(selected.meeting.status)}>{selected.meeting.status}</span>
        <span className={badge+' border-slate-200 bg-slate-50 text-slate-600'}>{selected.meeting.origin}</span>
@@ -675,14 +678,14 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
         className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:opacity-40">{selected.meeting.assignedPmMemberId?'Reassign PM':'Assign PM'}</button>}
        {access?.canUpdateInvite&&<button type="button" onClick={beginInvite} disabled={saving||detailStale}
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Update Invite Accepted</button>}
-       {canDelegate&&<button type="button" onClick={()=>{setAction('none');setShowAtlFollowup(true)}} disabled={saving||detailStale}
+       {canDelegate&&<button type="button" onClick={()=>{setAction('none');setAtlTab('followups')}} disabled={saving||detailStale}
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Update SDR Follow-up</button>}
       </div>
       {access?.readOnly&&<p className="mt-3 text-xs text-slate-600">View only: this role cannot modify meeting outcomes, rescheduling, or invitation acceptance here.</p>}
       {access?.canOutcome&&!selected.meeting.writable&&<p className="mt-3 text-xs text-amber-700">Only approved production Meetings can be updated.</p>}
       {access?.canReschedule&&selected.meeting.origin==='QFR'&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
        CHUCK can update the operational schedule for approved numeric QFR meetings. The source workbook and external calendar still require separate reconciliation.</p>}
-     </section>
+     </section>}
      {notice&&<p role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">{notice}</p>}
      {detailStale&&<div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">A write was accepted. Reload the authoritative meeting before making any further changes. <button type="button" disabled={saving} className={control} onClick={()=>void open(selected.meeting.id)}>Reload meeting</button></div>}
      {action!=='none'&&!detailStale&&<form onSubmit={e=>void save(e)} className={card+' p-4'}>
@@ -744,7 +747,9 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
       <button type="submit" disabled={saving} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-indigo-700 px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-40">
        <CheckCircle2 className="size-4"/>{saving?'Saving…':action==='assign'?'Save PM assignment':action==='invite'?'Save Invite Accepted':action==='outcome'?'Save original Ops outcome':'Submit original CHUCK reschedule'}</button>
      </form>}
-     <section className={card+' p-4'}><div className="mb-3 flex items-center gap-2"><MessageSquareText className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">SDR follow-up updates</h3></div>
+     {canAtlPanel&&atlTab==='followups'&&canDelegate&&!detailStale&&<Suspense fallback={<p role="status">Loading follow-up actions…</p>}><AtlFollowupActions key={selected.meeting.id} embedded id={selected.meeting.id} onBusyChange={setAtlChildBusy} onClose={()=>setAtlTab('overview')} onChanged={()=>{setDetailStale(true);embeddedMeeting?.onChanged();void open(selected.meeting.id).then(()=>setNotice('Follow-up recorded through CHUCK.'))}}/></Suspense>}
+     {canAtlPanel&&(atlTab==='details'||atlTab==='recording'||atlTab==='history')&&!detailStale&&<div className="atl-meeting-panel"><Suspense fallback={<p role="status">Loading QBO evidence…</p>}><AtlMeetingEditor key={selected.meeting.id+'-'+atlTab} id={selected.meeting.id} section={atlTab} onBusyChange={setAtlChildBusy} onCommitted={message=>{setDetailStale(true);embeddedMeeting?.onChanged();void open(selected.meeting.id).then(()=>setNotice(message||'QBO correction saved.'))}}/></Suspense></div>}
+     {(!canAtlPanel||atlTab==='followups'&&!canDelegate)&&<section className={card+' p-4'}><div className="mb-3 flex items-center gap-2"><MessageSquareText className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">SDR follow-up updates</h3></div>
       {selected.meeting.followupConfirmed&&<p role="status" className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
        Prospect confirmed · No additional follow-up is planned for this meeting schedule.</p>}
       {!selected.followups.length?<p className="text-xs text-slate-500">No SDR follow-ups recorded for this meeting.</p>:
@@ -754,8 +759,8 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
          <span className="text-slate-500">{f.at?new Date(f.at).toLocaleString(undefined,{hour12:true}):'Date unavailable'}</span></div>
         {f.actor&&<p className="mt-1 text-[11px] text-slate-500">Updated by {f.actor}</p>}
         <p className="mt-2 whitespace-pre-wrap text-xs text-slate-600">{f.notes||'No notes recorded'}</p></div>)}</div>}
-     </section>
-     <section className={card+' p-4'}><div className="mb-3 flex items-center gap-2"><UsersRound className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">Meeting event history</h3></div>
+     </section>}
+     {(!canAtlPanel||atlTab==='history')&&<section className={card+' p-4'}><div className="mb-3 flex items-center gap-2"><UsersRound className="size-4 text-indigo-600"/><h3 className="text-sm font-semibold">Meeting event history</h3></div>
       {!selected.timeline.length?<p className="text-xs text-slate-500">No journey events recorded.</p>:
        <ol className="space-y-2">{selected.timeline.map((ev,i)=><li key={ev.eventId||i} className="border-l-2 border-slate-200 pl-3">
         <p className="text-xs font-semibold">{ev.type==='SDR_FOLLOWUP_UPDATE'?
@@ -764,7 +769,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
         <p className="mt-0.5 text-[11px] text-slate-500">{ev.at?new Date(ev.at).toLocaleString(undefined,{hour12:true}):''}{ev.actor?' · '+ev.actor:''}</p>
         {ev.notes&&<p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">{ev.notes}</p>}
        </li>)}</ol>}
-     </section>
+     </section>}
     </div>
    </section>
   </div>,document.querySelector('.og-shell')??document.body)}
