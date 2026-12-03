@@ -37,10 +37,22 @@ test('Story search discovers existing authorized work tools, never inactive cham
  assert.ok(!storySpaces(tl,employeeDestinations(tl,false,true)).some(s=>s.href==='/SDRTL'))
  const owner={...pm,admin:true,superAdmin:true};const os=storySpaces(owner,employeeDestinations(owner,true,true));for(const href of ['/AdminControl','/SDRTL','/PM','/COE/Dashboard','/DomainEngine','/Insights/sdr/CallInsights/SAGI'])assert.ok(os.some(s=>s.href===href),href)
 })
-test('Story gate is fail-closed; login choice is post verified identity; personal perspective does not accept arbitrary URL role',()=>{
+test('Story gate is fail-closed; verified login defaults to personal workspace; direct destinations and preview remain guarded',()=>{
  const app=readFileSync(new URL('../../App.tsx',import.meta.url),'utf8'),gate=readFileSync(new URL('../../features/lynx-otp/login.tsx',import.meta.url),'utf8'),story=readFileSync(new URL('../../features/prototype/story.tsx',import.meta.url),'utf8')
  assert.match(app,/if\(route==='\/story'\|\|route\.startsWith\('\/story\/'\)\)[\s\S]*?if\(otpMode!=='enabled'\)[\s\S]*?<SlackOtpGate>/)
- assert.match(gate,/if\(self&&\(welcome\|\|/)
+ assert.match(gate,/const workspaceHome=isOgPreview\?'\/MyWorkspace':'\/story\/workspace'/)
+ assert.match(gate,/if\(self&&\['\/','\/login'\]\.includes\(location\.pathname[\s\S]*?return <Navigate to=\{workspaceHome\} replace\/>/)
+ assert.match(gate,/const who=await check\(\)[\s\S]*?if\(!who\)\{setError\('The browser could not retain your secure session\.'\);return\}[\s\S]*?setSelf\(who\)/)
+ assert.doesNotMatch(gate,/OgLoginSuccess|onStory|setWelcome/)
+ const loginView=readFileSync(new URL('../../features/lynx-og/magnetic-login.tsx',import.meta.url),'utf8')
+ assert.doesNotMatch(loginView,/story-entry-option|Choose how you want to work/)
+ const shell=readFileSync(new URL('../../features/lynx-og/shell.tsx',import.meta.url),'utf8')
+ assert.match(shell,/<Link to=\{workspaceHome\}>My Workspace/)
+ assert.match(shell,/<Link to="\/MyWorkspace">Existing tools/)
+ assert.match(shell,/workspaceHome=identity&&!isOgPreview\?'\/story\/workspace':'\/MyWorkspace'/)
+ assert.doesNotMatch(shell,/story-g2|G2Dock|g2-story/)
+ assert.match(app,/Retire the alternate G2 UI/)
+ assert.match(app,/suffix\.replace[\s\S]*?'\/story\/workspace'/)
  assert.match(story,/if\(!story\)return perspective\(data,params.get\('role'\),params.get\('person'\)\)/)
  assert.match(story,/person.user_id===data.viewer_user_id&&person.role.toLowerCase\(\)===shell\?\.identity\?\.role/)
 })
@@ -61,7 +73,7 @@ test('All verified employees can explore live role layouts without live imperson
 
 test('new Story landing and SDR work use aggregate and verified actor data, not role URL parameters',()=>{const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8'),ui=readFileSync(new URL('../../features/prototype/story-simple.tsx',import.meta.url),'utf8'),nav=readFileSync(new URL('../../features/prototype/story-navigation.tsx',import.meta.url),'utf8');assert.match(page,/<OrganizationStory\/>/);assert.match(page,/<SdrPersonalStory\/>/);assert.match(ui,/view:'organization'/);assert.match(ui,/\/api\/lynx-auth\/story\/sdr-register/);assert.doesNotMatch(ui,/view:'roles'|Story person|Story perspective/);assert.match(nav,/storyDockPrimary\(identity\)\.map/);assert.doesNotMatch(nav,/Where to next\?/);const table=readFileSync(new URL('../../features/prototype/story-dense-register.tsx',import.meta.url),'utf8');assert.match(table,/\[5,10,15\]/)})
 
-test('Native Story adds Account Intelligence only for PM, SDR, ATL and TL; G2 stays unchanged',()=>{
+test('Story retains Account Intelligence only for PM, SDR, ATL and TL',()=>{
  const identity={id:'fixture',name:'Fixture',role:'pm',admin:false,readOnly:false}
  assert.deepEqual(storyDockPrimary(identity).map(x=>x.href),['/story/','/story/workspace','/story/account-intelligence'])
  for(const role of ['sdr','atl','tl','pm','apm','coe','coe_atl','coe_tl','management']){
@@ -70,8 +82,8 @@ test('Native Story adds Account Intelligence only for PM, SDR, ATL and TL; G2 st
  }
  assert.equal(storyChapter('/story/account-intelligence'),'Clients')
  const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8')
- assert.ok(page.includes("if(!g2&&actual==='sdr')return <SdrPersonalStory"))
- assert.ok(page.includes("if(!g2&&(actual==='atl'||actual==='tl'))return <SdrManagementStory"))
+ assert.ok(page.includes("if(actual==='sdr')return <SdrPersonalStory"))
+ assert.ok(page.includes("if(actual==='atl'||actual==='tl')return <SdrManagementStory"))
  assert.ok(page.includes("if(actual==='pm')return <PmStory"))
  assert.ok(page.includes("return <Navigate replace to=\"/story/workspace\"/>"))
 })

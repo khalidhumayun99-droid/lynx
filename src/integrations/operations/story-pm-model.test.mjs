@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {cohort,clientStats,health,trendSeries,campaignProgress,accountMembership,accountScopeIds,accountDistribution,emptyAccountScope,deliveryOutlook} from '../../features/prototype/story-pm-model.ts'
+import {sumLabels,cohort,clientStats,health,trendSeries,campaignProgress,accountMembership,accountScopeIds,accountDistribution,emptyAccountScope,deliveryOutlook} from '../../features/prototype/story-pm-model.ts'
 const d=()=>({ok:true,from:'2026-11-02',to:'2026-11-06',today:'2026-11-06',prior_from:'2026-10-26',prior_to:'2026-10-30',trend_from:'2026-06-01',clients:[{client_id:2001,client_name:'One'},{client_id:2002,client_name:'Two'}],assignments:[],qbos:[{client_id:2001,month:'2026-11',qbos:4,approved_meetings:2,ndas:1,rfqs:1}],prior_qbos:[{client_id:2001,month:'2026-10',qbos:10,approved_meetings:10,ndas:0,rfqs:0}],bookings:[{client_id:2001,booked:8,approved:4,rejected:2}],prior_bookings:[],outcomes:[{client_id:2001,outcome:'Show',n:3},{client_id:2001,outcome:'No Show',n:1},{client_id:2001,outcome:'Cancelled',n:3},{client_id:2001,outcome:'Pending / other',n:1},{client_id:2001,outcome:'Rescheduled',n:2}],prior_outcomes:[],trend:[],campaigns:[{client_id:2001,campaign_id:'A',status:'LIVE'},{client_id:2002,campaign_id:'B',status:'DRAFT'}],tasks:[{client_id:2001,campaign_id:'A',status:'BLOCKED',due_date:'2026-11-05'},{client_id:2001,campaign_id:'A',status:'COMPLETED',due_date:'2026-11-01'},{client_id:2001,campaign_id:'A',status:'CANCELLED',due_date:'2026-11-01'},{client_id:2002,campaign_id:'A',status:'PENDING',due_date:'2026-11-01'}],targets:[{client_id:2001,target_qbos:20,actual:4,version:1},{client_id:2002,target_qbos:null,actual:0,version:0}],target_month:'2026-11',evidence:[],meetings:[],meeting_truncated:false,evidence_truncated:false,excluded_qbos:1})
 test('production, booked and scheduled cohorts remain distinct',()=>{
  const s=clientStats(d(),[2001])
@@ -38,4 +38,9 @@ test('account scope uses canonical current ownership and unique typed hierarchy;
  assert.deepEqual(accountScopeIds(a,{...emptyAccountScope(),campaign:'LIVE'}),[2001])
  const dist=accountDistribution(a,[2001,2001,2002]);assert.equal(dist.productive,1);assert.equal(dist.zero,1);assert.equal(dist.coverage,50);assert.equal(dist.unassigned,1);assert.equal(dist.concentration,100)
  assert.equal(deliveryOutlook(clientStats(a,[2002])),'No target');a.targets=null;assert.equal(deliveryOutlook(clientStats(a,[2002])),'Not assessed')
+})
+
+test('monthly category totals preserve unavailable evidence',()=>{
+ const x=[{name:'A',n:3},{name:'A',n:null},{name:'B',n:2}]
+ assert.deepEqual(sumLabels(x,r=>r.name,r=>r.n),[{label:'B',value:2},{label:'A',value:null}])
 })

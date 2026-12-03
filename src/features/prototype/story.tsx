@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState,type ReactNode} from 'react'
 import {useSearchParams} from 'react-router-dom'
-import {useStoryLocation as useLocation} from '@/features/story-g2/routing'
+import {useLocation} from 'react-router-dom'
 import {StoryLink as Link,StoryTools} from './story-navigation'
 import {isStoryPath,isStoryRolePath,toRoleStoryHref} from './story-paths'
 import {useOgShell} from '@/features/lynx-og/shell'

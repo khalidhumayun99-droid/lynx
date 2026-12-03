@@ -131,9 +131,6 @@ export function OgLoginView(p:Props){
   </div><p className="demo-tag"><strong>LYNX OG · Verified employee access.</strong> Protected by CHUCK · InsideJobSales India</p></section>
  </ReferenceScene>
 }
-export function OgLoginSuccess({name,onEnter,onStory}:{name:string;onEnter:()=>void;onStory?:()=>void}){
- return <ReferenceScene stage={3}><section className="login-wrap"><div className="login-card"><div className="success-step active"><div className="success-symbol"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M20 6 9 17l-5-5"/></svg></div><p className="eyebrow">Identity verified</p><h1>Welcome, {name.split(' ')[0]}.</h1><p className="lede">Your CHUCK identity is verified. {onStory?'Choose how you want to work.':'Your workspace is ready.'}</p>{onStory?<div className="story-entry-choices"><button className="story-entry-option" type="button" onClick={onEnter}><span><strong>LYNX</strong><small>Your existing tools and workflows.</small></span><ArrowRight size={18}/></button><button className="story-entry-option story-entry-featured" type="button" onClick={onStory}><span><strong>LYNX Story</strong><small>Your day, work and clients in one space.</small></span><ArrowRight size={18}/></button></div>:<button className="primary" type="button" onClick={onEnter}>Enter LYNX <ArrowRight size={16}/></button>}</div></div></section></ReferenceScene>
-}
 export function OgLoginStatus({message,error=false}:{message:string;error?:boolean}){
  return <ReferenceScene stage={0}><section className="login-wrap"><div className="login-card" role={error?'alert':'status'}><div className="card-icon"><LockKeyhole size={24}/></div><h1>{error?'Secure access unavailable':'Preparing your workspace'}</h1><p className="lede">{message}</p>{error&&<button type="button" className="primary" onClick={()=>window.location.reload()}>Try again</button>}</div></section></ReferenceScene>
 }
