@@ -1,11 +1,9 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
-import {useLocation,useNavigate} from 'react-router-dom'
-import {OgLoginStatus,OgLoginView,OgLoginSuccess} from '@/features/lynx-og/magnetic-login'
+import {Navigate,useLocation,useNavigate} from 'react-router-dom'
+import {OgLoginStatus,OgLoginView} from '@/features/lynx-og/magnetic-login'
 import {OgAuthenticatedShell} from '@/features/lynx-og/shell'
 import {canViewCoeIntelligence} from '@/features/lynx-og/navigation'
 import {isOgPreview} from '@/features/lynx-og/preview-client'
-import {isStoryPath} from '@/features/prototype/story-paths'
-import {isG2Path} from '@/features/story-g2/route-model.ts'
 
 type Person={id:string;name:string;previewAllowed?:boolean}
 type Self={id:string;name:string;role:'sdr'|'atl'|'tl'|'coe'|'coe_atl'|'coe_tl'|'apm'|'pm'|'management';admin:boolean;readOnly:boolean;superAdmin:boolean}
@@ -21,7 +19,7 @@ async function json(res:Response):Promise<Record<string,unknown>>{
 export function SlackOtpGate({children,allowedRoles,allowSuperAdmin=false,requireCoeIntelligence=false}:{children:ReactNode;allowedRoles?:readonly Self['role'][];allowSuperAdmin?:boolean;requireCoeIntelligence?:boolean}){
  const navigate=useNavigate(),location=useLocation()
  const [self,setSelf]=useState<Self|null>(null)
- const [welcome,setWelcome]=useState(false)
+ const workspaceHome=isOgPreview?'/MyWorkspace':'/story/workspace'
  const [mode,setMode]=useState<Mode>('loading')
  const [people,setPeople]=useState<Person[]>([])
  const [selected,setSelected]=useState('')
@@ -98,13 +96,6 @@ export function SlackOtpGate({children,allowedRoles,allowSuperAdmin=false,requir
    document.removeEventListener('visibilitychange',visible)
   }
  },[self,check])
- useEffect(()=>{
-  if(isOgPreview&&self&&!welcome&&location.pathname.toLowerCase()==='/login')
-   navigate('/MyWorkspace',{replace:true})
-  // Existing deep links preserve their permission-scoped destinations.
-  if(self&&!welcome&&location.pathname==='/' )
-   navigate('/MyWorkspace',{replace:true})
- },[self,welcome,location.pathname,navigate])
  async function start(e:FormEvent){
   e.preventDefault()
   if(busy||!selected||people.find(p=>p.id===selected)?.previewAllowed===false)return
@@ -136,7 +127,7 @@ export function SlackOtpGate({children,allowedRoles,allowSuperAdmin=false,requir
     'Invalid or expired code. Please check your CHUCK DM.');return}
    const who=await check()
    if(!who){setError('The browser could not retain your secure session.');return}
-   setWelcome(true);setSelf(who);setChallenge(null);setCode('')
+   setSelf(who);setChallenge(null);setCode('')
   }catch{setError('Unable to verify the code.')}
   finally{setBusy(false)}
  }
@@ -147,15 +138,16 @@ export function SlackOtpGate({children,allowedRoles,allowSuperAdmin=false,requir
     body:'{}',credentials:'same-origin'
    })
   }finally{
-   setWelcome(false);setSelf(null);setChallenge(null);setCode('')
+   setSelf(null);setChallenge(null);setCode('')
    navigate('/',{replace:true})
   }
  }
  if(mode==='loading')return <OgLoginStatus message="Checking your LYNX session…"/>
  if(mode==='error')return <OgLoginStatus message={error} error/>
- if(self&&requireCoeIntelligence&&!canViewCoeIntelligence(self))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">COE Intelligence access restricted</h1><p className="mt-2">Active, verified COE team membership or an Admin grant is required.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate('/MyWorkspace')}>Back to my workspace</button></section></main>
- if(self && allowedRoles && !allowedRoles.includes(self.role) && !(allowSuperAdmin&&self.superAdmin))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">Operations Hub access restricted</h1><p className="mt-2">Your verified role does not have access to this workspace.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate('/MyWorkspace')}>Back to my workspace</button></section></main>
- if(self&&(welcome||(!isOgPreview&&location.pathname.toLowerCase()==='/login')))return <OgLoginSuccess name={self.name} onEnter={()=>{setWelcome(false);if(location.pathname.toLowerCase()==='/login'||isStoryPath(location.pathname))navigate('/MyWorkspace',{replace:true})}} onStory={isOgPreview?undefined:()=>{setWelcome(false);if(!isStoryPath(location.pathname)&&!isG2Path(location.pathname))navigate('/story/',{replace:true})}}/>
+ if(self&&requireCoeIntelligence&&!canViewCoeIntelligence(self))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">COE Intelligence access restricted</h1><p className="mt-2">Active, verified COE team membership or an Admin grant is required.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate(workspaceHome)}>Back to my workspace</button></section></main>
+ if(self && allowedRoles && !allowedRoles.includes(self.role) && !(allowSuperAdmin&&self.superAdmin))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">Operations Hub access restricted</h1><p className="mt-2">Your verified role does not have access to this workspace.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate(workspaceHome)}>Back to my workspace</button></section></main>
+ // Verified default entry only. Direct links retain the original gated destination.
+ if(self&&['/','/login'].includes(location.pathname.toLowerCase().replace(/\/+$/,'')||'/'))return <Navigate to={workspaceHome} replace/>
  if(self)return <OgAuthenticatedShell person={self} onLogout={()=>void logout()}>{children}</OgAuthenticatedShell>
  return <OgLoginView people={people} selected={selected} search={search} challenge={challenge} code={code} busy={busy} error={error}
   onSearch={value=>{setSearch(value);setSelected('')}}
