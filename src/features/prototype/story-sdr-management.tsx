@@ -103,7 +103,8 @@ function Evidence({rows,range,filters,onFilters,onOpen,canOpenMeeting,locked}:{r
 }
 export function SdrManagementStory({previewRole,actualRole,ownerManagement=false,intelligence=false}:{previewRole?:ManagementRole;actualRole?:ManagementRole;ownerManagement?:boolean;intelligence?:boolean}){
  const ownerLive=ownerManagement&&previewRole==='TL'
- const canManageCampaigns=!previewRole&&canUseStoryCampaigns(useOgShell()?.identity)
+ const campaignIdentity=useOgShell()?.identity
+ const canManageCampaigns=!previewRole&&canUseStoryCampaigns(campaignIdentity)
  const today=chicagoDay(),[range,setRange]=useState(()=>periodRange('month',today)),[meetingRange,setMeetingRange]=useState(()=>periodRange('today',today)),[manager,setManager]=useState(''),[data,setData]=useState<Payload|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[revision,setRevision]=useState(0),[view,setView]=useState<View>(previewRole==='TL'?'atl':'sdr'),[initialized,setInitialized]=useState(false),[canPlan,setCanPlan]=useState(false),[canMeeting,setCanMeeting]=useState(false),[tab,setTab]=useState<'control'|'meetings'|'campaigns'>('control'),[detail,setDetail]=useState<Detail|null>(null),[nativeMeeting,setNativeMeeting]=useState<string|null>(null)
  const [qboDetail,setQboDetail]=useState<string|null>(null),[qboBusy,setQboBusy]=useState(false),[evidenceFilters,setEvidenceFilters]=useState<EvidenceFilters>(blankEvidence)
  useEffect(()=>setEvidenceFilters(blankEvidence()),[detail?.kind,detail?.row.id,detail?.view])
