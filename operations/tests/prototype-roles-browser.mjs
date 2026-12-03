@@ -111,6 +111,7 @@ try{
  assert.equal(await page.getByRole('button',{name:'Story menu',exact:true}).count(),0)
  assert.equal(await storyNav.evaluate(el=>getComputedStyle(el).flexDirection),'row')
  assert.equal(await storyNav.locator('svg').count(),3)
+ await assertPlot(page.getByRole('region',{name:'QBO production comparison',exact:true}),'column')
  await assertPlot(page.getByRole('region',{name:'QBO leaderboard',exact:true}),'column')
  assert.equal(await page.locator('main table:visible').count(),0)
  await page.getByText('Leaderboard figures and rankings',{exact:true}).click()
