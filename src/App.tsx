@@ -4,6 +4,7 @@ import {OgAppearanceProvider,OgSurface,OgAppearanceStudio} from '@/features/lynx
 import {OgLegacyShell} from '@/features/lynx-og/shell'
 import {OgLoginStatus} from '@/features/lynx-og/magnetic-login'
 import {isOgPreview} from '@/features/lynx-og/preview-client'
+import {canonicalStoryPath} from '@/features/story-g2/route-model.ts'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
 import { IdentityGate, SdrWorkspaceHub, type SirDestination, type UserRole } from '@/components/identity-gate'
@@ -269,7 +270,7 @@ const PrototypePage=lazy(()=>import('@/features/prototype/page').then(m=>({defau
 
 function AppRoutes(){
  const {pathname}=useLocation()
- const route=pathname.toLowerCase()
+ const route=canonicalStoryPath(pathname).toLowerCase()
  // Keep existing SIR / Operations workspaces reachable until their own employee
  // directory and authorization policy is implemented. OTP gates SDR workspace.
  const needsOtp=isOgPreview||route==='/sdr'||route.startsWith('/sdr/')||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'||route==='/sdrtl'||route==='/championship'||route==='/racecontrol'||route==='/performance'||route==='/client360'||route==='/teamprincipal'||route==='/coocontrol'||route==='/operations'||route==='/coeops'||route==='/campaigns'
@@ -308,7 +309,7 @@ function AppRoutes(){
   return <SlackOtpGate><EmployeeHomePage/></SlackOtpGate>
  }
  // LYNX Story uses the existing verified session and read-only projection.
- if(route==='/story'||route.startsWith('/story/')||route==='/g2'||route.startsWith('/g2/')){
+ if(route==='/story'||route.startsWith('/story/')){
   if(isOgPreview)return <Navigate to="/MyWorkspace" replace/>
   if(otpMode==='loading')return <OgLoginStatus message="Checking Story access…"/>
   if(otpMode!=='enabled')return <OgLoginStatus message="Secure Story sign-in is unavailable." error/>
