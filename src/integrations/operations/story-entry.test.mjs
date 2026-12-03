@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS,storyPrimary} from '../../features/prototype/story-paths.ts'
+import {isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS,storyPrimary,storyDockPrimary} from '../../features/prototype/story-paths.ts'
 import {storyRoute} from '../../features/prototype/story-model.ts'
 import {employeeDestinations} from '../../features/lynx-og/navigation.ts'
 import {readFileSync} from 'node:fs'
@@ -59,19 +59,23 @@ test('All verified employees can explore live role layouts without live imperson
  for(const role of ['SDR TL','SDR ATL','SDR','COE TL','COE ATL','COE','PM','APM','Super Admin'])assert.ok(sample.includes("'"+role+"':"))
 })
 
-test('new Story landing and SDR work use aggregate and verified actor data, not role URL parameters',()=>{const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8'),ui=readFileSync(new URL('../../features/prototype/story-simple.tsx',import.meta.url),'utf8'),nav=readFileSync(new URL('../../features/prototype/story-navigation.tsx',import.meta.url),'utf8');assert.match(page,/<OrganizationStory\/>/);assert.match(page,/<SdrPersonalStory\/>/);assert.match(ui,/view:'organization'/);assert.match(ui,/\/api\/lynx-auth\/story\/sdr-register/);assert.doesNotMatch(ui,/view:'roles'|Story person|Story perspective/);assert.match(nav,/storyPrimary\(identity\)\.map/);assert.doesNotMatch(nav,/Where to next\?/);const table=readFileSync(new URL('../../features/prototype/story-dense-register.tsx',import.meta.url),'utf8');assert.match(table,/\[5,10,15\]/)})
+test('new Story landing and SDR work use aggregate and verified actor data, not role URL parameters',()=>{const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8'),ui=readFileSync(new URL('../../features/prototype/story-simple.tsx',import.meta.url),'utf8'),nav=readFileSync(new URL('../../features/prototype/story-navigation.tsx',import.meta.url),'utf8');assert.match(page,/<OrganizationStory\/>/);assert.match(page,/<SdrPersonalStory\/>/);assert.match(ui,/view:'organization'/);assert.match(ui,/\/api\/lynx-auth\/story\/sdr-register/);assert.doesNotMatch(ui,/view:'roles'|Story person|Story perspective/);assert.match(nav,/storyDockPrimary\(identity\)\.map/);assert.doesNotMatch(nav,/Where to next\?/);const table=readFileSync(new URL('../../features/prototype/story-dense-register.tsx',import.meta.url),'utf8');assert.match(table,/\[5,10,15\]/)})
 
-test('Account Intelligence is a distinct PM-only Story destination',()=>{
+test('Native Story adds Account Intelligence only for PM, SDR, ATL and TL; G2 stays unchanged',()=>{
  const identity={id:'fixture',name:'Fixture',role:'pm',admin:false,readOnly:false}
- assert.deepEqual(storyPrimary(identity).map(x=>x.href),['/story/','/story/workspace','/story/account-intelligence'])
- for(const role of ['sdr','atl','tl','apm','coe','management'])assert.equal(storyPrimary({...identity,role}).length,2)
+ assert.deepEqual(storyDockPrimary(identity).map(x=>x.href),['/story/','/story/workspace','/story/account-intelligence'])
+ for(const role of ['sdr','atl','tl','pm','apm','coe','coe_atl','coe_tl','management']){
+  assert.equal(storyDockPrimary({...identity,role}).length,['pm','sdr','atl','tl'].includes(role)?3:2)
+  assert.equal(storyPrimary({...identity,role}).length,role==='pm'?3:2)
+ }
  assert.equal(storyChapter('/story/account-intelligence'),'Clients')
- assert.ok(storySpaces(identity,[]).some(s=>s.href==='/story/account-intelligence'))
- assert.ok(!storySpaces({...identity,role:'sdr'},[]).some(s=>s.href==='/story/account-intelligence'))
  const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8')
- assert.match(page,/canonical==='\/story\/account-intelligence'\)return shell\?\.identity\?\.role==='pm'/)
+ assert.ok(page.includes("if(!g2&&actual==='sdr')return <SdrPersonalStory"))
+ assert.ok(page.includes("if(!g2&&(actual==='atl'||actual==='tl'))return <SdrManagementStory"))
+ assert.ok(page.includes("if(actual==='pm')return <PmStory"))
+ assert.ok(page.includes("return <Navigate replace to=\"/story/workspace\"/>"))
 })
-
+ 
 test('PM Story reuses the original guarded native action and campaign creation implementations',()=>{
  const read=(path)=>readFileSync(new URL('../../features/'+path,import.meta.url),'utf8')
  const story=read('prototype/story-pm.tsx'),native=read('pm-workspace/page.tsx'),campaign=read('operations/campaign-launcher.tsx')
