@@ -77,6 +77,13 @@ jobs:
             # Story PM action reuse; preserve the original guarded APIs and schema.
             # Meeting intelligence read-only projection: exact UI, projection and test files.
             # Exact release boundaries for the reviewed cluster feature and CI repair.
+            # ATL delegation: exact reviewed interface, gateway, bridge and regression files.
+            if [ "$GITHUB_HEAD_REF" = "feature/atl-delegated-followup-20261203" ]; then
+              case "$file" in
+                src/features/prototype/story-simple.tsx|src/features/prototype/story-sdr-management.tsx|src/integrations/lynx-otp/gateway.ts|src/integrations/operations/story-sdr-workbench.ts|src/integrations/operations/story-sdr-workbench.test.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved ATL delegated follow-up boundary"; exit 1 ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "story-sdr-cluster-meetings-v2" ]; then
               case "$file" in
                 src/features/prototype/story-simple.tsx|src/integrations/lynx-otp/gateway.ts|src/integrations/operations/story-sdr-workbench.ts|src/integrations/operations/story-sdr-workbench.test.mjs) continue ;;

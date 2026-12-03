@@ -477,10 +477,12 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   try{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false,error:'Slack OTP sign-in required'},401)
-   if(found.row.role!=='sdr')return reply({ok:false,error:'Verified SDR role required'},403)
+   const delegated=found.row.role==='atl'&&(path.endsWith('/sdr-meeting')||path.endsWith('/sdr-followup'))
+   if(found.row.role!=='sdr'&&!delegated)return reply({ok:false,error:'Verified SDR role or authorized ATL follow-up required'},403)
    const actor=found.row.slack_member_id
-   const active=await db.prepare("SELECT 1 AS active FROM org_people p JOIN sdr_reporting_mapping m ON m.sdr_member_id=p.member_id AND m.active=1 JOIN user_registry u ON u.slack_member_id=p.member_id AND u.operational_active=1 AND u.primary_role_code='SDR' AND u.operational_team='SDR' WHERE p.member_id=? AND p.active=1 AND p.role='SDR' AND p.team='SDR' LIMIT 1").bind(actor).first<{active:number}>()
-   if(active?.active!==1)return reply({ok:false,error:'Active SDR reporting identity required'},403)
+   const identitySql=delegated?"SELECT 1 AS active FROM org_people p JOIN user_registry u ON u.slack_member_id=p.member_id AND u.operational_active=1 AND u.primary_role_code='ATL' AND u.operational_team='SDR' WHERE p.member_id=? AND p.active=1 AND p.role='ATL' AND p.team='SDR' LIMIT 1":"SELECT 1 AS active FROM org_people p JOIN sdr_reporting_mapping m ON m.sdr_member_id=p.member_id AND m.active=1 JOIN user_registry u ON u.slack_member_id=p.member_id AND u.operational_active=1 AND u.primary_role_code='SDR' AND u.operational_team='SDR' WHERE p.member_id=? AND p.active=1 AND p.role='SDR' AND p.team='SDR' LIMIT 1"
+   const active=await db.prepare(identitySql).bind(actor).first<{active:number}>()
+   if(active?.active!==1)return reply({ok:false,error:'Active verified reporting identity required'},403)
    const limit=await env.LYNX_OTP_RATE_LIMITER!.limit({key:'lynx-story-sdr-'+(saving?'write:':'read:')+found.hash.slice(0,24)})
    if(!limit.success)return reply({ok:false,error:'Too many requests'},429)
    const q=new URL(request.url).searchParams,keys=saving?[]:path.endsWith('/sdr-meeting')?['id']:path.endsWith('/sdr-cluster-meetings')?['from','to']:['from','to','meetingFrom','meetingTo']
@@ -490,8 +492,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     if(!(request.headers.get('content-type')||'').toLowerCase().startsWith('application/json'))return reply({ok:false,error:'JSON required'},415)
     const raw=await request.text();if(raw.length>4800)return reply({ok:false,error:'Form too large'},413)
     let input:unknown;try{input=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
-    result=path.endsWith('/sdr-followup')?await submitStorySdrFollowup(db,env,actor,input):await submitStorySdrReschedule(db,env,actor,input)
-   }else if(path.endsWith('/sdr-meeting'))result=await readStorySdrMeeting(db,env,actor,q.get('id')||'')
+    result=path.endsWith('/sdr-followup')?await submitStorySdrFollowup(db,env,actor,input,delegated):await submitStorySdrReschedule(db,env,actor,input)
+   }else if(path.endsWith('/sdr-meeting'))result=await readStorySdrMeeting(db,env,actor,q.get('id')||'',true,delegated)
    else if(path.endsWith('/sdr-cluster-meetings'))result=await readStorySdrClusterMeetings(db,env,actor,q.get('from')||'',q.get('to')||'')
    else result=await readStorySdrRegister(db,env,actor,q.get('from')||'',q.get('to')||'',q.get('meetingTo')||'',q.get('meetingFrom')||q.get('from')||'')
    if(result.status!==200)return reply(result.body,result.status)
