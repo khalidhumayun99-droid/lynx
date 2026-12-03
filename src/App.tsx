@@ -4,7 +4,6 @@ import {OgAppearanceProvider,OgSurface,OgAppearanceStudio} from '@/features/lynx
 import {OgLegacyShell} from '@/features/lynx-og/shell'
 import {OgLoginStatus} from '@/features/lynx-og/magnetic-login'
 import {isOgPreview} from '@/features/lynx-og/preview-client'
-import {canonicalStoryPath} from '@/features/story-g2/route-model.ts'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
 import { IdentityGate, SdrWorkspaceHub, type SirDestination, type UserRole } from '@/components/identity-gate'
@@ -269,8 +268,8 @@ const CoeDashboardPage=lazy(()=>import('@/features/coe-dashboard/page').then(m=>
 const PrototypePage=lazy(()=>import('@/features/prototype/page').then(m=>({default:m.PrototypePage})))
 
 function AppRoutes(){
- const {pathname}=useLocation()
- const route=canonicalStoryPath(pathname).toLowerCase()
+ const {pathname,search,hash}=useLocation()
+ const route=pathname.toLowerCase()
  // Keep existing SIR / Operations workspaces reachable until their own employee
  // directory and authorization policy is implemented. OTP gates SDR workspace.
  const needsOtp=isOgPreview||route==='/sdr'||route.startsWith('/sdr/')||route==='/insights'||route.startsWith('/insights/')||route==='/admincontrol'||route==='/sdrtl'||route==='/championship'||route==='/racecontrol'||route==='/performance'||route==='/client360'||route==='/teamprincipal'||route==='/coocontrol'||route==='/operations'||route==='/coeops'||route==='/campaigns'
@@ -307,6 +306,11 @@ function AppRoutes(){
   if(otpMode==='loading')return <OgLoginStatus message="Checking LYNX access…"/>
   if(otpMode!=='enabled')return <OgLoginStatus message="Secure employee sign-in is unavailable. No access was granted." error/>
   return <SlackOtpGate><EmployeeHomePage/></SlackOtpGate>
+ }
+ // Retire the alternate G2 UI. Old bookmarks resolve to the same gated native Story paths.
+ if(/^\/g2(?:\/|$)/i.test(pathname)){
+  const suffix=pathname.replace(/^\/g2/i,'')
+  return <Navigate to={(suffix.replace(/\/+$/,'')?'/story'+suffix:'/story/workspace')+search+hash} replace/>
  }
  // LYNX Story uses the existing verified session and read-only projection.
  if(route==='/story'||route.startsWith('/story/')){
