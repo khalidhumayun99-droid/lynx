@@ -8,7 +8,7 @@ let sessionRole='sdr',targetQbos=8,targetVersion=1,targetWriteCalls=0,storyResch
 const pmQueries=[]
 let pmVersion=1,pmOutcomes=0,pmReschedules=0,pmAssignments=0,pmCanReassign=true,pmOutcome=null,pmAssigned='',newCampaign=null
 const pmUpdatedAt=()=> '2026-12-02T10:00:'+String(pmVersion).padStart(2,'0')+'Z'
-const pmMeeting=()=>({id:'101',account:'Example Client',company:'Example Prospect',prospect:'Example Buyer',prospectEmail:'buyer@example.test',sdrEmail:'sdr@example.test',atl:'Example ATL',assignedPmMemberId:pmAssigned,assignedPmName:pmAssigned?'Example PM':'Unassigned',clientInvited:true,inviteAccepted:null,inviteAcceptedSource:'QFR_SOURCE',inviteAcceptedUpdatedAt:'',inviteAcceptedUpdatedBy:'',inviteAcceptedReason:'',meetingDateCt:today,meetingDateLocal:today,meetingTimeCt:pmReschedules?'10:00':'09:30',meetingTimeLocal:pmReschedules?'10:00 AM':'9:30 AM',meetingTimezone:'America/Chicago',meetingDatetimeIst:'',approved:true,approval:'Approved',status:pmOutcome?'Show':'Pending',origin:'CHUCK',writable:true,rescheduleAllowed:true,proposal:null,followupCount:1,latestFollowup:null,followupConfirmed:false,rescheduleCount:pmReschedules,pmOutcome,activityVersion:pmVersion,masterUpdatedAt:pmUpdatedAt()})
+const pmMeeting=()=>({id:'101',account:'Example Client',company:'Example Prospect',prospect:'Example Buyer',prospectEmail:'buyer@example.test',prospectPhone:'555-0123',sdrEmail:'sdr@example.test',atl:'Example ATL',assignedPmMemberId:pmAssigned,assignedPmName:pmAssigned?'Example PM':'Unassigned',clientInvited:true,inviteAccepted:null,inviteAcceptedSource:'QFR_SOURCE',inviteAcceptedUpdatedAt:'',inviteAcceptedUpdatedBy:'',inviteAcceptedReason:'',meetingDateCt:today,meetingDateLocal:today,meetingTimeCt:pmReschedules?'10:00':'09:30',meetingTimeLocal:pmReschedules?'10:00 AM':'9:30 AM',meetingTimezone:'America/Chicago',meetingDatetimeIst:'',approved:true,approval:'Approved',status:pmOutcome?'Show':'Pending',origin:'CHUCK',writable:true,rescheduleAllowed:true,proposal:null,followupCount:1,latestFollowup:null,followupConfirmed:false,rescheduleCount:pmReschedules,pmOutcome,activityVersion:pmVersion,masterUpdatedAt:pmUpdatedAt()})
 page.on('pageerror',e=>errors.push(e.message))
 const people=[{user_id:1,display_name:'Example SDR',role:'SDR',team:'SDR'},{user_id:2,display_name:'Example ATL',role:'ATL',team:'SDR'},{user_id:3,display_name:'Example TL',role:'TL',team:'SDR'},{user_id:4,display_name:'Example COE',role:'COE',team:'COE'},{user_id:5,display_name:'Example COE ATL',role:'COE_ATL',team:'COE'},{user_id:6,display_name:'Example COE TL',role:'COE_TL',team:'COE'},{user_id:7,display_name:'Example PM',role:'PM',team:'APM'},{user_id:8,display_name:'Example APM',role:'APM',team:'APM'}]
 const line=(user_id,manager_user_id,relation_scope)=>({user_id,manager_user_id,relation_scope})
@@ -72,7 +72,7 @@ await page.route(base+'/**',async route=>{
   assert.equal(sessionRole,'pm');assert.equal(route.request().method(),'GET')
   const from=url.searchParams.get('from'),to=url.searchParams.get('to'),clientId=url.searchParams.get('clientId');pmQueries.push(Object.fromEntries(url.searchParams))
   const clients=[...data.clients,{client_id:2002,client_name:'Zero Client'}],prod=[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}]
-  return respond({...data,from,to,prior_from:'2026-11-01',prior_to:'2026-11-30',meeting_from:url.searchParams.get('meetingFrom'),meeting_to:url.searchParams.get('meetingTo'),clients,qbos:prod,prior_qbos:[],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],prior_bookings:[],outcomes:[{client_id:2001,outcome:'Show',n:1}],prior_outcomes:[],trend:prod,trend_from:today.slice(0,7)+'-01',targets:[{client_id:2001,target_qbos:8,actual:1,version:1},{client_id:2002,target_qbos:null,actual:0,version:0}],target_month:today.slice(0,7),evidence:clientId==='2001'?[q]:[],evidence_truncated:false,excluded_qbos:1,campaigns:newCampaign?[...data.campaigns,newCampaign]:data.campaigns,meetings:clientId==='2002'?[]:data.meetings.map(m=>({...m,time_ct:pmReschedules?'10:00':'09:30',pm:pmAssigned?'Example PM':'Unassigned',outcome:pmOutcome?'Show':'Pending / other'}))})
+  return respond({...data,from,to,prior_from:'2026-11-01',prior_to:'2026-11-30',meeting_from:url.searchParams.get('meetingFrom'),meeting_to:url.searchParams.get('meetingTo'),clients,qbos:prod,prior_qbos:[],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],prior_bookings:[],outcomes:[{client_id:2001,outcome:'Show',n:1}],prior_outcomes:[],trend:prod,trend_from:today.slice(0,7)+'-01',targets:[{client_id:2001,target_qbos:8,actual:1,version:1},{client_id:2002,target_qbos:null,actual:0,version:0}],target_month:today.slice(0,7),evidence:clientId==='2001'?[q]:[],evidence_truncated:false,excluded_qbos:1,campaigns:newCampaign?[...data.campaigns,newCampaign]:data.campaigns,meetings:clientId==='2002'?[]:data.meetings.map(m=>({...m,contact_number:'555-0123',time_ct:pmReschedules?'10:00':'09:30',pm:pmAssigned?'Example PM':'Unassigned',outcome:pmOutcome?'Show':'Pending / other'}))})
  }
  if(url.pathname==='/api/prototype/data'){assert.equal(route.request().method(),'GET');if(url.searchParams.get('view')==='organization'){organizationReads++;return respond({ok:true,from:url.searchParams.get('from'),to:url.searchParams.get('to'),today,generated_at:new Date().toISOString(),leaderboard:{sdr:[{id:'SDR-1',rank:1,name:'Example SDR',cluster:'Example ATL',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:3}],atl:[{id:'ATL-2',rank:1,name:'Example ATL',cluster:'Example TL',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:null}],tl:[{id:'TL-3',rank:1,name:'Example TL',cluster:'Department',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:null}],contributors:1,active_sdrs:1,attributed:15,unassigned:0,unallocated_atl:0,unallocated_tl:0},contributing_clients:1,qbos:{total:15,meetings:10,ndas:3,rfqs:2},prior_qbos:{total:12,meetings:8,ndas:2,rfqs:2},previous_from:'2026-11-30',previous_to:'2026-11-30',bookings:{booked:11,approved:10,rejected:1},meetings:{scheduled:6,approved:5,shows:3,no_shows:1,pending:1,upcoming:1},research:{workbooks:3,prepared_rows:450},current:{active_clients:57,active_campaigns:6,overdue_tasks:2}})}if(url.searchParams.get('view')==='roles'){roleReads++;if(['coe','coe_atl','coe_tl','apm'].includes(sessionRole))return respond({...data,from:url.searchParams.get('from'),to:url.searchParams.get('to'),viewer_user_id:people.find(p=>p.role.toLowerCase()===sessionRole).user_id})}return respond(payload(url))}
  if(url.pathname.startsWith('/api/'))return route.fulfill({status:404,contentType:'application/json',body:'{"ok":false,"error":"Unmocked test endpoint"}'})
@@ -141,6 +141,8 @@ try{
  assert.equal(await storyNav.getByRole('link',{name:'My Workspace'}).getAttribute('aria-current'),'page')
  const qreg=page.getByRole('region',{name:'My QBO Register'}),mreg=page.getByRole('region',{name:'My Meeting Register'})
  await assertPlot(page.getByRole('region',{name:'QBO production by day'}),'line');await mreg.waitFor()
+ await mreg.getByRole('columnheader',{name:'Mobile / contact number',exact:false}).waitFor()
+ await mreg.getByRole('cell',{name:'555-0123',exact:true}).first().waitFor()
  assert.equal(await page.locator('main table:visible').count(),1,'Meeting register remains the only default visible table')
  await page.getByText('QBO breakdown and evidence',{exact:true}).click()
  await qreg.waitFor()
@@ -240,6 +242,8 @@ try{
  await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).waitFor()
  assert.equal(await pm.getByRole('combobox',{name:'Meeting period',exact:true}).inputValue(),'today')
  await meeting.getByRole('cell',{name:'9:30 AM',exact:true}).waitFor()
+ await meeting.getByRole('columnheader',{name:'Mobile / contact number',exact:false}).waitFor()
+ await meeting.getByRole('cell',{name:'555-0123',exact:true}).waitFor()
  const picker=async(root,label,names)=>{
   await root.getByRole('button',{name:label,exact:true}).click()
   const group=root.getByRole('group',{name:label+' options',exact:true})
@@ -284,6 +288,7 @@ try{
  const dialog=page.getByRole('dialog',{name:'Meeting details and PM actions'})
  await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).click()
  await dialog.getByText('Original follow-up',{exact:true}).waitFor()
+ await dialog.getByText('555-0123',{exact:true}).waitFor()
  assert.match(page.url(),/\/story\/workspace$/)
  assert.equal(await dialog.getByRole('button',{name:'Update Invite Accepted',exact:true}).count(),0)
  await dialog.getByRole('button',{name:'Assign PM',exact:true}).click()
