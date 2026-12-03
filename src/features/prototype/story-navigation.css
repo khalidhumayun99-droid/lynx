@@ -8,21 +8,23 @@
 @media(max-width:600px){.story-dock{bottom:max(16px,env(safe-area-inset-bottom))}.story-dock kbd{display:none}.story-command-inner{padding:18px}.story-command-results>a{padding:11px 5px}.story-space-row{align-items:flex-start}.story-space-row>span{font-size:9px}.story-command h2{font-size:24px}}
 
 
-/* Approved floating Story launcher. No backing disc, wordmark or button pill. */
-.story-floating-launcher{position:fixed;left:50%;bottom:max(16px,calc(env(safe-area-inset-bottom) + 10px));transform:translateX(-50%);z-index:80;display:grid;justify-items:center;gap:0;isolation:isolate;max-width:calc(100vw - 24px);color:var(--og-text)}
-.story-floating-trigger{position:relative;display:grid;place-items:center;width:64px;height:56px;margin:0;padding:5px;border:0;border-radius:0;background:none!important;box-shadow:none;cursor:pointer;perspective:360px;-webkit-tap-highlight-color:transparent;outline-offset:5px}
-.story-floating-trigger:focus-visible{outline:2px solid var(--og-accent-read);border-radius:6px}.story-floating-trigger::before{content:"";position:absolute;pointer-events:none;left:3px;right:3px;bottom:-1px;height:16px;z-index:-1;background:radial-gradient(ellipse at center,#267eff7a 0%,#3584ff35 45%,transparent 75%);filter:blur(6px);opacity:.85;transition:opacity .18s}
-.story-floating-mark{width:54px;height:auto;max-height:46px;object-fit:contain;pointer-events:none;transform:translateY(0);transform-style:preserve-3d;filter:drop-shadow(0 4px 5px #071a4975) drop-shadow(0 0 6px #57a8ff9c);transition:filter .16s;backface-visibility:visible}
-.story-floating-trigger:hover .story-floating-mark,.story-floating-trigger:focus-visible .story-floating-mark{filter:drop-shadow(0 4px 7px #081c4b8f) drop-shadow(0 0 11px #419cffc0)}
-.story-floating-launcher[data-open=true] .story-floating-trigger::before{opacity:1}
-.story-floating-launcher[data-moved=true][data-open=true] .story-floating-mark{animation:story-logo-open .34s cubic-bezier(.22,.72,.27,1) both}
-.story-floating-launcher[data-moved=true][data-open=false] .story-floating-mark{animation:story-logo-close .30s cubic-bezier(.22,.72,.27,1) both}
-@keyframes story-logo-open{0%{transform:rotateX(0deg) translateY(0)}45%{transform:rotateX(-180deg) translateY(3px)}100%{transform:rotateX(-360deg) translateY(-2px)}}
-@keyframes story-logo-close{0%{transform:rotateX(0deg) translateY(-2px)}45%{transform:rotateX(180deg) translateY(-3px)}100%{transform:rotateX(360deg) translateY(0)}}
-.story-floating-menu{position:absolute;bottom:calc(100% + 8px);left:50%;display:flex;flex-direction:row;align-items:stretch;gap:4px;width:max-content;max-width:calc(100vw - 22px);padding:6px;border:1px solid color-mix(in srgb,var(--og-line) 65%,#9cc7ff);border-radius:17px;background:var(--og-paper);box-shadow:0 14px 38px #071a4942,0 0 22px #488cfa48,0 0 2px #fff8 inset;opacity:0;visibility:hidden;pointer-events:none;transform:translate(-50%,12px) scale(.82);filter:blur(3px);transform-origin:bottom center;transition:opacity .17s,transform .24s cubic-bezier(.2,.8,.25,1.1),filter .17s,visibility 0s .24s}
-.story-floating-launcher[data-open=true] .story-floating-menu{opacity:1;visibility:visible;pointer-events:auto;transform:translate(-50%,0) scale(1);filter:blur(0);transition:opacity .18s,transform .28s cubic-bezier(.2,.8,.25,1.08),filter .18s,visibility 0s}
-.story-floating-menu a{display:flex;align-items:center;justify-content:center;gap:9px;padding:12px 18px;border-radius:12px;color:var(--og-text);font-size:13px;line-height:1.2;font-weight:650;white-space:nowrap;text-decoration:none;transition:background .12s,box-shadow .12s;min-width:0}
-.story-floating-menu a:hover,.story-floating-menu a:focus-visible{background:var(--og-soft)}.story-floating-menu a[aria-current=page]{background:var(--og-soft);box-shadow:0 1px 8px #3579e016 inset;color:var(--og-text)}.story-floating-menu a[aria-current=page] svg{color:var(--og-accent-read)}
-@media(max-width:650px){.story-floating-menu{gap:3px;padding:5px;border-radius:13px}.story-floating-menu a{padding:10px 12px;font-size:11px;gap:6px}.story-floating-menu a svg{width:16px;height:16px}}
-@media(max-width:400px){.story-floating-menu{width:calc(100vw - 20px)}.story-floating-menu a{flex:1;flex-direction:column;white-space:normal;text-align:center;padding:8px 4px;font-size:10px;min-height:48px}.story-floating-trigger{width:58px;height:52px}.story-floating-mark{width:48px}}
-@media(prefers-reduced-motion:reduce){.story-floating-launcher *, .story-floating-trigger::before{animation:none!important;transition:none!important}.story-floating-menu{filter:none}}
+
+/* Story-only bottom rail: the X belongs to a quiet dedicated surface,
+   rather than appearing on top of the register text. Existing shell bottom
+   padding provides the end-of-page clearance. The native OG header is unchanged. */
+.story-floating-launcher{position:fixed;inset:auto 0 0;z-index:80;display:flex;align-items:center;justify-content:center;isolation:isolate;min-height:44px;padding:0 12px env(safe-area-inset-bottom,0px);box-sizing:border-box;color:var(--og-text);background:var(--og-paper);border-top:1px solid var(--og-line);box-shadow:0 -2px 12px #00000006}
+.story-floating-trigger{position:relative;display:grid;place-items:center;flex:none;width:48px;height:44px;margin:0;padding:0;border:0;border-radius:8px;background:transparent;box-shadow:none;cursor:pointer;-webkit-tap-highlight-color:transparent;outline-offset:-3px;transition:background .15s ease}
+.story-floating-trigger:hover,.story-floating-launcher[data-open=true] .story-floating-trigger{background:var(--og-soft)}
+.story-floating-trigger:focus-visible{outline:2px solid var(--og-accent-read)}
+.story-floating-mark{display:block;width:28px;height:23px;overflow:hidden;pointer-events:none;transition:transform .18s ease;transform:scale(1)}
+.story-mark-neutral{fill:var(--og-text)}
+.story-mark-accent{fill:var(--og-accent-read)}
+.story-floating-launcher[data-open=true] .story-floating-mark{transform:scale(.9)}
+.story-floating-menu{position:absolute;bottom:calc(100% + 8px);left:50%;display:flex;flex-direction:row;align-items:stretch;gap:3px;width:max-content;max-width:calc(100vw - 24px);padding:5px;border:1px solid var(--og-line);border-radius:12px;background:var(--og-paper);box-shadow:0 8px 24px #0002;opacity:0;visibility:hidden;pointer-events:none;transform:translate(-50%,5px);transition:opacity .15s ease,transform .18s ease,visibility 0s .18s}
+.story-floating-launcher[data-open=true] .story-floating-menu{opacity:1;visibility:visible;pointer-events:auto;transform:translate(-50%,0);transition:opacity .15s ease,transform .18s ease,visibility 0s}
+.story-floating-menu a{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 16px;border-radius:8px;color:var(--og-text);font-size:12px;line-height:1.25;font-weight:650;white-space:nowrap;text-decoration:none;transition:background .12s;min-width:0}
+.story-floating-menu a:hover,.story-floating-menu a:focus-visible,.story-floating-menu a[aria-current=page]{background:var(--og-soft)}
+.story-floating-menu a[aria-current=page] svg{color:var(--og-accent-read)}
+@media(max-width:650px){.story-floating-menu{gap:3px;padding:5px}.story-floating-menu a{padding:10px 12px;font-size:11px;gap:6px}.story-floating-menu a svg{width:16px;height:16px}}
+@media(max-width:400px){.story-floating-menu{width:calc(100vw - 20px)}.story-floating-menu a{flex:1;flex-direction:column;white-space:normal;text-align:center;padding:8px 4px;font-size:10px;min-height:44px}}
+@media(prefers-reduced-motion:reduce){.story-floating-launcher *{animation:none!important;transition:none!important}}
