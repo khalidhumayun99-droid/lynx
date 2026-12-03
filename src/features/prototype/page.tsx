@@ -3,7 +3,7 @@ import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {useSearchParams} from 'react-router-dom'
 import {Navigate,useLocation} from 'react-router-dom'
 import {StoryLink as Link,StorySpaces,StoryTools} from './story-navigation'
-import {isStoryPath,isStoryRolePath,prototypePathForStory,storyChapter} from './story-paths'
+import {isStoryPath,isStoryRolePath,prototypePathForStory,storyChapter,canUseStoryCampaigns} from './story-paths'
 import {useOgShell} from '@/features/lynx-og/shell'
 import {ArrowRight,ArrowUpRight,CalendarDays,ChartNoAxesCombined,ClipboardList,Database,Layers3,Search,Users} from 'lucide-react'
 import {stageProgress,nextStep,percentage,monthSeries,dayLabel,clockLabel,dateOffset,weekAgenda} from './presentation.ts'
@@ -16,6 +16,7 @@ import {StoryTargetsPage} from './story-targets-page'
 import {storyRoute} from './story-model'
 import {OrganizationStory,SdrPersonalStory} from './story-simple'
 import {PmStory} from './story-pm'
+import {StoryCampaignPage} from './story-campaign-register'
 import {SdrManagementStory,SdrManagementPreviewGate} from './story-sdr-management'
 import {periodRange} from './story-simple-model.ts'
 
@@ -160,6 +161,10 @@ function Home(){
 export function PrototypePage(){
  const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),role=roleRoute(pathname),[params]=useSearchParams(),canonical=pathname.replace(/\/+$/,'').toLowerCase()
  if(story&&(canonical==='/story'||canonical==='/story/today'))return <OrganizationStory/>
+ if(story&&canonical==='/story/work/campaigns'){
+  if(!canUseStoryCampaigns(shell?.identity))return <Navigate replace to="/story/workspace"/>
+  return shell?.identity?.role==='pm'?<PmStory key={'campaign-register-'+shell.identity.id+'-'+(params.get('campaign')||'')} startCampaigns/>:<StoryCampaignPage key={shell?.identity?.id+'-'+(params.get('campaign')||'')}/>
+ }
  if(story&&canonical==='/story/account-intelligence'){
   const actual=shell?.identity?.role
   if(actual==='pm')return <PmStory key="account-intelligence" intelligence/>
