@@ -4,6 +4,8 @@ import type {Destination,Identity} from '../lynx-og/navigation.ts'
 export const STORY_PRIMARY=[{title:'Today’s Story',href:'/story/'},{title:'My Workspace',href:'/story/workspace'}] as const
 export const STORY_ACCOUNT={title:'Account Intelligence',href:'/story/account-intelligence'} as const
 export function storyPrimary(identity:Identity|undefined){return identity?.role==='pm'?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
+/** Native Story only. G2 keeps its existing destinations. */
+export function storyDockPrimary(identity:Identity|undefined){return identity&&['pm','sdr','atl','tl'].includes(identity.role)?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
 export const STORY_CHAPTERS=[
  {title:'Today',href:'/story/',description:'What deserves my attention?'},
  {title:'Work',href:'/story/work',description:'What do I need to move forward?'},

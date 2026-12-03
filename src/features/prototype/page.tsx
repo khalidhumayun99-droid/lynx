@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {useSearchParams} from 'react-router-dom'
-import {G2Navigate as Navigate,useStoryLocation as useLocation} from '@/features/story-g2/routing'
+import {G2Navigate as Navigate,useStoryLocation as useLocation,useG2} from '@/features/story-g2/routing'
 import {StoryLink as Link,StorySpaces,StoryTools} from './story-navigation'
 import {isStoryPath,isStoryRolePath,prototypePathForStory,storyChapter} from './story-paths'
 import {useOgShell} from '@/features/lynx-og/shell'
@@ -156,9 +156,15 @@ function Home(){
  return <><header className="p2-home-hero"><div><span className="p2-eyebrow">LYNX / OG 2.0 · Prototype</span><h1>One operation.<br/>Two perspectives.</h1><p>Execute the work. Understand the client. Explore the connected operational system using live business records.</p></div><div className="p2-orbit" aria-hidden="true"><div className="p2-orbit-ring ring1"/><div className="p2-orbit-ring ring2"/><div className="p2-orbit-ring ring3"/><div className="p2-orbit-core">LX</div><span className="p2-orbit-label first">Execution</span><span className="p2-orbit-label last">Intelligence</span></div></header><RoleLauncher/><div className="p2-home-grid">{(['Execution','Intelligence'] as const).map((category,i)=><section className={'p2-home-group '+category.toLowerCase()} key={category}><div className="p2-home-group-title"><span className="p2-eyebrow">0{i+1} / {category}</span><h2>{i?'Understand the business':'Move the work forward'}</h2></div>{routes.filter(r=>r.category===category).map(r=><Link key={r.path} className="p2-launch" to={ROOT+'/'+r.path}><div className="p2-launch-icon"><r.icon size={22} strokeWidth={1.5}/></div><div><strong>{r.title}</strong><p>{r.desc}</p></div><ArrowUpRight size={19}/></Link>)}</section>)}</div><div className="p2-home-foot"><i/>Live data · Verified employee access · Read-only prototype <span>Production workflows remain unchanged</span></div></>
 }
 export function PrototypePage(){
- const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),role=roleRoute(pathname),[params]=useSearchParams(),canonical=pathname.replace(/\/+$/,'').toLowerCase()
+ const {pathname}=useLocation(),shell=useOgShell(),g2=useG2(),story=isStoryPath(pathname),role=roleRoute(pathname),[params]=useSearchParams(),canonical=pathname.replace(/\/+$/,'').toLowerCase()
  if(story&&(canonical==='/story'||canonical==='/story/today'))return <OrganizationStory/>
- if(story&&canonical==='/story/account-intelligence')return shell?.identity?.role==='pm'?<PmStory key="account-intelligence" intelligence/>:<Navigate replace to="/story/workspace"/>
+ if(story&&canonical==='/story/account-intelligence'){
+  const actual=shell?.identity?.role
+  if(actual==='pm')return <PmStory key="account-intelligence" intelligence/>
+  if(!g2&&actual==='sdr')return <SdrPersonalStory key="sdr-accounts" intelligence/>
+  if(!g2&&(actual==='atl'||actual==='tl'))return <SdrManagementStory key={'accounts-'+actual} actualRole={actual==='atl'?'ATL':'TL'} intelligence/>
+  return <Navigate replace to="/story/workspace"/>
+ }
  if(story&&(canonical==='/story/workspace'||canonical==='/story/work')&&shell?.identity?.superAdmin&&!shell.identity.readOnly){
   const actual=shell.identity.role,verified=ROLES.find(r=>r.code.toLowerCase()===actual)
   return <SdrManagementPreviewGate key={shell.identity.id}>{actual==='pm'?<PmStory key="pm-registers"/>:actual==='sdr'?<SdrPersonalStory/>:actual==='atl'||actual==='tl'?<SdrManagementStory key={actual} actualRole={actual==='atl'?'ATL':'TL'}/>:verified?<RoleWorkspace key={verified.code} role={verified} personalOnly/>:<main className="ss-page"><h1>My Workspace</h1><p>Select a management view to inspect the current verified scope.</p><Link to="/story/">Today's Story</Link></main>}</SdrManagementPreviewGate>

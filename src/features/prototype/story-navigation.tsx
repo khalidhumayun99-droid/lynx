@@ -1,10 +1,9 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react'
+import {useState,type ReactNode} from 'react'
 import type {LinkProps} from 'react-router-dom'
 import {G2Link as RouterLink,useStoryLocation as useLocation} from '@/features/story-g2/routing'
 import {ArrowRight,ArrowUpRight,BookOpen,ClipboardList,BarChart3,Search} from 'lucide-react'
 import type {Destination,Identity} from '../lynx-og/navigation'
-import {storyPrimary,STORY_CHAPTERS,storySpaces,searchStory,isStoryPath,isStoryRolePath,toStoryHref,toRoleStoryHref,type Chapter,type Space} from './story-paths.ts'
-import {WORDMARK,CHEVRON} from '../lynx-og/logo-art'
+import {storyDockPrimary,STORY_CHAPTERS,storySpaces,searchStory,isStoryPath,isStoryRolePath,toStoryHref,toRoleStoryHref,type Chapter,type Space} from './story-paths.ts'
 import './story-navigation.css'
 export function StoryLink(props:LinkProps){
  const {pathname}=useLocation()
@@ -21,34 +20,11 @@ const withPeriod=(path:string,search:string,currentPath='')=>{
  return path+'?days='+period
 }
 type Props={identity?:Identity;destinations:Destination[]}
-/** Crop the canonical LYNX vector artwork to its X. Theme-adaptive, sharp at
- * every display density; no separate raster image, glow or fixed colors. */
-function StoryMark(){
- return <svg className="story-floating-mark" viewBox="520 -5 230 187" width="28" height="23" aria-hidden="true" focusable="false" fill="none">
-  <path className="story-mark-neutral" d={WORDMARK} fillRule="evenodd"/>
-  <path className="story-mark-accent" d={CHEVRON}/>
- </svg>
-}
+/** Always-visible OG Story dock; no launcher or extra menu click. */
 export function StoryNavigator({identity}:Props){
  const {pathname}=useLocation(),path=pathname.replace(/\/+$/,'').toLowerCase()
- const [open,setOpen]=useState(false)
- const root=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null)
- const change=(next:boolean)=>setOpen(next)
- useEffect(()=>{
-  if(!open)return
-  const outside=(event:PointerEvent)=>{if(!root.current?.contains(event.target as Node)){setOpen(false)}}
-  const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();setOpen(false);trigger.current?.focus()}}
-  document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape)
-  return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape)}
- },[open])
- useEffect(()=>{setOpen(false)},[pathname])
  const active=path==='/story'||path==='/story/today'?'/story/':path==='/story/account-intelligence'||path.startsWith('/story/client/')?'/story/account-intelligence':'/story/workspace'
- return <div className="story-floating-launcher" ref={root} data-open={open}>
-  <button ref={trigger} className="story-floating-trigger" type="button" aria-label="Story menu" aria-controls="story-floating-menu" aria-expanded={open} onClick={()=>change(!open)}><StoryMark/></button>
-  <nav id="story-floating-menu" className="story-floating-menu" aria-label="Story navigation" aria-hidden={!open}>
-   {storyPrimary(identity).map((item,i)=>{const Icon=i===0?BookOpen:i===1?ClipboardList:BarChart3;return <RouterLink key={item.href} to={item.href} aria-current={active===item.href?'page':undefined} tabIndex={open?0:-1} onClick={()=>{change(false);trigger.current?.focus()}}><Icon size={19} aria-hidden="true"/><span>{item.title}</span></RouterLink>})}
-  </nav>
- </div>
+ return <div className="story-floating-launcher"><nav className="story-direct-dock" aria-label="Story navigation">{storyDockPrimary(identity).map((item,i)=>{const Icon=i===0?BookOpen:i===1?ClipboardList:BarChart3;return <RouterLink key={item.href} to={item.href} title={item.title} aria-label={item.title} aria-current={active===item.href?'page':undefined}><Icon size={21} strokeWidth={1.8} aria-hidden="true"/><span className="story-dock-tooltip" aria-hidden="true">{item.title}</span></RouterLink>})}</nav></div>
 }
 function Group({title,children}:{title:string;children:ReactNode}){return <section className="story-space-group"><h2>{title}</h2>{children}</section>}
 function SpaceRow({s,search}:{s:Space;search:string}){return <RouterLink className="story-space-row" to={withPeriod(s.href,search)}><div><strong>{s.title}</strong><small>{s.description}</small></div><span>{s.legacy?'Open LYNX':'Read-only Story'} <ArrowUpRight size={13}/></span></RouterLink>}
