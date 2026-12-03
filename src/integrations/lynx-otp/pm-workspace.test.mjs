@@ -512,3 +512,17 @@ test('verified sole owner can update invitation only, with honest owner audit at
  assert.match(gateway,/updatePmInviteAccepted\(db,input,found\.row\.slack_member_id,role,env,ownerInviteMode,role==='atl'/)
  assert.match(gateway,/\['\/api\/lynx-auth\/pm\/access','\/api\/lynx-auth\/pm\/meeting','\/api\/lynx-auth\/pm\/invite-accepted'\]\.includes\(path\)/)
 })
+
+
+test('Viktor evidence is separate from attendance and call slots; corrections and old attempts stay historical',async()=>{
+ const slot='2026-11-25T15:00:00.000Z',vk=(id,status,category='INVITATION',extra={})=>({data:{event_type:'VIKTOR_MEETING_UPDATE',event_id:'viktor:'+id,external_event_id:id,actor_member_id:'U0C0FJBDRGC',source_system:'VIKTOR',category,status,party:'PROSPECT',summary:'Calendar evidence',happened_at_utc:'2026-11-24T13:00:00.000Z',schedule_key:slot,...extra}})
+ const call={data:{event_type:'SDR_FOLLOWUP_UPDATE',event_id:'call1',status:'CONFIRMED',happened_at_utc:'2026-11-24T12:00:00.000Z',schedule_key:slot}}
+ const row={...base(),journey_events_json:JSON.stringify([call,vk('old','DECLINED','INVITATION',{schedule_key:'2026-11-24T15:00:00.000Z'}),vk('current','DECLINED')])}
+ const f=fixture(row),d=await getPmMeeting(f.db,row.id,f.env)
+ assert.equal(d.body.meeting.followupCount,1);assert.equal(d.body.meeting.status,'Pending');assert.equal(d.body.meeting.viktorIntelligence.invitation,'prospect: declined');assert.equal(d.body.meeting.viktorIntelligence.discrepancy,true)
+ assert.equal(d.body.timeline[0].actor,'Viktor');assert.match(d.body.timeline[0].notes,/Calendar evidence/)
+ const corrected={...row,journey_events_json:JSON.stringify([call,vk('current','DECLINED'),vk('fix','CORRECTED','VERIFICATION',{correction_event_id:'current',happened_at_utc:'2026-11-24T14:00:00.000Z'})])}
+ const c=fixture(corrected),a=await getPmMeeting(c.db,row.id,c.env);assert.equal(a.body.meeting.viktorIntelligence.invitation,'');assert.equal(a.body.meeting.viktorIntelligence.discrepancy,false)
+ const finished=fixture({...row,pm_prospect_showed:1,pm_client_showed:1,pm_attempt_key:'qfr|2026-11-25|10:00 AM|America/New_York',pm_update_date_utc:'2026-11-25T16:00:00Z'}),b=await getPmMeeting(finished.db,row.id,finished.env);assert.equal(b.body.meeting.status,'Show');assert.equal(b.body.meeting.viktorIntelligence.discrepancy,false)
+ const moved=fixture({...row,meeting_datetime_ist:'2026-11-26T20:30:00'}),m=await getPmMeeting(moved.db,row.id,moved.env);assert.equal(m.body.meeting.viktorIntelligence,null);assert.ok(m.body.timeline.some(x=>x.actor==='Viktor'))
+})

@@ -61,13 +61,13 @@ export async function readStorySdrMeeting(db:D1Database,env:OtpEnv,actor:string,
  if(result.status!==200)return result
  const m=(result.body as Row).meeting as Row|undefined
  if(!m)return fail(503,'Meeting detail unavailable')
- const fields=['id','account','company','prospect','prospectEmail','origin','meetingDateLocal','meetingTimeLocal','meetingTimezone','meetingDateCt','meetingTimeCt','rescheduleAllowed','activityVersion','masterUpdatedAt','status','approval']
+ const fields=['id','account','company','prospect','prospectEmail','origin','meetingDateLocal','meetingTimeLocal','meetingTimezone','meetingDateCt','meetingTimeCt','rescheduleAllowed','activityVersion','masterUpdatedAt','status','approval','viktorIntelligence']
  if(!includeJourney)return ok({meeting:Object.fromEntries(fields.map(k=>[k,m[k]]))})
  const body=result.body as Row
  // Whitelist journey evidence; do not expose PM private notes or arbitrary event payloads.
- const allowed=new Set(['SUBMITTED','APPROVED','QFR_APPROVAL_SYNC','RESCHEDULED','QFR_SCHEDULE_OBSERVED','RESCHEDULE_IDENTITY_REQUEST','RESCHEDULE_IDENTITY_APPROVED','RESCHEDULE_IDENTITY_REJECTED','SDR_FOLLOWUP_UPDATE','SDR_FOLLOWUP_LIMIT_REACHED','INVITE_ACCEPTANCE_UPDATED','PM_ASSIGNED'])
+ const allowed=new Set(['SUBMITTED','APPROVED','QFR_APPROVAL_SYNC','RESCHEDULED','QFR_SCHEDULE_OBSERVED','RESCHEDULE_IDENTITY_REQUEST','RESCHEDULE_IDENTITY_APPROVED','RESCHEDULE_IDENTITY_REJECTED','SDR_FOLLOWUP_UPDATE','SDR_FOLLOWUP_LIMIT_REACHED','INVITE_ACCEPTANCE_UPDATED','PM_ASSIGNED','VIKTOR_MEETING_UPDATE','VIKTOR_SDR_DISCREPANCY','VIKTOR_SDR_DISCREPANCY_RESOLVED'])
  const schedule=(v:unknown)=>{if(!v||typeof v!=='object'||Array.isArray(v))return '';const x=v as Row;return ['meeting_datetime_ct','meeting_datetime_ist','actual_date','meeting_time','time_zone','source_date','source_time','source_timezone','date','time','timezone','ct','ist'].flatMap(k=>typeof x[k]==='string'?[String(x[k])]:[]).join(' · ').slice(0,350)}
- const timeline=Array.isArray(body.timeline)?body.timeline.filter((x:Row)=>allowed.has(clean(x.type))).map((x:Row)=>({id:clean(x.eventId),type:clean(x.type),at:clean(x.at),actor:clean(x.actor),status:clean(x.status),notes:x.type==='SDR_FOLLOWUP_UPDATE'?clean(x.notes):'',from:schedule(x.from),to:schedule(x.to)})):[]
+ const timeline=Array.isArray(body.timeline)?body.timeline.filter((x:Row)=>allowed.has(clean(x.type))).map((x:Row)=>({id:clean(x.eventId),type:clean(x.type),at:clean(x.at),actor:clean(x.actor),status:clean(x.status),notes:x.type==='SDR_FOLLOWUP_UPDATE'||x.type==='VIKTOR_MEETING_UPDATE'?clean(x.notes):'',from:schedule(x.from),to:schedule(x.to)})):[]
  const followups=Array.isArray(body.followups)?body.followups.map((x:Row)=>({number:Number(x.number),at:clean(x.at),status:clean(x.status),notes:clean(x.notes),actor:clean(x.actor)})):[]
  let followup:unknown=null,followupError=''
  if(env.LYNX_PM_WORKSPACE_ENABLED==='true'&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'){

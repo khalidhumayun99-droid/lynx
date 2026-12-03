@@ -12,7 +12,9 @@ type Followup={at:string;status:string;notes:string;actor?:string;number?:number
 type FollowupResult={attempt:number;status:string;at:string}
 type Proposal={requestedDate:string;requestedTimeCt:string;reason:string;requestedAt:string;awaitingSourceConfirmation:boolean}
 type Outcome={prospectShowed:boolean;clientShowed:boolean;rating:number|null;notes:string;at:string;actor:string}
+type ViktorIntelligence={invitation:string;meeting:string;communication:string;verification:string;observedAt:string;discrepancy:boolean}
 type Meeting={
+ viktorIntelligence?:ViktorIntelligence|null;
  id:string;account:string;company:string;prospect:string;prospectEmail:string;sdrEmail:string;atl:string
  assignedPmMemberId:string;assignedPmName:string
  clientInvited:boolean|null;inviteAccepted:boolean|null;
@@ -468,11 +470,13 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
     </div>):
     <div className="text-[11px] text-slate-500">No confirmation</div>}
    {row.followupConfirmed&&<div className="text-[10px] font-semibold text-emerald-800">Confirmed · no next follow-up</div>}
+   {row.viktorIntelligence&&<div className="mt-1 border-t border-slate-200 pt-1 text-[11px] text-slate-600"><b>Viktor:</b> {[row.viktorIntelligence.invitation,row.viktorIntelligence.meeting,row.viktorIntelligence.communication&&'Email/communication: '+row.viktorIntelligence.communication].filter(Boolean).join(' · ')||'Evidence recorded'}</div>}
   </div>
   if(key==='outcome')return <div className="whitespace-nowrap">
    <span className={badge+' '+tone(row.status)}>{row.status}</span>
    {row.sourceSync?.sourceDiffers&&<p className="mt-1 text-[10px] text-amber-700">QFR source differs</p>}
    {row.proposal&&<p className="mt-1 text-[11px] text-amber-800">Requested {short(row.proposal.requestedDate)}</p>}
+   {row.viktorIntelligence?.discrepancy&&<p className="mt-1 text-[11px] text-amber-800">Viktor / SDR: verification needed</p>}
   </div>
   if(key==='sdr')return <span className="text-xs">{row.sdrEmail||'Not recorded'}</span>
   if(key==='origin')return <span className={badge+' border-slate-200 bg-slate-50 text-slate-700'}>{row.origin}</span>
@@ -749,7 +753,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
        <ol className="space-y-2">{selected.timeline.map((ev,i)=><li key={ev.eventId||i} className="border-l-2 border-slate-200 pl-3">
         <p className="text-xs font-semibold">{ev.type==='SDR_FOLLOWUP_UPDATE'?
          'SDR follow-up'+(ev.attempt?' '+ev.attempt:'')+' · '+followupLabel(ev.status):
-         ev.type.replaceAll('_',' ')+(ev.verdict?' · '+ev.verdict:'')}</p>
+         ev.type==='VIKTOR_MEETING_UPDATE'?'Viktor · '+ev.status.replaceAll('_',' '):ev.type==='VIKTOR_SDR_DISCREPANCY_RESOLVED'?'Viktor / SDR discrepancy resolved · '+ev.status.replaceAll('_',' '):ev.type.replaceAll('_',' ')+(ev.verdict?' · '+ev.verdict:'')}</p>
         <p className="mt-0.5 text-[11px] text-slate-500">{ev.at?new Date(ev.at).toLocaleString():''}{ev.actor?' · '+ev.actor:''}</p>
         {ev.notes&&<p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">{ev.notes}</p>}
        </li>)}</ol>}
