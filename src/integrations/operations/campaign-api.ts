@@ -57,7 +57,17 @@ async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
  );
  const result=await (directOnly?query.bind(responsibility,actor.user_id):
   query.bind(responsibility,actor.user_id,actor.user_id,actor.user_id)).all<{client_id:number}>();
- return (result.results||[]).map(c=>c.client_id);
+ const ids=(result.results||[]).map(c=>c.client_id);
+ // PMs can own email content for a directly assigned client without an APM.
+ if(actor.role==='pm'){
+  const direct=await db.prepare(
+   "SELECT DISTINCT c.client_id FROM client_registry c JOIN client_team_assignments a ON a.client_id=c.client_id "+
+   "JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 AND u.primary_role_code='PM' "+
+   "WHERE c.operational_active=1 AND a.responsibility='PM' AND a.effective_to_utc IS NULL AND a.user_id=?"
+  ).bind(actor.user_id).all<{client_id:number}>();
+  return [...new Set([...ids,...(direct.results||[]).map(c=>c.client_id)])];
+ }
+ return ids;
 }
 async function isCampaignTeamManager(db:D1Database,actor:Actor,clientId:number):Promise<boolean>{
  if(!campaignCreatorRoles.has(actor.role))return false;
@@ -161,6 +171,7 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
  if(body.brief!==undefined){
   try{brief=normalizeBrief(body.brief)}catch(e){return fail(e instanceof Error?e.message:'Invalid brief',400)}
   if(!await validPredecessor(db,clientId,brief,''))return fail('Previous campaign must belong to this client',400);
+  if(brief.executionMonth!==String(launchDate).slice(0,7))return fail('Planned launch must be in the selected execution month',400);
  }
  const team=(await db.prepare(
   "SELECT a.responsibility,a.user_id FROM client_team_assignments a "+
@@ -344,6 +355,8 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
  let value:unknown;
  try{value=kind==='BRIEF'?normalizeBrief(b.content):normalizeScript(kind,b.content,b.publish)}catch(e){return fail(e instanceof Error?e.message:'Invalid content',400)}
  if(kind==='BRIEF'&&!await validPredecessor(db,root.client_id,value as Brief,root.campaign_id))return fail('Previous campaign must belong to this client and cannot be itself',400);
+ if(kind==='BRIEF'&&root.due_date&&(value as Brief).executionMonth!==root.due_date.slice(0,7))return fail('Execution month must match the recorded planned launch; rescheduling is a separate workflow',400);
+ if(kind!=='BRIEF'&&b.publish&&!json(root.payload_json).briefVersion)return fail('Save the structured campaign brief before publishing scripts',409);
  const p=json(root.payload_json),revision=root.record_version+1;
  const briefVersion=kind==='BRIEF'?Number(p.briefVersion||0)+1:Number(p.briefVersion||0);
  const event={action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
