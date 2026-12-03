@@ -164,7 +164,7 @@ const clusterOwner="p.member_id=(SELECT member_id FROM viewer)"
 const clusterFields=",p.name sdr,u.user_id sdr_user_id,p.member_id _owner_member_id,CASE WHEN "+clusterOwner+" THEN 1 ELSE 0 END is_own,"+
  "CASE WHEN "+clusterOwner+" THEN q.phone_number END contact_number,CASE WHEN "+clusterOwner+" THEN q.prospect_email END prospect_email,"+
  "q.job_title job_title,q.actual_date local_date,q.meeting_time local_time,q.time_zone meeting_zone,q.meeting_datetime_ist meeting_ist"
-function projectClusterRows(raw:Row[],now:number){
+function projectClusterRows(raw:Row[],now:number):Row[]{
  const rows=new Map<string,Row>(),conflicts=new Set<string>()
  for(const r of raw.slice(0,4000)){
   const id=clean(r.id),prior=rows.get(id)
@@ -173,7 +173,7 @@ function projectClusterRows(raw:Row[],now:number){
  }
  return [...rows.values()].filter(r=>!conflicts.has(clean(r.id))).map(r=>{
   const {_owner_member_id,...safe}=r
-  const ready=storyFollowupIndicator(safe,clean(_owner_member_id),now)
+  const ready:Row=storyFollowupIndicator(safe,clean(_owner_member_id),now)
   // Never return another SDR's direct contact data or write eligibility.
   return r.is_own===1?ready:{...ready,contact_number:null,prospect_email:null,reschedulable:0}
  })
