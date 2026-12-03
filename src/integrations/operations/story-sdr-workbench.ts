@@ -158,7 +158,8 @@ export function storySdrClusterCte(){
   "cluster_members AS (SELECT v.* FROM verified_cluster_members v JOIN viewer ON viewer.atl_id=v.atl_id) "
 }
 const clusterScope=scope.replace('p.member_id=?','p.member_id IN (SELECT member_id FROM cluster_members)')+
- " AND (e.sdr_evidence IS NULL OR e.sdr_evidence<>'DUPLICATE_INTAKE_REFERENCE')"
+ " AND (e.sdr_evidence IS NULL OR e.sdr_evidence<>'DUPLICATE_INTAKE_REFERENCE')"+
+ " AND (q.workflow_sdr_member_id=p.member_id OR e.historically_recorded_sdr_user_id=u.user_id OR e.current_email_candidate_user_id=u.user_id)"
 const clusterOwner="p.member_id=(SELECT member_id FROM viewer)"
 const clusterFields=",p.name sdr,u.user_id sdr_user_id,p.member_id _owner_member_id,CASE WHEN "+clusterOwner+" THEN 1 ELSE 0 END is_own,"+
  "CASE WHEN "+clusterOwner+" THEN q.phone_number END contact_number,CASE WHEN "+clusterOwner+" THEN q.prospect_email END prospect_email,"+
