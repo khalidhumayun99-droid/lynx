@@ -16,7 +16,7 @@ type Outcome={prospectShowed:boolean;clientShowed:boolean;rating:number|null;not
 type ViktorIntelligence={invitation:string;meeting:string;communication:string;verification:string;observedAt:string;discrepancy:boolean}
 type Meeting={
  viktorIntelligence?:ViktorIntelligence|null;
- id:string;account:string;company:string;prospect:string;prospectEmail:string;sdrEmail:string;atl:string
+ id:string;account:string;company:string;prospect:string;prospectEmail:string;prospectPhone?:string;sdrEmail:string;atl:string
  assignedPmMemberId:string;assignedPmName:string
  clientInvited:boolean|null;inviteAccepted:boolean|null;
  inviteAcceptedSource:'QFR_SOURCE'|'LYNX_VERIFIED_UPDATE';inviteAcceptedUpdatedAt:string;
@@ -38,21 +38,22 @@ type MeetingAccess={role:string;readOnly:boolean;canOutcome:boolean;canReschedul
 type AtlOption={value:string;label:string;meetings:number}
 type PmOption={value:string;label:string}
 type ColumnKey='meeting'|'client'|'prospect'|'atl'|'assignedPm'|'id'|'followup'|'outcome'|'action'|
- 'sdr'|'origin'|'localTime'|'rating'|'reschedules'|'clientInvited'|'inviteAccepted'
+ 'sdr'|'origin'|'localTime'|'rating'|'reschedules'|'clientInvited'|'inviteAccepted'|'prospectPhone'
 type SortKey='date'|'client'|'company'|'prospect'|'atl'|'id'|'followup'|'outcome'|'sdr'
 const labels:Record<ColumnKey,string>={
- meeting:'Meeting (CT)',client:'Client / Company',prospect:'Prospect',atl:'ATL',assignedPm:'Assigned PM',
+ meeting:'Meeting (CT)',client:'Client / Company',prospect:'Prospect',prospectPhone:'Mobile / contact number',atl:'ATL',assignedPm:'Assigned PM',
  id:'Response ID',followup:'Follow-up',outcome:'PM outcome',action:'Action',
  clientInvited:'Client invited',inviteAccepted:'Invite accepted',
  sdr:'SDR email',origin:'Source',localTime:'Prospect local time',
  rating:'PM rating',reschedules:'Reschedules'
 }
-const columns:ColumnKey[]=['id','meeting','client','prospect','atl','assignedPm','clientInvited','inviteAccepted','followup','outcome',
+const columns:ColumnKey[]=['id','meeting','client','prospect','prospectPhone','atl','assignedPm','clientInvited','inviteAccepted','followup','outcome',
  'sdr','origin','localTime','rating','reschedules','action']
-const defaults:ColumnKey[]=['id','meeting','client','prospect','atl','assignedPm','clientInvited','inviteAccepted','followup','outcome','action']
+const defaults:ColumnKey[]=['id','meeting','client','prospect','prospectPhone','atl','assignedPm','clientInvited','inviteAccepted','followup','outcome','action']
 const mandatory=new Set<ColumnKey>(['id','meeting','action'])
-const storageKey='lynx-pm-visible-columns-v5'
-const previousStorageKey='lynx-pm-visible-columns-v4'
+const storageKey='lynx-pm-visible-columns-v6'
+const previousStorageKey='lynx-pm-visible-columns-v5'
+const olderStorageKey='lynx-pm-visible-columns-v4'
 const oldestStorageKey='lynx-pm-visible-columns-v3'
 // Response ID and Action are non-scrollable bookends; all other columns move
 // inside the same horizontal overflow container. Header and body stay aligned.
@@ -124,11 +125,11 @@ function savedColumns():ColumnKey[]{
   // Preserve existing custom columns, but reveal the two newly requested
   // invitation fields on first upgrade. Subsequent manual choices are respected.
   const existing=localStorage.getItem(storageKey)
-  const items:unknown=JSON.parse(existing??localStorage.getItem(previousStorageKey)??localStorage.getItem(oldestStorageKey)??'null')
+  const items:unknown=JSON.parse(existing??localStorage.getItem(previousStorageKey)??localStorage.getItem(olderStorageKey)??localStorage.getItem(oldestStorageKey)??'null')
   if(!Array.isArray(items))return defaults
   const allowed=items.filter((item):item is ColumnKey=>
    typeof item==='string'&&columns.includes(item as ColumnKey))
-  const upgraded:ColumnKey[]=existing===null?[...allowed,'atl','clientInvited','inviteAccepted','assignedPm']:allowed
+  const upgraded:ColumnKey[]=existing===null?[...allowed,'atl','clientInvited','inviteAccepted','assignedPm','prospectPhone']:allowed
   return [...new Set([...mandatory,...upgraded])].filter(c=>columns.includes(c))
  }catch{return defaults}
 }
@@ -461,6 +462,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
    <div className="font-medium text-slate-800">{row.prospect||'Not recorded'}</div>
    <div className="mt-1 text-[11px] text-slate-500">{row.prospectEmail||'Email unavailable'}</div>
   </div>
+  if(key==='prospectPhone')return <span className="whitespace-nowrap text-xs font-medium">{row.prospectPhone||'Not recorded'}</span>
   if(key==='atl')return <span className="text-xs font-medium text-slate-700">{row.atl||'Unassigned'}</span>
   if(key==='assignedPm')return <span className={'text-xs font-medium '+(row.assignedPmMemberId?'text-indigo-800':'text-slate-400')}>{row.assignedPmName||'Unassigned'}</span>
   if(key==='id')return <button type="button" onClick={()=>void open(row.id)}
@@ -658,6 +660,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
       <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
        <div><p className="text-slate-500">Central Time meeting</p><p className="mt-1 font-semibold">{short(selected.meeting.meetingDateCt)} · {clock(selected.meeting.meetingTimeCt)}</p></div>
        <div><p className="text-slate-500">Original prospect time</p><p className="mt-1 font-semibold">{short(selected.meeting.meetingDateLocal)} · {clock(selected.meeting.meetingTimeLocal)} · {selected.meeting.meetingTimezone}</p></div>
+       <div><p className="text-slate-500">Mobile / contact number</p><p className="mt-1 font-semibold">{selected.meeting.prospectPhone||'Not recorded'}</p></div>
        <div><p className="text-slate-500">SDR follow-ups</p><p className="mt-1 font-semibold">{selected.meeting.followupCount} recorded</p></div>
        <div><p className="text-slate-500">PM rating</p><p className="mt-1 font-semibold">{selected.meeting.pmOutcome?.rating?selected.meeting.pmOutcome.rating+'/10':'Not recorded'}</p>
         {selected.meeting.pmOutcome?.actor&&<p className="mt-1 text-[11px] text-slate-500">Recorded by {selected.meeting.pmOutcome.actor}</p>}</div>
