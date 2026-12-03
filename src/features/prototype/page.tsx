@@ -1,3 +1,4 @@
+import {compareMeetingSlots} from '../../lib/meeting-time-display.ts'
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {useSearchParams} from 'react-router-dom'
 import {G2Navigate as Navigate,useStoryLocation as useLocation,useG2} from '@/features/story-g2/routing'
@@ -133,7 +134,8 @@ function ClientDashboard({d,client,open}:{d:Data;client:Client;open:(id:string)=
   <details className="p2-details"><summary>Client management inputs <span>Reserved</span></summary><Note>Future PM fields have not been defined. No information fabricated.</Note></details>
  </>
 }
-function Meetings({d,items}:{d:Data;items:Meeting[]}){
+function Meetings({d,items:source}:{d:Data;items:Meeting[]}){
+ const items=[...source].sort((a,b)=>compareMeetingSlots({date:a.date_ct,time:a.time_ct,id:a.response_id},{date:b.date_ct,time:b.time_ct,id:b.response_id}))
  const approved=items.filter(m=>m.approval==='Approved'),shows=approved.filter(m=>m.outcome==='Show').length,noShows=approved.filter(m=>m.outcome==='No Show').length,days=[...new Set(items.map(m=>m.date_ct))],times=items.filter(m=>m.date_ct===d.today&&m.time_ct).map(m=>m.time_ct),byDay=days.map(day=>({day,items:items.filter(m=>m.date_ct===day)}))
  return <><div className="p2-agenda-head"><div><span className="p2-eyebrow">Schedule / Central Time</span><strong className="p2-hero-number">{items.length} <small>meetings</small></strong><p>{d.from===d.to?dayLabel(d.from):dayLabel(d.from)+' — '+dayLabel(d.to)}</p>{times.length>0&&<small>Today's recorded slots: {clockLabel(times[0])} – {clockLabel(times[times.length-1])}</small>}</div><Measures label="Meeting status"><Measure label="Approved" value={approved.length}/><Measure label="Show" value={shows}/><Measure label="No show" value={noShows}/></Measures></div>
   {d.truncated&&<Note>More than 2,000 records. Narrow the period; displayed totals cover returned records only.</Note>}
