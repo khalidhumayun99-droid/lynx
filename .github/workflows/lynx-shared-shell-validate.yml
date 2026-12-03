@@ -61,6 +61,12 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            if [ "$GITHUB_HEAD_REF" = "fix/native-story-floating-dock-20261203" ]; then
+              case "$file" in
+                src/features/prototype/story-navigation.css|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside native Story floating dock presentation scope"; exit 1 ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "fix/meeting-register-today-12h-20261203" ]; then
               case "$file" in
                 src/lib/meeting-time-display.ts|src/features/prototype/story-dense-register.tsx|src/features/prototype/story-simple.tsx|src/features/prototype/story-sdr-management.tsx|src/features/prototype/story-pm.tsx|src/features/pm-workspace/page.tsx|src/features/prototype/presentation.ts|src/features/prototype/role-workspace.tsx|src/features/prototype/page.tsx|src/integrations/operations/story-simple.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;

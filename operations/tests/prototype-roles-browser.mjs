@@ -111,6 +111,12 @@ try{
  assert.equal(await page.getByRole('button',{name:'Story menu',exact:true}).count(),0)
  assert.equal(await storyNav.evaluate(el=>getComputedStyle(el).flexDirection),'row')
  assert.equal(await storyNav.locator('svg').count(),3)
+ const assertNativeFloatingDock=async()=>{
+  const dock=await storyNav.evaluate(el=>{const host=el.parentElement,style=getComputedStyle(host),box=host.getBoundingClientRect();return {width:box.width,height:box.height,left:box.left,right:box.right,bottom:box.bottom,viewportWidth:innerWidth,viewportHeight:innerHeight,background:style.backgroundColor,border:style.borderTopWidth,position:style.position,hostPointer:style.pointerEvents,buttonPointers:[...el.querySelectorAll('a')].map(a=>getComputedStyle(a).pointerEvents)}})
+  assert.equal(dock.position,'fixed');assert.equal(dock.background,'rgba(0, 0, 0, 0)');assert.equal(dock.border,'0px');assert.equal(dock.hostPointer,'none');assert.ok(dock.buttonPointers.every(p=>p==='auto'));assert.ok(dock.width<240&&dock.left>=0&&dock.right<=dock.viewportWidth&&dock.bottom<dock.viewportHeight,'Only a compact floating dock may occupy the bottom of Story: '+JSON.stringify(dock));assert.ok(Math.abs((dock.left+dock.right)/2-dock.viewportWidth/2)<2,'Dock must be horizontally centered')
+ }
+ await assertNativeFloatingDock()
+ await page.setViewportSize({width:390,height:844});await assertNativeFloatingDock();await page.setViewportSize({width:1440,height:960})
  await assertPlot(page.getByRole('region',{name:'QBO production comparison',exact:true}),'column')
  await assertPlot(page.getByRole('region',{name:'QBO leaderboard',exact:true}),'column')
  assert.equal(await page.locator('main table:visible').count(),0)
