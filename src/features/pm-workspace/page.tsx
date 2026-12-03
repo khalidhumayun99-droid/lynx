@@ -58,7 +58,7 @@ const oldestStorageKey='lynx-pm-visible-columns-v3'
 // Response ID and Action are non-scrollable bookends; all other columns move
 // inside the same horizontal overflow container. Header and body stay aligned.
 const columnWidths:Record<ColumnKey,number>={
- id:140,meeting:170,client:220,prospect:205,atl:164,assignedPm:175,clientInvited:140,inviteAccepted:145,
+ id:140,meeting:170,client:220,prospect:205,prospectPhone:190,atl:164,assignedPm:175,clientInvited:140,inviteAccepted:145,
  followup:212,outcome:165,
  sdr:205,origin:124,localTime:194,rating:126,reschedules:136,action:116
 }
@@ -122,8 +122,8 @@ async function call(url:string,options?:RequestInit){
 }
 function savedColumns():ColumnKey[]{
  try{
-  // Preserve existing custom columns, but reveal the two newly requested
-  // invitation fields on first upgrade. Subsequent manual choices are respected.
+  // Preserve existing custom columns and reveal new fields on first upgrade.
+  // Subsequent manual choices are respected.
   const existing=localStorage.getItem(storageKey)
   const items:unknown=JSON.parse(existing??localStorage.getItem(previousStorageKey)??localStorage.getItem(olderStorageKey)??localStorage.getItem(oldestStorageKey)??'null')
   if(!Array.isArray(items))return defaults
