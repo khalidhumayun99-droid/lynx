@@ -10,6 +10,10 @@ on:
       - "src/lib/api.ts"
       - "src/worker.ts"
       - "src/features/operations/**"
+      - "src/features/pm-workspace/page.tsx"
+      - "src/features/prototype/story-simple.tsx"
+      - "src/integrations/lynx-otp/pm-workspace.ts"
+      - "src/integrations/lynx-otp/viktor-meeting-intelligence.ts"
       - "src/features/sdr-insights/**"
       - "src/features/championship/**"
       - "tests/championship-dashboard-bridge.test.mjs"
@@ -65,6 +69,19 @@ jobs:
             # Account Intelligence performance relocation and calendar controls only.
             # Story PM action reuse; preserve the original guarded APIs and schema.
             # Meeting intelligence read-only projection: exact UI, projection and test files.
+            # Exact release boundaries for the reviewed cluster feature and CI repair.
+            if [ "$GITHUB_HEAD_REF" = "story-sdr-cluster-meetings-v2" ]; then
+              case "$file" in
+                src/features/prototype/story-simple.tsx|src/integrations/lynx-otp/gateway.ts|src/integrations/operations/story-sdr-workbench.ts|src/integrations/operations/story-sdr-workbench.test.mjs) continue ;;
+                *) echo "::error file=$file::Outside approved SDR cluster meeting boundary"; exit 1 ;;
+              esac
+            fi
+            if [ "$GITHUB_HEAD_REF" = "fix/story-meeting-ci-regressions-20261203" ]; then
+              case "$file" in
+                operations/tests/prototype-roles-browser.mjs|src/features/pm-workspace/page.tsx|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/operations-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved Story meeting validation repair boundary"; exit 1 ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "chuck/mis-lynx-projection-20261203" ]; then
               case "$file" in
                 src/features/pm-workspace/page.tsx|src/features/prototype/story-simple.tsx|src/integrations/lynx-otp/pm-workspace.ts|src/integrations/lynx-otp/pm-workspace.test.mjs|src/integrations/lynx-otp/viktor-meeting-intelligence.ts|src/integrations/operations/story-sdr-workbench.ts|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
