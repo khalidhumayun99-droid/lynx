@@ -74,7 +74,7 @@ export async function readStorySdrMeeting(db:D1Database,env:OtpEnv,actor:string,
  if(result.status!==200)return result
  const m=(result.body as Row).meeting as Row|undefined
  if(!m)return fail(503,'Meeting detail unavailable')
- const fields=['id','account','company','prospect','prospectEmail','origin','meetingDateLocal','meetingTimeLocal','meetingTimezone','meetingDateCt','meetingTimeCt','rescheduleAllowed','activityVersion','masterUpdatedAt','status','approval','viktorIntelligence']
+ const fields=['id','account','company','prospect','prospectEmail','prospectPhone','origin','meetingDateLocal','meetingTimeLocal','meetingTimezone','meetingDateCt','meetingTimeCt','rescheduleAllowed','activityVersion','masterUpdatedAt','status','approval','viktorIntelligence']
  if(!includeJourney)return ok({meeting:Object.fromEntries(fields.map(k=>[k,m[k]]))})
  const body=result.body as Row
  // Whitelist journey evidence; do not expose PM private notes or arbitrary event payloads.
@@ -141,7 +141,7 @@ export async function submitStorySdrFollowup(db:D1Database,env:OtpEnv,actor:stri
 export async function readStoryManagementMeetings(db:D1Database,env:OtpEnv,memberIds:string[],from:string,to:string):Promise<{meetings:Row[];meeting_truncated:boolean}>{
  if(!memberIds.length)return {meetings:[],meeting_truncated:false}
  const teamScope=scope.replace('p.member_id=?','p.member_id IN (SELECT value FROM json_each(?))')
- const result=await db.prepare('SELECT '+fields+',u.user_id sdr_user_id,p.member_id _owner_member_id,q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json'+teamScope+" AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(JSON.stringify(memberIds),env.LYNX_PM_TEST_CHANNEL_ID||'',env.LYNX_PM_TEST_CHANNEL_ID||'',from,to).all<Row>()
+ const result=await db.prepare('SELECT '+fields+',q.phone_number contact_number,u.user_id sdr_user_id,p.member_id _owner_member_id,q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json'+teamScope+" AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(JSON.stringify(memberIds),env.LYNX_PM_TEST_CHANNEL_ID||'',env.LYNX_PM_TEST_CHANNEL_ID||'',from,to).all<Row>()
  const raw=result.results||[],unique=new Map<string,Row>(),conflicts=new Set<string>()
  for(const r of raw.slice(0,4000)){
   const id=clean(r.id),old=unique.get(id)
@@ -166,7 +166,7 @@ export async function readStoryAtlMeetings(db:D1Database,env:OtpEnv,from:string,
   "LEFT JOIN org_people p ON p.member_id=u.slack_member_id LEFT JOIN user_registry recorded_atl ON recorded_atl.slack_member_id=q.workflow_atl_member_id "+
   "WHERE q.qbo='Meeting' AND q.record_type='Meeting' AND lower(trim(coalesce(q.account,'')))<>'test manufacturing' AND lower(trim(coalesce(q.company_name,'')))<>'test' "+
   "AND NOT (coalesce(q.refresh_run_id,'')='CHUCK_SLACK' AND (trim(coalesce(q.workflow_source_channel_id,''))='' OR q.workflow_source_channel_id=? OR ?=''))"
- const result=await db.prepare('SELECT '+select+",u.user_id sdr_user_id,coalesce(nullif(p.name,''),nullif(q.email,''),'Unresolved') sdr,recorded_atl.user_id atl_user_id,coalesce(nullif(q.atl,''),'Unresolved') atl,p.member_id _owner_member_id,q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json"+shared+' AND '+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(test,test,from,to).all<Row>()
+ const result=await db.prepare('SELECT '+select+",q.phone_number contact_number,u.user_id sdr_user_id,coalesce(nullif(p.name,''),nullif(q.email,''),'Unresolved') sdr,recorded_atl.user_id atl_user_id,coalesce(nullif(q.atl,''),'Unresolved') atl,p.member_id _owner_member_id,q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json"+shared+' AND '+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(test,test,from,to).all<Row>()
  const raw=result.results||[]
  const meetings=[...new Map(raw.slice(0,4000).map(r=>[clean(r.id),r])).values()].map(r=>{const {_owner_member_id,...safe}=r;return storyFollowupIndicator(safe,clean(_owner_member_id))})
  return {meetings,meeting_truncated:raw.length>4000}
