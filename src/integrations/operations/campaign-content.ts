@@ -122,3 +122,14 @@ export function normalizeEmail(value:unknown,publish:boolean):EmailSequence{
 export function normalizeScript(kind:ScriptKind,value:unknown,publish:boolean):ScriptContent{
  return kind==='CALL_PLAYBOOK'?normalizeCall(value,publish):normalizeEmail(value,publish);
 }
+
+/** Called only after server-side verified active employee authentication.
+ * Recorded campaign ownership is sufficient for brief/email, even when the
+ * client directory does not contain a PM relationship. ATL authority is separate.
+ */
+export function contentAuthorPermissions(input:{activeClient:boolean;closed:boolean;role:string;actorId:number;ownerId:number|null;eligibleCreator:boolean;uniqueAssignedAtl:boolean}){
+ if(!input.activeClient||input.closed)return {brief:false,call:false,email:false};
+ const admin=input.role==='super_admin';
+ const owner=input.eligibleCreator&&input.actorId===input.ownerId;
+ return {brief:admin||owner,email:admin||owner,call:admin||(input.role==='atl'&&input.uniqueAssignedAtl)};
+}
