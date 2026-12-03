@@ -35,6 +35,13 @@ jobs:
         run: |
           set -euo pipefail
           git diff --name-only origin/main HEAD | while IFS= read -r changed; do
+            # G2 analytics: exact presentation, guarded reads and regression files only.
+            if [ "$GITHUB_HEAD_REF" = "feature/g2-analytics-complete-20261203" ]; then
+              case "$changed" in
+                src/features/story-g2/analytics-model.ts|src/features/story-g2/analytics.tsx|src/features/story-g2/analytics.css|src/features/prototype/story-simple.tsx|src/integrations/operations/prototype.ts|src/integrations/operations/story-sdr-workbench.ts|src/integrations/lynx-otp/gateway.ts|src/features/prototype/story-sdr-management.tsx|src/features/prototype/role-workspace.tsx|src/features/prototype/story-pm.tsx|src/features/story-g2/dock.tsx|src/features/lynx-og/shell.tsx|src/integrations/operations/story-g2-analytics.test.mjs|src/integrations/operations/prototype.test.mjs|src/integrations/operations/story-sdr-workbench.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;
+                *) echo "::error file=$changed::Outside approved G2 analytics boundary"; exit 1 ;;
+              esac
+            fi
             # G2 is an additive Story skin; preserve every other release boundary.
             if [ "$GITHUB_HEAD_REF" = "feature/story-g2-production-20261203" ]; then
               case "$changed" in
