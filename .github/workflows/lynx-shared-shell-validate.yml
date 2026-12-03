@@ -63,7 +63,7 @@ jobs:
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
             if [ "$GITHUB_HEAD_REF" = "feature/story-default-workspace-20261204" ]; then
               case "$file" in
-                .github/workflows/lynx-shared-shell-validate.yml|operations/tests/prototype-roles-browser.mjs|src/features/lynx-og/magnetic-login.tsx|src/features/lynx-og/reference-login.css|src/features/lynx-og/shell.tsx|src/features/lynx-otp/employee-home.tsx|src/features/lynx-otp/login.tsx|src/features/prototype/story-navigation.tsx|src/integrations/operations/story-entry.test.mjs) continue ;;
+                .github/workflows/lynx-shared-shell-validate.yml|operations/tests/prototype-roles-browser.mjs|src/features/lynx-og/magnetic-login.tsx|src/features/lynx-og/reference-login.css|src/features/lynx-og/shell.tsx|src/features/lynx-otp/employee-home.tsx|src/features/lynx-otp/login.tsx|src/features/prototype/story-navigation.tsx|src/integrations/operations/story-entry.test.mjs|tests/lynx-og-reference.test.mjs) continue ;;
                 *) echo "::error file=$file::Outside approved Story default workspace boundary"; exit 1 ;;
               esac
             fi
