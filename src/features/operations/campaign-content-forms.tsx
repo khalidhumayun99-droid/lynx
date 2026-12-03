@@ -1,0 +1,148 @@
+import {useEffect,useState,type ReactNode} from 'react';
+import {CAMPAIGN_TYPES,CAMPAIGN_ANGLES,REFERENCE_PURPOSES,EMAIL_PURPOSES,SEQUENCE_OBJECTIVES,PERSONALIZATION,emptyCall,emptyEmail,emptyEmailStep,normalizeBrief,normalizeScript,type Brief,type CallPlaybook,type EmailSequence,type EmailStep,type ScriptKind,type ScriptContent} from '../../integrations/operations/campaign-content.ts';
+import {getCampaignContent,getCampaigns,saveCampaignContent,type CampaignContent,type CampaignRecord,type ContentVersion} from './campaign-client';
+const field='w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:border-foreground/40';
+const btn='rounded-xl border border-border px-3 py-2 text-xs font-semibold hover:bg-muted disabled:opacity-50';
+const primary='rounded-xl bg-foreground px-4 py-2 text-xs font-semibold text-background disabled:opacity-50';
+const human=(v:string)=>v.toLowerCase().replaceAll('_',' ').replace(/^\w/,x=>x.toUpperCase());
+function Section({title,children}:{title:string;children:ReactNode}){return <section className="space-y-3 rounded-xl border border-border p-3 sm:p-4"><h4 className="text-sm font-semibold">{title}</h4><div className="grid gap-3 sm:grid-cols-2">{children}</div></section>}
+function Text({label,value,onChange,max=240,long=false,required=false}:{label:string;value:string;onChange:(v:string)=>void;max?:number;long?:boolean;required?:boolean}){
+ return <label className={'block space-y-1 text-xs font-semibold '+(long?'sm:col-span-2':'')}><span>{label}{required?' *':''}</span>{long?<textarea className={field+' resize-y'} rows={3} value={value} maxLength={max} required={required} onChange={e=>onChange(e.target.value)}/>:<input className={field} value={value} maxLength={max} required={required} onChange={e=>onChange(e.target.value)}/>}</label>
+}
+function Choice<T extends string>({label,value,choices,onChange,empty=false}:{label:string;value:T|'';choices:readonly T[];onChange:(v:T|'')=>void;empty?:boolean}){
+ return <label className="block space-y-1 text-xs font-semibold"><span>{label}</span><select className={field} value={value} required={empty} onChange={e=>onChange(e.target.value as T|'')}>{empty&&<option value="">Select</option>}{choices.map(c=><option key={c} value={c}>{human(c)}</option>)}</select></label>
+}
+function NumberField({label,value,onChange,min=0,max=1000000,required=false}:{label:string;value:number|null;onChange:(v:number|null)=>void;min?:number;max?:number;required?:boolean}){
+ return <label className="block space-y-1 text-xs font-semibold"><span>{label}</span><input className={field} type="number" step={1} min={min} max={max} value={value??''} required={required} onChange={e=>onChange(e.target.value===''?null:Number(e.target.value))}/></label>
+}
+function Values({label,values,onChange,max=30,chars=240}:{label:string;values:string[];onChange:(v:string[])=>void;max?:number;chars?:number}){
+ return <div className="space-y-2"><p className="text-xs font-semibold">{label}</p>{values.map((v,i)=><div key={i} className="flex items-start gap-2"><input aria-label={label+' '+(i+1)} className={field} value={v} maxLength={chars} onChange={e=>onChange(values.map((x,j)=>j===i?e.target.value:x))}/><button type="button" className={btn} aria-label={'Remove '+label+' '+(i+1)} onClick={()=>onChange(values.filter((_,j)=>j!==i))}>Remove</button></div>)}<button type="button" className={btn} disabled={values.length>=max} onClick={()=>onChange([...values,''])}>+ Add {label.toLowerCase()}</button></div>
+}
+const briefLists=['products','industries','subIndustries','geographies','companyTypes','applications','buyerFunctions','designations'] as const;
+const labels={products:'Product / capability',industries:'Industry',subIndustries:'Sub-industry',geographies:'Geography',companyTypes:'Company type',applications:'Application',buyerFunctions:'Buyer function',designations:'Designation'};
+export function cleanBrief(b:Brief):Brief{
+ const cleaned={...b,references:b.references.filter(r=>r.name.trim())};
+ for(const k of briefLists)cleaned[k]=b[k].filter(v=>v.trim());
+ return normalizeBrief(cleaned);
+}
+export function BriefFields({value:b,onChange,predecessors,scheduleChanged}:{value:Brief;onChange:(v:Brief)=>void;predecessors:CampaignRecord[];scheduleChanged?:(month:string,slot:1|2|null)=>void}){
+ const set=<K extends keyof Brief>(k:K,v:Brief[K])=>onChange({...b,[k]:v});
+ const previous=b.previousCampaignId&&!predecessors.some(c=>c.campaign_id===b.previousCampaignId);
+ return <div className="space-y-3">
+ <Section title="Campaign classification">
+ <Choice label="Campaign type *" value={b.type} choices={CAMPAIGN_TYPES} empty onChange={v=>onChange({...b,type:v,previousCampaignId:v==='NEW'?'':b.previousCampaignId})}/>
+ <Choice label="Campaign angle *" value={b.angle} choices={CAMPAIGN_ANGLES} empty onChange={v=>set('angle',v)}/>
+ <label className="block space-y-1 text-xs font-semibold">Execution month *<input className={field} type="month" required value={b.executionMonth} onChange={e=>{set('executionMonth',e.target.value);scheduleChanged?.(e.target.value,b.slot)}}/></label>
+ <label className="block space-y-1 text-xs font-semibold">Campaign slot *<select className={field} required value={b.slot??''} onChange={e=>{const slot=e.target.value?Number(e.target.value) as 1|2:null;set('slot',slot);scheduleChanged?.(b.executionMonth,slot)}}><option value="">Select slot</option><option value="1">Campaign 1</option><option value="2">Campaign 2</option></select></label>
+ {(b.type==='RETAINED'||b.type==='REFINED')&&<label className="block space-y-1 text-xs font-semibold sm:col-span-2">Previous campaign *<select className={field} required value={b.previousCampaignId} onChange={e=>set('previousCampaignId',e.target.value)}><option value="">Select previous campaign</option>{previous&&<option value={b.previousCampaignId}>{b.previousCampaignId} (recorded predecessor)</option>}{predecessors.map(c=><option key={c.campaign_id} value={c.campaign_id}>{c.title} · {c.campaign_id}</option>)}</select></label>}
+ </Section>
+ <Section title="Strategy">
+ <Text label="Objective" value={b.objective} onChange={v=>set('objective',v)} max={2000} long/>
+ <Text label="Strategic reasoning / hypothesis" value={b.hypothesis} onChange={v=>set('hypothesis',v)} max={4000} long/>
+ <Text label="Qualification criteria" value={b.qualification} onChange={v=>set('qualification',v)} max={3000} long/>
+ <Text label="Exclusion criteria" value={b.exclusions} onChange={v=>set('exclusions',v)} max={3000} long/>
+ <Text label="Client instructions" value={b.clientInstructions} onChange={v=>set('clientInstructions',v)} max={3000} long/>
+ </Section>
+ <Section title="Ideal customer profile">{briefLists.map(k=><Values key={k} label={labels[k]} values={b[k]} onChange={v=>set(k,v)}/>)}
+ <Text label="Company size" value={b.companySize} onChange={v=>set('companySize',v)}/>
+ <div className="space-y-2 sm:col-span-2"><p className="text-xs font-semibold">Reference companies and exclusions</p>{b.references.map((r,i)=><div key={i} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_auto]"><Text label="Company or domain" value={r.name} onChange={name=>set('references',b.references.map((x,j)=>i===j?{...x,name}:x))}/><Choice label="Purpose" value={r.purpose} choices={REFERENCE_PURPOSES} onChange={purpose=>{if(purpose)set('references',b.references.map((x,j)=>i===j?{...x,purpose}:x))}}/><button type="button" className={btn} onClick={()=>set('references',b.references.filter((_,j)=>i!==j))}>Remove</button></div>)}<button type="button" className={btn} disabled={b.references.length>=30} onClick={()=>set('references',[...b.references,{name:'',purpose:'REFERENCE'}])}>+ Add reference company</button></div>
+ </Section>
+ <Section title="Targets and duration">
+ <NumberField label="Companies" value={b.targetCompanies} onChange={v=>set('targetCompanies',v)}/>
+ <NumberField label="Contacts" value={b.targetContacts} onChange={v=>set('targetContacts',v)}/>
+ <NumberField label="QBOs" value={b.targetQbos} onChange={v=>set('targetQbos',v)}/>
+ <NumberField label="Minimum run days" value={b.minimumRunDays} min={1} max={366} required onChange={v=>set('minimumRunDays',v??21)}/>
+ </Section></div>
+}
+function BriefRead({b}:{b:Brief}){
+ return <dl className="grid gap-3 sm:grid-cols-2 text-sm">
+ {([['Classification',[b.type,b.angle].filter(Boolean).map(human).join(' · ')],['Execution cycle',[b.executionMonth,b.slot?'Campaign '+b.slot:''].filter(Boolean).join(' · ')],['Previous campaign',b.previousCampaignId],['Objective',b.objective],['Hypothesis',b.hypothesis],...briefLists.map(k=>[labels[k],b[k].join(' · ')]),['Company size',b.companySize],['Qualification',b.qualification],['Exclusions',b.exclusions],['Client instructions',b.clientInstructions],['Reference companies',b.references.map(r=>r.name+' ('+human(r.purpose)+')').join('\n')],['Targets','Companies: '+(b.targetCompanies??'Not set')+' · Contacts: '+(b.targetContacts??'Not set')+' · QBOs: '+(b.targetQbos??'Not set')],['Minimum duration',b.minimumRunDays+' days']] as [string,string][]).map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 whitespace-pre-wrap break-words">{value||'Not recorded'}</dd></div>)}
+ </dl>
+}
+function CallFields({value:c,onChange}:{value:CallPlaybook;onChange:(v:CallPlaybook)=>void}){
+ const set=<K extends keyof CallPlaybook>(k:K,v:CallPlaybook[K])=>onChange({...c,[k]:v});
+ return <Section title="ATL · Calling Playbook"><Text label="Opening statement" value={c.opening} onChange={v=>set('opening',v)} max={4000} long/><Text label="Value proposition" value={c.valueProposition} onChange={v=>set('valueProposition',v)} max={4000} long/>
+ <div className="sm:col-span-2"><Values label="Discovery question" values={c.discoveryQuestions} onChange={v=>set('discoveryQuestions',v)} max={40} chars={1000}/></div>
+ <div className="space-y-2 sm:col-span-2"><p className="text-xs font-semibold">Objection handling</p>{c.objections.map((o,i)=><div key={i} className="grid gap-2 rounded-lg border border-border p-2"><Text label="Objection" value={o.objection} max={1000} onChange={objection=>set('objections',c.objections.map((x,j)=>i===j?{...x,objection}:x))}/><Text label="Suggested response" value={o.response} max={2500} long onChange={response=>set('objections',c.objections.map((x,j)=>i===j?{...x,response}:x))}/><button type="button" className={btn} onClick={()=>set('objections',c.objections.filter((_,j)=>i!==j))}>Remove objection</button></div>)}<button type="button" className={btn} disabled={c.objections.length>=30} onClick={()=>set('objections',[...c.objections,{objection:'',response:''}])}>+ Add objection</button></div>
+ {([['callToAction','Call to action'],['gatekeeper','Gatekeeper approach'],['voicemail','Voicemail'],['restrictions','Additional restrictions'],['additionalInstructions','Additional instructions']] as const).map(([k,label])=><Text key={k} label={label} value={c[k]} onChange={v=>set(k,v)} max={3000} long/>)}
+ </Section>
+}
+function EmailFields({value:e,onChange,brief}:{value:EmailSequence;onChange:(v:EmailSequence)=>void;brief:Brief}){
+ const set=<K extends keyof EmailSequence>(k:K,v:EmailSequence[K])=>onChange({...e,[k]:v});
+ const change=(i:number,v:Partial<EmailStep>)=>set('emails',e.emails.map((x,j)=>i===j?{...x,...v}:x));
+ return <Section title="PM · Email Sequence"><Text label="Sequence name" value={e.name} onChange={v=>set('name',v)} max={160}/>
+ <label className="block space-y-1 text-xs font-semibold">Target persona<input className={field} list="campaign-personas" value={e.persona} maxLength={500} onChange={x=>set('persona',x.target.value)}/><datalist id="campaign-personas">{[...new Set([...brief.buyerFunctions,...brief.designations])].map(v=><option key={v} value={v}/>)}</datalist></label>
+ <Choice label="Sequence objective" value={e.objective} choices={SEQUENCE_OBJECTIVES} onChange={v=>{if(v)set('objective',v)}}/>
+ <p className="text-xs text-muted-foreground">Personalization: {PERSONALIZATION.map(k=>'{{'+k+'}}').join(' · ')}</p>
+ {e.emails.map((s,i)=><div key={i} className="space-y-3 rounded-xl border border-border p-3 sm:col-span-2"><div className="flex items-center justify-between"><h5 className="text-sm font-semibold">Email {i+1}</h5><button type="button" className={btn} disabled={e.emails.length===1} onClick={()=>set('emails',e.emails.filter((_,j)=>i!==j).map((x,j)=>j===0?{...x,thread:'NEW'}:x))}>Remove</button></div><div className="grid gap-3 sm:grid-cols-2"><Choice label="Purpose" value={s.purpose} choices={EMAIL_PURPOSES} onChange={v=>{if(v)change(i,{purpose:v})}}/><NumberField label="Day offset" value={s.dayOffset} max={366} required onChange={v=>change(i,{dayOffset:v??0})}/><Choice label="Thread" value={s.thread} choices={i===0?['NEW'] as const:['NEW','REPLY'] as const} onChange={v=>{if(v)change(i,{thread:v})}}/><Text label="Subject" value={s.subject} max={300} onChange={v=>change(i,{subject:v})}/><Text label="Email body" value={s.body} max={8000} long onChange={v=>change(i,{body:v})}/><Text label="Call to action" value={s.callToAction} max={1500} long onChange={v=>change(i,{callToAction:v})}/><Text label="Supporting reference (optional)" value={s.supportingMaterial} max={1000} onChange={v=>change(i,{supportingMaterial:v})}/></div></div>)}
+ <button type="button" className={btn} disabled={e.emails.length>=20} onClick={()=>set('emails',[...e.emails,{...emptyEmailStep(),purpose:'FOLLOW_UP',dayOffset:Math.min(366,(e.emails.at(-1)?.dayOffset??0)+3),thread:'REPLY'}])}>+ Add email</button>
+ </Section>
+}
+function ScriptRead({version}:{version:ContentVersion}){
+ const content=version.payload.content;
+ if(version.payload.kind==='CALL_PLAYBOOK'){
+ const c=content as CallPlaybook;
+ return <dl className="space-y-3 text-sm">{([['Opening',c.opening],['Value proposition',c.valueProposition],['Discovery questions',c.discoveryQuestions.map((q,i)=>(i+1)+'. '+q).join('\n')],['Objection handling',c.objections.map(o=>o.objection+'\nResponse: '+o.response).join('\n\n')],['Call to action',c.callToAction],['Gatekeeper',c.gatekeeper],['Voicemail',c.voicemail],['Restrictions',c.restrictions],['Instructions',c.additionalInstructions]]).filter(([,v])=>v).map(([k,v])=><div key={k}><dt className="text-xs font-semibold text-muted-foreground">{k}</dt><dd className="whitespace-pre-wrap break-words">{v}</dd></div>)}</dl>
+ }
+ const e=content as EmailSequence;return <div className="space-y-3 text-sm"><p>{e.name} · {human(e.objective)} · {e.persona||'All campaign personas'}</p>{e.emails.map((s,i)=><article key={i} className="space-y-2 rounded-lg border border-border p-3"><h5 className="font-semibold">Email {i+1} · Day {s.dayOffset} · {human(s.thread)}</h5><p className="text-xs text-muted-foreground">{human(s.purpose)}</p><p className="font-semibold">{s.subject||'Reply to thread'}</p><p className="whitespace-pre-wrap break-words">{s.body}</p>{s.callToAction&&<p>CTA: {s.callToAction}</p>}{s.supportingMaterial&&<p>Reference: {s.supportingMaterial}</p>}</article>)}</div>
+}
+function cleanedScript(kind:ScriptKind,v:ScriptContent,publish:boolean){
+ if(kind==='CALL_PLAYBOOK'){const c=v as CallPlaybook;return normalizeScript(kind,{...c,discoveryQuestions:c.discoveryQuestions.filter(q=>q.trim()),objections:c.objections.filter(o=>o.objection.trim()||o.response.trim())},publish)}
+ return normalizeScript(kind,v,publish)
+}
+export function CampaignContentPanel({campaign,onSaved}:{campaign:CampaignRecord;onSaved?:()=>void}){
+ const [data,setData]=useState<CampaignContent|null>(null),[tab,setTab]=useState<'BRIEF'|ScriptKind>('BRIEF');
+ const [brief,setBrief]=useState<Brief|null>(null),[call,setCall]=useState(emptyCall),[email,setEmail]=useState(emptyEmail);
+ const [previous,setPrevious]=useState<CampaignRecord[]>([]),[source,setSource]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[edit,setEdit]=useState(false),[view,setView]=useState<ContentVersion|null>(null);
+ const [retry,setRetry]=useState<{body:string;id:string}|null>(null);
+ const apply=(d:CampaignContent)=>{
+  setData(d);setBrief(d.brief);
+  const c=d.scripts.find(s=>s.kind==='CALL_PLAYBOOK')?.latest,e=d.scripts.find(s=>s.kind==='EMAIL_SEQUENCE')?.latest;
+  setCall(c?c.payload.content as CallPlaybook:emptyCall());setEmail(e?e.payload.content as EmailSequence:emptyEmail());setEdit(false);setView(null);
+ };
+ useEffect(()=>{let live=true;setData(null);setError('');setNotice('');setEdit(false);setTab('BRIEF');setSource('');setRetry(null);
+  void getCampaignContent(campaign.campaign_id).then(d=>{if(live)apply(d)}).catch(e=>{if(live)setError(e instanceof Error?e.message:'Content unavailable')});
+  void getCampaigns().then(rows=>{if(live)setPrevious(rows.filter(r=>r.client_id===campaign.client_id&&r.campaign_id!==campaign.campaign_id))}).catch(()=>{if(live)setPrevious([])});
+  return()=>{live=false};
+ },[campaign.campaign_id,campaign.client_id]);
+ const refresh=async()=>{setBusy(true);setError('');try{apply(await getCampaignContent(campaign.campaign_id));setRetry(null)}catch(e){setError(e instanceof Error?e.message:'Unable to refresh')}finally{setBusy(false)}};
+ const save=async(publish:boolean)=>{
+  if(!data||!brief||busy)return;setBusy(true);setError('');setNotice('');
+  try{
+   const value=tab==='BRIEF'?cleanBrief(brief):cleanedScript(tab,tab==='CALL_PLAYBOOK'?call:email,publish);
+   if(publish&&!window.confirm('Publish this version for the campaign team? Previous versions remain in history.'))return;
+   const body=JSON.stringify([data.expectedVersion,tab,publish,value]);
+   const id=retry?.body===body?retry.id:crypto.randomUUID();setRetry({body,id});
+   await saveCampaignContent(campaign.campaign_id,tab,data.expectedVersion,value,publish,id);
+   apply(await getCampaignContent(campaign.campaign_id));setRetry(null);setNotice(tab==='BRIEF'?'Brief revision saved.':publish?'Published. Previous versions preserved.':'Draft saved. Published content is unchanged.');onSaved?.();
+  }catch(e){setError(e instanceof Error?e.message:'Unable to save content')}
+  finally{setBusy(false)}
+ };
+ const reuse=async()=>{
+  if(!data||tab==='BRIEF'||!source||busy)return;setBusy(true);setError('');
+  try{const old=await getCampaignContent(source),published=old.scripts.find(s=>s.kind===tab)?.published;
+   if(!published)throw Error('No published version available in that campaign.');
+   if(tab==='CALL_PLAYBOOK')setCall(published.payload.content as CallPlaybook);else setEmail(published.payload.content as EmailSequence);
+   setEdit(true);setNotice('Copied as unsaved content. Review and save or publish it for this campaign.');
+  }catch(e){setError(e instanceof Error?e.message:'Could not reuse content')}finally{setBusy(false)}
+ };
+ const script=data?.scripts.find(s=>s.kind===tab);
+ const editable=tab==='BRIEF'?data?.permissions.brief:script?.editable;
+ const active=script?.published;
+ return <section className="space-y-4 rounded-2xl border border-border bg-card p-4">
+ <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-base font-semibold">Campaign strategy & content</h3><p className="text-xs text-muted-foreground">{campaign.title} · {campaign.campaign_id}</p></div><button type="button" className={btn} disabled={busy} onClick={()=>{if(!edit||window.confirm('Discard unsaved changes and refresh?'))void refresh()}}>Refresh</button></div>
+ {error&&<p role="alert" className="rounded-lg border border-red-300 p-2 text-xs">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-muted p-2 text-xs">{notice}</p>}
+ {!data&&!error&&<p className="text-sm">Loading campaign content…</p>}
+ {data&&brief&&<><nav aria-label="Campaign content" className="flex flex-wrap gap-2">{(['BRIEF','CALL_PLAYBOOK','EMAIL_SEQUENCE'] as const).map(k=><button key={k} type="button" className={tab===k?primary:btn} aria-pressed={tab===k} disabled={busy} onClick={()=>{if(k!==tab&&(!edit||window.confirm('Discard unsaved changes?'))){apply(data);setTab(k);setNotice('');setError('');setSource('')}}}>{k==='BRIEF'?'Campaign Brief':k==='CALL_PLAYBOOK'?'Calling Playbook':'Email Sequence'}</button>)}</nav>
+ {tab==='BRIEF'?<><p className="text-xs text-muted-foreground">{data.briefVersion?'Brief v'+data.briefVersion:'Legacy campaign · structured brief not yet saved'} · Planned launch: {campaign.due_date||'Not set'}</p>{edit?<BriefFields value={brief} onChange={setBrief} predecessors={previous}/>:<BriefRead b={data.brief}/>}</>:<>
+ <div className="rounded-lg bg-muted/40 p-3 text-xs space-y-1"><p><strong>Inherited from Campaign Brief v{data.briefVersion||0}</strong></p><p>Products: {brief.products.join(' · ')||'Not recorded'}</p><p>Audience: {[...brief.buyerFunctions,...brief.designations].join(' · ')||'Not recorded'}</p><p>Qualification: {brief.qualification||'Not recorded'}</p><p>Exclusions: {brief.exclusions||'Not recorded'}</p><p>Client instructions: {brief.clientInstructions||'Not recorded'}</p></div>
+ {active&&<p className="text-xs">Published revision {active.payload.revision} · Brief v{active.payload.briefVersion}{active.payload.briefVersion!==data.briefVersion?' · Review against updated brief':''}</p>}
+ {script?.editable&&script.latest?.status==='DRAFT'&&<p className="text-xs text-muted-foreground">Unpublished draft revision {script.latest.payload.revision} is available to edit.</p>}
+ {edit?(tab==='CALL_PLAYBOOK'?<CallFields value={call} onChange={setCall}/>:<EmailFields value={email} onChange={setEmail} brief={brief}/>):(view||active)?<ScriptRead version={(view||active)!}/>:<p className="text-sm text-muted-foreground">No published content yet.</p>}
+ {!edit&&script&&script.history.length>0&&<details className="space-y-2"><summary className="cursor-pointer text-xs font-semibold">Version history{script.historyTruncated?' (latest 30)':''}</summary>{script.history.map(v=><button key={v.record_id} type="button" className={btn+' mr-2 mt-2'} onClick={()=>setView(v)}>r{v.payload.revision} · {human(v.status)} · {v.created_at_utc.slice(0,10)}</button>)}{view&&<button type="button" className={btn} onClick={()=>setView(null)}>Current published</button>}{view&&<p className="text-xs">Viewing revision {view.payload.revision}, employee #{view.created_by_user_id}</p>}</details>}
+ {editable&&!edit&&previous.length>0&&<div className="flex flex-wrap gap-2"><label className="min-w-[180px] flex-1 text-xs">Reuse published content<select className={field} value={source} onChange={e=>setSource(e.target.value)}><option value="">Choose prior campaign</option>{previous.map(p=><option key={p.campaign_id} value={p.campaign_id}>{p.title} · {p.campaign_id}</option>)}</select></label><button type="button" className={btn+' self-end'} disabled={!source||busy} onClick={()=>void reuse()}>Copy into draft</button></div>}
+ </>}
+ {editable&&<div className="flex flex-wrap gap-2">{edit?<><button type="button" className={primary} disabled={busy} onClick={()=>void save(false)}>{tab==='BRIEF'?'Save revision':'Save draft'}</button>{tab!=='BRIEF'&&<button type="button" className={primary} disabled={busy} onClick={()=>void save(true)}>Publish version</button>}<button type="button" className={btn} disabled={busy} onClick={()=>apply(data)}>Cancel</button></>:<button type="button" className={primary} disabled={busy} onClick={()=>{setView(null);setEdit(true)}}>{tab==='BRIEF'?'Edit brief':script?.latest?'Edit latest version':'Write content'}</button>}</div>}
+ {!editable&&<p className="text-xs text-muted-foreground">{tab==='BRIEF'?'Only the authorized campaign owner can revise the brief.':tab==='CALL_PLAYBOOK'?'Assigned ATL authors the calling playbook.':'Assigned PM authors the email sequence.'}</p>}</>}
+ </section>
+}
