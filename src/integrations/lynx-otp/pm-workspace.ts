@@ -1,5 +1,6 @@
 import {atlQboScopeSql} from './atl-qbo-scope.ts'
 import {SUPER_ADMIN_OWNER_SLACK_ID} from './superadmin-policy.ts'
+import {projectViktorMeetingIntelligence,isViktorTimelineEvent,viktorTimelineNotes} from './viktor-meeting-intelligence.ts'
 /**
  * PM workspace: live Meeting-only projection of qbo_records + qbo_activity.
  *
@@ -143,6 +144,7 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
    sourceDiffers,observedAt:clean(sourceSchedule?.observed_at_utc),
    sourceDate:clean(sourceSchedule?.date),sourceTime:clean(sourceSchedule?.time),
    sourceTimezone:clean(sourceSchedule?.timezone)},proposal,
+  viktorIntelligence:projectViktorMeetingIntelligence(row,journey),
   followupCount:Number(row.sdr_followup_count||0),followupConfirmed,
   followupResults:follows.map((entry:any,index:number)=>({
    attempt:index+1,status:clean(entry.outcome),at:clean(entry.date)
@@ -329,10 +331,10 @@ export async function getPmMeeting(db:D1Database,id:string,env:PmWorkspaceEnv={}
  const timeline=history.slice(-60).reverse().map((x:any)=>({
    eventId:clean(x.event_id),type:clean(x.event_type),
    at:clean(x.happened_at_utc||x.recorded_at_utc||x.date),
-   actor:clean(x.actor_member_id||x.recorded_by_member_id),
-   notes:clean(x.notes||x.reason).slice(0,800),
+   actor:isViktorTimelineEvent(x)?'Viktor':clean(x.actor_member_id||x.recorded_by_member_id),
+   notes:isViktorTimelineEvent(x)?viktorTimelineNotes(x):clean(x.notes||x.reason).slice(0,800),
    from:typeof x.old==='object'?x.old:null,to:typeof x.new==='object'?x.new:null,
-   verdict:clean(x.verdict),status:clean(x.status||x.outcome||x.event_status),
+   verdict:clean(x.verdict),status:isViktorTimelineEvent(x)?[clean(x.category),clean(x.party),clean(x.status)].filter(Boolean).join(' · '):clean(x.resolution||x.status||x.outcome||x.event_status),
    attempt:attemptByTask.get(clean(x.related_task_id))||null
   }))
  // Resolve member IDs strictly from the live CHUCK directory. One bounded D1

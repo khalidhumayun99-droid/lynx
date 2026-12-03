@@ -64,6 +64,13 @@ jobs:
             # Floating Story launcher and PM Account Intelligence: exact files only.
             # Account Intelligence performance relocation and calendar controls only.
             # Story PM action reuse; preserve the original guarded APIs and schema.
+            # Meeting intelligence read-only projection: exact UI, projection and test files.
+            if [ "$GITHUB_HEAD_REF" = "chuck/mis-lynx-projection-20261203" ]; then
+              case "$file" in
+                src/features/pm-workspace/page.tsx|src/features/prototype/story-simple.tsx|src/integrations/lynx-otp/pm-workspace.ts|src/integrations/lynx-otp/pm-workspace.test.mjs|src/integrations/lynx-otp/viktor-meeting-intelligence.ts|src/integrations/operations/story-sdr-workbench.ts|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved Viktor meeting intelligence projection boundary"; exit 1 ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "story-pm-native-actions-compact-filters" ]; then
               case "$file" in
                 src/features/pm-workspace/page.tsx|src/features/operations/campaign-launcher.tsx|src/features/prototype/story-pm.tsx|src/features/prototype/story-pm.css|src/integrations/operations/story-entry.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;
