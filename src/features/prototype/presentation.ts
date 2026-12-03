@@ -1,3 +1,4 @@
+import {formatMeetingClock} from '../../lib/meeting-time-display.ts'
 /** Presentation-only derivations. None of these establishes campaign/QBO attribution. */
 export const STAGES=['Planning','Prospect List','Content','Preparation','Launch','Review'] as const
 export type StageTask={stage:string|null;status:string;due_date:string|null;record_id:string}
@@ -29,10 +30,7 @@ export function dayLabel(day:string){
  const d=new Date(day.slice(0,10)+'T12:00:00Z')
  return Number.isFinite(+d)?new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(d):'Not recorded'
 }
-export function clockLabel(time:string|null){
- const m=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(time||'')
- return m?(Number(m[1])%12||12)+':'+m[2]+' '+(Number(m[1])<12?'AM':'PM'):'Time not recorded'
-}
+export function clockLabel(time:string|null){return formatMeetingClock(time)||'Time not recorded'}
 export function dateOffset(day:string,offset:number){
  return new Date(Date.parse(day+'T00:00:00Z')+offset*86400000).toISOString().slice(0,10)
 }

@@ -1,3 +1,4 @@
+import {formatMeetingClock} from '../../lib/meeting-time-display.ts'
 import {lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {Link} from 'react-router-dom'
 import {createPortal} from 'react-dom'
@@ -85,9 +86,7 @@ const zones=[
 const clean=(s:unknown)=>String(s??'').trim()
 const short=(day:string)=>day?new Date(day+'T12:00:00Z').toLocaleDateString('en-US',
  {month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'Not scheduled'
-const clock=(time:string)=>/^\d{2}:\d{2}$/.test(time)?new Date('2000-01-01T'+time+':00Z')
- .toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'UTC'}):
- time||'Time unavailable'
+const clock=(time:string)=>formatMeetingClock(time)||'Time unavailable'
 const tone=(value:string)=>{
  const text=value.toLowerCase()
  if(text==='show')return 'border-emerald-200 bg-emerald-50 text-emerald-800'
@@ -152,11 +151,11 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
   return {id,range:id&&day(from)&&day(to)&&from<=to&&Date.parse(to)-Date.parse(from)<=365*86400000?{from,to}:null}
  })
  const deepLinkOpened=useRef(false)
- const [preset,setPreset]=useState<PmPreset>(deepLink.range?'custom':'this_week')
- const [range,setRange]=useState(()=>deepLink.range||rangeForPreset('this_week'))
+ const [preset,setPreset]=useState<PmPreset>(deepLink.range?'custom':'today')
+ const [range,setRange]=useState(()=>deepLink.range||rangeForPreset('today'))
  const [dateMenuOpen,setDateMenuOpen]=useState(false)
- const [draftFrom,setDraftFrom]=useState(()=>rangeForPreset('this_week').from)
- const [draftTo,setDraftTo]=useState(()=>rangeForPreset('this_week').to)
+ const [draftFrom,setDraftFrom]=useState(()=>rangeForPreset('today').from)
+ const [draftTo,setDraftTo]=useState(()=>rangeForPreset('today').to)
  const [calendarError,setCalendarError]=useState('')
  const [advancedFilters,setAdvancedFilters]=useState(false)
  const [searchInput,setSearchInput]=useState('')
@@ -486,7 +485,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
   if(key==='sdr')return <span className="text-xs">{row.sdrEmail||'Not recorded'}</span>
   if(key==='origin')return <span className={badge+' border-slate-200 bg-slate-50 text-slate-700'}>{row.origin}</span>
   if(key==='localTime')return <div><div>{short(row.meetingDateLocal)}</div>
-   <div className="text-[11px] text-slate-500">{row.meetingTimeLocal} {row.meetingTimezone}</div></div>
+   <div className="text-[11px] text-slate-500">{clock(row.meetingTimeLocal)} {row.meetingTimezone}</div></div>
   if(key==='rating')return <span className="font-semibold">{row.pmOutcome?.rating?row.pmOutcome.rating+'/10':'—'}</span>
   if(key==='reschedules')return <span>{row.rescheduleCount||0}</span>
   return <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
@@ -655,7 +654,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
       </div>
       <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
        <div><p className="text-slate-500">Central Time meeting</p><p className="mt-1 font-semibold">{short(selected.meeting.meetingDateCt)} · {clock(selected.meeting.meetingTimeCt)}</p></div>
-       <div><p className="text-slate-500">Original prospect time</p><p className="mt-1 font-semibold">{short(selected.meeting.meetingDateLocal)} · {selected.meeting.meetingTimeLocal} · {selected.meeting.meetingTimezone}</p></div>
+       <div><p className="text-slate-500">Original prospect time</p><p className="mt-1 font-semibold">{short(selected.meeting.meetingDateLocal)} · {clock(selected.meeting.meetingTimeLocal)} · {selected.meeting.meetingTimezone}</p></div>
        <div><p className="text-slate-500">SDR follow-ups</p><p className="mt-1 font-semibold">{selected.meeting.followupCount} recorded</p></div>
        <div><p className="text-slate-500">PM rating</p><p className="mt-1 font-semibold">{selected.meeting.pmOutcome?.rating?selected.meeting.pmOutcome.rating+'/10':'Not recorded'}</p>
         {selected.meeting.pmOutcome?.actor&&<p className="mt-1 text-[11px] text-slate-500">Recorded by {selected.meeting.pmOutcome.actor}</p>}</div>
@@ -663,7 +662,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
        <div><p className="text-slate-500">Client invited</p><p className="mt-1 font-semibold">{inviteLabel(selected.meeting.clientInvited)}</p></div>
        <div><p className="text-slate-500">Invite accepted</p><p className="mt-1 font-semibold" title="Invite acceptance is separate from actual meeting attendance">{inviteLabel(selected.meeting.inviteAccepted)}</p>
         {selected.meeting.inviteAcceptedSource==='LYNX_VERIFIED_UPDATE'&&<p className="mt-1 text-[11px] text-slate-500">
-         Updated by {selected.meeting.inviteAcceptedUpdatedBy||'ATL/TL'}{selected.meeting.inviteAcceptedUpdatedAt?' · '+new Date(selected.meeting.inviteAcceptedUpdatedAt).toLocaleString():''}</p>}</div>
+         Updated by {selected.meeting.inviteAcceptedUpdatedBy||'ATL/TL'}{selected.meeting.inviteAcceptedUpdatedAt?' · '+new Date(selected.meeting.inviteAcceptedUpdatedAt).toLocaleString(undefined,{hour12:true}):''}</p>}</div>
       </div>
       {selected.meeting.proposal&&<p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
        Prior request for {short(selected.meeting.proposal.requestedDate)} is pending QFR source confirmation. The original schedule remains authoritative.</p>}
@@ -752,7 +751,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
        <div className="space-y-2">{selected.followups.map((f,i)=><div key={f.taskId||i} className="rounded-lg border border-slate-100 bg-slate-50 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs"><div className="flex items-center gap-2"><strong>Follow-up {f.number||i+1}</strong>
          <span className={'rounded-md border px-2 py-1 text-[11px] font-semibold '+followupTint(f.status)}>{followupLabel(f.status)}</span></div>
-         <span className="text-slate-500">{f.at?new Date(f.at).toLocaleString():'Date unavailable'}</span></div>
+         <span className="text-slate-500">{f.at?new Date(f.at).toLocaleString(undefined,{hour12:true}):'Date unavailable'}</span></div>
         {f.actor&&<p className="mt-1 text-[11px] text-slate-500">Updated by {f.actor}</p>}
         <p className="mt-2 whitespace-pre-wrap text-xs text-slate-600">{f.notes||'No notes recorded'}</p></div>)}</div>}
      </section>
@@ -762,7 +761,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
         <p className="text-xs font-semibold">{ev.type==='SDR_FOLLOWUP_UPDATE'?
          'SDR follow-up'+(ev.attempt?' '+ev.attempt:'')+' · '+followupLabel(ev.status):
          ev.type==='VIKTOR_MEETING_UPDATE'?'Viktor · '+ev.status.replaceAll('_',' '):ev.type==='VIKTOR_SDR_DISCREPANCY_RESOLVED'?'Viktor / SDR discrepancy resolved · '+ev.status.replaceAll('_',' '):ev.type.replaceAll('_',' ')+(ev.verdict?' · '+ev.verdict:'')}</p>
-        <p className="mt-0.5 text-[11px] text-slate-500">{ev.at?new Date(ev.at).toLocaleString():''}{ev.actor?' · '+ev.actor:''}</p>
+        <p className="mt-0.5 text-[11px] text-slate-500">{ev.at?new Date(ev.at).toLocaleString(undefined,{hour12:true}):''}{ev.actor?' · '+ev.actor:''}</p>
         {ev.notes&&<p className="mt-1 whitespace-pre-wrap text-xs text-slate-600">{ev.notes}</p>}
        </li>)}</ol>}
      </section>

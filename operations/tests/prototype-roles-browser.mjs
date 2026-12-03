@@ -36,8 +36,8 @@ await page.route(base+'/**',async route=>{
  if(url.pathname==='/api/lynx-auth/story/sdr-cluster-meetings'){
   assert.equal(sessionRole,'sdr')
   assert.equal(route.request().method(),'GET')
-  const owner=sdrRow(),peer={...owner,id:'901',company:'Cluster Peer Prospect',sdr:'Peer SDR',sdr_user_id:9,is_own:0,contact_number:null,prospect_email:null,reschedulable:0}
-  return respond({ok:true,scope:'cluster',cluster_name:'Example ATL',member_count:2,meetingFrom:url.searchParams.get('from'),meetingTo:url.searchParams.get('to'),meetings:[owner,peer],meeting_truncated:false,schedule_summary:[{day:today,total:2}]})
+  const owner=sdrRow(),peer={...owner,id:'901',company:'Cluster Peer Prospect',sdr:'Peer SDR',sdr_user_id:9,is_own:0,contact_number:null,prospect_email:null,reschedulable:0,meeting_time:'13:00'}
+  return respond({ok:true,scope:'cluster',cluster_name:'Example ATL',member_count:2,meetingFrom:url.searchParams.get('from'),meetingTo:url.searchParams.get('to'),meetings:[peer,owner],meeting_truncated:false,schedule_summary:[{day:today,total:2}]})
  }
  if(url.pathname==='/api/lynx-auth/story/sdr-meeting')return respond({ok:true,meeting:{id:url.searchParams.get('id'),account:'Example Client',company:'Example Prospect',prospect:'Example Buyer',prospectEmail:'buyer@example.test',origin:'CHUCK',meetingDateLocal:today,meetingTimeLocal:'9:30 AM',meetingTimezone:'America/Chicago',meetingDateCt:today,meetingTimeCt:'09:30',rescheduleAllowed:true,activityVersion:1,masterUpdatedAt:'2026-12-01T00:00:00Z',status:'Pending',approval:'Approved'},timeline:[{id:'book',type:'APPROVED',at:'2026-12-01T10:00:00Z',actor:'Example ATL',status:'',notes:'',from:'',to:''}],followups:[{number:1,at:'2026-12-01T14:30:00Z',status:'NO_ANSWER',notes:'Previous DNP',actor:'Example SDR'}],followup:{version:1,masterUpdatedAt:'2026-12-01T00:00:00Z',count:1+storyFollowups,pending:storyFollowups?null:{id:'pending-1',stage:'H2',due:'2026-12-02T10:00:00Z'},planned:storyFollowups?[]:[{id:'pending-1',stage:'H2',due:'2026-12-02T10:00:00Z',reminder:'SENT'}],reason:storyFollowups?'No due follow-up':''}})
  if(url.pathname==='/api/lynx-auth/story/sdr-followup'){const x=route.request().postDataJSON();assert.equal(sessionRole,'sdr');assert.equal(x.id,'101');assert.equal(x.pendingTaskId,'pending-1');assert.equal(x.status,'NO_ANSWER');assert.equal(x.notes,'DNP from Story');assert.equal('actor' in x,false);storyFollowups++;return respond({ok:true,saved:true})}
@@ -143,6 +143,8 @@ try{
  const waitSdr=(check)=>page.waitForResponse(r=>r.url().includes('/api/lynx-auth/story/sdr-register?')&&check(new URL(r.url()).searchParams))
  await Promise.all([waitSdr(p=>p.get('from')===lastMonthStart&&p.get('to')===lastMonthEnd),qDates.getByRole('button',{name:'Last Month',exact:true}).click()])
  assert.equal(lastRegisterQuery.meetingFrom,today)
+ assert.equal(lastRegisterQuery.meetingTo,today)
+ await mreg.getByRole('cell',{name:'9:30 AM',exact:true}).first().waitFor()
  await Promise.all([waitSdr(p=>p.get('from')===monthStart&&p.get('to')===today),qDates.getByRole('button',{name:'This month',exact:true}).click()])
  await Promise.all([waitSdr(p=>p.get('meetingFrom')===lastMonthStart&&p.get('meetingTo')===lastMonthEnd),mDates.getByRole('button',{name:'Last Month',exact:true}).click()])
  assert.equal(lastRegisterQuery.from,monthStart)
@@ -184,12 +186,14 @@ try{
  await page.getByRole('button',{name:'Submit CHUCK reschedule'}).click()
  await rescheduleRequest.catch(async e=>{throw Error('Reschedule request missing: '+await page.locator('.swb-notice').textContent().catch(()=>'(no status)')+'; '+e.message)})
  await page.waitForFunction(()=>document.querySelector('.swb-notice')?.textContent?.includes('Meeting rescheduled through CHUCK.'),null,{timeout:15000}).catch(async e=>{throw Error('Reschedule did not confirm: '+await page.locator('.swb-notice').textContent().catch(()=>'(no status)')+'; '+e.message)})
- await mreg.getByRole('cell',{name:'10:00',exact:true}).first().waitFor()
+ await mreg.getByRole('cell',{name:'10:00 AM',exact:true}).first().waitFor()
  assert.equal(storyReschedules,1)
  // Exercise the new cluster contract without changing the role or owner-only detail/write routes.
  await page.getByRole('button',{name:'Cluster Meetings',exact:true}).click()
  const cluster=page.getByRole('region',{name:'Cluster Meeting Register',exact:true})
  await cluster.getByRole('cell',{name:'Cluster Peer Prospect',exact:true}).waitFor()
+ await cluster.getByRole('cell',{name:'1:00 PM',exact:true}).waitFor()
+ assert.equal(await cluster.locator('tbody tr').first().getByRole('cell').first().innerText(),'101','CT chronological sort must precede source order')
  const ownerRow=cluster.locator('tbody tr').filter({has:page.getByRole('cell',{name:'101',exact:true})})
  const peerRow=cluster.locator('tbody tr').filter({has:page.getByRole('cell',{name:'901',exact:true})})
  await ownerRow.getByRole('button',{name:'Update',exact:true}).waitFor()
@@ -228,6 +232,8 @@ try{
  assert.equal(await tabs.getByRole('button').count(),2)
  assert.equal(await pm.getByRole('region',{name:'Performance Table',exact:true}).count(),0)
  await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).waitFor()
+ assert.equal(await pm.getByRole('combobox',{name:'Meeting period',exact:true}).inputValue(),'today')
+ await meeting.getByRole('cell',{name:'9:30 AM',exact:true}).waitFor()
  const picker=async(root,label,names)=>{
   await root.getByRole('button',{name:label,exact:true}).click()
   const group=root.getByRole('group',{name:label+' options',exact:true})
@@ -297,7 +303,7 @@ try{
  await dialog.getByRole('button',{name:'Close',exact:true}).click()
  await dialog.waitFor({state:'hidden'})
  assert.deepEqual([pmAssignments,pmOutcomes,pmReschedules],[1,1,1])
- await meeting.getByText('10:00',{exact:true}).waitFor()
+ await meeting.getByText('10:00 AM',{exact:true}).waitFor()
  pmCanReassign=false
  await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).click()
  await dialog.getByText('Original follow-up',{exact:true}).waitFor()
@@ -379,6 +385,8 @@ try{
  await client.getByRole('heading',{name:'Example Client',exact:true}).waitFor()
  await client.getByRole('heading',{name:'Opportunity creation over time'}).waitFor()
  const clientTabs=client.getByRole('group',{name:'Client views'})
+ await clientTabs.getByRole('button',{name:'Meetings',exact:true}).click()
+ assert.equal(await client.getByRole('combobox',{name:'Meeting period',exact:true}).inputValue(),'today')
  await clientTabs.getByRole('button',{name:'Performance',exact:true}).click()
  await client.getByRole('region',{name:'QBO evidence'}).getByText('101',{exact:true}).waitFor()
  await clientTabs.getByRole('button',{name:'Research',exact:true}).click()
@@ -464,7 +472,7 @@ try{
  await page.getByRole('heading',{name:'Start with the work you do.'}).waitFor()
  assert.equal(await page.locator('.rw-role-link').count(),8)
  await page.screenshot({path:'operations/tests/prototype-previews/home.png',fullPage:true})
- const roles=[['SDR','SDR','My follow-ups'],['SDR/ATL','SDR ATL','Review queue'],['SDR/TL','SDR TL','ATL cluster comparison'],['COE','COE','Workbook register'],['COE/ATL','COE ATL','Contributor workload'],['COE/TL','COE TL','Research organization coverage'],['PM','PM','My next seven days'],['APM','APM','Assigned client portfolio']]
+ const roles=[['SDR','SDR','My follow-ups'],['SDR/ATL','SDR ATL','Review queue'],['SDR/TL','SDR TL','ATL cluster comparison'],['COE','COE','Workbook register'],['COE/ATL','COE ATL','Contributor workload'],['COE/TL','COE TL','Research organization coverage'],['PM','PM','My meetings today'],['APM','APM','Assigned client portfolio']]
  for(const [route,title,section] of roles){
   await page.goto(base+'/prototype/'+route,{waitUntil:'domcontentloaded'})
   await page.getByRole('heading',{name:title+' Workspace',exact:true}).waitFor()
