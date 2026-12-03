@@ -485,8 +485,8 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(active?.active!==1)return reply({ok:false,error:'Active verified reporting identity required'},403)
    const limit=await env.LYNX_OTP_RATE_LIMITER!.limit({key:'lynx-story-sdr-'+(saving?'write:':'read:')+found.hash.slice(0,24)})
    if(!limit.success)return reply({ok:false,error:'Too many requests'},429)
-   const q=new URL(request.url).searchParams,keys=saving?[]:path.endsWith('/sdr-meeting')?['id']:path.endsWith('/sdr-cluster-meetings')?['from','to']:['from','to','meetingFrom','meetingTo']
-   if([...q.keys()].some(k=>!keys.includes(k)||q.getAll(k).length!==1))return reply({ok:false,error:'Invalid query'},400)
+   const q=new URL(request.url).searchParams,keys=saving?[]:path.endsWith('/sdr-meeting')?['id']:path.endsWith('/sdr-cluster-meetings')?['from','to']:['from','to','meetingFrom','meetingTo','analytics']
+   if([...q.keys()].some(k=>!keys.includes(k)||q.getAll(k).length!==1)||q.has('analytics')&&q.get('analytics')!=='1')return reply({ok:false,error:'Invalid query'},400)
    let result:{status:number;body:Record<string,unknown>}
    if(saving){
     if(!(request.headers.get('content-type')||'').toLowerCase().startsWith('application/json'))return reply({ok:false,error:'JSON required'},415)
@@ -495,7 +495,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     result=path.endsWith('/sdr-followup')?await submitStorySdrFollowup(db,env,actor,input,delegated):await submitStorySdrReschedule(db,env,actor,input)
    }else if(path.endsWith('/sdr-meeting'))result=await readStorySdrMeeting(db,env,actor,q.get('id')||'',true,delegated)
    else if(path.endsWith('/sdr-cluster-meetings'))result=await readStorySdrClusterMeetings(db,env,actor,q.get('from')||'',q.get('to')||'')
-   else result=await readStorySdrRegister(db,env,actor,q.get('from')||'',q.get('to')||'',q.get('meetingTo')||'',q.get('meetingFrom')||q.get('from')||'')
+   else result=await readStorySdrRegister(db,env,actor,q.get('from')||'',q.get('to')||'',q.get('meetingTo')||'',q.get('meetingFrom')||q.get('from')||'',q.get('analytics')==='1')
    if(result.status!==200)return reply(result.body,result.status)
    const cookie=await refresh(found,env,now);return cookie?reply(result.body,200,{'Set-Cookie':cookie}):reply({ok:false,error:'Session expired'},401)
   }catch{return reply({ok:false,error:'Story SDR register temporarily unavailable'},503)}
