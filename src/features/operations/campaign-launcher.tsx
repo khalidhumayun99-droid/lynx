@@ -53,7 +53,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
  const refresh=useCallback(async()=>{
   setLoading(true);setError('');
   try{
-   const [c,rows]=await Promise.all([getCampaignClients(),getCampaigns()]);
+   const [c,rows]=await Promise.all([getCampaignClients(),createOnly?Promise.resolve([]):getCampaigns()]);
    const eligible=clientId===null?c.clients:c.clients.filter(x=>x.client_id===clientId);
    setClients(eligible);setCanCreate(c.canCreate===true&&eligible.length>0);setCampaigns(rows);
   }catch(e){setError(e instanceof Error?e.message:'Campaign workspace unavailable')}
@@ -153,7 +153,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
      <input required minLength={3} maxLength={160} className={input+' mt-1'} value={form.name} onChange={e=>setForm(x=>({...x,name:e.target.value}))} placeholder="Power Generation — OEMs"/>
     </label>
    </div>
-   <BriefFields value={form.brief!} onChange={brief=>setForm(x=>({...x,brief}))} predecessors={campaigns.filter(c=>c.client_id===form.clientId)} scheduleChanged={(month,slot)=>{if(month&&slot)setForm(x=>({...x,launchDate:month+'-'+(slot===1?'03':'17')}))}}/>
+   <BriefFields value={form.brief!} onChange={brief=>setForm(x=>({...x,brief}))} clientId={form.clientId} scheduleChanged={(month,slot)=>{if(month&&slot)setForm(x=>({...x,launchDate:month+'-'+(slot===1?'03':'17')}))}}/>
    <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Saves a structured brief and creates the existing ten-task workflow. Dates default to the selected monthly slot; task scheduling still uses the existing launch-date rule.</p>
    <div className="flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={()=>setCreateOpen(false)}>Cancel</button>
     <button type="submit" disabled={busy||!form.clientId} className={primary}>{busy?<Loader2 className="size-4 animate-spin"/>:<Plus className="size-4"/>}Create draft</button></div>
