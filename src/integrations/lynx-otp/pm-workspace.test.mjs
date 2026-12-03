@@ -7,7 +7,7 @@ import {currentCtDate,rangeForPreset,rangeLength,shiftRange} from '../../feature
 
 const base=(id='1087',origin='QFR')=>({
  id,account:'Sigma',company_name:'SEW-Eurodrive',prospect_name:'David Ramirez',
- prospect_email:'prospect@example.org',sdr_email:'sdr@example.org',
+ prospect_email:'prospect@example.org',phone_number:'+1 202-555-0101',sdr_email:'sdr@example.org',
  client_invited:'true',invite_accepted:'false',atl:'Karan P',atl_name:'Karan P',
  invite_updated_at:null,invite_update_actor:null,invite_update_reason:null,
  actual_date:'2026-11-25',meeting_datetime_ct:'2026-11-25T09:00:00',
@@ -76,6 +76,7 @@ test('Meeting grid joins qbo_records and qbo_activity using scheduled CT date, c
  assert.equal(result.status,200)
  assert.equal(result.body.rows.length,1)
  assert.equal(result.body.rows[0].id,'1087')
+ assert.equal(result.body.rows[0].prospectPhone,'+1 202-555-0101')
  assert.equal(result.body.rows[0].meetingDateCt,'2026-11-25')
  assert.equal(result.body.rows[0].rescheduleAllowed,true)
  assert.equal(result.body.rows[0].latestFollowup.status,'CONFIRMED')
@@ -150,6 +151,7 @@ test('meeting details show history and original follow-ups',async()=>{
  assert.equal(r.status,200)
  assert.equal(r.body.followups[0].status,'CONFIRMED')
  assert.equal(r.body.meeting.prospectEmail,'prospect@example.org')
+ assert.equal(r.body.meeting.prospectPhone,'+1 202-555-0101')
 })
 
 test('QFR operational schedule survives workbook divergence and is visible as source drift',async()=>{
@@ -393,7 +395,7 @@ test('LYNX UI hides reassignment control from ordinary PMs; CHUCK denial is prop
 test('Assigned PM filter works across every page, with exact IDs, Unassigned, and existing scope',async()=>{
  const db=new DatabaseSync(':memory:')
  const alice='U0000000001',bob='U0000000002',former='U0000000003',testOnly='U0000000004',idle='U0000000005',unknown='U0000000006'
- const qCols='id,account,company_name,prospect_name,prospect_email,client_invited,invite_accepted,atl,email,actual_date,meeting_time,time_zone,meeting_datetime_ct,meeting_datetime_ist,verdict,canonical_status,is_approved,is_show,is_no_show,is_cancelled,is_rescheduled,updated_at,refresh_run_id,workflow_source_channel_id,workflow_submission_id,workflow_last_reschedule_json,workflow_qfr_source_schedule_json,qbo,record_type'.split(',')
+ const qCols='id,account,company_name,prospect_name,prospect_email,phone_number,client_invited,invite_accepted,atl,email,actual_date,meeting_time,time_zone,meeting_datetime_ct,meeting_datetime_ist,verdict,canonical_status,is_approved,is_show,is_no_show,is_cancelled,is_rescheduled,updated_at,refresh_run_id,workflow_source_channel_id,workflow_submission_id,workflow_last_reschedule_json,workflow_qfr_source_schedule_json,qbo,record_type'.split(',')
  const aCols='response_id,qbo_type,approval_status,version,assigned_pm_member_id,sdr_followup_count,sdr_followup_1,sdr_followup_2,sdr_followup_3,sdr_followup_4,sdr_followup_5,reschedule_count,sdr_reschedule_1,sdr_reschedule_2,sdr_reschedule_3,pm_prospect_showed,pm_client_showed,pm_rating,pm_notes,pm_update_date_utc,pm_attempt_key,pm_actor_member_id,pm_latest_event_id,pm_outcome_history,journey_events_json'.split(',')
  try{
   db.exec('CREATE TABLE qbo_records('+qCols.join(',')+',PRIMARY KEY(id));CREATE TABLE qbo_activity('+aCols.join(',')+',PRIMARY KEY(response_id,qbo_type));CREATE INDEX idx_qbo_activity_assigned_pm ON qbo_activity(assigned_pm_member_id,qbo_type);CREATE TABLE org_people(member_id TEXT PRIMARY KEY,name TEXT,active INTEGER,role TEXT,team TEXT);CREATE TABLE sdr_reporting_mapping(active INTEGER,sdr_email TEXT,atl_name TEXT);CREATE TABLE qbo_admin_field_overrides(record_id,field_name,active,modified_at,actor_member_id,reason)')

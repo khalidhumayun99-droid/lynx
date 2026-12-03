@@ -44,7 +44,7 @@ export async function handleAtlQbo(db:D1Database,request:Request,actor:Actor,env
  if(request.method!==(read?'GET':'POST'))return fail(405,'Method not allowed')
  if(!read&&(url.protocol!=='https:'||request.headers.get('Origin')!==url.origin||['same-site','cross-site'].includes(request.headers.get('Sec-Fetch-Site')||'')))return fail(403,'Same-origin action required')
  const row=await authorizedRecord(db,id,actor,env)
- if(!row)return fail(404,'QBO is not in your verified cluster')
+ if(!row)return fail(404,'QBO is unavailable for this ATL correction')
  if(action==='recording'){
   const range=request.headers.get('Range')||''
   if(range&&!/^bytes=\d*-\d*$/.test(range))return fail(416,'Invalid audio range')

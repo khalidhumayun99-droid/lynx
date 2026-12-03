@@ -74,7 +74,7 @@ export async function readStorySdrMeeting(db:D1Database,env:OtpEnv,actor:string,
  if(result.status!==200)return result
  const m=(result.body as Row).meeting as Row|undefined
  if(!m)return fail(503,'Meeting detail unavailable')
- const fields=['id','account','company','prospect','prospectEmail','origin','meetingDateLocal','meetingTimeLocal','meetingTimezone','meetingDateCt','meetingTimeCt','rescheduleAllowed','activityVersion','masterUpdatedAt','status','approval','viktorIntelligence']
+ const fields=['id','account','company','prospect','prospectEmail','prospectPhone','origin','meetingDateLocal','meetingTimeLocal','meetingTimezone','meetingDateCt','meetingTimeCt','rescheduleAllowed','activityVersion','masterUpdatedAt','status','approval','viktorIntelligence']
  if(!includeJourney)return ok({meeting:Object.fromEntries(fields.map(k=>[k,m[k]]))})
  const body=result.body as Row
  // Whitelist journey evidence; do not expose PM private notes or arbitrary event payloads.
@@ -132,7 +132,7 @@ export async function submitStorySdrFollowup(db:D1Database,env:OtpEnv,actor:stri
   const owned=await db.prepare('SELECT q.id'+scope+" AND q.id=? AND q.qbo='Meeting' AND q.record_type='Meeting' LIMIT 1").bind(...binds(env,actor),x.id).first<Row>()
   if(!owned)return fail(404,'Meeting unavailable in your verified SDR scope')
  }
- // CHUCK rechecks verified ATL cluster membership inside the mutation CAS.
+ // CHUCK rechecks the active ATL actor and exact original SDR task owner in the mutation CAS.
  return callStoryFollowup(env,'sdr-followup',{...x,actor})
 }
 
@@ -141,7 +141,7 @@ export async function submitStorySdrFollowup(db:D1Database,env:OtpEnv,actor:stri
 export async function readStoryManagementMeetings(db:D1Database,env:OtpEnv,memberIds:string[],from:string,to:string):Promise<{meetings:Row[];meeting_truncated:boolean}>{
  if(!memberIds.length)return {meetings:[],meeting_truncated:false}
  const teamScope=scope.replace('p.member_id=?','p.member_id IN (SELECT value FROM json_each(?))')
- const result=await db.prepare('SELECT '+fields+',u.user_id sdr_user_id,p.member_id _owner_member_id,q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json'+teamScope+" AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(JSON.stringify(memberIds),env.LYNX_PM_TEST_CHANNEL_ID||'',env.LYNX_PM_TEST_CHANNEL_ID||'',from,to).all<Row>()
+ const result=await db.prepare('SELECT '+fields+',q.phone_number contact_number,u.user_id sdr_user_id,p.member_id _owner_member_id,q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json'+teamScope+" AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(JSON.stringify(memberIds),env.LYNX_PM_TEST_CHANNEL_ID||'',env.LYNX_PM_TEST_CHANNEL_ID||'',from,to).all<Row>()
  const raw=result.results||[],unique=new Map<string,Row>(),conflicts=new Set<string>()
  for(const r of raw.slice(0,4000)){
   const id=clean(r.id),old=unique.get(id)
@@ -152,6 +152,25 @@ export async function readStoryManagementMeetings(db:D1Database,env:OtpEnv,membe
  return {meetings,meeting_truncated:raw.length>4000}
 }
 
+
+/** Company-wide production register, reachable only after the active ATL
+ * session/role is verified by managementProjection. No ownership mutation.
+ * Missing or inactive SDRs do not hide meetings; unresolved attribution stays visible.
+ */
+export async function readStoryAtlMeetings(db:D1Database,env:OtpEnv,from:string,to:string):Promise<{meetings:Row[];meeting_truncated:boolean}>{
+ const test=env.LYNX_PM_TEST_CHANNEL_ID||''
+ const select=fields.replace("CASE WHEN q.workflow_sdr_member_id=p.member_id THEN 'Recorded owner' ELSE 'Verified email mapping' END owner_evidence","CASE WHEN u.user_id IS NULL THEN 'Unresolved' WHEN q.workflow_sdr_member_id=p.member_id OR e.historically_recorded_sdr_user_id=u.user_id THEN 'Recorded owner' ELSE 'Current email candidate' END owner_evidence")
+ const shared=" FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type='Meeting' LEFT JOIN client_registry c ON c.client_id=q.client_id LEFT JOIN org_people pm ON pm.member_id=a.assigned_pm_member_id LEFT JOIN v_canonical_qbo_evidence e ON e.response_id=q.id "+
+  "LEFT JOIN user_registry w ON w.slack_member_id=q.workflow_sdr_member_id "+
+  "LEFT JOIN user_registry u ON u.user_id=CASE WHEN e.sdr_evidence='DUPLICATE_INTAKE_REFERENCE' OR (e.historically_recorded_sdr_user_id IS NOT NULL AND trim(coalesce(q.workflow_sdr_member_id,''))<>'' AND (w.user_id IS NULL OR w.user_id<>e.historically_recorded_sdr_user_id)) THEN NULL WHEN e.historically_recorded_sdr_user_id IS NOT NULL THEN e.historically_recorded_sdr_user_id WHEN trim(coalesce(q.workflow_sdr_member_id,''))<>'' THEN w.user_id ELSE e.current_email_candidate_user_id END "+
+  "LEFT JOIN org_people p ON p.member_id=u.slack_member_id LEFT JOIN user_registry recorded_atl ON recorded_atl.slack_member_id=q.workflow_atl_member_id "+
+  "WHERE q.qbo='Meeting' AND q.record_type='Meeting' AND lower(trim(coalesce(q.account,'')))<>'test manufacturing' AND lower(trim(coalesce(q.company_name,'')))<>'test' "+
+  "AND NOT (coalesce(q.refresh_run_id,'')='CHUCK_SLACK' AND (trim(coalesce(q.workflow_source_channel_id,''))='' OR q.workflow_source_channel_id=? OR ?=''))"
+ const result=await db.prepare('SELECT '+select+",q.phone_number contact_number,u.user_id sdr_user_id,coalesce(nullif(p.name,''),nullif(q.email,''),'Unresolved') sdr,recorded_atl.user_id atl_user_id,coalesce(nullif(q.atl,''),'Unresolved') atl,p.member_id _owner_member_id,q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json"+shared+' AND '+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(test,test,from,to).all<Row>()
+ const raw=result.results||[]
+ const meetings=[...new Map(raw.slice(0,4000).map(r=>[clean(r.id),r])).values()].map(r=>{const {_owner_member_id,...safe}=r;return storyFollowupIndicator(safe,clean(_owner_member_id))})
+ return {meetings,meeting_truncated:raw.length>4000}
+}
 
 /** Current verified cluster membership. The actor is obtained only from the
  * authenticated gateway session; no manager, employee list or scope is accepted

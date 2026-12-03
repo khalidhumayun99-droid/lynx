@@ -54,7 +54,7 @@ const atlExpression="COALESCE(NULLIF(TRIM(q.atl),''),"+
  "(SELECT NULLIF(TRIM(m.atl_name),'') FROM sdr_reporting_mapping m "+
  "WHERE m.active=1 AND LOWER(m.sdr_email)=LOWER(q.email) LIMIT 1),'')"
 const fields=[
- 'q.id','q.account','q.company_name','q.prospect_name','q.prospect_email',
+ 'q.id','q.account','q.company_name','q.prospect_name','q.prospect_email','q.phone_number',
  'q.client_invited','q.invite_accepted',
  'ia.modified_at AS invite_updated_at','ia.actor_member_id AS invite_update_actor',
  'ia.reason AS invite_update_reason',atlExpression+' AS atl_name',
@@ -126,7 +126,7 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
   id:clean(row.id),account:clean(row.account),company:clean(row.company_name),
   atl:clean(row.atl_name),assignedPmMemberId:clean(row.assigned_pm_member_id),
   assignedPmName:clean(row.assigned_pm_member_id)?clean(row.assigned_pm_name)||'Unknown PM':'Unassigned',
-  prospect:clean(row.prospect_name),prospectEmail:clean(row.prospect_email),sdrEmail:clean(row.sdr_email),
+  prospect:clean(row.prospect_name),prospectEmail:clean(row.prospect_email),prospectPhone:clean(row.phone_number),sdrEmail:clean(row.sdr_email),
   clientInvited:yesNo(row.client_invited),inviteAccepted:yesNo(row.invite_accepted),
   inviteAcceptedSource:row.invite_updated_at?'LYNX_VERIFIED_UPDATE':'QFR_SOURCE',
   inviteAcceptedUpdatedAt:clean(row.invite_updated_at),

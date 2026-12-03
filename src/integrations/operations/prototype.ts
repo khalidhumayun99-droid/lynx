@@ -4,7 +4,7 @@ import type {OperationsPilotEnv} from './private-gateway.ts'
 import {readStoryTargets} from './story-targets.ts'
 import {organizationLeaderboard} from '../../features/prototype/story-simple-model.ts'
 import {managementScope,type Person,type Line,type ManagementRole} from '../../features/prototype/story-sdr-management-model.ts'
-import {readStoryManagementMeetings} from './story-sdr-workbench.ts'
+import {readStoryManagementMeetings,readStoryAtlMeetings} from './story-sdr-workbench.ts'
 import {authorizeSdrtl} from '../lynx-otp/sdrtl-management.ts'
 type Env=OtpEnv&OperationsPilotEnv
 type Row=Record<string,unknown>
@@ -180,7 +180,7 @@ export async function readOrganizationStory(env:Env,db:D1Database,from:string,to
  */
 const pmOutcome="CASE WHEN coalesce(q.is_cancelled,0)=1 OR lower(trim(coalesce(q.canonical_status,''))) IN ('cancelled','canceled') OR lower(trim(coalesce(q.verdict,''))) IN ('cancelled','canceled') THEN 'Cancelled' ELSE "+outcome+" END"
 const pmOutcomesSql=outcomeSql.replace(outcome,pmOutcome)
-const pmMeetingsSql=meetingsSql.replace(outcome,pmOutcome).replace("SELECT q.id response_id","SELECT CASE WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('true','yes','1') THEN 'Accepted' WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('false','no','0') THEN 'Not accepted' ELSE 'Not recorded' END invite_confirmation,CASE WHEN coalesce(q.is_confirmed,0)=1 THEN 'Confirmed' ELSE 'Not recorded / unconfirmed' END call_confirmation,coalesce(a.sdr_followup_count,0) followup_count,coalesce(a.reschedule_count,0) reschedule_count,CASE WHEN a.next_sdr_followup_status='PENDING' THEN a.next_sdr_followup_due_at_utc ELSE NULL END next_followup,q.id response_id").replace("WHERE "+qboSafe,"WHERE "+active+" AND "+qboSafe)
+const pmMeetingsSql=meetingsSql.replace(outcome,pmOutcome).replace("SELECT q.id response_id","SELECT q.phone_number contact_number,CASE WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('true','yes','1') THEN 'Accepted' WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('false','no','0') THEN 'Not accepted' ELSE 'Not recorded' END invite_confirmation,CASE WHEN coalesce(q.is_confirmed,0)=1 THEN 'Confirmed' ELSE 'Not recorded / unconfirmed' END call_confirmation,coalesce(a.sdr_followup_count,0) followup_count,coalesce(a.reschedule_count,0) reschedule_count,CASE WHEN a.next_sdr_followup_status='PENDING' THEN a.next_sdr_followup_due_at_utc ELSE NULL END next_followup,q.id response_id").replace("WHERE "+qboSafe,"WHERE "+active+" AND "+qboSafe)
 const pmCampaignSql=campaignsSql.replace("SELECT r.client_id","SELECT r.created_at_utc created_at,r.updated_at_utc updated_at,r.client_id")
 const pmEvidenceSql="SELECT q.id response_id,q.client_id,q.company_name company,q.qbo,q.booked_date,q.achievement_date,"+approval+" approval,CASE WHEN ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) THEN 1 ELSE 0 END eligible FROM qbo_records q JOIN client_registry c USING(client_id) LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+active+" AND "+qboSafe+" AND q.client_id=? AND (q.achievement_date BETWEEN ? AND ? OR q.booked_date BETWEEN ? AND ?) ORDER BY coalesce(q.achievement_date,q.booked_date) DESC,q.id DESC LIMIT 4001"
 export async function readPmStory(db:D1Database,from:string,to:string,today:string,meetingFrom:string,meetingTo:string,clientId:number|null,env?:Env){
@@ -237,6 +237,8 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
  if(!scope)return fail('Active verified manager not found',preview!==null?404:403)
  const rootId=root as number,ids=new Set(scope.ids),sdrIds=new Set(scope.sdrs),atlIds=new Set(scope.atls)
  const memberIds=directory.filter(p=>sdrIds.has(Number(p.user_id))).map(p=>String(p.slack_member_id))
+ const sharedMeetings=role==='ATL'
+ const meetingAtlBySdr:Record<string,number>=sharedMeetings?Object.assign({},...people.filter(p=>p.role==='ATL').map(p=>managementScope(people,hierarchy,'ATL',p.user_id)?.sdrAtl??{})):scope.sdrAtl
  const priorTo=shift(from,-1),priorFrom=shift(priorTo,-Math.round((Date.parse(to)-Date.parse(from))/86400000))
  const query=roleQbosSql.replace(" ORDER BY coalesce(q.booked_date,q.achievement_date) DESC,q.id DESC LIMIT 4001","")
  const scopedQuery="SELECT * FROM ("+query+") WHERE sdr_user_id IN (SELECT value FROM json_each(?)) AND sdr_evidence IN ('RECORDED','CURRENT_DIRECTORY') ORDER BY coalesce(booked_date,achievement_date) DESC,response_id DESC LIMIT 4001"
@@ -247,8 +249,8 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
  const departmentAccounts=controlRead&&people.filter(p=>p.role==='TL').length===1
  const [qbos,prior,meetingData,performanceMeetings,assignments,clients,targets,staffPlans,clientPlans,orgPeople,orgAccounts]=await Promise.all([
   getQbos(from,to),getQbos(priorFrom,priorTo),
-  readStoryManagementMeetings(db,env,memberIds,mf,mt),
-  mf===from&&mt===to?Promise.resolve(null):readStoryManagementMeetings(db,env,memberIds,from,to),
+  sharedMeetings?readStoryAtlMeetings(db,env,mf,mt):readStoryManagementMeetings(db,env,memberIds,mf,mt),
+  !sharedMeetings&&mf===from&&mt===to?Promise.resolve(null):readStoryManagementMeetings(db,env,memberIds,from,to),
   rows(db,roleAssignmentsSql),rows(db,clientsSql),
   readStoryTargets(db,month,today),
   rows(db,'SELECT user_id,account_capacity,risk_level,review_due_date,plan_version'+(controlRead?',joining_date,manager_notes':'')+' FROM "SDRTL-Team-Management" WHERE active=1').catch(()=>null),
@@ -261,7 +263,7 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
  const current=unique(qbos),previous=unique(prior)
  const scopedAssignments=assignments.filter(a=>(a.responsibility==='ATL'&&atlIds.has(Number(a.user_id)))||(a.responsibility==='SDR'&&sdrIds.has(Number(a.user_id))))
  const assignedIds=new Set(scopedAssignments.map(a=>Number(a.client_id)))
- const clientIds=new Set([...assignedIds,...current.map(r=>Number(r.client_id)),...previous.map(r=>Number(r.client_id)),...meetingData.meetings.map(r=>Number(r.client_id))].filter(id=>Number.isSafeInteger(id)&&id>0))
+ const clientIds=new Set([...assignedIds,...current.map(r=>Number(r.client_id)),...previous.map(r=>Number(r.client_id)),...(sharedMeetings?performanceMeetings?.meetings??[]:meetingData.meetings).map(r=>Number(r.client_id))].filter(id=>Number.isSafeInteger(id)&&id>0))
  if(departmentAccounts)for(const client of clients)clientIds.add(Number(client.client_id))
  const visibleActiveIds=new Set(clients.filter(c=>clientIds.has(Number(c.client_id))).map(c=>Number(c.client_id)))
  const editableClientIds=departmentAccounts?visibleActiveIds:assignedIds
@@ -271,6 +273,10 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
  const planClients=clientPlans?.filter(r=>(controlRead?editableClientIds:assignedIds).has(Number(r.client_id)))??null
  const controls=controlRead?{people:orgPeople?.filter(r=>ids.has(Number(r.user_id)))??null,accounts:orgAccounts?.filter(r=>editableClientIds.has(Number(r.client_id)))??null}:null
  const actualMeetings=performanceMeetings??meetingData
+ // Separate execution directory/clients; never widen cluster analytics or QBO production.
+ const sharedRows:Row[]=sharedMeetings?meetingData.meetings.map(r=>{const current=meetingAtlBySdr[String(r.sdr_user_id)];const atlId=current??r.atl_user_id;return {...r,atl_user_id:atlId??null,atl:people.find(p=>p.user_id===Number(atlId)&&p.role==='ATL')?.display_name??r.atl}}):meetingData.meetings
+ const meetingPeople=sharedMeetings?people.filter(p=>p.role==='ATL'||p.role==='SDR'):people.filter(p=>ids.has(p.user_id))
+ const meetingClients=sharedMeetings?[...new Map(sharedRows.filter(r=>Number.isSafeInteger(Number(r.client_id))&&Number(r.client_id)>0).map(r=>[Number(r.client_id),{client_id:Number(r.client_id),client_name:String(r.client??'Unresolved client')}])).values()].sort((a,b)=>a.client_name.localeCompare(b.client_name)):clients.filter(c=>clientIds.has(Number(c.client_id)))
  const metricMeetings=actualMeetings.meetings.map(r=>({id:r.id,sdr_user_id:r.sdr_user_id,client_id:r.client_id,approval:r.approval,outcome:r.outcome,meeting_date:r.meeting_date,overdue:r.overdue,followup_exhausted:r.followup_exhausted}))
- return reply({...base,role,preview:preview!==null,owner_management:ownerManagement,root:people.find(p=>p.user_id===rootId),managers,people:people.filter(p=>ids.has(p.user_id)),scope,assignments:scopedAssignments,clients:clients.filter(c=>clientIds.has(Number(c.client_id))),qbos:current,prior:previous,prior_from:priorFrom,prior_to:priorTo,meetingFrom:mf,meetingTo:mt,...meetingData,performance_meetings:metricMeetings,performance_meeting_truncated:actualMeetings.meeting_truncated,target_month:month,targets:targetRows,staff_plans:planStaff,client_plans:planClients,controls})
+ return reply({...base,role,preview:preview!==null,owner_management:ownerManagement,root:people.find(p=>p.user_id===rootId),managers,people:people.filter(p=>ids.has(p.user_id)),scope,assignments:scopedAssignments,clients:clients.filter(c=>clientIds.has(Number(c.client_id))),qbos:current,prior:previous,prior_from:priorFrom,prior_to:priorTo,meetingFrom:mf,meetingTo:mt,...meetingData,meetings:sharedRows,meeting_people:meetingPeople,meeting_clients:meetingClients,meeting_sdr_atl:meetingAtlBySdr,performance_meetings:metricMeetings,performance_meeting_truncated:actualMeetings.meeting_truncated,target_month:month,targets:targetRows,staff_plans:planStaff,client_plans:planClients,controls})
 }

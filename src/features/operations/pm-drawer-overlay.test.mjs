@@ -35,7 +35,7 @@ test('PM toolbar keeps one pair of navigation arrows and an on-demand date popov
 })
 
 test('Response ID and Action are the only horizontally frozen /PM table columns',()=>{
- assert.match(page,/const columns:ColumnKey\[\]=\['id','meeting','client','prospect','atl','assignedPm','clientInvited','inviteAccepted','followup','outcome',/)
+ assert.match(page,/const columns:ColumnKey\[\]=\['id','meeting','client','prospect','prospectPhone','atl','assignedPm','clientInvited','inviteAccepted','followup','outcome',/)
  assert.match(page,/const mandatory=new Set<ColumnKey>\(\['id','meeting','action'\]\)/)
  assert.match(page,/const visibleCols=columns\.filter\(x=>visible\.includes\(x\)\)/)
  assert.match(page,/if\(key==='id'\)return 'sticky left-0 '/)
@@ -87,7 +87,13 @@ test('PM table exposes invitation columns and complete per-attempt follow-up out
  assert.match(page,/ev.type==='SDR_FOLLOWUP_UPDATE'/)
  assert.match(page,/inviteLabel\(selected.meeting.clientInvited\)/)
  assert.match(page,/inviteLabel\(selected.meeting.inviteAccepted\)/)
- assert.match(page,/const previousStorageKey='lynx-pm-visible-columns-v4'/)
+ assert.match(page,/const previousStorageKey='lynx-pm-visible-columns-v5'/)
+ assert.match(page,/const olderStorageKey='lynx-pm-visible-columns-v4'/)
+ assert.match(page,/const oldestStorageKey='lynx-pm-visible-columns-v3'/)
+ assert.match(page,/prospectPhone:190/)
+ assert.match(page,/prospectPhone:'Mobile \/ contact number'/)
+ assert.match(page,/const defaults:ColumnKey\[\]=\['id','meeting','client','prospect','prospectPhone'/)
+ assert.match(page,/existing===null\?\[\.\.\.allowed,'atl','clientInvited','inviteAccepted','assignedPm','prospectPhone'\]:allowed/)
 })
 
 test('ATL/TL/PM/APM meeting grid exposes ATL filter and role-scoped acceptance controls',()=>{
@@ -96,5 +102,5 @@ test('ATL/TL/PM/APM meeting grid exposes ATL filter and role-scoped acceptance c
  assert.match(page,/canUpdateInvite/)
  assert.match(page,/Update Invite Accepted/)
  assert.match(page,/View only: this role cannot modify meeting outcomes/)
- assert.match(page,/const columns:ColumnKey\[\]=\['id','meeting','client','prospect','atl'/)
+ assert.match(page,/const columns:ColumnKey\[\]=\['id','meeting','client','prospect','prospectPhone','atl'/)
 })
