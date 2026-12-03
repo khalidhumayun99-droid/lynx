@@ -421,6 +421,18 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    ).bind(...ids).all<ClientRow>();
    return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role)});
   }
+  // Compact, explicitly requested predecessor/reuse choices; never scan the full portfolio.
+  if(path==='/api/ops-campaigns/choices'&&request.method==='GET'){
+   const raw=url.searchParams.get('clientId')||'';
+   const clientId=Number(raw);
+   if(!/^\d+$/.test(raw)||!numericId(clientId))return fail('Invalid client ID',400);
+   if(!(await readableClientIds(db,actor)).includes(clientId))return fail('Campaign access not assigned',403);
+   const rows=await db.prepare(
+    "SELECT campaign_id,title FROM campaign_records WHERE client_id=? AND record_type='CAMPAIGN' "+
+    "ORDER BY created_at_utc DESC,campaign_id DESC LIMIT 201"
+   ).bind(clientId).all<{campaign_id:string;title:string}>();
+   return output({ok:true,campaigns:rows.results.slice(0,200),scan_truncated:rows.results.length>200});
+  }
   if(path==='/api/ops-campaigns'&&request.method==='GET'){
    const ids=await readableClientIds(db,actor);
    const scopeSql=ids.length?' OR c.client_id IN ('+ids.map(()=>'?').join(',')+')':'';
