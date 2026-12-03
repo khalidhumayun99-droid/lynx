@@ -96,7 +96,7 @@ export async function applyQboEdit(db:D1Database,raw:unknown,actor:Actor,now:num
  const input=valid(raw,'APPLY')
  if(!input)return err(400,'Invalid edit, record version or explicit confirmation.')
  if(atlScope&&(!validAtlQboPatch(input.patch)||!await atlOwnsQbo(db,String(input.id),actor.slackMemberId,atlScope.testChannel)))
-  return err(403,'Only your verified cluster submission fields may be corrected.')
+  return err(403,'Only authorized submitted content fields may be corrected.')
  const state=await check(db,input,actor,now,'edit')
  if(state)return state
  const original=await record(db,String(input.id))
