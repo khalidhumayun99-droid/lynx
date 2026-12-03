@@ -24,7 +24,7 @@ try{
   page.on('pageerror',e=>errors.push(e.message))
   let detailReads=0,delegatedReads=0,deny=false,recordingWrites=0,qboWrites=0
   const selectedId=role==='atl'?'102':'101'
-  let masterUpdatedAt=meeting.masterUpdatedAt,company=meeting.company
+  let masterUpdatedAt=meeting.masterUpdatedAt,company=meeting.company,ndaCompany='Original NDA company',ndaAt=meeting.masterUpdatedAt,ndaWrites=0,evidenceDate=today
   await page.route(base+'/**',async route=>{
    const url=new URL(route.request().url()),path=url.pathname
    const respond=(body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)})
@@ -34,11 +34,16 @@ try{
    if(path==='/api/lynx-auth/sdrtl/access'||path==='/api/lynx-auth/sdrtl/org/capabilities')return respond({ok:true,allowed:true,canPlan:false,canApply:false,canOnboard:false})
    if(path==='/api/prototype/data'&&url.searchParams.get('view')==='sdr-management'){
     const from=url.searchParams.get('from'),to=url.searchParams.get('to')
-    return respond({ok:true,role:role.toUpperCase(),preview:false,owner_management:false,root:people[role==='atl'?1:2],managers:[people[role==='atl'?1:2]],people:people.slice(0,3),scope:{atls:[2],sdrs:[1],ids:[1,2,3],sdrAtl:{'1':2}},clients:[{client_id:2001,client_name:'Example Client'}],assignments:[{client_id:2001,user_id:2,responsibility:'ATL',display_name:'Example ATL'}],qbos:[],prior:[],prior_from:from,prior_to:to,from,to,today,meetingFrom:url.searchParams.get('meetingFrom'),meetingTo:url.searchParams.get('meetingTo'),meetings:role==='atl'?[{...record,atl_user_id:2,sdr:'Example SDR',atl:'Example ATL'},peerRecord]:[record],meeting_people:role==='atl'?people:people.slice(0,3),meeting_sdr_atl:role==='atl'?{'1':2,'5':4}:{'1':2},meeting_truncated:false,performance_meetings:[record],performance_meeting_truncated:false,targets:null,staff_plans:null,client_plans:null,target_month:today.slice(0,7),controls:null})
+    evidenceDate=from
+    const evidenceBase={client_id:2001,client_name:'Example Client',sdr_user_id:1,sdr_evidence:'RECORDED',booked_date:from,achievement_date:from,eligible:1,approval:'Approved',approval_status:'APPROVED'}
+    const evidence=[{...evidenceBase,response_id:201,qbo:'NDA',company:ndaCompany},{...evidenceBase,response_id:202,qbo:'RFQ',company:'Historical RFQ company'},{...evidenceBase,response_id:103,qbo:'Meeting',company:'Historical pending prospect',eligible:0,achievement_date:null,approval:'Pending / unverified',approval_status:'PENDING'},{...evidenceBase,response_id:104,qbo:'Meeting',company:'Historical rejected prospect',eligible:0,achievement_date:null,approval:'Rejected',approval_status:'REJECTED'}]
+    return respond({ok:true,role:role.toUpperCase(),preview:false,owner_management:false,root:people[role==='atl'?1:2],managers:[people[role==='atl'?1:2]],people:people.slice(0,3),scope:{atls:[2],sdrs:[1],ids:[1,2,3],sdrAtl:{'1':2}},clients:[{client_id:2001,client_name:'Example Client'}],assignments:[{client_id:2001,user_id:2,responsibility:'ATL',display_name:'Example ATL'}],qbos:evidence,prior:[],prior_from:from,prior_to:to,from,to,today,meetingFrom:url.searchParams.get('meetingFrom'),meetingTo:url.searchParams.get('meetingTo'),meetings:role==='atl'?[{...record,atl_user_id:2,sdr:'Example SDR',atl:'Example ATL'},peerRecord]:[record],meeting_people:role==='atl'?people:people.slice(0,3),meeting_sdr_atl:role==='atl'?{'1':2,'5':4}:{'1':2},meeting_truncated:false,performance_meetings:[record],performance_meeting_truncated:false,targets:null,staff_plans:null,client_plans:null,target_month:today.slice(0,7),controls:null})
    }
    if(path==='/api/lynx-auth/pm/access')return respond({ok:true,role,allowed:true,readOnly:false,canOutcome:false,canReschedule:false,canUpdateInvite:true,canAssignPm:false,canReassignPm:false})
    if(path==='/api/lynx-auth/pm/meeting'){
-    assert.equal(url.searchParams.get('id'),selectedId);detailReads++
+    const id=url.searchParams.get('id');detailReads++
+    if(role==='atl'&&['103','104'].includes(id))return respond({ok:true,meeting:{...meeting,id,company:id==='103'?'Historical pending prospect':'Historical rejected prospect',approved:false,approval:id==='103'?'Pending / unverified':'Rejected',status:'Pending',meetingDateCt:evidenceDate,meetingDateLocal:evidenceDate,writable:false,rescheduleAllowed:false},timeline:[],followups:[]})
+    assert.equal(id,selectedId)
     return respond({ok:true,meeting:{...meeting,id:selectedId,company,prospectPhone:role==='atl'?'+1 202-555-0102':'+1 202-555-0101',masterUpdatedAt,followupCount:writes},timeline:[],followups:[]})
    }
    if(path==='/api/lynx-auth/story/sdr-meeting'){
@@ -52,7 +57,16 @@ try{
     writes++;return respond({ok:true,saved:true})
    }
    if(path.startsWith('/api/lynx-auth/atl/qbo/')){
-     assert.equal(role,'atl');assert.equal(url.searchParams.get('id'),selectedId);
+     assert.equal(role,'atl');const id=url.searchParams.get('id');
+     if(id==='201'||id==='202'){
+      const action=path.split('/').at(-1),nda=id==='201';
+      if(action==='record')return respond({ok:true,record:{id,account:'Example Client',qbo:nda?'NDA':'RFQ',approved:'Yes',is_approved:1,updated_at:nda?ndaAt:meeting.masterUpdatedAt,company_name:nda?ndaCompany:'Historical RFQ company',call_summary:'Historical summary'},fields:['company_name','call_summary'],canEdit:true,canReplaceRecording:false,audioAvailable:false,recordingLink:null,slackSync:ndaWrites&&nda?'SYNCED':null,history:[],reason:''})
+      assert.equal(id,'201');const payload=route.request().postDataJSON();assert.equal(payload.id,id);assert.equal(payload.expectedUpdatedAt,ndaAt);assert.deepEqual(payload.patch,{company_name:'Corrected NDA company'});assert.equal('actor' in payload,false);
+      if(action==='preview')return respond({ok:true,ticket:'signed-nda-fixture',before:{company_name:ndaCompany},after:payload.patch});
+      if(action==='edit'){assert.equal(payload.ticket,'signed-nda-fixture');assert.equal(payload.confirmation,'APPLY');ndaCompany=payload.patch.company_name;ndaWrites++;ndaAt='2026-12-03T13:00:00Z';return respond({ok:true,applied:true,slackSync:'SYNCED'})}
+      throw Error('Unexpected non-meeting operation '+action)
+     }
+     assert.equal(id,selectedId);
      const action=path.split('/').at(-1);
      if(action==='record')return respond({ok:true,record:{id:selectedId,account:'Example Client',qbo:'Meeting',approved:'Yes',is_approved:1,updated_at:masterUpdatedAt,company_name:company,call_summary:'Original summary'},fields:['company_name','call_summary'],canEdit:true,canReplaceRecording:true,audioAvailable:!!recordingWrites,recordingLink:null,slackSync:recordingWrites||qboWrites?'SYNCED':null,reason:'',history:[...(recordingWrites?[{recorded_at:masterUpdatedAt,actor_member_id:'Other ATL',reason:'Correct shared audio reference',action:'edit'}]:[]),...(qboWrites?[{recorded_at:masterUpdatedAt,actor_member_id:'Other ATL',reason:'Correct prospect company name',action:'edit'}]:[])]})
      const payload=route.request().postDataJSON();
@@ -131,8 +145,71 @@ try{
   }
   await native.getByRole('button',{name:'Close',exact:true}).click()
   await native.waitFor({state:'hidden'})
+  // The performance drawer is now the only historical QBO index.
+  await main.getByRole('button',{name:role==='atl'?'Cluster Control Centre':'SDR TL Control Centre',exact:true}).click()
+  assert.equal(await main.getByRole('button',{name:'Team QBO Records',exact:true}).count(),0)
+  assert.equal(await main.getByRole('region',{name:'Verified team QBOs',exact:true}).count(),0)
+  await main.getByRole('button',{name:'SDR Performance',exact:true}).click()
+  const period=main.getByRole('combobox',{name:'Performance period',exact:true})
+  await period.selectOption('lastMonth')
+  const figures=main.locator('details.story-chart-details')
+  await figures.locator('summary').click()
+  const grid=main.getByRole('region',{name:(role==='atl'?'Cluster Control Centre':'SDR TL Control Centre')+' — sdr',exact:true})
+  await grid.getByRole('row').filter({hasText:'Example SDR'}).getByRole('button',{name:'Details',exact:true}).click()
+  const evidenceDrawer=page.getByRole('dialog',{name:'Example SDR',exact:true})
+  const evidence=evidenceDrawer.getByRole('region',{name:'Underlying QBO evidence',exact:true})
+  await evidence.getByRole('heading',{name:'Underlying QBO evidence · 4',exact:true}).waitFor()
+  assert.notEqual(evidenceDate.slice(0,7),today.slice(0,7))
+  await evidence.getByText('Historical pending prospect',{exact:false}).waitFor()
+  await evidence.getByText('Historical rejected prospect',{exact:false}).waitFor()
+  if(role==='atl'){
+   const type=evidence.getByRole('combobox',{name:'QBO type',exact:true})
+   const approval=evidence.getByRole('combobox',{name:'Recorded approval',exact:true})
+   const search=evidence.getByRole('searchbox',{name:'Search QBO evidence',exact:true})
+   await type.selectOption('NDA')
+   assert.equal(await evidence.getByRole('button',{name:'Open RFQ #202',exact:true}).count(),0)
+   await search.fill('201')
+   await evidence.getByRole('button',{name:'Open NDA #201',exact:true}).click()
+   const nda=page.getByRole('dialog',{name:'QBO #201',exact:true})
+   await nda.getByLabel('Company',{exact:true}).fill('Corrected NDA company')
+   assert.equal(await evidenceDrawer.count(),0)
+   assert.equal(await nda.getByRole('heading',{name:'Call recording',exact:true}).count(),0)
+   await nda.getByLabel('Reason for correction',{exact:true}).fill('Correct historical NDA company')
+   await nda.getByRole('button',{name:'Review changes',exact:true}).click()
+   await nda.getByRole('button',{name:'Save correction',exact:true}).click()
+   await nda.getByText('QBO correction saved. Slack cards updated',{exact:true}).waitFor()
+   assert.equal(ndaWrites,1)
+   await nda.getByRole('button',{name:'Back to evidence',exact:true}).click()
+   await evidence.getByText('Corrected NDA company',{exact:false}).waitFor()
+   assert.equal(await type.inputValue(),'NDA')
+   assert.equal(await search.inputValue(),'201')
+   await evidence.getByRole('button',{name:'Clear filters',exact:true}).click()
+   await type.selectOption('RFQ')
+   await evidence.getByRole('button',{name:'Open RFQ #202',exact:true}).click()
+   const rfq=page.getByRole('dialog',{name:'QBO #202',exact:true})
+   await rfq.getByLabel('Company',{exact:true}).waitFor()
+   assert.equal(await rfq.getByLabel('Company',{exact:true}).inputValue(),'Historical RFQ company')
+   assert.equal(await rfq.getByRole('heading',{name:'Call recording',exact:true}).count(),0)
+   await rfq.getByRole('button',{name:'Back to evidence',exact:true}).click()
+   await type.selectOption('Meeting')
+   await approval.selectOption('Pending / unverified')
+   assert.equal(await evidence.getByRole('button',{name:'Open Meeting #104',exact:true}).count(),0)
+   await evidence.getByRole('button',{name:'Open Meeting #103',exact:true}).click()
+   await native.getByRole('navigation',{name:'Meeting sections',exact:true}).waitFor()
+   await native.getByRole('heading',{name:'Example Client ↔ Historical pending prospect',exact:true}).waitFor()
+   assert.equal(await evidenceDrawer.count(),0)
+   await native.getByRole('button',{name:'Close',exact:true}).click()
+   await approval.selectOption('Rejected')
+   await evidence.getByRole('button',{name:'Open Meeting #104',exact:true}).click()
+   await native.getByRole('heading',{name:'Example Client ↔ Historical rejected prospect',exact:true}).waitFor()
+   await native.getByRole('button',{name:'Close',exact:true}).click()
+   await evidence.getByRole('button',{name:'Open Meeting #104',exact:true}).waitFor()
+  }else{
+   assert.equal(await evidence.getByRole('button',{name:/Open (Meeting|NDA|RFQ) #/}).count(),0,'TL evidence remains read only')
+  }
+  await evidenceDrawer.getByRole('button',{name:'Close',exact:true}).click()
   assert.deepEqual(errors,[])
   await page.close()
  }
- console.log('ATL shared drawer: default own filter, cross-cluster read/write, single window, recording, audit, dark-shell contrast and TL exclusion passed')
+ console.log('ATL shared drawer and historical evidence: cross-cluster operations, mobile, single-window corrections, NDA/RFQ, pending/rejected meetings, preserved filters and TL read-only passed')
 }finally{await browser.close()}
