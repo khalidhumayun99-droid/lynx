@@ -9,7 +9,7 @@
 import {getAdminControlSnapshot,getAdminControlAudit} from './admin-control-read.ts'
 import {authorizeSdrtl,readSdrtlHistory} from './sdrtl-management.ts'
 import {saveStoryTarget} from '../operations/story-targets.ts'
-import {readStorySdrRegister,readStorySdrMeeting,submitStorySdrReschedule,submitStorySdrFollowup} from '../operations/story-sdr-workbench.ts'
+import {readStorySdrRegister,readStorySdrClusterMeetings,readStorySdrMeeting,submitStorySdrReschedule,submitStorySdrFollowup} from '../operations/story-sdr-workbench.ts'
 import {readSdrtlDashboardV2,saveSdrtlCellV2,readSdrtlPreferencesV2,saveSdrtlPreferencesV2} from './sdrtl-v2.ts'
 import {handleSdrtlQbo,SDRTL_QBO_SUFFIXES} from './sdrtl-qbo-delegated.ts'
 import {handleAtlQbo,ATL_QBO_PATH,ATL_QBO_SUFFIXES} from './atl-qbo-delegated.ts'
@@ -349,7 +349,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/championship/race-control',
   '/api/lynx-auth/championship/race-control/action',
   '/api/lynx-auth/activity','/api/lynx-auth/logout',
-  '/api/lynx-auth/story/sdr-register','/api/lynx-auth/story/sdr-meeting','/api/lynx-auth/story/sdr-reschedule','/api/lynx-auth/story/sdr-followup',
+  '/api/lynx-auth/story/sdr-register','/api/lynx-auth/story/sdr-cluster-meetings','/api/lynx-auth/story/sdr-meeting','/api/lynx-auth/story/sdr-reschedule','/api/lynx-auth/story/sdr-followup',
   '/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
   '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/atls','/api/lynx-auth/pm/outcome',
   '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/invite-accepted',
@@ -470,7 +470,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   }catch{return reply({ok:false,error:'ATL QBO controls unavailable; verify current record before retrying'},503)}
  }
  // Story-only SDR endpoints. Existing PM and native LYNX routes are unchanged.
- if(['/api/lynx-auth/story/sdr-register','/api/lynx-auth/story/sdr-meeting','/api/lynx-auth/story/sdr-reschedule','/api/lynx-auth/story/sdr-followup'].includes(path)){
+ if(['/api/lynx-auth/story/sdr-register','/api/lynx-auth/story/sdr-cluster-meetings','/api/lynx-auth/story/sdr-meeting','/api/lynx-auth/story/sdr-reschedule','/api/lynx-auth/story/sdr-followup'].includes(path)){
   const saving=path.endsWith('/sdr-reschedule')||path.endsWith('/sdr-followup')
   if(request.method!==(saving?'POST':'GET'))return reply({ok:false,error:'Method not allowed'},405)
   if(saving&&!secureOrigin(request))return reply({ok:false,error:'Same-origin request required'},403)
@@ -483,7 +483,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(active?.active!==1)return reply({ok:false,error:'Active SDR reporting identity required'},403)
    const limit=await env.LYNX_OTP_RATE_LIMITER!.limit({key:'lynx-story-sdr-'+(saving?'write:':'read:')+found.hash.slice(0,24)})
    if(!limit.success)return reply({ok:false,error:'Too many requests'},429)
-   const q=new URL(request.url).searchParams,keys=saving?[]:path.endsWith('/sdr-meeting')?['id']:['from','to','meetingFrom','meetingTo']
+   const q=new URL(request.url).searchParams,keys=saving?[]:path.endsWith('/sdr-meeting')?['id']:path.endsWith('/sdr-cluster-meetings')?['from','to']:['from','to','meetingFrom','meetingTo']
    if([...q.keys()].some(k=>!keys.includes(k)||q.getAll(k).length!==1))return reply({ok:false,error:'Invalid query'},400)
    let result:{status:number;body:Record<string,unknown>}
    if(saving){
@@ -492,6 +492,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     let input:unknown;try{input=JSON.parse(raw)}catch{return reply({ok:false,error:'Invalid JSON'},400)}
     result=path.endsWith('/sdr-followup')?await submitStorySdrFollowup(db,env,actor,input):await submitStorySdrReschedule(db,env,actor,input)
    }else if(path.endsWith('/sdr-meeting'))result=await readStorySdrMeeting(db,env,actor,q.get('id')||'')
+   else if(path.endsWith('/sdr-cluster-meetings'))result=await readStorySdrClusterMeetings(db,env,actor,q.get('from')||'',q.get('to')||'')
    else result=await readStorySdrRegister(db,env,actor,q.get('from')||'',q.get('to')||'',q.get('meetingTo')||'',q.get('meetingFrom')||q.get('from')||'')
    if(result.status!==200)return reply(result.body,result.status)
    const cookie=await refresh(found,env,now);return cookie?reply(result.body,200,{'Set-Cookie':cookie}):reply({ok:false,error:'Session expired'},401)
