@@ -16,6 +16,8 @@ const meetingDate="substr(coalesce(nullif(q.meeting_datetime_ct,''),q.actual_dat
 const approved="q.is_approved=1 AND a.approval_status='APPROVED'"
 const scope=" FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type='Meeting' LEFT JOIN client_registry c ON c.client_id=q.client_id LEFT JOIN org_people pm ON pm.member_id=a.assigned_pm_member_id LEFT JOIN v_canonical_qbo_evidence e ON e.response_id=q.id JOIN org_people p ON p.member_id=? AND p.active=1 AND p.role='SDR' AND p.team='SDR' JOIN user_registry u ON u.slack_member_id=p.member_id AND u.operational_active=1 AND u.primary_role_code='SDR' AND u.operational_team='SDR' JOIN sdr_reporting_mapping m ON m.sdr_member_id=p.member_id AND m.active=1 WHERE q.qbo IN ('Meeting','NDA','RFQ') AND lower(trim(coalesce(q.account,'')))<>'test manufacturing' AND lower(trim(coalesce(q.company_name,'')))<>'test' AND NOT (coalesce(q.refresh_run_id,'')='CHUCK_SLACK' AND (coalesce(q.workflow_source_channel_id,'')=? OR ?='')) AND (e.historically_recorded_sdr_user_id IS NULL OR e.historically_recorded_sdr_user_id=u.user_id) AND (q.workflow_sdr_member_id=p.member_id OR (coalesce(q.workflow_sdr_member_id,'')='' AND coalesce(q.refresh_run_id,'')<>'CHUCK_SLACK' AND trim(coalesce(p.email,''))<>'' AND lower(trim(q.email))=lower(trim(p.email)) AND lower(trim(m.sdr_email))=lower(trim(p.email))))"
 const fields="CASE WHEN ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) THEN 1 ELSE 0 END qualifying,CAST(q.id AS TEXT) id,q.client_id,coalesce(nullif(c.display_name,''),q.account,'Unresolved client') client,q.company_name company,q.prospect_name prospect,q.qbo type,q.booked_date booked,q.achievement_date achievement,CASE WHEN q.qbo='Meeting' THEN "+meetingDate+" END meeting_date,CASE WHEN q.qbo='Meeting' THEN substr(q.meeting_datetime_ct,12,5) END meeting_time,CASE WHEN q.qbo<>'Meeting' THEN 'Not applicable' WHEN "+approved+" THEN 'Approved' WHEN a.approval_status='REJECTED' THEN 'Rejected' ELSE 'Pending / unverified' END approval,CASE WHEN q.qbo='Meeting' THEN "+outcome+" END outcome,coalesce(pm.name,'Unassigned') pm,q.client_invited invited,q.invite_accepted invite,CASE WHEN q.is_confirmed=1 OR lower(trim(coalesce(q.invite_accepted,'')))='true' THEN 'Confirmed' WHEN lower(trim(coalesce(q.invite_accepted,'')))='false' THEN 'Not confirmed' ELSE 'Not recorded' END confirmation,CASE WHEN a.next_sdr_followup_status='PENDING' THEN a.next_sdr_followup_due_at_utc ELSE NULL END next_followup,coalesce(a.sdr_followup_count,0) followups,CASE WHEN "+approved+" AND ("+outcome+")<>'Show' THEN 1 ELSE 0 END reschedulable,CASE WHEN q.workflow_sdr_member_id=p.member_id THEN 'Recorded owner' ELSE 'Verified email mapping' END owner_evidence"
+// Contact details are only returned on the actor's own meeting rows.
+const ownContactFields=",p.name sdr,u.user_id sdr_user_id,1 is_own,q.phone_number contact_number,q.prospect_email prospect_email,q.job_title job_title,q.actual_date local_date,q.meeting_time local_time,q.time_zone meeting_zone,q.meeting_datetime_ist meeting_ist"
 /** Read-only task indicators. CHUCK rechecks the actual pending task at submit.
  * IST timestamps in qbo_records are local wall time, with no stored offset. */
 export function storyFollowupIndicator(row:Row,actor:string,now=Date.now()){
@@ -45,7 +47,7 @@ const binds=(env:OtpEnv,actor:string)=>[actor,env.LYNX_PM_TEST_CHANNEL_ID||'',en
 export async function readStorySdrRegister(db:D1Database,env:OtpEnv,actor:string,from:string,to:string,meetingTo:string,meetingFrom=from){
  if(!date(from)||!date(to)||!date(meetingFrom)||!date(meetingTo)||from>to||meetingFrom>meetingTo||Date.parse(to)-Date.parse(from)>365*86400000||Date.parse(meetingTo)-Date.parse(meetingFrom)>365*86400000)return fail(400,'Invalid register dates; choose a bounded period.')
  const q=await db.prepare('SELECT '+fields+scope+' AND (q.booked_date BETWEEN ? AND ? OR q.achievement_date BETWEEN ? AND ?) ORDER BY coalesce(q.booked_date,q.achievement_date) DESC,q.id DESC LIMIT 4001').bind(...binds(env,actor),from,to,from,to).all<Row>()
- const m=await db.prepare('SELECT '+fields+',q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json'+scope+" AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(...binds(env,actor),meetingFrom,meetingTo).all<Row>()
+ const m=await db.prepare('SELECT '+fields+ownContactFields+',q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json'+scope+" AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(...binds(env,actor),meetingFrom,meetingTo).all<Row>()
  const qbos=q.results||[],meetings=m.results||[]
  const days=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1,priorTo=dayOffset(from,-1),priorFrom=dayOffset(priorTo,1-days),today=chicagoDay()
  const prior=await db.prepare("SELECT count(DISTINCT q.id) total"+scope+" AND ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) AND q.achievement_date BETWEEN ? AND ?").bind(...binds(env,actor),priorFrom,priorTo).all<Row>()
@@ -133,4 +135,66 @@ export async function readStoryManagementMeetings(db:D1Database,env:OtpEnv,membe
  }
  const meetings=[...unique.values()].filter(r=>!conflicts.has(clean(r.id))).map(r=>{const {_owner_member_id,...safe}=r;return storyFollowupIndicator(safe,clean(_owner_member_id))})
  return {meetings,meeting_truncated:raw.length>4000}
+}
+
+
+/** Current verified cluster membership. The actor is obtained only from the
+ * authenticated gateway session; no manager, employee list or scope is accepted
+ * from the browser. Both the canonical relationship and legacy active mapping
+ * must agree. Ambiguous, conflicting or inactive relationships fail closed. */
+export function storySdrClusterCte(){
+ return "WITH verified_cluster_members AS ("+
+  "SELECT DISTINCT u.user_id,p.member_id,p.name,manager.user_id atl_id,mp.name atl_name "+
+  "FROM user_registry u JOIN org_people p ON p.member_id=u.slack_member_id "+
+  "JOIN user_reporting_lines r ON r.user_id=u.user_id AND r.relation_scope='SDR_ATL' AND r.effective_to_utc IS NULL AND r.evidence_status<>'CONFLICT_REVIEW' "+
+  "JOIN user_registry manager ON manager.user_id=r.manager_user_id "+
+  "JOIN org_people mp ON mp.member_id=manager.slack_member_id "+
+  "JOIN sdr_reporting_mapping m ON m.sdr_member_id=p.member_id AND m.active=1 AND m.atl_member_id=mp.member_id "+
+  "WHERE u.operational_active=1 AND u.primary_role_code='SDR' AND u.operational_team='SDR' AND p.active=1 AND p.role='SDR' AND p.team='SDR' "+
+  "AND manager.operational_active=1 AND manager.primary_role_code='ATL' AND manager.operational_team='SDR' AND mp.active=1 AND mp.role='ATL' AND mp.team='SDR' "+
+  "AND NOT EXISTS(SELECT 1 FROM user_reporting_lines conflict WHERE conflict.user_id=u.user_id AND conflict.relation_scope='SDR_ATL' AND conflict.effective_to_utc IS NULL AND (conflict.manager_user_id<>r.manager_user_id OR conflict.evidence_status='CONFLICT_REVIEW' OR conflict.evidence_status IS NULL)) "+
+  "AND NOT EXISTS(SELECT 1 FROM sdr_reporting_mapping conflict WHERE conflict.sdr_member_id=p.member_id AND conflict.active=1 AND (conflict.atl_member_id IS NULL OR conflict.atl_member_id<>mp.member_id))"+
+  "), viewer AS (SELECT member_id,atl_id,atl_name FROM verified_cluster_members WHERE member_id=?), "+
+  "cluster_members AS (SELECT v.* FROM verified_cluster_members v JOIN viewer ON viewer.atl_id=v.atl_id) "
+}
+const clusterScope=scope.replace('p.member_id=?','p.member_id IN (SELECT member_id FROM cluster_members)')+
+ " AND (e.sdr_evidence IS NULL OR e.sdr_evidence<>'DUPLICATE_INTAKE_REFERENCE')"
+const clusterOwner="p.member_id=(SELECT member_id FROM viewer)"
+const clusterFields=",p.name sdr,u.user_id sdr_user_id,p.member_id _owner_member_id,CASE WHEN "+clusterOwner+" THEN 1 ELSE 0 END is_own,"+
+ "CASE WHEN "+clusterOwner+" THEN q.phone_number END contact_number,CASE WHEN "+clusterOwner+" THEN q.prospect_email END prospect_email,"+
+ "q.job_title job_title,q.actual_date local_date,q.meeting_time local_time,q.time_zone meeting_zone,q.meeting_datetime_ist meeting_ist"
+function projectClusterRows(raw:Row[],now:number){
+ const rows=new Map<string,Row>(),conflicts=new Set<string>()
+ for(const r of raw.slice(0,4000)){
+  const id=clean(r.id),prior=rows.get(id)
+  if(prior&&prior.sdr_user_id!==r.sdr_user_id)conflicts.add(id)
+  else rows.set(id,r)
+ }
+ return [...rows.values()].filter(r=>!conflicts.has(clean(r.id))).map(r=>{
+  const {_owner_member_id,...safe}=r
+  const ready=storyFollowupIndicator(safe,clean(_owner_member_id),now)
+  // Never return another SDR's direct contact data or write eligibility.
+  return r.is_own===1?ready:{...ready,contact_number:null,prospect_email:null,reschedulable:0}
+ })
+}
+/** Separate read-only meeting projection; personal QBO totals and existing
+ * owner-only detail and mutation endpoints are deliberately unchanged. */
+export async function readStorySdrClusterMeetings(db:D1Database,env:OtpEnv,actor:string,from:string,to:string){
+ if(!date(from)||!date(to)||from>to||Date.parse(to)-Date.parse(from)>365*86400000)return fail(400,'Invalid cluster meeting dates; choose a bounded period.')
+ const cte=storySdrClusterCte()
+ const meta=await db.prepare(cte+"SELECT viewer.atl_name cluster_name,(SELECT count(DISTINCT user_id) FROM cluster_members) member_count FROM viewer").bind(actor).first<{cluster_name:string;member_count:number}>()
+ if(!meta||meta.member_count<1)return fail(403,'No unique verified ATL cluster is available for your SDR identity.')
+ const now=Date.now(),today=chicagoDay()
+ const query=cte+'SELECT '+fields+clusterFields+',q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json'+clusterScope+
+  " AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001'
+ const read=(a:string,b:string)=>db.prepare(query).bind(...binds(env,actor),a,b).all<Row>()
+ const [range,upcoming]=await Promise.all([read(from,to),read(today,dayOffset(today,29))])
+ const raw=range.results||[],summaryRaw=upcoming.results||[]
+ const counts=new Map<string,number>()
+ if(summaryRaw.length<=4000)for(const row of projectClusterRows(summaryRaw,now)){
+  if(row.approval==='Approved'&&['Pending / other','Rescheduled'].includes(clean(row.outcome))){
+   const day=clean(row.meeting_date);counts.set(day,(counts.get(day)||0)+1)
+  }
+ }
+ return ok({scope:'cluster',cluster_name:meta.cluster_name,member_count:meta.member_count,meetingFrom:from,meetingTo:to,meetings:projectClusterRows(raw,now),meeting_truncated:raw.length>4000,schedule_summary:summaryRaw.length>4000?null:[...counts].sort(([a],[b])=>a.localeCompare(b)).map(([day,total])=>({day,total}))})
 }
