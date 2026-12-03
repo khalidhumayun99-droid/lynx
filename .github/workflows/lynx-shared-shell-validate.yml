@@ -62,6 +62,13 @@ jobs:
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
             # G2 analytics: exact presentation, guarded reads and regression files only.
+            # Native Story chart-first presentation and exact validation files.
+            if [ "$GITHUB_HEAD_REF" = "feature/story-compact-charts-dock-20261203" ]; then
+              case "$file" in
+                src/features/prototype/story-charts.tsx|src/features/prototype/story-charts.css|src/features/prototype/story-paths.ts|src/features/prototype/story-navigation.tsx|src/features/prototype/story-navigation.css|src/features/prototype/page.tsx|src/features/prototype/story-simple.tsx|src/features/prototype/story-sdr-management.tsx|src/features/prototype/story-pm.tsx|operations/tests/prototype-roles-browser.mjs|src/integrations/operations/story-entry.test.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved native Story chart and dock boundary"; exit 1 ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "feature/g2-analytics-complete-20261203" ]; then
               case "$file" in
                 src/features/story-g2/analytics-model.ts|src/features/story-g2/analytics.tsx|src/features/story-g2/analytics.css|src/features/prototype/story-simple.tsx|src/integrations/operations/prototype.ts|src/integrations/operations/story-sdr-workbench.ts|src/integrations/lynx-otp/gateway.ts|src/features/prototype/story-sdr-management.tsx|src/features/prototype/role-workspace.tsx|src/features/prototype/story-pm.tsx|src/features/story-g2/dock.tsx|src/features/lynx-og/shell.tsx|src/integrations/operations/story-g2-analytics.test.mjs|src/integrations/operations/prototype.test.mjs|src/integrations/operations/story-sdr-workbench.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;
