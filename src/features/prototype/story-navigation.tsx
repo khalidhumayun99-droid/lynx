@@ -27,11 +27,11 @@ export function StoryNavigator({identity}:Props){
  return <div className="story-floating-launcher"><nav className="story-direct-dock" aria-label="Story navigation">{storyDockPrimary(identity).map((item,i)=>{const Icon=i===0?BookOpen:i===1?ClipboardList:BarChart3;return <RouterLink key={item.href} to={item.href} title={item.title} aria-label={item.title} aria-current={active===item.href?'page':undefined}><Icon size={21} strokeWidth={1.8} aria-hidden="true"/><span className="story-dock-tooltip" aria-hidden="true">{item.title}</span></RouterLink>})}</nav></div>
 }
 function Group({title,children}:{title:string;children:ReactNode}){return <section className="story-space-group"><h2>{title}</h2>{children}</section>}
-function SpaceRow({s,search}:{s:Space;search:string}){return <RouterLink className="story-space-row" to={withPeriod(s.href,search)}><div><strong>{s.title}</strong><small>{s.description}</small></div><span>{s.legacy?'Open LYNX':'Read-only Story'} <ArrowUpRight size={13}/></span></RouterLink>}
+function SpaceRow({s,search}:{s:Space;search:string}){return <RouterLink className="story-space-row" to={withPeriod(s.href,search)}><div><strong>{s.title}</strong><small>{s.description}</small></div><span>{s.legacy?'Open LYNX':s.href==='/story/work/campaigns'?'Open Story workspace':'Read-only Story'} <ArrowUpRight size={13}/></span></RouterLink>}
 export function StoryTools({identity,destinations,chapter,legacyOnly=false}:Props&{chapter:Chapter;legacyOnly?:boolean}){
  const {search}=useLocation(),spaces=storySpaces(identity,destinations).filter(s=>s.chapter===chapter&&(!legacyOnly||s.legacy))
  if(!spaces.length)return null
- return <div className="story-tools"><Group title={legacyOnly?'Continue in LYNX':'Related spaces'}>{spaces.map(s=><SpaceRow key={s.href} s={s} search={search}/>)}</Group><p>Story evidence is read-only. Client targets use the existing authorized TL editing gate; other tools retain their verified permissions and actions.</p></div>
+ return <div className="story-tools"><Group title={legacyOnly?'Continue in LYNX':'Related spaces'}>{spaces.map(s=><SpaceRow key={s.href} s={s} search={search}/>)}</Group><p>Story evidence is read-only except for explicitly authorized native workspaces. Campaigns and client targets retain their existing server-side permissions.</p></div>
 }
 export function StorySpaces({identity,destinations}:Props){
  const {search}=useLocation(),[query,setQuery]=useState(''),spaces=storySpaces(identity,destinations)

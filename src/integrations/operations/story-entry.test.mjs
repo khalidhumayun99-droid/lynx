@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS,storyPrimary,storyDockPrimary} from '../../features/prototype/story-paths.ts'
+import {canUseStoryCampaigns,isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS,storyPrimary,storyDockPrimary} from '../../features/prototype/story-paths.ts'
 import {storyRoute} from '../../features/prototype/story-model.ts'
 import {employeeDestinations} from '../../features/lynx-og/navigation.ts'
 import {readFileSync} from 'node:fs'
@@ -106,4 +106,44 @@ test('PM Story reuses the original guarded native action and campaign creation i
  assert.match(campaign,/createOnly\?Promise\.resolve\(\[\]\):getCampaigns\(\)/)
  assert.match(campaign,/!canCreate\|\|!clients\.some/)
  assert.match(campaign,/if\(createOnly\)\{onCreated\?\.\(result\.campaign_id\)\}/)
+})
+
+test('native Story campaign register is actual-identity gated and shares all guarded authoring and task actions',()=>{
+ const identity={id:'fixture',name:'Fixture',role:'pm',admin:false,readOnly:false}
+ for(const role of ['pm','apm','atl','tl','coe','coe_atl','coe_tl']){
+  assert.equal(canUseStoryCampaigns({...identity,role}),true)
+  assert.ok(storySpaces({...identity,role},[]).some(s=>s.href==='/story/work/campaigns'))
+  assert.equal(canUseStoryCampaigns({...identity,role,readOnly:true}),false)
+ }
+ for(const role of ['sdr','management','unknown']){
+  assert.equal(canUseStoryCampaigns({...identity,role}),false)
+  assert.ok(!storySpaces({...identity,role},[]).some(s=>s.href==='/story/work/campaigns'))
+ }
+ assert.equal(canUseStoryCampaigns(undefined),false)
+ assert.equal(canUseStoryCampaigns({...identity,role:'sdr',superAdmin:true}),true)
+ assert.equal(canUseStoryCampaigns({...identity,superAdmin:true,readOnly:true}),false)
+ const read=path=>readFileSync(new URL('../../features/'+path,import.meta.url),'utf8')
+ const pm=read('prototype/story-pm.tsx'),management=read('prototype/story-sdr-management.tsx'),register=read('prototype/story-campaign-register.tsx'),page=read('prototype/page.tsx'),role=read('prototype/role-workspace.tsx'),launcher=read('operations/campaign-launcher.tsx'),forms=read('operations/campaign-content-forms.tsx')
+ assert.match(pm,/NativeCampaignWorkspace key=\{campaign\} campaignId=\{campaign\}/)
+ assert.match(pm,/onCreated=\{id=>\{setCampaign\(id\);setRevision/)
+ assert.doesNotMatch(pm,/to="\/Campaigns"|function CampaignDetails/)
+ assert.doesNotMatch(pm,/setError\(''\);setCampaign\(null\)/)
+ assert.match(management,/!previewRole&&canUseStoryCampaigns/)
+ assert.match(management,/tab==='campaigns'&&canManageCampaigns&&<StoryCampaignRegister/)
+ assert.match(register,/getCampaignRegister\(ctrl.signal\)/)
+ assert.match(register,/NativeCampaignWorkspace key=\{campaign\}/)
+ assert.match(register,/NativeCampaignCreator search="" createOnly/)
+ assert.match(page,/canonical==='\/story\/work\/campaigns'/)
+ assert.match(role,/personalOnly&&!explorer&&canUseStoryCampaigns/)
+ assert.match(launcher,/<CampaignWorkspaceDrawer key=\{selectedId\}/)
+ const drawer=launcher.slice(launcher.indexOf('export function CampaignWorkspaceDrawer'))
+ assert.match(drawer,/getCampaignDetail\(campaignId,controller.signal\)/)
+ assert.doesNotMatch(drawer,/getCampaigns\(|getCampaignClients\(/)
+ assert.match(drawer,/<CampaignContentPanel/)
+ assert.match(drawer,/updateCampaignTask\(campaignId,selectedTask/)
+ assert.match(drawer,/addCampaignNote\(campaignId,selectedTask.record_id/)
+ assert.match(drawer,/onDirtyChange=\{setContentDirty\}/)
+ assert.match(drawer,/Discard unsaved campaign edits/)
+ assert.match(forms,/onDirtyChange\?\.\(edit\)/)
+ assert.match(forms,/onBusyChange\?\.\(busy\)/)
 })

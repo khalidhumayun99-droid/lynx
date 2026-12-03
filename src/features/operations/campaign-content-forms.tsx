@@ -108,11 +108,13 @@ function cleanedScript(kind:ScriptKind,v:ScriptContent,publish:boolean){
  if(kind==='CALL_PLAYBOOK'){const c=v as CallPlaybook;return normalizeScript(kind,{...c,discoveryQuestions:c.discoveryQuestions.filter(q=>q.trim()),objections:c.objections.filter(o=>o.objection.trim()||o.response.trim())},publish)}
  return normalizeScript(kind,v,publish)
 }
-export function CampaignContentPanel({campaign,onSaved}:{campaign:CampaignRecord;onSaved?:()=>void}){
+export function CampaignContentPanel({campaign,onSaved,onDirtyChange,onBusyChange}:{campaign:CampaignRecord;onSaved?:()=>void;onDirtyChange?:(dirty:boolean)=>void;onBusyChange?:(busy:boolean)=>void}){
  const [data,setData]=useState<CampaignContent|null>(null),[tab,setTab]=useState<'BRIEF'|ScriptKind>('BRIEF');
  const [brief,setBrief]=useState<Brief|null>(null),[call,setCall]=useState(emptyCall),[email,setEmail]=useState(emptyEmail);
  const [reuseOpen,setReuseOpen]=useState(false),[source,setSource]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[edit,setEdit]=useState(false),[view,setView]=useState<ContentVersion|null>(null);
  const [retry,setRetry]=useState<{body:string;id:string}|null>(null);
+ useEffect(()=>{onDirtyChange?.(edit);return()=>onDirtyChange?.(false)},[edit,onDirtyChange]);
+ useEffect(()=>{onBusyChange?.(busy);return()=>onBusyChange?.(false)},[busy,onBusyChange]);
  const apply=(d:CampaignContent)=>{
   setData(d);setBrief(d.brief);
   const c=d.scripts.find(s=>s.kind==='CALL_PLAYBOOK')?.latest,e=d.scripts.find(s=>s.kind==='EMAIL_SEQUENCE')?.latest;

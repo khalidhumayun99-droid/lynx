@@ -28,12 +28,15 @@ export async function getCampaignClients():Promise<{clients:CampaignClient[];can
  const result=await campaignCall<{ok:true;clients:CampaignClient[];canCreate:boolean}>('/clients');
  return {clients:result.clients,canCreate:result.canCreate};
 }
-export async function getCampaigns():Promise<CampaignRecord[]>{
- const result=await campaignCall<{ok:true;campaigns:CampaignRecord[]}>('');
- return result.campaigns;
+export async function getCampaignRegister(signal?:AbortSignal):Promise<{campaigns:CampaignRecord[];scan_truncated:boolean}>{
+ const result=await campaignCall<{ok:true;campaigns:CampaignRecord[];scan_truncated:boolean}>('',{signal});
+ return {campaigns:result.campaigns,scan_truncated:result.scan_truncated};
 }
-export async function getCampaignDetail(id:string):Promise<CampaignDetail>{
- const value=await campaignCall<{ok:true}&CampaignDetail>('/'+encodeURIComponent(id));
+export async function getCampaigns():Promise<CampaignRecord[]>{
+ return (await getCampaignRegister()).campaigns;
+}
+export async function getCampaignDetail(id:string,signal?:AbortSignal):Promise<CampaignDetail>{
+ const value=await campaignCall<{ok:true}&CampaignDetail>('/'+encodeURIComponent(id),{signal});
  return value;
 }
 export type NewCampaign={

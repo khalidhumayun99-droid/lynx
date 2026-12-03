@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,useState,type FormEvent} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowRight,ClipboardList,FileText,FolderOpen,Loader2,Plus,RefreshCw,Save,X} from 'lucide-react';
 import {
@@ -35,7 +35,7 @@ const blank=():NewCampaign=>({
  launchDate:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),
  requestId:crypto.randomUUID()
 });
-/** Story can reuse only the authorized draft creator, without duplicating the campaign table. */
+/** Shared campaign creator. Story renders its own register and reuses the same detail drawer. */
 export function CampaignLauncher({search,createOnly=false,clientId=null,onCreated}:{search:string;createOnly?:boolean;clientId?:number|null;onCreated?:(id:string)=>void}){
  const [clients,setClients]=useState<CampaignClient[]>([]);
  const [canCreate,setCanCreate]=useState(false);
@@ -45,11 +45,6 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
  const [createOpen,setCreateOpen]=useState(false);
  const [form,setForm]=useState<NewCampaign>(()=>({...blank(),clientId:clientId??0}));
  const [selectedId,setSelectedId]=useState<string|null>(null);
- const [detail,setDetail]=useState<CampaignDetail|null>(null);
- const [detailLoading,setDetailLoading]=useState(false);
- const [selectedTaskId,setSelectedTaskId]=useState<string|null>(null);
- const [taskStatus,setTaskStatus]=useState<TaskStatus>('PENDING');
- const [reason,setReason]=useState(''),[note,setNote]=useState('');
  const refresh=useCallback(async()=>{
   setLoading(true);setError('');
   try{
@@ -60,24 +55,6 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
   finally{setLoading(false)}
  },[createOnly,clientId]);
  useEffect(()=>{void refresh()},[refresh]);
- useEffect(()=>{
-  if(!selectedId)return;
-  const old=document.body.style.overflow;
-  document.body.style.overflow='hidden';
-  const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setSelectedId(null)};
-  window.addEventListener('keydown',esc);
-  return ()=>{document.body.style.overflow=old;window.removeEventListener('keydown',esc)};
- },[selectedId]);
- const loadDetail=useCallback(async(id:string)=>{
-  setDetailLoading(true);
-  try{const d=await getCampaignDetail(id);setDetail(d);setError('')}
-  catch(e){setError(e instanceof Error?e.message:'Could not load campaign')}
-  finally{setDetailLoading(false)}
- },[]);
- const open=async(id:string)=>{
-  setSelectedId(id);setSelectedTaskId(null);setDetail(null);setNotice('');await loadDetail(id);
- };
- const selectedTask=detail?.tasks.find(t=>t.record_id===selectedTaskId)||null;
  const displayed=useMemo(()=>{
   const q=search.trim().toLowerCase();
   return campaigns.filter(c=>!q||[c.title,c.campaign_id,c.client_name,c.owner_name]
@@ -92,37 +69,8 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
    setNotice(result.storage_status==='INITIALIZED'?
     'Campaign created with its R2 manifest.':'Campaign created. The R2 path is reserved; connect the private bucket to initialize its manifest.');
    setForm({...blank(),clientId:clientId??0});setCreateOpen(false);
-   if(createOnly){onCreated?.(result.campaign_id)}else{await refresh();await open(result.campaign_id)}
+   if(createOnly){onCreated?.(result.campaign_id)}else{await refresh();setSelectedId(result.campaign_id)}
   }catch(err){setError(err instanceof Error?err.message:'Could not create campaign')}
-  finally{setBusy(false)}
- };
- const pickTask=(t:CampaignRecord)=>{
-  setSelectedTaskId(t.record_id);
-  setTaskStatus(t.status as TaskStatus);
-  setReason('');setNote('');setNotice('');
- };
- const changeTask=async(e:FormEvent)=>{
-  e.preventDefault();
-  if(!detail||!selectedTask||busy)return;
-  setBusy(true);setNotice('');
-  try{
-   await updateCampaignTask(detail.campaign.campaign_id,selectedTask,taskStatus,reason);
-   await loadDetail(detail.campaign.campaign_id);await refresh();
-   setNotice('Task status saved. The original state and actor are preserved in the activity history.');
-   setReason('');
-  }catch(err){setNotice(err instanceof Error?err.message:'Task update failed')}
-  finally{setBusy(false)}
- };
- const saveNote=async(e:FormEvent)=>{
-  e.preventDefault();
-  if(!detail||!selectedTask||busy||note.trim().length<3)return;
-  setBusy(true);setNotice('');
-  try{
-   await addCampaignNote(detail.campaign.campaign_id,selectedTask.record_id,note.trim());
-   await loadDetail(detail.campaign.campaign_id);
-   setNotice('Note saved with author and timestamp. Completed task status was not altered.');
-   setNote('');
-  }catch(err){setNotice(err instanceof Error?err.message:'Unable to save note')}
   finally{setBusy(false)}
  };
  return <div className={createOnly?'pm-campaign-create space-y-3':'mt-6 space-y-4'}>
@@ -176,7 +124,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
        <td className="px-4 py-3 text-xs">{fmtDate(c.due_date)}</td>
        <td className="px-4 py-3 text-xs tabular-nums">{done} / {total} tasks</td>
        <td className="px-4 py-3">{shortStatus(c.status)}</td>
-       <td className="px-4 py-3 text-right"><button type="button" onClick={()=>void open(c.campaign_id)} className={button}>Open <ArrowRight className="size-3.5"/></button></td>
+       <td className="px-4 py-3 text-right"><button type="button" onClick={()=>setSelectedId(c.campaign_id)} className={button}>Open <ArrowRight className="size-3.5"/></button></td>
       </tr>;
      })}
      {!loading&&!displayed.length&&<tr><td colSpan={6} className="px-4 py-12 text-center text-xs text-muted-foreground">No campaigns match these filters. Create a draft to begin.</td></tr>}
@@ -184,25 +132,93 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
     </tbody>
    </table></div>
   </section>
-  {selectedId&&createPortal(<div className="fixed inset-0 z-[100] flex justify-end bg-slate-950/50" onMouseDown={e=>{if(e.target===e.currentTarget)setSelectedId(null)}}>
+  {selectedId&&<CampaignWorkspaceDrawer key={selectedId} campaignId={selectedId} onClose={()=>setSelectedId(null)} onChanged={()=>{void refresh()}}/>}
+  </>}
+ </div>;
+}
+
+/** One authoritative campaign workspace for both Story and the existing tools.
+ * The selected canonical ID is loaded directly; there is no campaign-register fetch.
+ */
+export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged}:{campaignId:string;onClose:()=>void;onChanged:()=>void}){
+ const [detail,setDetail]=useState<CampaignDetail|null>(null),[detailLoading,setDetailLoading]=useState(true),[busy,setBusy]=useState(false);
+ const [error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [selectedTaskId,setSelectedTaskId]=useState<string|null>(null),[taskStatus,setTaskStatus]=useState<TaskStatus>('PENDING');
+ const [reason,setReason]=useState(''),[note,setNote]=useState('');
+ const [contentDirty,setContentDirty]=useState(false),[contentBusy,setContentBusy]=useState(false);
+ const loadController=useRef<AbortController|null>(null);
+ const selectedTask=detail?.tasks.find(t=>t.record_id===selectedTaskId)||null;
+ const dirty=contentDirty||!!(selectedTask&&(reason.trim()||note.trim()||taskStatus!==selectedTask.status));
+ const requestClose=()=>{
+  if(busy||contentBusy)return;
+  if(dirty&&!window.confirm('Discard unsaved campaign edits?'))return;
+  onClose();
+ };
+ const closeRef=useRef(requestClose);closeRef.current=requestClose;
+ const loadDetail=useCallback(async()=>{
+  loadController.current?.abort();
+  const controller=new AbortController();loadController.current=controller;
+  setDetailLoading(true);setError('');
+  try{
+   const d=await getCampaignDetail(campaignId,controller.signal);
+   if(d.campaign.campaign_id!==campaignId)throw Error('Campaign identity mismatch');
+   if(!controller.signal.aborted)setDetail(d);
+  }catch(e){if(!controller.signal.aborted){setDetail(null);setError(e instanceof Error?e.message:'Could not load campaign')}}
+  finally{if(!controller.signal.aborted)setDetailLoading(false)}
+ },[campaignId]);
+ useEffect(()=>{void loadDetail();return()=>loadController.current?.abort()},[loadDetail]);
+ useEffect(()=>{
+  const old=document.body.style.overflow;document.body.style.overflow='hidden';
+  const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')closeRef.current()};
+  window.addEventListener('keydown',esc);
+  return()=>{document.body.style.overflow=old;window.removeEventListener('keydown',esc)};
+ },[]);
+ const pickTask=(t:CampaignRecord)=>{
+  if(contentDirty&&!window.confirm('Discard unsaved content edits?'))return;
+  setContentDirty(false);setSelectedTaskId(t.record_id);setTaskStatus(t.status as TaskStatus);
+  setReason('');setNote('');setNotice('');
+ };
+ const changeTask=async(e:FormEvent)=>{
+  e.preventDefault();if(!detail||!selectedTask||busy||detailLoading)return;
+  setBusy(true);setNotice('');
+  try{
+   await updateCampaignTask(campaignId,selectedTask,taskStatus,reason);
+   setReason('');await loadDetail();onChanged();
+   setNotice('Task status saved. The original state and actor are preserved in the activity history.');
+  }catch(err){setNotice(err instanceof Error?err.message:'Task update failed')}
+  finally{setBusy(false)}
+ };
+ const saveNote=async(e:FormEvent)=>{
+  e.preventDefault();if(!detail||!selectedTask||busy||detailLoading||note.trim().length<3)return;
+  setBusy(true);setNotice('');
+  try{
+   await addCampaignNote(campaignId,selectedTask.record_id,note.trim());
+   setNote('');await loadDetail();onChanged();
+   setNotice('Note saved with author and timestamp. Completed task status was not altered.');
+  }catch(err){setNotice(err instanceof Error?err.message:'Unable to save note')}
+  finally{setBusy(false)}
+ };
+ return createPortal(<div className="fixed inset-0 z-[100] flex justify-end bg-slate-950/50" onMouseDown={e=>{if(e.target===e.currentTarget)requestClose()}}>
    <section role="dialog" aria-modal="true" aria-label="Campaign task workspace" className="flex h-full w-full max-w-[940px] flex-col overflow-y-auto bg-background text-foreground shadow-2xl">
     <header className="sticky top-0 z-10 flex flex-wrap items-start justify-between gap-3 border-b border-border bg-card px-5 py-4">
-     <div><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Campaign · {selectedId}</p>
+     <div><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Campaign · {campaignId}</p>
       <h3 className="mt-1 text-xl font-semibold">{detail?.campaign.title||'Loading campaign…'}</h3>
       <p className="mt-1 text-xs text-muted-foreground">Client {detail?.campaign.client_id||'—'} · Launch {fmtDate(detail?.campaign.due_date||null)}</p></div>
-     <button type="button" className={button} onClick={()=>setSelectedId(null)}><X className="size-4"/>Close</button>
+     <button type="button" className={button} autoFocus disabled={busy||contentBusy} onClick={requestClose}><X className="size-4"/>Close</button>
     </header>
     <div className="space-y-4 p-4 sm:p-5">
+     {error&&<p role="alert" className="rounded-xl border border-border p-3 text-xs">{error} <button type="button" className={button} disabled={busy||contentBusy} onClick={()=>{if(!dirty||window.confirm('Discard unsaved edits and refresh?')){setContentDirty(false);setSelectedTaskId(null);setDetail(null);void loadDetail()}}}>Retry</button></p>}
      {detailLoading&&!detail&&<p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading details…</p>}
-     {detail&&<>
+     {detail&&!error&&<>
       <section className={panel+' space-y-3'}>
        <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">Campaign overview</h4>{shortStatus(detail.campaign.status)}</div>
        <p className="text-xs"><strong>Objective:</strong> {text(detail.campaign.payload.objective)||'Not yet recorded'}</p>
        <p className="text-xs leading-5"><strong>Hypothesis:</strong> {text(detail.campaign.payload.hypothesis)||'Not yet recorded'}</p>
        <p className="text-xs text-muted-foreground">Industry: {text(detail.campaign.payload.industry)||'Not set'} · Geography: {text(detail.campaign.payload.geography)||'Not set'}</p>
+       <p className="text-xs text-muted-foreground">Campaign-specific QBO attribution is not available yet. Client-level QBOs are not attributed to this campaign.</p>
        <p className="flex items-start gap-2 break-all text-xs text-muted-foreground"><FolderOpen className="mt-0.5 size-4 shrink-0"/>R2 key prefix: {text(detail.campaign.payload.storagePrefix)}</p>
       </section>
-      {!selectedTask&&<CampaignContentPanel key={detail.campaign.campaign_id} campaign={detail.campaign} onSaved={()=>{void loadDetail(detail.campaign.campaign_id);void refresh()}}/>}
+      {!selectedTask&&<CampaignContentPanel key={detail.campaign.campaign_id} campaign={detail.campaign} onDirtyChange={setContentDirty} onBusyChange={setContentBusy} onSaved={()=>{void loadDetail();onChanged()}}/>}
       {!selectedTask&&<section className="overflow-hidden rounded-2xl border border-border bg-card">
        <div className="flex items-center justify-between border-b border-border px-4 py-3"><h4 className="text-sm font-semibold">Campaign tasks</h4>
         <span className="text-xs text-muted-foreground">{detail.tasks.filter(t=>t.status==='COMPLETED').length} / {detail.tasks.length} completed</span></div>
@@ -216,13 +232,13 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
          <td className="px-3 py-3 text-xs">{t.owner_name||'Unassigned'}</td>
          <td className="px-3 py-3 text-xs">{fmtDate(t.due_date)}</td>
          <td className="px-3 py-3">{shortStatus(t.status)}</td>
-         <td className="px-3 py-3 text-right"><button type="button" className={button} onClick={()=>pickTask(t)}>Open <ArrowRight className="size-3.5"/></button></td>
+         <td className="px-3 py-3 text-right"><button type="button" className={button} disabled={busy||contentBusy} onClick={()=>pickTask(t)}>Open <ArrowRight className="size-3.5"/></button></td>
         </tr>)}</tbody>
        </table></div>
       </section>}
       {selectedTask&&<section className={panel+' space-y-4'}>
        <div className="flex flex-wrap justify-between gap-2">
-        <div><button type="button" className="mb-2 text-xs font-semibold underline underline-offset-4" onClick={()=>setSelectedTaskId(null)}>Back to tasks</button>
+        <div><button type="button" className="mb-2 text-xs font-semibold underline underline-offset-4" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Discard unsaved task edits?')){setSelectedTaskId(null);setReason('');setNote('')}}}>Back to tasks</button>
          <h4 className="text-base font-semibold">{selectedTask.title}</h4>
          <p className="mt-1 text-xs text-muted-foreground">{text(selectedTask.payload.stage)} · {selectedTask.owner_name||'Unassigned'} · Due {fmtDate(selectedTask.due_date)}</p>
         </div>{shortStatus(selectedTask.status)}
@@ -240,13 +256,13 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
         <label className="block text-xs font-semibold">Reason / update note {selectedTask.status==='COMPLETED'&&taskStatus==='IN_PROGRESS'?'(required)':''}
          <textarea className={input+' mt-1'} rows={2} maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Explain the update, particularly when reopening completed work"/>
         </label>
-        <button type="submit" className={primary} disabled={busy||taskStatus===selectedTask.status}><Save className="size-4"/>Save status</button>
+        <button type="submit" className={primary} disabled={busy||detailLoading||taskStatus===selectedTask.status}><Save className="size-4"/>Save status</button>
        </form>
        <form onSubmit={e=>void saveNote(e)} className="space-y-3 rounded-xl border border-border p-3">
         <h5 className="flex items-center gap-2 text-sm font-semibold"><FileText className="size-4"/>Add task note</h5>
         <p className="text-xs text-muted-foreground">Notes remain available even after the task has been completed. The original completion is not overwritten.</p>
         <textarea className={input} rows={3} maxLength={5000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Findings, evidence, corrections or next steps"/>
-        <button type="submit" className={button} disabled={busy||note.trim().length<3}>Add note</button>
+        <button type="submit" className={button} disabled={busy||detailLoading||note.trim().length<3}>Add note</button>
        </form>
        <div><h5 className="mb-2 text-sm font-semibold">Task notes and activity</h5>
         {[...detail.notes.filter(n=>text(n.payload.taskId)===selectedTask.record_id),
@@ -270,7 +286,6 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
      {notice&&<p role="status" className="rounded-xl border border-border bg-muted/50 p-3 text-xs">{notice}</p>}
     </div>
    </section>
-  </div>,document.querySelector('.og-shell')??document.body)}
-  </>}
- </div>;
+  </div>,document.querySelector('.og-shell')??document.body);
+
 }

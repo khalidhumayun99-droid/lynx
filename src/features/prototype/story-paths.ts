@@ -3,6 +3,7 @@ import type {Destination,Identity} from '../lynx-og/navigation.ts'
 /** Two shared destinations; Account Intelligence is a verified PM destination. */
 export const STORY_PRIMARY=[{title:'Today’s Story',href:'/story/'},{title:'My Workspace',href:'/story/workspace'}] as const
 export const STORY_ACCOUNT={title:'Account Intelligence',href:'/story/account-intelligence'} as const
+export function canUseStoryCampaigns(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role))}
 export function storyPrimary(identity:Identity|undefined){return identity?.role==='pm'?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
 /** Native Story only. G2 keeps its existing destinations. */
 export function storyDockPrimary(identity:Identity|undefined){return identity&&['pm','sdr','atl','tl'].includes(identity.role)?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
@@ -71,7 +72,7 @@ export const STORY_SPACES:Space[]=[
  {title:'Client QBO targets',href:'/story/targets',chapter:'Clients',description:'Monthly client targets, qualifying achievement-date production, remaining gap and authorized editing.'},
  {title:'Client management',href:'/story/work/client-management',chapter:'Work',description:'Client ownership, open tasks and operational priorities.'},
  {title:'Meeting register',href:'/story/work/meetings',chapter:'Work',description:'Scheduled meeting evidence; live actions remain in LYNX.'},
- {title:'Campaign register',href:'/story/work/campaigns',chapter:'Work',description:'Hypotheses, lifecycle and task details.'},
+ {title:'Campaign Register',href:'/story/work/campaigns',chapter:'Work',description:'Create and manage campaign briefs, email sequences, calling playbooks and execution tasks.'},
  {title:'Operations Hub',href:'/story/work/operations',chapter:'Work',description:'Workbook, delivery and verification evidence.'},
  {title:'Client 360 portfolio',href:'/story/clients/portfolio',chapter:'Clients',description:'Client-level performance and detailed client evidence.'}
 ]
@@ -104,7 +105,7 @@ export function storySpaces(identity:Identity|undefined,destinations:Destination
  if(identity.superAdmin===true)for(const href of Object.keys(liveTools))routes.add(href)
  if(['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role)||identity.superAdmin===true)routes.add('/Campaigns')
  const linked=Object.entries(liveTools).filter(([href])=>routes.has(href)).map(([href,space])=>({...space,href,legacy:true}))
- return [...STORY_SPACES.filter(s=>s.href!=='/story/workspace'||identity.role!=='management'),...(identity.role==='pm'?[{...STORY_ACCOUNT,chapter:'Clients' as const,description:'Account delivery, performance and client health.'}]:[]),...linked]
+ return [...STORY_SPACES.filter(s=>(s.href!=='/story/workspace'||identity.role!=='management')&&(s.href!=='/story/work/campaigns'||canUseStoryCampaigns(identity))),...(identity.role==='pm'?[{...STORY_ACCOUNT,chapter:'Clients' as const,description:'Account delivery, performance and client health.'}]:[]),...linked]
 }
 export function searchStory(spaces:Space[],query:string){
  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean)
