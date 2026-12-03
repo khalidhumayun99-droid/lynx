@@ -49,6 +49,7 @@ jobs:
           done
           node operations/tests/browser-smoke.mjs
           node operations/tests/prototype-roles-browser.mjs
+          node operations/tests/atl-followup-drawer-browser.mjs
       - name: Upload Operations UI snapshot
         if: always()
         uses: actions/upload-artifact@v4

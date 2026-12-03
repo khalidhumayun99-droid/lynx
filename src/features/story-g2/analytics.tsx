@@ -45,7 +45,8 @@ export function G2Trend({title,description,current,previous,currentLabel='Select
 }
 async function fetchDaily(r:Range,signal:AbortSignal){
  const response=await fetch('/api/prototype/data?'+new URLSearchParams({view:'organization-trend',from:r.from,to:r.to}),{credentials:'same-origin',cache:'no-store',signal})
- const b=await response.json()
+ const raw:unknown=await response.json()
+ const b=raw!==null&&typeof raw==='object'&&!Array.isArray(raw)?raw as Record<string,unknown>:null
  if(!response.ok||b?.ok!==true||b.from!==r.from||b.to!==r.to)throw Error('Daily production is unavailable.')
  const points=expandDaily(b.daily,r);if(points===null)throw Error('Daily production response was incomplete.');return points
 }
