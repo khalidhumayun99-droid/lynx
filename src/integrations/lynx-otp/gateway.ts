@@ -604,7 +604,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     }catch{return reply({ok:false,error:'Invalid JSON'},400)}
     if(path.endsWith('/invite-accepted')){
      if(role==='atl'&&!ownerInviteMode&&!await atlOwnsQbo(db,String(input.id??''),found.row.slack_member_id,env.LYNX_PM_TEST_CHANNEL_ID||''))
-      return reply({ok:false,error:'Only your verified cluster meeting invitations can be updated'},403)
+      return reply({ok:false,error:'Only eligible production meeting invitations can be updated by an active ATL'},403)
      result=await updatePmInviteAccepted(db,input,found.row.slack_member_id,role,env,ownerInviteMode,role==='atl'&&!ownerInviteMode?{testChannel:env.LYNX_PM_TEST_CHANNEL_ID||''}:undefined)
     }else if(path.endsWith('/assign')){
      result=await submitPmAssignment(input,found.row.slack_member_id,role,env)
