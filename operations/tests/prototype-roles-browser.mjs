@@ -4,7 +4,7 @@ import {mkdirSync} from 'node:fs'
 const browser=await chromium.launch({headless:true})
 const page=await browser.newPage({viewport:{width:1440,height:960}})
 const errors=[],base='https://lynx-role-preview.test:4173'
-let sessionRole='sdr',targetQbos=8,targetVersion=1,targetWriteCalls=0,storyReschedules=0,storyFollowups=0,organizationReads=0,roleReads=0,lastRegisterQuery=null
+let signedIn=false,otpStarts=0,otpVerifies=0,sessionRole='sdr',targetQbos=8,targetVersion=1,targetWriteCalls=0,storyReschedules=0,storyFollowups=0,organizationReads=0,roleReads=0,lastRegisterQuery=null
 const pmQueries=[]
 let pmVersion=1,pmOutcomes=0,pmReschedules=0,pmAssignments=0,pmCanReassign=true,pmOutcome=null,pmAssigned='',newCampaign=null
 const pmUpdatedAt=()=> '2026-12-02T10:00:'+String(pmVersion).padStart(2,'0')+'Z'
@@ -25,7 +25,11 @@ await page.route(base+'/**',async route=>{
  const url=new URL(route.request().url())
  const respond=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)})
  if(url.pathname==='/api/lynx-auth/status')return respond({ok:true,enabled:true})
- if(url.pathname==='/api/lynx-auth/session')return respond({ok:true,user:{id:'test-employee',name:sessionRole==='tl'?'Example TL':sessionRole==='pm'?'Example PM':'Example SDR',role:sessionRole,admin:false,readOnly:false}})
+ if(url.pathname==='/api/lynx-auth/session')return signedIn?respond({ok:true,user:{id:'test-employee',name:people.find(p=>p.role.toLowerCase()===sessionRole)?.display_name||'Management viewer',role:sessionRole,admin:false,readOnly:sessionRole==='management'}}):route.fulfill({status:401,contentType:'application/json',body:'{"ok":false}'})
+ if(url.pathname==='/api/lynx-auth/directory')return respond({ok:true,people:[{id:'test-employee',name:'Example SDR'}]})
+ if(url.pathname==='/api/lynx-auth/start'){assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{employeeId:'test-employee'});otpStarts++;return respond({ok:true,challengeId:'fixture-challenge'})}
+ if(url.pathname==='/api/lynx-auth/verify'){assert.equal(route.request().method(),'POST');const input=route.request().postDataJSON();assert.equal(input.challengeId,'fixture-challenge');otpVerifies++;if(input.code!=='12345678')return route.fulfill({status:403,contentType:'application/json',body:'{"ok":false}'});signedIn=true;return respond({ok:true})}
+ if(url.pathname==='/api/lynx-auth/logout'){signedIn=false;return respond({ok:true})}
  if(url.pathname==='/api/lynx-auth/activity')return respond({ok:true})
  if(url.pathname==='/api/lynx-auth/sdrtl/access')return sessionRole==='tl'?respond({ok:true,allowed:true,canPlan:true}):route.fulfill({status:403,contentType:'application/json',body:'{"ok":false}'})
  if(url.pathname==='/api/lynx-auth/sdrtl/client-target'){
@@ -98,9 +102,25 @@ async function assertPlot(region,kind,{positive=true}={}){
 }
 mkdirSync('operations/tests/prototype-previews',{recursive:true})
 try{
- await page.goto(base+'/Login',{waitUntil:'domcontentloaded'})
- await page.getByRole('button',{name:'LYNX Story',exact:false}).waitFor()
- await page.getByRole('button',{name:'LYNX Story',exact:false}).click()
+ const authenticateFixture=async({rejectFirst=false}={})=>{
+  const search=page.getByPlaceholder('Search your name...')
+  await search.fill('Example SDR')
+  await page.getByText('1 name matches',{exact:false}).waitFor()
+  await search.press('Enter')
+  await page.getByRole('button',{name:'Continue with selected name',exact:true}).click()
+  const otp=page.getByRole('textbox',{name:'Enter eight-digit verification code'})
+  await otp.waitFor()
+  if(rejectFirst){await otp.fill('00000000');await page.getByRole('button',{name:'Verify code',exact:true}).click();await page.getByRole('alert').getByText('Invalid or expired code.',{exact:false}).waitFor();assert.equal(signedIn,false);assert.equal(await page.locator('.og-shell').count(),0)}
+  await otp.fill('12345678');await page.getByRole('button',{name:'Verify code',exact:true}).click()
+ }
+ await page.goto(base+'/',{waitUntil:'domcontentloaded'})
+ await page.waitForURL('**/Login')
+ await authenticateFixture({rejectFirst:true})
+ await page.waitForURL('**/story/workspace')
+ await page.getByRole('heading',{name:'My Workspace',exact:true}).waitFor()
+ assert.equal(otpStarts,1);assert.equal(otpVerifies,2)
+ assert.equal(await page.locator('.story-entry-option').count(),0)
+ await page.getByRole('navigation',{name:'Story navigation'}).getByRole('link',{name:'Today’s Story',exact:true}).click()
  await page.getByRole('heading',{name:'Today’s Story',exact:true}).waitFor()
  await page.getByRole('heading',{name:'General leaderboard',exact:true}).waitFor()
  assert.equal(new URL(page.url()).pathname,'/story/')
@@ -440,8 +460,18 @@ try{
  assert.equal(targetWriteCalls,1)
  sessionRole='sdr'
  await page.goto(base+'/Login',{waitUntil:'domcontentloaded'})
- await page.getByRole('button',{name:'LYNX Your existing tools and workflows.',exact:true}).click()
+ await page.waitForURL('**/story/workspace')
+ await page.getByRole('heading',{name:'My Workspace',exact:true}).waitFor()
+ await page.getByRole('button',{name:'Workspace profile',exact:true}).click()
+ const profile=page.locator('.og-profile-menu')
+ assert.equal(await profile.getByRole('link',{name:'My Workspace',exact:true}).getAttribute('href'),'/story/workspace')
+ assert.equal(await profile.getByRole('link',{name:'Existing tools',exact:true}).getAttribute('href'),'/MyWorkspace')
+ assert.equal(await profile.getByRole('link',{name:'Open LYNX',exact:true}).count(),0)
+ await profile.getByRole('link',{name:'Existing tools',exact:true}).click()
  await page.waitForURL('**/MyWorkspace')
+ await page.locator('.og-home').waitFor()
+ await page.getByRole('link',{name:'My Workspace',exact:true}).filter({has:page.locator('svg')}).first().click()
+ await page.waitForURL('**/story/workspace')
  await page.goto(base+'/prototype',{waitUntil:'domcontentloaded'})
  await page.getByRole('heading',{name:'Your day, in focus.'}).waitFor()
  assert.equal(await page.getByRole('combobox',{name:'Story person'}).inputValue(),'1')
@@ -598,6 +628,31 @@ try{
  assert.equal(await page.getByRole('button',{name:'Story menu',exact:true}).count(),0)
  assert.equal(await page.getByRole('navigation',{name:'Story navigation'}).getByRole('link').count(),3)
  console.log('PASS G2 authenticated routes, role-specific navigation, denied PM route, search, mobile dock and OG isolation')
+ // Returning sessions always open their own workspace, never a mode chooser.
+ for(const role of ['sdr','atl','tl','coe','coe_atl','coe_tl','pm','apm','management']){
+  sessionRole=role
+  await page.goto(base+'/Login',{waitUntil:'domcontentloaded'})
+  await page.waitForURL('**/story/workspace')
+  const nav=page.getByRole('navigation',{name:'Story navigation'})
+  await nav.getByRole('link',{name:'My Workspace',exact:true}).waitFor()
+  assert.equal(await nav.getByRole('link',{name:'My Workspace',exact:true}).getAttribute('aria-current'),'page')
+  assert.equal(await page.locator('.story-entry-option').count(),0)
+  if(role==='management'){await page.getByRole('button',{name:'Workspace profile',exact:true}).click();assert.equal(await page.locator('.og-profile-menu').getByRole('link',{name:'Existing tools',exact:true}).getAttribute('href'),'/MyWorkspace')}
+ }
+ // Fresh login on an explicit deep link must not redirect to the default.
+ sessionRole='sdr';signedIn=false
+ await page.goto(base+'/G2/workspace',{waitUntil:'domcontentloaded'})
+ await authenticateFixture()
+ await page.getByRole('navigation',{name:'G2 Story navigation'}).waitFor()
+ assert.equal(new URL(page.url()).pathname,'/G2/workspace')
+ assert.equal(otpStarts,2);assert.equal(otpVerifies,3)
+ // A direct unauthorized PM route remains denied for the verified SDR.
+ await page.goto(base+'/PM',{waitUntil:'domcontentloaded'})
+ await page.getByRole('heading',{name:'Operations Hub access restricted',exact:true}).waitFor()
+ await page.getByRole('button',{name:'Back to my workspace',exact:true}).click()
+ await page.waitForURL('**/story/workspace')
+ await page.getByRole('heading',{name:'My Workspace',exact:true}).waitFor()
+ console.log('PASS fresh OTP, rejected OTP, all nine login roles, default Story workspace, legacy tools, G2 deep link and denied route')
  assert.deepEqual(errors,[])
  console.log('PASS eight role routes, self/default perspective, role switch, search, mobile width and Client 360 drawer')
 }finally{await browser.close()}
