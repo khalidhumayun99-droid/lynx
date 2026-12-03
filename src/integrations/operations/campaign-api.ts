@@ -5,7 +5,7 @@
 import {currentLynxInsightsSession,currentLynxOrgRole,currentLynxPreviewOwner,type OtpEnv} from '../lynx-otp/gateway.ts';
 import {CAMPAIGN_TASKS,campaignBaseId,campaignCandidate,dateShift,numericId,storagePrefix,taskTransition,validDate,type TaskState} from './campaign-core.ts';
 
-import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,type Brief,type ScriptKind} from './campaign-content.ts';
+import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,contentAuthorPermissions,type Brief,type ScriptKind} from './campaign-content.ts';
 
 export type CampaignEnv=OtpEnv&{
  LYNX_CAMPAIGNS_ENABLED?:string;
@@ -303,18 +303,15 @@ async function validPredecessor(db:D1Database,clientId:number,brief:Brief,self:s
 }
 async function contentPermissions(db:D1Database,actor:Actor,root:BaseRow){
  const active=await activeClient(db,root.client_id);
- if(!active||root.status==='CLOSED')return {brief:false,call:false,email:false};
- const scoped=await isCampaignTeamManager(db,actor,root.client_id);
- // Existing creator authorization remains; edits require the current verified client scope.
- const brief=scoped&&(actor.user_id===root.owner_user_id||actor.role==='super_admin');
- const direct=(role:string,responsibility:string)=>db.prepare(
+ const closed=root.status==='CLOSED';
+ if(!active||closed)return {brief:false,call:false,email:false};
+ const uniqueAssignedAtl=actor.role==='atl'&&(await db.prepare(
   "SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? THEN 1 ELSE 0 END AS allowed "+
   "FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 "+
-  "WHERE a.client_id=? AND a.responsibility=? AND a.effective_to_utc IS NULL AND u.primary_role_code=?"
- ).bind(actor.user_id,root.client_id,responsibility,role).first<{allowed:number}>();
- const call=actor.role==='atl'&&(await direct('ATL','ATL'))?.allowed===1;
- const email=actor.role==='pm'&&(await direct('PM','PM'))?.allowed===1;
- return {brief,call,email};
+  "WHERE a.client_id=? AND a.responsibility='ATL' AND a.effective_to_utc IS NULL AND u.primary_role_code='ATL'"
+ ).bind(actor.user_id,root.client_id).first<{allowed:number}>())?.allowed===1;
+ return contentAuthorPermissions({activeClient:true,closed,role:actor.role,actorId:actor.user_id,ownerId:root.owner_user_id,
+  eligibleCreator:campaignCreatorRoles.has(actor.role),uniqueAssignedAtl});
 }
 type ContentPermission=Awaited<ReturnType<typeof contentPermissions>>;
 const canEditKind=(permissions:ContentPermission,kind:ScriptKind)=>kind==='CALL_PLAYBOOK'?permissions.call:permissions.email;
