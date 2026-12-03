@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
-import {readStorySdrRegister,readStorySdrClusterMeetings,readStoryAtlMeetings,readStorySdrMeeting,submitStorySdrReschedule,submitStorySdrFollowup,storyFollowupIndicator} from './story-sdr-workbench.ts'
+import {readStorySdrRegister,readStorySdrClusterMeetings,readStoryAtlMeetings,readStoryManagementMeetings,readStorySdrMeeting,submitStorySdrReschedule,submitStorySdrFollowup,storyFollowupIndicator} from './story-sdr-workbench.ts'
 test('Story SDR register is actor-scoped and includes meetings booked outside the QBO date range',async()=>{
  const s=new DatabaseSync(':memory:')
  try{
@@ -26,6 +26,13 @@ test('Story SDR register is actor-scoped and includes meetings booked outside th
   const shared=await readStoryAtlMeetings(db,env,'2026-12-01','2026-12-31')
   assert.deepEqual(shared.meetings.map(x=>x.id),['1','2','3','5','6','7'])
   assert.equal(shared.meetings.find(x=>x.id==='2').atl_user_id,12)
+  assert.equal(shared.meetings.find(x=>x.id==='1').contact_number,'5550100')
+  assert.equal(shared.meetings.find(x=>x.id==='6').contact_number,'5550200')
+  assert.equal(shared.meetings.find(x=>x.id==='2').contact_number,null)
+  const management=await readStoryManagementMeetings(db,env,['own','peer'],'2026-12-01','2026-12-31')
+  assert.equal(management.meetings.find(x=>x.id==='1').contact_number,'5550100')
+  assert.equal(management.meetings.find(x=>x.id==='6').contact_number,'5550200')
+  assert.equal(management.meetings.some(x=>x.id==='2'),false)
   assert.equal(shared.meetings.find(x=>x.id==='5').sdr_user_id,null)
   assert.equal(shared.meetings.some(x=>'_owner_member_id' in x||'_scheduled_actions_json' in x),false)
   s.exec("UPDATE user_registry SET operational_active=0 WHERE user_id=2")
