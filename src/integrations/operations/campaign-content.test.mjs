@@ -52,3 +52,21 @@ test('content API and workspace preserve existing architecture and role-specific
  assert.match(launcher,/CampaignContentPanel/);assert.match(launcher,/BriefFields/);
  assert.doesNotMatch(ui,/type="file"/);
 });
+
+test('predecessors and content reuse request only compact, client-scoped choices on demand',()=>{
+ const read=(path)=>readFileSync(new URL(path,import.meta.url),'utf8');
+ const api=read('./campaign-api.ts'),ui=read('../../features/operations/campaign-content-forms.tsx'),launcher=read('../../features/operations/campaign-launcher.tsx'),client=read('../../features/operations/campaign-client.ts');
+ assert.match(launcher,/createOnly\?Promise\.resolve\(\[\]\):getCampaigns\(\)/);
+ assert.match(ui,/useCampaignChoices\(clientId,b\.type==='RETAINED'\|\|b\.type==='REFINED',excludeId\)/);
+ assert.match(ui,/if\(!enabled\|\|!clientId\)return/);
+ assert.match(ui,/useCampaignChoices\(campaign\.client_id,reuseOpen&&tab!=='BRIEF'&&!!editable&&!edit/);
+ assert.match(ui,/controller\.abort\(\)/);
+ assert.doesNotMatch(ui,/getCampaigns\(/);
+ assert.match(client,/\/choices\?clientId=/);
+ const route=api.slice(api.indexOf("if(path==='/api/ops-campaigns/choices'"),api.indexOf("if(path==='/api/ops-campaigns'&&request.method==='GET')"));
+ assert.match(route,/readableClientIds\(db,actor\)\)\.includes\(clientId\)/);
+ assert.match(route,/SELECT campaign_id,title FROM campaign_records WHERE client_id=\? AND record_type='CAMPAIGN'/);
+ assert.match(route,/\.bind\(clientId\)/);
+ assert.match(route,/LIMIT 201/);
+ assert.doesNotMatch(route,/payload_json|SELECT \*/);
+});
