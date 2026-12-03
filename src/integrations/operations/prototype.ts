@@ -102,7 +102,7 @@ export async function handlePrototype(request:Request,env:Env){
  if(!env.injcoedb)return fail('Data source unavailable',503)
  const db=env.injcoedb,today=ctToday(),view=url.searchParams.get('view')||'portfolio'
  if(targets){if([...url.searchParams.keys()].some(k=>k!=='month'))return fail('Unexpected target query',400);const result=await readStoryTargets(db,url.searchParams.get('month')||today.slice(0,7),today);return reply(result.body,result.status)}
- if(!['portfolio','meetings','campaigns','operations','roles','organization','pm-story','sdr-management'].includes(view))return fail('Invalid view',400)
+ if(!['portfolio','meetings','campaigns','operations','roles','organization','organization-trend','pm-story','sdr-management'].includes(view))return fail('Invalid view',400)
  const from=url.searchParams.get('from')||(view==='meetings'?today:shift(today,-89)),to=url.searchParams.get('to')||today
  if(!validDate(from)||!validDate(to)||from>to||Date.parse(to)-Date.parse(from)>365*86400000)return fail('Select a valid date range of at most 366 days',400)
  const base={ok:true,from,to,today,generated_at:new Date().toISOString(),read_only:true}
@@ -128,6 +128,14 @@ export async function handlePrototype(request:Request,env:Env){
    if(id!==null&&!result.clients.some(c=>Number(c.client_id)===id))return fail('Active client not found',404)
    return reply({...base,...result})
   }
+  if(view==='organization-trend'){
+   if(to>today||!url.searchParams.has('from')||!url.searchParams.has('to')||[...url.searchParams.keys()].some(k=>!['view','from','to'].includes(k)||url.searchParams.getAll(k).length!==1))return fail('Invalid organization trend period',400)
+   const hash=await currentLynxInsightsSession(request,env)
+   if(!hash)return fail('Verified LYNX login required',401)
+   if(env.LYNX_OTP_RATE_LIMITER&&!(await env.LYNX_OTP_RATE_LIMITER.limit({key:'lynx-organization-trend:'+hash.slice(0,24)})).success)return fail('Too many requests',429)
+   const daily=await rows(db,"SELECT q.achievement_date day,count(*) total FROM qbo_records q WHERE "+qboSafe+" AND "+organizationEligible+" AND q.achievement_date BETWEEN ? AND ? GROUP BY q.achievement_date ORDER BY q.achievement_date",from,to)
+   return reply({...base,daily})
+  }
   if(view==='organization'){
    if(to>today||[...url.searchParams.keys()].some(k=>!['view','from','to'].includes(k)||url.searchParams.getAll(k).length!==1))return fail('Invalid organization period',400)
    return reply({...base,...await readOrganizationStory(env,db,from,to,today)})
@@ -146,9 +154,10 @@ export async function handlePrototype(request:Request,env:Env){
  }catch{return fail('Prototype data unavailable; no records changed',503)}
 }
 
+const organizationEligible="((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1))"
 /** Organization briefing with named aggregate production. No underlying QBO rows, prospect details or HR assessments are returned. */
 export async function readOrganizationStory(env:Env,db:D1Database,from:string,to:string,today:string){
- const eligible="((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1))"
+ const eligible=organizationEligible
  const qboAggregate="SELECT count(*) total,coalesce(sum(q.qbo='Meeting'),0) meetings,coalesce(sum(q.qbo='NDA'),0) ndas,coalesce(sum(q.qbo='RFQ'),0) rfqs FROM qbo_records q WHERE "+qboSafe+" AND "+eligible+" AND q.achievement_date BETWEEN ? AND ?"
  const bookingAggregate="SELECT count(*) booked,coalesce(sum(CASE WHEN "+approved+" THEN 1 ELSE 0 END),0) approved,coalesce(sum(CASE WHEN a.approval_status='REJECTED' THEN 1 ELSE 0 END),0) rejected FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+qboSafe+" AND q.record_type='Meeting' AND q.qbo='Meeting' AND q.booked_date BETWEEN ? AND ?"
  const meetingAggregate="SELECT count(*) scheduled,coalesce(sum(CASE WHEN approval='Approved' THEN 1 ELSE 0 END),0) approved,coalesce(sum(CASE WHEN approval='Approved' AND outcome='Show' THEN 1 ELSE 0 END),0) shows,coalesce(sum(CASE WHEN approval='Approved' AND outcome='No Show' THEN 1 ELSE 0 END),0) no_shows,coalesce(sum(CASE WHEN approval='Approved' AND outcome='Pending / other' THEN 1 ELSE 0 END),0) pending,coalesce(sum(CASE WHEN approval='Approved' AND outcome='Pending / other' AND meeting_day>=? THEN 1 ELSE 0 END),0) upcoming FROM (SELECT "+approval+" approval,"+outcome+" outcome,"+dateCt+" meeting_day FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+qboSafe+" AND q.record_type='Meeting' AND q.qbo='Meeting' AND "+dateCt+" BETWEEN ? AND ?)"
