@@ -5,6 +5,8 @@
 import {currentLynxInsightsSession,currentLynxOrgRole,currentLynxPreviewOwner,type OtpEnv} from '../lynx-otp/gateway.ts';
 import {CAMPAIGN_TASKS,campaignBaseId,campaignCandidate,dateShift,numericId,storagePrefix,taskTransition,validDate,type TaskState} from './campaign-core.ts';
 
+import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,contentAuthorPermissions,type Brief,type ScriptKind} from './campaign-content.ts';
+
 export type CampaignEnv=OtpEnv&{
  LYNX_CAMPAIGNS_ENABLED?:string;
  LYNX_CAMPAIGNS_WRITES_ENABLED?:string;
@@ -55,7 +57,17 @@ async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
  );
  const result=await (directOnly?query.bind(responsibility,actor.user_id):
   query.bind(responsibility,actor.user_id,actor.user_id,actor.user_id)).all<{client_id:number}>();
- return (result.results||[]).map(c=>c.client_id);
+ const ids=(result.results||[]).map(c=>c.client_id);
+ // PMs can own email content for a directly assigned client without an APM.
+ if(actor.role==='pm'){
+  const direct=await db.prepare(
+   "SELECT DISTINCT c.client_id FROM client_registry c JOIN client_team_assignments a ON a.client_id=c.client_id "+
+   "JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 AND u.primary_role_code='PM' "+
+   "WHERE c.operational_active=1 AND a.responsibility='PM' AND a.effective_to_utc IS NULL AND a.user_id=?"
+  ).bind(actor.user_id).all<{client_id:number}>();
+  return [...new Set([...ids,...(direct.results||[]).map(c=>c.client_id)])];
+ }
+ return ids;
 }
 async function isCampaignTeamManager(db:D1Database,actor:Actor,clientId:number):Promise<boolean>{
  if(!campaignCreatorRoles.has(actor.role))return false;
@@ -87,12 +99,12 @@ const allowedOrigin=(req:Request)=>{
  return u.protocol==='https:'&&origin===u.origin&&
   req.headers.get('Sec-Fetch-Site')!=='cross-site'&&req.headers.get('Sec-Fetch-Site')!=='same-site';
 };
-async function readBody(req:Request):Promise<Record<string,unknown>|null>{
+async function readBody(req:Request,maxLength=12000):Promise<Record<string,unknown>|null>{
  if(!(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return null;
  const len=Number(req.headers.get('Content-Length')||0);
- if(len>12000)return null;
+ if(len>maxLength*4)return null;
  try{
-  const raw=await req.text();if(raw.length>12000)return null;
+  const raw=await req.text();if(raw.length>maxLength)return null;
   const value:unknown=JSON.parse(raw);
   return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
  }catch{return null}
@@ -126,7 +138,7 @@ async function asJson(db:D1Database,root:BaseRow){
  const rows=(await db.prepare(
   'SELECT r.*,u.display_name AS owner_name FROM campaign_records r '+
   'LEFT JOIN user_registry u ON u.user_id=r.owner_user_id '+
-  'WHERE r.campaign_id=? ORDER BY r.created_at_utc,r.record_id LIMIT 500'
+  "WHERE r.campaign_id=? AND NOT (r.record_type='DOCUMENT' AND r.record_id LIKE r.campaign_id||':DOCUMENT:CONTENT:%') ORDER BY r.created_at_utc,r.record_id LIMIT 500"
  ).bind(root.campaign_id).all<BaseRow>()).results;
  return {campaign:display(root),tasks:rows.filter(r=>r.record_type==='TASK')
   .sort((a,b)=>(a.due_date||'').localeCompare(b.due_date||'')||a.record_id.localeCompare(b.record_id)).map(display),
@@ -137,8 +149,8 @@ async function asJson(db:D1Database,root:BaseRow){
   scan_truncated:rows.length===500};
 }
 async function createCampaign(db:D1Database,actor:Actor,req:Request,env:CampaignEnv):Promise<Response>{
- const body=await readBody(req);
- if(!body||Object.keys(body).some(k=>!['clientId','name','objective','hypothesis','industry','geography','launchDate','requestId'].includes(k)))
+ const body=await readBody(req,40000);
+ if(!body||Object.keys(body).some(k=>!['clientId','name','objective','hypothesis','industry','geography','launchDate','requestId','brief'].includes(k)))
   return fail('Invalid campaign creation form',400);
  const {clientId,name,objective,hypothesis,industry,geography,launchDate,requestId}=body;
  if(!numericId(clientId)||!isText(name,160,3)||!isText(objective,2000)||
@@ -155,6 +167,12 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
   "AND created_by_user_id=? AND json_extract(payload_json,'$.requestId')=? LIMIT 1"
  ).bind(actor.user_id,requestId).first<{campaign_id:string}>();
  if(previous)return output({ok:true,campaign_id:previous.campaign_id,existing:true},200);
+ let brief:Brief|undefined;
+ if(body.brief!==undefined){
+  try{brief=normalizeBrief(body.brief)}catch(e){return fail(e instanceof Error?e.message:'Invalid brief',400)}
+  if(!await validPredecessor(db,clientId,brief,''))return fail('Previous campaign must belong to this client',400);
+  if(brief.executionMonth!==String(launchDate).slice(0,7))return fail('Planned launch must be in the selected execution month',400);
+ }
  const team=(await db.prepare(
   "SELECT a.responsibility,a.user_id FROM client_team_assignments a "+
   "JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 "+
@@ -174,7 +192,9 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
   const payload={requestId,objective:objective.trim(),hypothesis:hypothesis.trim(),
    industry:industry.trim(),geography:geography.trim(),launchDate,
    storagePrefix:prefix,weekRule:'MONDAY_START_ASIA_KOLKATA',
-   scheduleRule:'CALENDAR_DAYS_FROM_LAUNCH_V1',taskTemplateVersion:1};
+   scheduleRule:'CALENDAR_DAYS_FROM_LAUNCH_V1',taskTemplateVersion:1,
+    ...(brief?{brief,briefVersion:1,objective:brief.objective,hypothesis:brief.hypothesis,
+     industry:brief.industries.join(', '),geography:brief.geographies.join(', ')}:{})};
   const statements=[
    db.prepare("INSERT INTO campaign_records"+
      "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id) "+
@@ -196,7 +216,7 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
     "VALUES (?,?,?,'EVENT','CAMPAIGN_CREATED',?,'RECORDED',?,?)")
    .bind(candidate+':EVENT:'+crypto.randomUUID(),candidate,clientId,actor.user_id,
     JSON.stringify({action:'CAMPAIGN_CREATED',actorUserId:actor.user_id,
-     taskCount:CAMPAIGN_TASKS.length,at:stamp}),actor.user_id));
+     taskCount:CAMPAIGN_TASKS.length,at:stamp,...(brief?{briefVersion:1}: {})}),actor.user_id));
   try{
    // D1 batch is atomic; no partial campaign and task creation.
    await db.batch(statements);
@@ -275,6 +295,92 @@ async function addTaskNote(db:D1Database,actor:Actor,root:BaseRow,taskId:string,
   JSON.stringify({taskId,text:b.text.trim()}),actor.user_id).run();
  return output({ok:true,note_id:noteId},201);
 }
+async function validPredecessor(db:D1Database,clientId:number,brief:Brief,self:string){
+ if(!brief.previousCampaignId)return true;
+ if(brief.previousCampaignId===self)return false;
+ const row=await loadRoot(db,brief.previousCampaignId);
+ return row?.client_id===clientId;
+}
+async function contentPermissions(db:D1Database,actor:Actor,root:BaseRow){
+ const active=await activeClient(db,root.client_id);
+ const closed=root.status==='CLOSED';
+ if(!active||closed)return {brief:false,call:false,email:false};
+ const uniqueAssignedAtl=actor.role==='atl'&&(await db.prepare(
+  "SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? THEN 1 ELSE 0 END AS allowed "+
+  "FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 "+
+  "WHERE a.client_id=? AND a.responsibility='ATL' AND a.effective_to_utc IS NULL AND u.primary_role_code='ATL'"
+ ).bind(actor.user_id,root.client_id).first<{allowed:number}>())?.allowed===1;
+ return contentAuthorPermissions({activeClient:true,closed,role:actor.role,actorId:actor.user_id,ownerId:root.owner_user_id,
+  eligibleCreator:campaignCreatorRoles.has(actor.role),uniqueAssignedAtl});
+}
+type ContentPermission=Awaited<ReturnType<typeof contentPermissions>>;
+const canEditKind=(permissions:ContentPermission,kind:ScriptKind)=>kind==='CALL_PLAYBOOK'?permissions.call:permissions.email;
+const currentBrief=(root:BaseRow)=>{
+ const p=json(root.payload_json);
+ return p.brief?{brief:p.brief,briefVersion:Number(p.briefVersion)||1}:{brief:legacyBrief(p,root.due_date||''),briefVersion:0};
+};
+async function contentDetail(db:D1Database,actor:Actor,root:BaseRow){
+ const permissions=await contentPermissions(db,actor,root);
+ const scripts=await Promise.all(SCRIPT_KINDS.map(async kind=>{
+  const editable=canEditKind(permissions,kind);
+  const prefix=root.campaign_id+':DOCUMENT:CONTENT:'+kind+':';
+  const base="SELECT * FROM campaign_records WHERE campaign_id=? AND record_type='DOCUMENT' AND record_id LIKE ?";
+  const order=" ORDER BY CAST(json_extract(payload_json,'$.revision') AS INTEGER) DESC,record_id DESC";
+  const published=await db.prepare(base+" AND status='PUBLISHED'"+order+" LIMIT 1").bind(root.campaign_id,prefix+'%').first<BaseRow>();
+  const history=(await db.prepare(base+(editable?" AND status IN ('DRAFT','PUBLISHED')":" AND status='PUBLISHED'")+order+" LIMIT 30").bind(root.campaign_id,prefix+'%').all<BaseRow>()).results;
+  const latest=history[0]||null;
+  return {kind,editable,published:published?display(published):null,latest:latest?display(latest):null,
+   history:history.map(display),historyTruncated:history.length===30};
+ }));
+ return output({ok:true,campaignId:root.campaign_id,expectedVersion:root.record_version,
+  ...currentBrief(root),permissions,scripts});
+}
+async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,kind:ScriptKind|'BRIEF'){
+ const permissions=await contentPermissions(db,actor,root);
+ if(kind==='BRIEF'?!permissions.brief:!canEditKind(permissions,kind))return fail('Current authorized content owner required',403);
+ const b=await readBody(req,30000);
+ if(!b||Object.keys(b).some(k=>!['expectedVersion','requestId','content','publish'].includes(k))||
+  !Number.isInteger(b.expectedVersion)||typeof b.requestId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.requestId)||
+  typeof b.publish!=='boolean'||(kind==='BRIEF'&&b.publish))return fail('Invalid campaign content request',400);
+ const eventId=root.campaign_id+':EVENT:CONTENT:'+b.requestId;
+ const existing=await db.prepare("SELECT created_by_user_id,payload_json FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='EVENT'").bind(eventId,root.campaign_id).first<{created_by_user_id:number;payload_json:string}>();
+ if(existing){
+  const p=json(existing.payload_json);
+  return existing.created_by_user_id===actor.user_id&&p.kind===kind?output({ok:true,already:true}):fail('Request ID already used',409);
+ }
+ if(b.expectedVersion!==root.record_version)return fail('Campaign changed; refresh before editing',409);
+ let value:unknown;
+ try{value=kind==='BRIEF'?normalizeBrief(b.content):normalizeScript(kind,b.content,b.publish)}catch(e){return fail(e instanceof Error?e.message:'Invalid content',400)}
+ if(kind==='BRIEF'&&!await validPredecessor(db,root.client_id,value as Brief,root.campaign_id))return fail('Previous campaign must belong to this client and cannot be itself',400);
+ if(kind==='BRIEF'&&root.due_date&&(value as Brief).executionMonth!==root.due_date.slice(0,7))return fail('Execution month must match the recorded planned launch; rescheduling is a separate workflow',400);
+ if(kind!=='BRIEF'&&b.publish&&!json(root.payload_json).briefVersion)return fail('Save the structured campaign brief before publishing scripts',409);
+ const p=json(root.payload_json),revision=root.record_version+1;
+ const briefVersion=kind==='BRIEF'?Number(p.briefVersion||0)+1:Number(p.briefVersion||0);
+ const event={action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
+  actorUserId:actor.user_id,...(kind==='BRIEF'?{previous:currentBrief(root).brief,content:value}:{})};
+ const guard=" FROM campaign_records r WHERE r.record_id=? AND r.record_type='CAMPAIGN' AND r.record_version=? AND r.status<>'CLOSED'";
+ const insert="INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) ";
+ const statements=[
+  db.prepare(insert+"SELECT ?,r.campaign_id,r.client_id,'EVENT',?,?,'RECORDED',?,?"+guard)
+   .bind(eventId,event.action,actor.user_id,JSON.stringify(event),actor.user_id,root.record_id,root.record_version)
+ ];
+ if(kind!=='BRIEF'){
+  const id=root.campaign_id+':DOCUMENT:CONTENT:'+kind+':'+revision;
+  const title=kind==='CALL_PLAYBOOK'?'Calling Playbook':'Email Sequence';
+  statements.push(db.prepare(insert+"SELECT ?,r.campaign_id,r.client_id,'DOCUMENT',?,?,?,?,?"+guard)
+   .bind(id,title,actor.user_id,b.publish?'PUBLISHED':'DRAFT',JSON.stringify({kind,revision,briefVersion,content:value}),actor.user_id,root.record_id,root.record_version));
+ }
+ let next=p;
+ if(kind==='BRIEF'){
+  const brief=value as Brief;
+  next={...p,brief,briefVersion,objective:brief.objective,hypothesis:brief.hypothesis,industry:brief.industries.join(', '),geography:brief.geographies.join(', ')};
+ }
+ statements.push(db.prepare("UPDATE campaign_records SET payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND status<>'CLOSED'")
+  .bind(JSON.stringify(next),actor.user_id,root.record_id,root.record_version));
+ const results=await db.batch(statements);
+ if(results.some(r=>r.meta.changes!==1))return fail('Campaign changed; refresh before editing',409);
+ return output({ok:true,revision,briefVersion});
+}
 async function ensureManifest(root:BaseRow,env:CampaignEnv):Promise<Response>{
  if(!env.CAMPAIGN_ARCHIVE_BUCKET)return fail('Connect a private R2 bucket as CAMPAIGN_ARCHIVE_BUCKET first',503);
  const prefix=storagePrefix(root.client_id,root.campaign_id);
@@ -312,6 +418,18 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    ).bind(...ids).all<ClientRow>();
    return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role)});
   }
+  // Compact, explicitly requested predecessor/reuse choices; never scan the full portfolio.
+  if(path==='/api/ops-campaigns/choices'&&request.method==='GET'){
+   const raw=url.searchParams.get('clientId')||'';
+   const clientId=Number(raw);
+   if(!/^\d+$/.test(raw)||!numericId(clientId))return fail('Invalid client ID',400);
+   if(!(await readableClientIds(db,actor)).includes(clientId))return fail('Campaign access not assigned',403);
+   const rows=await db.prepare(
+    "SELECT campaign_id,title FROM campaign_records WHERE client_id=? AND record_type='CAMPAIGN' "+
+    "ORDER BY created_at_utc DESC,campaign_id DESC LIMIT 201"
+   ).bind(clientId).all<{campaign_id:string;title:string}>();
+   return output({ok:true,campaigns:rows.results.slice(0,200),scan_truncated:rows.results.length>200});
+  }
   if(path==='/api/ops-campaigns'&&request.method==='GET'){
    const ids=await readableClientIds(db,actor);
    const scopeSql=ids.length?' OR c.client_id IN ('+ids.map(()=>'?').join(',')+')':'';
@@ -334,6 +452,16 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
   }
   if(path==='/api/ops-campaigns'&&request.method==='POST')
    return createCampaign(db,actor,request,env);
+  const contentMatch=/^\/api\/ops-campaigns\/([^/]+)\/content(?:\/(BRIEF|CALL_PLAYBOOK|EMAIL_SEQUENCE))?$/.exec(path);
+  if(contentMatch&&pathPattern.test(contentMatch[1])){
+   const root=await loadRoot(db,contentMatch[1]);
+   if(!root)return fail('Campaign not found',404);
+   const permissions=await contentPermissions(db,actor,root);
+   if(!await canReadCampaign(db,actor,root)&&!permissions.call&&!permissions.email)return fail('Campaign access not assigned',403);
+   if(request.method==='GET'&&!contentMatch[2])return contentDetail(db,actor,root);
+   if(request.method==='POST'&&contentMatch[2])return saveContent(db,actor,root,request,contentMatch[2] as ScriptKind|'BRIEF');
+   return fail('Method not allowed',405);
+  }
   const match=/^\/api\/ops-campaigns\/([^/]+)(?:\/tasks\/([^/]+)(\/notes)?)?(\/storage)?$/.exec(path);
   if(!match||!pathPattern.test(match[1]))return fail('Campaign route not found',404);
   const root=await loadRoot(db,match[1]);
