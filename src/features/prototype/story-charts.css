@@ -46,3 +46,6 @@
 .story-chart-details{margin:10px 0;color:var(--og-muted);font-size:12px}
 .story-chart-details>summary{cursor:pointer;padding:9px 0;font-weight:600;color:var(--og-text)}
 @media(max-width:720px){.story-chart-grid{grid-template-columns:1fr}.story-chart{padding:12px!important}.story-graph-layout{grid-template-columns:28px minmax(0,1fr);gap:5px}.story-graph-xaxis span{font-size:9px}.story-graph-time-axis span{font-size:8px}.story-graph-column{width:min(30px,65%)}}
+
+/* Put the organization plot next to the headline, not below all the KPIs. */
+.story-score-graph{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:center;gap:20px}.story-score-graph>.story-chart{margin:0!important}@media(max-width:780px){.story-score-graph{grid-template-columns:1fr;gap:9px}}
