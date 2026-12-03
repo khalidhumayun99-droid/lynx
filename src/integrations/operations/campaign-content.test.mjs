@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {emptyBrief,emptyCall,emptyEmail,emptyEmailStep,legacyBrief,normalizeBrief,normalizeCall,normalizeEmail} from './campaign-content.ts';
+import {emptyBrief,emptyCall,emptyEmail,emptyEmailStep,legacyBrief,normalizeBrief,normalizeCall,normalizeEmail,contentAuthorPermissions} from './campaign-content.ts';
 const brief=()=>({...emptyBrief('2026-12'),type:'NEW',angle:'INDUSTRY',slot:1,objective:'Qualified opportunities',industries:['Power generation'],products:['Castings']});
 test('structured brief preserves unknown targets and multiple targeting dimensions',()=>{
  const x=normalizeBrief({...brief(),industries:['Power generation',' Energy ','Power generation'],targetQbos:0,references:[{name:'Example OEM',purpose:'REFERENCE'}]});
@@ -41,8 +41,12 @@ test('content API and workspace preserve existing architecture and role-specific
  const api=readFileSync(new URL('./campaign-api.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../../features/operations/campaign-content-forms.tsx',import.meta.url),'utf8');
  const launcher=readFileSync(new URL('../../features/operations/campaign-launcher.tsx',import.meta.url),'utf8');
- assert.match(api,/actor\.role==='atl'&&\(await direct\('ATL','ATL'\)\)/);
- assert.match(api,/actor\.role==='pm'&&\(await direct\('PM','PM'\)\)/);
+ assert.match(api,/actor\.role==='atl'&&\(await db\.prepare/);
+ assert.match(api,/a\.responsibility='ATL' AND a\.effective_to_utc IS NULL AND u\.primary_role_code='ATL'/);
+ assert.match(api,/ownerId:root\.owner_user_id/);
+ assert.match(api,/eligibleCreator:campaignCreatorRoles\.has\(actor\.role\)/);
+ assert.doesNotMatch(api.slice(api.indexOf('async function contentPermissions'),api.indexOf('type ContentPermission=')),/responsibility='PM'|direct\('PM'/);
+ assert.match(ui,/Campaign Creator · Email Sequence/);
  assert.match(api,/r\.record_version=\?/);
  assert.match(api,/db\.batch\(statements\)/);
  assert.match(api,/status='PUBLISHED'/);
@@ -69,4 +73,18 @@ test('predecessors and content reuse request only compact, client-scoped choices
  assert.match(route,/\.bind\(clientId\)/);
  assert.match(route,/LIMIT 201/);
  assert.doesNotMatch(route,/payload_json|SELECT \*/);
+});
+
+test('creator owns brief and email independent of direct PM mapping; calling remains independently assigned',()=>{
+ const base={activeClient:true,closed:false,role:'pm',actorId:1005,ownerId:1005,eligibleCreator:true,uniqueAssignedAtl:false};
+ assert.deepEqual(contentAuthorPermissions(base),{brief:true,email:true,call:false});
+ assert.deepEqual(contentAuthorPermissions({...base,role:'tl'}),{brief:true,email:true,call:false});
+ assert.deepEqual(contentAuthorPermissions({...base,actorId:1006}),{brief:false,email:false,call:false});
+ assert.deepEqual(contentAuthorPermissions({...base,role:'atl',actorId:1007,uniqueAssignedAtl:true}),{brief:false,email:false,call:true});
+ assert.deepEqual(contentAuthorPermissions({...base,role:'atl',actorId:1007}),{brief:false,email:false,call:false});
+ assert.deepEqual(contentAuthorPermissions({...base,role:'atl',uniqueAssignedAtl:true}),{brief:true,email:true,call:true});
+ assert.deepEqual(contentAuthorPermissions({...base,role:'coe',eligibleCreator:false}),{brief:false,email:false,call:false});
+ assert.deepEqual(contentAuthorPermissions({...base,role:'super_admin',actorId:1}),{brief:true,email:true,call:true});
+ assert.deepEqual(contentAuthorPermissions({...base,closed:true}),{brief:false,email:false,call:false});
+ assert.deepEqual(contentAuthorPermissions({...base,activeClient:false}),{brief:false,email:false,call:false});
 });
