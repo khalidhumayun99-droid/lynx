@@ -15,6 +15,8 @@ const line=(user_id,manager_user_id,relation_scope)=>({user_id,manager_user_id,r
 const assign=(user_id,responsibility)=>({client_id:2001,user_id,responsibility,display_name:people.find(p=>p.user_id===user_id).display_name})
 const ct=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()),today=['year','month','day'].map(k=>ct.find(x=>x.type===k)?.value).join('-')
 const monthStart=today.slice(0,7)+'-01',lastMonthEnd=new Date(Date.parse(monthStart+'T00:00:00Z')-86400000).toISOString().slice(0,10),lastMonthStart=lastMonthEnd.slice(0,7)+'-01'
+const dayShift=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10)
+const priorPeriod=(from,to)=>({from:dayShift(from,-(Math.round((Date.parse(to)-Date.parse(from))/86400000)+1)),to:dayShift(from,-1)})
 const q={response_id:101,client_id:2001,client_name:'Example Client',company:'Example Prospect',qbo:'Meeting',booked_date:today,achievement_date:today,eligible:1,approval:'Approved',approval_status:'APPROVED',sdr_user_id:1,sdr_evidence:'RECORDED'}
 const data={ok:true,from:today,to:today,today,generated_at:new Date().toISOString(),read_only:true,viewer_user_id:1,people,lines:[line(1,2,'SDR_ATL'),line(2,3,'ATL_TL'),line(4,5,'ORG_MANAGER'),line(5,6,'ORG_MANAGER')],clients:[{client_id:2001,client_name:'Example Client'}],assignments:[assign(2,'ATL'),assign(4,'COE'),assign(8,'APM')],campaigns:[{client_id:2001,campaign_id:'example-campaign',title:'Example campaign',status:'DRAFT',due_date:today,owner:'Example PM',hypothesis:'Example hypothesis',objective:'Example objective',industry:'Industry',geography:'Region'}],tasks:[{client_id:2001,campaign_id:'example-campaign',record_id:'task',title:'Example task',status:'PENDING',due_date:today,stage:'Planning',owner_user_id:7,owner:'Example PM',requires_approval:1}],qbos:[q,{...q,response_id:102,eligible:0,approval:'Pending / unverified',approval_status:'PENDING',sdr_evidence:'CURRENT_DIRECTORY'}],followups:[{response_id:101,client_id:2001,client_name:'Example Client',company:'Example Prospect',owner_user_id:1,due_at:today+'T00:00:00Z'}],meetings:[{response_id:101,client_id:2001,client_name:'Example Client',company:'Example Prospect',date_ct:today,time_ct:'09:30',pm_user_id:7,pm:'Example PM',approval:'Approved',outcome:'Show',outcome_source:'PM recorded',rating:8}],workbooks:[{workbook_id:2001261201001,client_id:2001,client_name:'Example Client',workbook_name:'Example workbook.xlsx',processed_at:today+'T00:00:00Z',total_rows:200,sharing_status:'SHARED',verification_status:'APPROVED'}],delivery:[{client_id:2001,client_name:'Example Client',next_due:today}],verifications:[],qbo_truncated:false,followup_truncated:false,meeting_truncated:false}
 const sdrRow=()=>({id:'101',is_own:1,sdr:'Example SDR',sdr_user_id:1,contact_number:'555-0123',prospect_email:'buyer@example.test',job_title:'Buyer',client:'Example Client',client_id:2001,company:'Example Prospect',prospect:'Example Buyer',type:'Meeting',booked:today,achievement:today,qualifying:1,meeting_date:today,meeting_time:storyReschedules?'10:00':'09:30',approval:'Approved',outcome:'Pending / other',pm:'Example PM',invite:'Yes',confirmation:'Confirmed',next_followup:null,followups:1,last_followup:'NO_ANSWER',followup_state:storyFollowups?'No pending task':'Due today',due_today:storyFollowups?0:1,overdue:0,upcoming_callback:0,awaiting_confirmation:1,call_confirmed:0,followup_exhausted:0,followup_unknown:0,reschedulable:1})
@@ -30,7 +32,7 @@ await page.route(base+'/**',async route=>{
   assert.equal(sessionRole,'tl');assert.equal(route.request().method(),'POST');const input=route.request().postDataJSON();assert.deepEqual(input,{clientId:2001,month:today.slice(0,7),targetQbos:12,expectedVersion:1,reason:'Agreed monthly target'});targetQbos=input.targetQbos;targetVersion++;targetWriteCalls++;return respond({ok:true,saved:true,version:targetVersion})
  }
  if(url.pathname==='/api/prototype/client-targets')return respond({ok:true,month:url.searchParams.get('month'),today,from:url.searchParams.get('month')+'-01',through:today,clients:[{client_id:2001,client_name:'Example Client',target_qbos:targetQbos,actual:3,version:targetVersion,changed_at_utc:null}]})
- if(url.pathname==='/api/lynx-auth/story/sdr-register'){assert.equal(sessionRole,'sdr');lastRegisterQuery=Object.fromEntries(url.searchParams);const row=sdrRow();return respond({ok:true,prior_total:12,prior_from:'2026-11-01',prior_to:'2026-11-30',assigned_clients:[{client_id:2001,client_name:'Example Client'},{client_id:2002,client_name:'Zero Client'}],schedule_summary:[{day:today,total:21}],qbos:Array.from({length:31},(_,i)=>({...row,id:String(101+i)})),meetings:Array.from({length:21},(_,i)=>({...row,id:String(101+i)})),qbo_truncated:false,meeting_truncated:false,canReschedule:true})}
+ if(url.pathname==='/api/lynx-auth/story/sdr-register'){assert.equal(sessionRole,'sdr');lastRegisterQuery=Object.fromEntries(url.searchParams);const row=sdrRow();return respond({ok:true,prior_total:12,prior_from:'2026-11-01',prior_to:'2026-11-30',...(url.searchParams.get('analytics')==='1'?{prior_from:priorPeriod(lastRegisterQuery.from,lastRegisterQuery.to).from,prior_to:priorPeriod(lastRegisterQuery.from,lastRegisterQuery.to).to,prior_daily:[{day:priorPeriod(lastRegisterQuery.from,lastRegisterQuery.to).from,total:12}]}:{}),assigned_clients:[{client_id:2001,client_name:'Example Client'},{client_id:2002,client_name:'Zero Client'}],schedule_summary:[{day:today,total:21}],qbos:Array.from({length:31},(_,i)=>({...row,id:String(101+i)})),meetings:Array.from({length:21},(_,i)=>({...row,id:String(101+i)})),qbo_truncated:false,meeting_truncated:false,canReschedule:true})}
  if(url.pathname==='/api/lynx-auth/story/sdr-cluster-meetings'){
   assert.equal(sessionRole,'sdr')
   assert.equal(route.request().method(),'GET')
@@ -56,13 +58,22 @@ await page.route(base+'/**',async route=>{
  }
  if(url.pathname==='/api/ops-campaigns/clients'){assert.equal(sessionRole,'pm');return respond({ok:true,clients:data.clients,canCreate:true})}
  if(url.pathname==='/api/ops-campaigns'&&route.request().method()==='POST'){assert.equal(sessionRole,'pm');assert.equal(newCampaign,null);const x=route.request().postDataJSON();assert.equal(x.clientId,2001);assert.equal(x.name,'Story campaign fixture');assert.match(x.requestId,/^[0-9a-f-]{36}$/i);newCampaign={client_id:2001,campaign_id:'20012649002',title:x.name,status:'DRAFT',due_date:x.launchDate,owner:'Example PM',objective:x.objective,hypothesis:x.hypothesis,industry:x.industry,geography:x.geography};return respond({ok:true,campaign_id:newCampaign.campaign_id,storage_status:'INITIALIZED'})}
+ if(url.pathname==='/api/prototype/data'&&url.searchParams.get('view')==='organization-trend'){
+  assert.equal(route.request().method(),'GET');const from=url.searchParams.get('from'),to=url.searchParams.get('to')
+  const daily=Array.from({length:Math.round((Date.parse(to)-Date.parse(from))/86400000)+1},(_,i)=>({day:dayShift(from,i),total:(i+1)%3+1}))
+  return respond({ok:true,from,to,today,daily})
+ }
+ if(url.pathname==='/api/prototype/data'&&url.searchParams.get('view')==='sdr-management'){
+  assert.ok(['atl','tl'].includes(sessionRole));const from=url.searchParams.get('from'),to=url.searchParams.get('to'),p=priorPeriod(from,to),role=sessionRole.toUpperCase(),root=people.find(x=>x.role===role)
+  return respond({...data,role,preview:false,owner_management:false,root,managers:[root],people:people.slice(0,3),scope:{atls:[2],sdrs:[1],ids:[1,2,3],sdrAtl:{'1':2}},from,to,prior_from:p.from,prior_to:p.to,prior:[{...q,achievement_date:p.from,booked_date:p.from}],meetingFrom:url.searchParams.get('meetingFrom'),meetingTo:url.searchParams.get('meetingTo'),meetings:[sdrRow()],performance_meetings:[sdrRow()],meeting_truncated:false,performance_meeting_truncated:false,target_month:today.slice(0,7),targets:[{client_id:2001,target_qbos:8,actual:1,version:1}],staff_plans:null,client_plans:null,controls:null})
+ }
  if(url.pathname==='/api/prototype/data'&&url.searchParams.get('view')==='pm-story'){
   assert.equal(sessionRole,'pm');assert.equal(route.request().method(),'GET')
   const from=url.searchParams.get('from'),to=url.searchParams.get('to'),clientId=url.searchParams.get('clientId');pmQueries.push(Object.fromEntries(url.searchParams))
   const clients=[...data.clients,{client_id:2002,client_name:'Zero Client'}],prod=[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}]
   return respond({...data,from,to,prior_from:'2026-11-01',prior_to:'2026-11-30',meeting_from:url.searchParams.get('meetingFrom'),meeting_to:url.searchParams.get('meetingTo'),clients,qbos:prod,prior_qbos:[],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],prior_bookings:[],outcomes:[{client_id:2001,outcome:'Show',n:1}],prior_outcomes:[],trend:prod,trend_from:today.slice(0,7)+'-01',targets:[{client_id:2001,target_qbos:8,actual:1,version:1},{client_id:2002,target_qbos:null,actual:0,version:0}],target_month:today.slice(0,7),evidence:clientId==='2001'?[q]:[],evidence_truncated:false,excluded_qbos:1,campaigns:newCampaign?[...data.campaigns,newCampaign]:data.campaigns,meetings:clientId==='2002'?[]:data.meetings.map(m=>({...m,time_ct:pmReschedules?'10:00':'09:30',pm:pmAssigned?'Example PM':'Unassigned',outcome:pmOutcome?'Show':'Pending / other'}))})
  }
- if(url.pathname==='/api/prototype/data'){assert.equal(route.request().method(),'GET');if(url.searchParams.get('view')==='organization'){organizationReads++;return respond({ok:true,from:url.searchParams.get('from'),to:url.searchParams.get('to'),today,generated_at:new Date().toISOString(),leaderboard:{sdr:[{id:'SDR-1',rank:1,name:'Example SDR',cluster:'Example ATL',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:3}],atl:[{id:'ATL-2',rank:1,name:'Example ATL',cluster:'Example TL',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:null}],tl:[{id:'TL-3',rank:1,name:'Example TL',cluster:'Department',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:null}],contributors:1,active_sdrs:1,attributed:15,unassigned:0,unallocated_atl:0,unallocated_tl:0},contributing_clients:1,qbos:{total:15,meetings:10,ndas:3,rfqs:2},prior_qbos:{total:12,meetings:8,ndas:2,rfqs:2},previous_from:'2026-11-30',previous_to:'2026-11-30',bookings:{booked:11,approved:10,rejected:1},meetings:{scheduled:6,approved:5,shows:3,no_shows:1,pending:1,upcoming:1},research:{workbooks:3,prepared_rows:450},current:{active_clients:57,active_campaigns:6,overdue_tasks:2}})}if(url.searchParams.get('view')==='roles')roleReads++;return respond(payload(url))}
+ if(url.pathname==='/api/prototype/data'){assert.equal(route.request().method(),'GET');if(url.searchParams.get('view')==='organization'){organizationReads++;return respond({ok:true,from:url.searchParams.get('from'),to:url.searchParams.get('to'),today,generated_at:new Date().toISOString(),leaderboard:{sdr:[{id:'SDR-1',rank:1,name:'Example SDR',cluster:'Example ATL',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:3}],atl:[{id:'ATL-2',rank:1,name:'Example ATL',cluster:'Example TL',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:null}],tl:[{id:'TL-3',rank:1,name:'Example TL',cluster:'Department',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:null}],contributors:1,active_sdrs:1,attributed:15,unassigned:0,unallocated_atl:0,unallocated_tl:0},contributing_clients:1,qbos:{total:15,meetings:10,ndas:3,rfqs:2},prior_qbos:{total:12,meetings:8,ndas:2,rfqs:2},previous_from:'2026-11-30',previous_to:'2026-11-30',bookings:{booked:11,approved:10,rejected:1},meetings:{scheduled:6,approved:5,shows:3,no_shows:1,pending:1,upcoming:1},research:{workbooks:3,prepared_rows:450},current:{active_clients:57,active_campaigns:6,overdue_tasks:2}})}if(url.searchParams.get('view')==='roles'){roleReads++;if(['coe','coe_atl','coe_tl','apm'].includes(sessionRole))return respond({...data,from:url.searchParams.get('from'),to:url.searchParams.get('to'),viewer_user_id:people.find(p=>p.role.toLowerCase()===sessionRole).user_id})}return respond(payload(url))}
  if(url.pathname.startsWith('/api/'))return route.fulfill({status:404,contentType:'application/json',body:'{"ok":false,"error":"Unmocked test endpoint"}'})
  const response=await route.fetch({url:'http://127.0.0.1:4173'+url.pathname+url.search,headers:{...route.request().headers(),host:'127.0.0.1:4173'}});return route.fulfill({response})
 })
@@ -468,9 +479,35 @@ try{
  await g2Nav.waitFor()
  assert.equal(await page.locator('.g2-story').count(),1)
  assert.equal(await g2Nav.getByRole('link').count(),2)
+ const trend=page.getByRole('region',{name:'Production over time',exact:true})
+ await trend.locator('.g2-series-past').waitFor()
+ assert.equal(await trend.locator('.g2-series').count(),2)
+ assert.equal(await page.locator('.g2-hero-metrics .g2-metric').count(),6)
+ await page.locator('.g2-hero-main').waitFor()
+ assert.equal(await page.getByRole('combobox',{name:'Organization period',exact:true}).inputValue(),'lastMonth')
+ await trend.getByRole('button',{name:'Daily',exact:true}).click()
+ await trend.getByRole('combobox',{name:'Comparison alignment'}).selectOption('full')
+ await trend.getByRole('slider',{name:'Production over time day'}).press('End')
+ assert.match(await trend.getByRole('slider').getAttribute('aria-valuetext'),/^Day /)
+ await page.getByRole('combobox',{name:'Organization period',exact:true}).selectOption('month')
+ await page.locator('.g2-hero-main').waitFor()
+ assert.equal(await trend.getByRole('button',{name:'Daily',exact:true}).getAttribute('aria-pressed'),'true')
+ assert.equal(await trend.getByRole('combobox',{name:'Comparison alignment'}).inputValue(),'full')
+ await trend.getByRole('combobox',{name:'Comparison timelines'}).selectOption('last')
+ await trend.locator('.g2-series-past').waitFor()
+ await trend.getByRole('combobox',{name:'Comparison timelines'}).selectOption('month')
+ await trend.locator('.g2-series-past').waitFor()
+ await trend.getByRole('combobox',{name:'Comparison alignment'}).selectOption('matched')
+ await page.getByRole('combobox',{name:'Organization period',exact:true}).selectOption('lastMonth')
+ await page.locator('.g2-hero-main').waitFor()
+ await page.screenshot({path:'operations/tests/prototype-previews/g2-today.png',fullPage:true})
  await g2Nav.getByRole('link',{name:'Workspace',exact:true}).click()
  await page.waitForURL('**/G2/workspace')
  await page.getByRole('region',{name:'My QBO Register'}).waitFor()
+ await page.getByRole('region',{name:'Personal production over time',exact:true}).locator('.g2-series-past').waitFor()
+ assert.equal(await page.locator('.g2-metric-grid .g2-metric').count(),8)
+ assert.equal(lastRegisterQuery.analytics,'1')
+ await page.screenshot({path:'operations/tests/prototype-previews/g2-sdr.png',fullPage:true})
  await page.getByRole('button',{name:'Open Story navigation and search'}).click()
  const command=page.getByRole('dialog',{name:'Navigate Story'})
  await command.waitFor()
@@ -481,13 +518,27 @@ try{
  await page.goto(base+'/G2/account-intelligence',{waitUntil:'domcontentloaded'})
  await page.waitForURL('**/G2/workspace')
  await page.getByRole('region',{name:'My QBO Register'}).waitFor()
+ for(const [role,chart] of [['atl','Cluster production over time'],['tl','Department production over time'],['coe','Research production over time'],['coe_atl','Research production over time'],['coe_tl','Research production over time'],['apm','Seven-day meeting workload']]){
+  sessionRole=role
+  await page.goto(base+'/G2/workspace',{waitUntil:'domcontentloaded'})
+  await page.getByRole('region',{name:chart,exact:true}).waitFor()
+  assert.equal(await g2Nav.getByRole('link').count(),2)
+  await page.screenshot({path:'operations/tests/prototype-previews/g2-'+role+'.png',fullPage:true})
+ }
  sessionRole='pm'
  await page.goto(base+'/G2/workspace',{waitUntil:'domcontentloaded'})
  await page.locator('main[data-story-section="pm-portfolio"]').waitFor()
  assert.equal(await g2Nav.getByRole('link').count(),3)
+ await page.getByRole('region',{name:'Meeting outcomes',exact:true}).waitFor()
+ await page.getByRole('button',{name:'Campaign Register',exact:true}).click()
+ await page.getByRole('region',{name:'Campaign lifecycle',exact:true}).waitFor()
+ await page.screenshot({path:'operations/tests/prototype-previews/g2-pm.png',fullPage:true})
  await g2Nav.getByRole('link',{name:'Intelligence',exact:true}).click()
  await page.waitForURL('**/G2/account-intelligence')
  await page.getByRole('heading',{name:'Account delivery outlook',exact:true}).waitFor()
+ await page.getByRole('region',{name:'Production by month',exact:true}).waitFor()
+ await page.getByRole('region',{name:'Monthly target attainment',exact:true}).waitFor()
+ await page.screenshot({path:'operations/tests/prototype-previews/g2-account.png',fullPage:true})
  await page.setViewportSize({width:390,height:844})
  const dockBounds=await g2Nav.boundingBox()
  assert.ok(dockBounds&&dockBounds.x>=0&&dockBounds.x+dockBounds.width<=392,'G2 navigation must fit mobile viewport')
@@ -495,6 +546,7 @@ try{
  await page.goto(base+'/story/',{waitUntil:'domcontentloaded'})
  await page.getByRole('heading',{name:'Today’s Story',exact:true}).waitFor()
  assert.equal(await page.locator('.g2-story').count(),0)
+ assert.equal(await page.locator('.g2-panel').count(),0)
  assert.equal(await page.getByRole('button',{name:'Story menu',exact:true}).count(),1)
  console.log('PASS G2 authenticated routes, role-specific navigation, denied PM route, search, mobile dock and OG isolation')
  assert.deepEqual(errors,[])
