@@ -5,6 +5,7 @@ import {OgAuthenticatedShell} from '@/features/lynx-og/shell'
 import {canViewCoeIntelligence} from '@/features/lynx-og/navigation'
 import {isOgPreview} from '@/features/lynx-og/preview-client'
 import {isStoryPath} from '@/features/prototype/story-paths'
+import {isG2Path} from '@/features/story-g2/route-model.ts'
 
 type Person={id:string;name:string;previewAllowed?:boolean}
 type Self={id:string;name:string;role:'sdr'|'atl'|'tl'|'coe'|'coe_atl'|'coe_tl'|'apm'|'pm'|'management';admin:boolean;readOnly:boolean;superAdmin:boolean}
@@ -154,7 +155,7 @@ export function SlackOtpGate({children,allowedRoles,allowSuperAdmin=false,requir
  if(mode==='error')return <OgLoginStatus message={error} error/>
  if(self&&requireCoeIntelligence&&!canViewCoeIntelligence(self))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">COE Intelligence access restricted</h1><p className="mt-2">Active, verified COE team membership or an Admin grant is required.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate('/MyWorkspace')}>Back to my workspace</button></section></main>
  if(self && allowedRoles && !allowedRoles.includes(self.role) && !(allowSuperAdmin&&self.superAdmin))return <main className="grid min-h-dvh place-items-center bg-slate-50 px-5 text-center text-sm text-slate-700"><section><h1 className="text-lg font-semibold">Operations Hub access restricted</h1><p className="mt-2">Your verified role does not have access to this workspace.</p><button type="button" className="mt-4 text-indigo-700 underline" onClick={()=>navigate('/MyWorkspace')}>Back to my workspace</button></section></main>
- if(self&&(welcome||(!isOgPreview&&location.pathname.toLowerCase()==='/login')))return <OgLoginSuccess name={self.name} onEnter={()=>{setWelcome(false);if(location.pathname.toLowerCase()==='/login'||isStoryPath(location.pathname))navigate('/MyWorkspace',{replace:true})}} onStory={isOgPreview?undefined:()=>{setWelcome(false);if(!isStoryPath(location.pathname))navigate('/story/',{replace:true})}}/>
+ if(self&&(welcome||(!isOgPreview&&location.pathname.toLowerCase()==='/login')))return <OgLoginSuccess name={self.name} onEnter={()=>{setWelcome(false);if(location.pathname.toLowerCase()==='/login'||isStoryPath(location.pathname))navigate('/MyWorkspace',{replace:true})}} onStory={isOgPreview?undefined:()=>{setWelcome(false);if(!isStoryPath(location.pathname)&&!isG2Path(location.pathname))navigate('/story/',{replace:true})}}/>
  if(self)return <OgAuthenticatedShell person={self} onLogout={()=>void logout()}>{children}</OgAuthenticatedShell>
  return <OgLoginView people={people} selected={selected} search={search} challenge={challenge} code={code} busy={busy} error={error}
   onSearch={value=>{setSearch(value);setSelected('')}}

@@ -1,5 +1,5 @@
 import {lazy,Suspense,useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react'
-import {Link,useLocation,useNavigate} from 'react-router-dom'
+import {G2Link as Link,useStoryLocation as useLocation,useStoryNavigate as useNavigate} from '@/features/story-g2/routing'
 import {DenseRegister,type RegisterRow,type Column} from './story-dense-register'
 import {chicagoDay,dayOffset,periodRange,validRange,type Range} from './story-simple-model.ts'
 import {clientStats,health,trendSeries,campaignProgress,accountScopeIds,accountDistribution,emptyAccountScope,type AccountScope,type Portfolio,type Stats,type Campaign,type Meeting,type Evidence} from './story-pm-model.ts'

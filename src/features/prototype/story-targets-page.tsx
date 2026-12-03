@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState,type FormEvent} from 'react'
-import {Link} from 'react-router-dom'
+import {G2Link as Link} from '@/features/story-g2/routing'
 import {ArrowLeft,ArrowUpRight} from 'lucide-react'
 import {dateOffset,dayLabel} from './presentation.ts'
 import {periodRange} from './story-simple-model.ts'

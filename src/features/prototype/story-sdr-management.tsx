@@ -1,5 +1,5 @@
 import {lazy,Suspense,useEffect,useRef,useState,type ReactNode} from 'react'
-import {Link} from 'react-router-dom'
+import {G2Link as Link} from '@/features/story-g2/routing'
 import {DenseRegister,type Column,type RegisterRow} from './story-dense-register'
 import {chicagoDay,dayOffset,periodRange,validRange,qboMetrics,meetingMetrics,earnedRows,monthlyProjection,growth,streaks,type Period,type Range} from './story-simple-model.ts'
 import type {Person,ManagementRole} from './story-sdr-management-model.ts'

@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
-import {Link as RouterLink,useLocation,type LinkProps} from 'react-router-dom'
+import type {LinkProps} from 'react-router-dom'
+import {G2Link as RouterLink,useStoryLocation as useLocation} from '@/features/story-g2/routing'
 import {ArrowRight,ArrowUpRight,BookOpen,ClipboardList,BarChart3,Search} from 'lucide-react'
 import type {Destination,Identity} from '../lynx-og/navigation'
 import {storyPrimary,STORY_CHAPTERS,storySpaces,searchStory,isStoryPath,isStoryRolePath,toStoryHref,toRoleStoryHref,type Chapter,type Space} from './story-paths.ts'

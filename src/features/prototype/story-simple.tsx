@@ -1,5 +1,5 @@
 import {useEffect,useState,type FormEvent,type ReactNode} from 'react'
-import {Link} from 'react-router-dom'
+import {G2Link as Link} from '@/features/story-g2/routing'
 import {ArrowRight,ArrowLeft,RefreshCw} from 'lucide-react'
 import {useOgShell} from '@/features/lynx-og/shell'
 import {DenseRegister,type RegisterRow,type Column} from './story-dense-register'

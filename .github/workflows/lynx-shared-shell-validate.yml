@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # G2 is an additive Story skin; preserve every other release boundary.
+            if [ "$GITHUB_HEAD_REF" = "feature/story-g2-production-20261203" ]; then
+              case "$file" in
+                src/features/story-g2/route-model.ts|src/features/story-g2/routing.tsx|src/features/story-g2/dock.tsx|src/features/story-g2/g2.css|src/App.tsx|src/features/lynx-og/shell.tsx|src/features/lynx-otp/login.tsx|src/features/prototype/page.tsx|src/features/prototype/story-navigation.tsx|src/features/prototype/story-simple.tsx|src/features/prototype/story-sdr-management.tsx|src/features/prototype/story-pm.tsx|src/features/prototype/role-workspace.tsx|src/features/prototype/story.tsx|src/features/prototype/story-targets-page.tsx|src/integrations/operations/story-g2.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved G2 presentation boundary"; exit 1 ;;
+              esac
+            fi
             # Story is an explicitly reviewed integration; allow only its exact files.
             # Native Story release: exact feature, target storage and regression files only.
             # Two-page Story release, exact feature and regression files only.
