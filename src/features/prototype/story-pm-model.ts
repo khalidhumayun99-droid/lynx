@@ -96,3 +96,6 @@ export function accountDistribution(d:Portfolio,ids:number[]){
  const unique=[...new Set(ids)],stats=unique.map(id=>({id,s:clientStats(d,[id])})),productive=stats.filter(x=>x.s.current.qbos>0).length,totalQbos=total(stats,x=>x.s.current.qbos),topFive=total([...stats].sort((a,b)=>b.s.current.qbos-a.s.current.qbos).slice(0,5),x=>x.s.current.qbos)
  return {productive,zero:unique.length-productive,coverage:percentage(productive,unique.length),concentration:percentage(topFive,totalQbos),unassigned:unique.filter(id=>accountMembership(d,id).atl.length===0).length,delivery:stats.map(x=>({id:x.id,outlook:deliveryOutlook(x.s)}))}
 }
+
+/** Preserve unknown category totals instead of converting missing evidence to zero. */
+export function sumLabels<T>(rows:readonly T[],label:(r:T)=>string,value:(r:T)=>number|null):{label:string;value:number|null}[]{const m=new Map<string,number|null>();for(const r of rows){const k=label(r),v=value(r),old=m.get(k);m.set(k,v===null||old===null?null:(old??0)+v)}return [...m].map(([label,value])=>({label,value})).sort((a,b)=>(b.value??-1)-(a.value??-1)||a.label.localeCompare(b.label))}
