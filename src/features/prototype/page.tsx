@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
-import {Navigate,useLocation,useSearchParams} from 'react-router-dom'
+import {useSearchParams} from 'react-router-dom'
+import {G2Navigate as Navigate,useStoryLocation as useLocation} from '@/features/story-g2/routing'
 import {StoryLink as Link,StorySpaces,StoryTools} from './story-navigation'
 import {isStoryPath,isStoryRolePath,prototypePathForStory,storyChapter} from './story-paths'
 import {useOgShell} from '@/features/lynx-og/shell'

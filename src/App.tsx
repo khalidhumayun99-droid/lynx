@@ -308,7 +308,7 @@ function AppRoutes(){
   return <SlackOtpGate><EmployeeHomePage/></SlackOtpGate>
  }
  // LYNX Story uses the existing verified session and read-only projection.
- if(route==='/story'||route.startsWith('/story/')){
+ if(route==='/story'||route.startsWith('/story/')||route==='/g2'||route.startsWith('/g2/')){
   if(isOgPreview)return <Navigate to="/MyWorkspace" replace/>
   if(otpMode==='loading')return <OgLoginStatus message="Checking Story access…"/>
   if(otpMode!=='enabled')return <OgLoginStatus message="Secure Story sign-in is unavailable." error/>

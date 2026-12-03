@@ -6,6 +6,8 @@ import {referenceVariables} from './reference-palette'
 import {LynxLogo} from '@/components/lynx-logo'
 import {isOgPreview,ogStoragePrefix} from './preview-client'
 import {StoryNavigator} from '@/features/prototype/story-navigation'
+import {G2Dock} from '@/features/story-g2/dock'
+import {canonicalStoryPath,isG2Path,g2Href} from '@/features/story-g2/route-model.ts'
 import {isStoryPath,storyChapter} from '@/features/prototype/story-paths'
 import {CATEGORIES,employeeDestinations,legacyDestinations,isDestination,workspaceKind,currentDestination,visibleSavedPaths,searchDestinations,type Destination,type Identity,type Category} from './navigation'
 
@@ -93,7 +95,7 @@ function MotionHub({destinations,storageScope}:{destinations:Destination[];stora
 function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}:{children:ReactNode;destinations:Destination[];storageScope:string;identity?:Identity;onLogout?:()=>void;onSwitch?:()=>void}){
  const {pathname}=useLocation()
  const {prefs,update}=useOgAppearance()
- const kind=workspaceKind(pathname),story=isStoryPath(pathname)
+ const g2=isG2Path(pathname),storyPath=canonicalStoryPath(pathname),kind=workspaceKind(storyPath),story=isStoryPath(storyPath)
  const [profile,setProfile]=useState(false),profileRef=useRef<HTMLDivElement>(null),profileButton=useRef<HTMLButtonElement>(null)
  const current=currentDestination(pathname,destinations)
  useEffect(()=>setProfile(false),[pathname])
@@ -104,17 +106,17 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
   document.addEventListener('pointerdown',close);document.addEventListener('keydown',key)
   return ()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',key)}
  },[profile])
- return <Shell.Provider value={{destinations,identity}}><OgSurface className="og-shell">
+ return <Shell.Provider value={{destinations,identity}}><OgSurface className={g2?"og-shell g2-story":"og-shell"}>
   <header className="og-shell-header og-ref-mono" data-motion={prefs.motion} style={referenceVariables(prefs,'mono') as CSSProperties}><div className="top-inner">
-   <Link to={story?'/story/':identity?'/MyWorkspace':'/Workspaces'} className="brand"><LynxLogo full className="og-header-logo"/></Link>
-   <span className="crumb"><span>{story?'Story':'Workspace'}</span><i>/</i><strong>{story?storyChapter(pathname):current?.title||pathname.split('/').filter(Boolean)[0]||'Home'}</strong></span>
+   <Link to={story?(g2?g2Href('/story/'):'/story/'):identity?'/MyWorkspace':'/Workspaces'} className="brand"><LynxLogo full className="og-header-logo"/></Link>
+   <span className="crumb"><span>{story?'Story':'Workspace'}</span><i>/</i><strong>{story?storyChapter(storyPath):current?.title||pathname.split('/').filter(Boolean)[0]||'Home'}</strong></span>
    <div className="top-right"><button className="search-btn" type="button" aria-label="Search workspaces" onClick={()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))}><Search size={16}/><span>Search anything...</span><span className="key">Ctrl K</span></button><button className="icon-btn" type="button" aria-label="Toggle light and deep darkness" onClick={()=>update({darkness:prefs.darkness>=50?0:100})}>{prefs.darkness>=50?<Sun size={17}/>:<Moon size={17}/>}</button><OgAppearanceStudio/>
     <div className="og-profile-wrap" ref={profileRef}><button type="button" ref={profileButton} className="og-profile" aria-expanded={profile} aria-label="Workspace profile" onClick={()=>setProfile(v=>!v)}><span className="og-profile-initial">{identity?identity.name.split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase():'LX'}</span><span><strong>{identity?identity.name:'Legacy workspace'}</strong><small>{identity?(identity.readOnly?'Management viewer':identity.role.toUpperCase()):'Existing access rules'}</small></span></button>
     {profile&&<div className="og-profile-menu"><strong>{identity?.name||'Existing workspace'}</strong><p>{identity?'Verified employee session':'Legacy workspace selection is not authentication.'}</p><Link to="/MyWorkspace">{story?'Open LYNX':'My Workspace'}<ArrowRight size={14}/></Link>{identity&&!isOgPreview&&!story&&<Link to="/story/">LYNX Story<ArrowRight size={14}/></Link>}{story&&destinations.some(d=>d.href==='/AdminControl')&&<Link to="/AdminControl">Administration<ArrowRight size={14}/></Link>}{onSwitch?<button type="button" onClick={()=>{setProfile(false);onSwitch()}}>Switch workspace<ArrowRight size={14}/></button>:(identity&&['pm','apm'].includes(identity.role)&&!identity.admin&&!identity.readOnly)?null:<Link to="/Workspaces">Existing workspace selector<ArrowRight size={14}/></Link>}{onLogout&&<button type="button" onClick={onLogout}>Log out<LogOut size={14}/></button>}</div>}</div>
    </div>
   </div></header>
   <div className="og-shell-content og-workspace" data-og-workspace={kind}>{isOgPreview&&<div className="og-preview-banner" role="status">LYNX OG PREVIEW · Owner only · Business writes disabled</div>}<div className="og-stage2-body">{children}</div></div>
-  {story?<StoryNavigator identity={identity} destinations={destinations}/>:<MotionHub key={storageScope} destinations={destinations} storageScope={storageScope}/>}
+  {g2?<G2Dock identity={identity} destinations={destinations}/>:story?<StoryNavigator identity={identity} destinations={destinations}/>:<MotionHub key={storageScope} destinations={destinations} storageScope={storageScope}/>}
  </OgSurface></Shell.Provider>
 }
 export function OgAuthenticatedShell({person,children,onLogout}:{person:Identity;children:ReactNode;onLogout:()=>void}){

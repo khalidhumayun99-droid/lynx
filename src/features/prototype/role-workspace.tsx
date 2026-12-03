@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState,type ReactNode} from 'react'
-import {useNavigate,useSearchParams} from 'react-router-dom'
+import {useSearchParams} from 'react-router-dom'
+import {useStoryNavigate as useNavigate} from '@/features/story-g2/routing'
 import {StoryLink as Link,StoryTools} from './story-navigation'
 import {useOgShell} from '@/features/lynx-og/shell'
 import {ArrowRight,ArrowUpRight,CalendarDays,ChartNoAxesCombined,ClipboardList,Database,Layers3,Search,Users} from 'lucide-react'
