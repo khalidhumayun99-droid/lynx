@@ -64,3 +64,9 @@ export async function getCampaignContent(id:string):Promise<CampaignContent>{
 export async function saveCampaignContent(id:string,kind:ScriptKind|'BRIEF',expectedVersion:number,content:Brief|ScriptContent,publish:boolean,requestId:string):Promise<void>{
  await campaignCall('/'+encodeURIComponent(id)+'/content/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion,requestId,content,publish})});
 }
+
+export type CampaignChoice={campaign_id:string;title:string};
+export async function getCampaignChoices(clientId:number,signal?:AbortSignal):Promise<{campaigns:CampaignChoice[];scan_truncated:boolean}>{
+ const result=await campaignCall<{ok:true;campaigns:CampaignChoice[];scan_truncated:boolean}>('/choices?clientId='+encodeURIComponent(String(clientId)),{signal});
+ return {campaigns:result.campaigns,scan_truncated:result.scan_truncated};
+}
