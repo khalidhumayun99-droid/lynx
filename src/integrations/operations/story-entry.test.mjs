@@ -49,7 +49,10 @@ test('Story gate is fail-closed; verified login defaults to personal workspace; 
  const shell=readFileSync(new URL('../../features/lynx-og/shell.tsx',import.meta.url),'utf8')
  assert.match(shell,/<Link to=\{workspaceHome\}>My Workspace/)
  assert.match(shell,/<Link to="\/MyWorkspace">Existing tools/)
- assert.match(shell,/g2\?g2Href\('\/story\/workspace'\)/)
+ assert.match(shell,/workspaceHome=identity&&!isOgPreview\?'\/story\/workspace':'\/MyWorkspace'/)
+ assert.doesNotMatch(shell,/story-g2|G2Dock|g2-story/)
+ assert.match(app,/Retire the alternate G2 UI/)
+ assert.match(app,/suffix\.replace[\s\S]*?'\/story\/workspace'/)
  assert.match(story,/if\(!story\)return perspective\(data,params.get\('role'\),params.get\('person'\)\)/)
  assert.match(story,/person.user_id===data.viewer_user_id&&person.role.toLowerCase\(\)===shell\?\.identity\?\.role/)
 })
@@ -70,7 +73,7 @@ test('All verified employees can explore live role layouts without live imperson
 
 test('new Story landing and SDR work use aggregate and verified actor data, not role URL parameters',()=>{const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8'),ui=readFileSync(new URL('../../features/prototype/story-simple.tsx',import.meta.url),'utf8'),nav=readFileSync(new URL('../../features/prototype/story-navigation.tsx',import.meta.url),'utf8');assert.match(page,/<OrganizationStory\/>/);assert.match(page,/<SdrPersonalStory\/>/);assert.match(ui,/view:'organization'/);assert.match(ui,/\/api\/lynx-auth\/story\/sdr-register/);assert.doesNotMatch(ui,/view:'roles'|Story person|Story perspective/);assert.match(nav,/storyDockPrimary\(identity\)\.map/);assert.doesNotMatch(nav,/Where to next\?/);const table=readFileSync(new URL('../../features/prototype/story-dense-register.tsx',import.meta.url),'utf8');assert.match(table,/\[5,10,15\]/)})
 
-test('Native Story adds Account Intelligence only for PM, SDR, ATL and TL; G2 stays unchanged',()=>{
+test('Story retains Account Intelligence only for PM, SDR, ATL and TL',()=>{
  const identity={id:'fixture',name:'Fixture',role:'pm',admin:false,readOnly:false}
  assert.deepEqual(storyDockPrimary(identity).map(x=>x.href),['/story/','/story/workspace','/story/account-intelligence'])
  for(const role of ['sdr','atl','tl','pm','apm','coe','coe_atl','coe_tl','management']){
@@ -79,8 +82,8 @@ test('Native Story adds Account Intelligence only for PM, SDR, ATL and TL; G2 st
  }
  assert.equal(storyChapter('/story/account-intelligence'),'Clients')
  const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8')
- assert.ok(page.includes("if(!g2&&actual==='sdr')return <SdrPersonalStory"))
- assert.ok(page.includes("if(!g2&&(actual==='atl'||actual==='tl'))return <SdrManagementStory"))
+ assert.ok(page.includes("if(actual==='sdr')return <SdrPersonalStory"))
+ assert.ok(page.includes("if(actual==='atl'||actual==='tl')return <SdrManagementStory"))
  assert.ok(page.includes("if(actual==='pm')return <PmStory"))
  assert.ok(page.includes("return <Navigate replace to=\"/story/workspace\"/>"))
 })
