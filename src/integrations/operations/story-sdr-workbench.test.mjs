@@ -67,3 +67,20 @@ test('Follow-up indicators exclude superseded schedules and private task JSON',(
  assert.equal(storyFollowupIndicator(row,'other',now).next_followup,null);
  assert.equal(storyFollowupIndicator({...row,_schedule_ist:null},actor,now).followup_unknown,1);
 });
+
+
+test('ATL delegation forwards only verified server actor and requires CHUCK scope before any detail read',async()=>{
+ const actor='UATL0000001',id='1171',calls=[];
+ const db={prepare(){throw Error('No unverified detail or owner query permitted')}};
+ const env={LYNX_PM_WORKSPACE_ENABLED:'true',LYNX_PM_WORKSPACE_WRITES_ENABLED:'true',LYNX_ADMIN_BRIDGE_TOKEN:'test',CHUCK_OTP_DELIVERY:{async fetch(req){calls.push({path:new URL(req.url).pathname,body:await req.json()});return Response.json({ok:false,error:'Outside verified cluster'},{status:404})}}};
+ const result=await readStorySdrMeeting(db,env,actor,id,true,true);
+ assert.equal(result.status,404);assert.deepEqual(calls[0].body,{id,actor});
+ const input={id,requestId:'12345678-1234-4123-8123-123456789abc',expectedVersion:1,expectedUpdatedAt:'2026-12-02T00:00:00Z',pendingTaskId:'pending',status:'NO_ANSWER',notes:'DNP',callbackChoice:'',callbackDate:'',callbackTime:''};
+ assert.equal((await submitStorySdrFollowup(db,env,actor,{...input,actor:'forged'},true)).status,400);
+ assert.equal((await submitStorySdrFollowup(db,env,actor,input,true)).status,404);
+ assert.deepEqual(calls[1].body,{...input,actor});
+ assert.equal((await readStorySdrMeeting(db,env,actor,id,false,true)).status,403);
+ assert.equal((await submitStorySdrFollowup(db,{},actor,input,true)).status,403);
+ assert.equal((await readStorySdrMeeting(db,{...env,CHUCK_OTP_DELIVERY:{async fetch(){return Response.json({ok:true,followup:{}})}}},actor,id,true,true)).status,403);
+ assert.equal(calls.length,2);
+})

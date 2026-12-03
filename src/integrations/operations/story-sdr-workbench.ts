@@ -56,10 +56,20 @@ export async function readStorySdrRegister(db:D1Database,env:OtpEnv,actor:string
  const summary=await db.prepare('SELECT '+meetingDate+' day,count(DISTINCT q.id) total'+scope+" AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+approved+" AND ("+outcome+") IN ('Pending / other','Rescheduled') AND "+meetingDate+' BETWEEN ? AND ? GROUP BY '+meetingDate).bind(...binds(env,actor),today,dayOffset(today,29)).all<Row>()
  return ok({...(analytics?{prior_daily:priorDaily?.results??null}:{}),prior_total:typeof prior.results?.[0]?.total==='number'?prior.results[0].total:null,prior_from:priorFrom,prior_to:priorTo,assigned_clients:assigned?.results??null,schedule_summary:summary.results??null,qbos:qbos.slice(0,4000),meetings:meetings.slice(0,4000).map(r=>storyFollowupIndicator(r,actor)),qbo_truncated:qbos.length>4000,meeting_truncated:meetings.length>4000,canReschedule:env.LYNX_PM_WORKSPACE_ENABLED==='true'&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true',from,to,meetingFrom,meetingTo})
 }
-export async function readStorySdrMeeting(db:D1Database,env:OtpEnv,actor:string,id:string,includeJourney=true){
+export async function readStorySdrMeeting(db:D1Database,env:OtpEnv,actor:string,id:string,includeJourney=true,delegated=false){
  if(!idPattern.test(id))return fail(400,'Invalid Response ID')
- const owned=await db.prepare('SELECT q.id'+scope+" AND q.id=? AND q.qbo='Meeting' AND q.record_type='Meeting' LIMIT 1").bind(...binds(env,actor),id).first<Row>()
- if(!owned)return fail(404,'Meeting unavailable in your verified SDR scope')
+ let delegation:unknown=null,delegatedFollowup:unknown=null
+ if(delegated){
+  if(!includeJourney||env.LYNX_PM_WORKSPACE_ENABLED!=='true'||env.LYNX_PM_WORKSPACE_WRITES_ENABLED!=='true')return fail(403,'ATL follow-up is not enabled')
+  const check=await callStoryFollowup(env,'sdr-followup-detail',{id,actor})
+  if(check.status!==200)return check
+  delegation=(check.body as Row).delegation
+  if(!delegation||typeof delegation!=='object'||Array.isArray(delegation)||typeof (delegation as Row).ownerName!=='string')return fail(403,'Verified ATL delegation unavailable')
+  delegatedFollowup=(check.body as Row).followup??null
+ }else{
+  const owned=await db.prepare('SELECT q.id'+scope+" AND q.id=? AND q.qbo='Meeting' AND q.record_type='Meeting' LIMIT 1").bind(...binds(env,actor),id).first<Row>()
+  if(!owned)return fail(404,'Meeting unavailable in your verified SDR scope')
+ }
  const result=await getPmMeeting(db,id,env)
  if(result.status!==200)return result
  const m=(result.body as Row).meeting as Row|undefined
@@ -72,13 +82,14 @@ export async function readStorySdrMeeting(db:D1Database,env:OtpEnv,actor:string,
  const schedule=(v:unknown)=>{if(!v||typeof v!=='object'||Array.isArray(v))return '';const x=v as Row;return ['meeting_datetime_ct','meeting_datetime_ist','actual_date','meeting_time','time_zone','source_date','source_time','source_timezone','date','time','timezone','ct','ist'].flatMap(k=>typeof x[k]==='string'?[String(x[k])]:[]).join(' · ').slice(0,350)}
  const timeline=Array.isArray(body.timeline)?body.timeline.filter((x:Row)=>allowed.has(clean(x.type))).map((x:Row)=>({id:clean(x.eventId),type:clean(x.type),at:clean(x.at),actor:clean(x.actor),status:clean(x.status),notes:x.type==='SDR_FOLLOWUP_UPDATE'||x.type==='VIKTOR_MEETING_UPDATE'?clean(x.notes):'',from:schedule(x.from),to:schedule(x.to)})):[]
  const followups=Array.isArray(body.followups)?body.followups.map((x:Row)=>({number:Number(x.number),at:clean(x.at),status:clean(x.status),notes:clean(x.notes),actor:clean(x.actor)})):[]
- let followup:unknown=null,followupError=''
- if(env.LYNX_PM_WORKSPACE_ENABLED==='true'&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'){
+ let followup:unknown=delegatedFollowup,followupError=''
+ if(delegated){ /* verified before detail read */ }
+ else if(env.LYNX_PM_WORKSPACE_ENABLED==='true'&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'){
   const check=await callStoryFollowup(env,'sdr-followup-detail',{id,actor})
   if(check.status===200)followup=(check.body as Row).followup??null
   else followupError=clean((check.body as Row).error)
  }else followupError='Meeting updates are not enabled'
- return ok({meeting:Object.fromEntries(fields.map(k=>[k,m[k]])),timeline,followups,followup,followupError})
+ return ok({meeting:{...Object.fromEntries(fields.map(k=>[k,m[k]])),...(delegated?{rescheduleAllowed:false}:{})},timeline,followups,followup,followupError,...(delegated?{delegation}:{})})
 
 }
 export async function submitStorySdrReschedule(db:D1Database,env:OtpEnv,actor:string,raw:unknown){
@@ -112,13 +123,16 @@ async function callStoryFollowup(env:OtpEnv,action:'sdr-followup-detail'|'sdr-fo
  return ok(b)
  }catch{return fail(503,'CHUCK follow-up response unavailable. Reload the meeting before retrying.')}
 }
-export async function submitStorySdrFollowup(db:D1Database,env:OtpEnv,actor:string,raw:unknown){
+export async function submitStorySdrFollowup(db:D1Database,env:OtpEnv,actor:string,raw:unknown,delegated=false){
  if(env.LYNX_PM_WORKSPACE_ENABLED!=='true'||env.LYNX_PM_WORKSPACE_WRITES_ENABLED!=='true')return fail(403,'Meeting updates are not enabled')
  if(!raw||typeof raw!=='object'||Array.isArray(raw))return fail(400,'Invalid follow-up form')
  const x=raw as Row,keys=['id','requestId','expectedVersion','expectedUpdatedAt','pendingTaskId','status','notes','callbackChoice','callbackDate','callbackTime']
  if(Object.keys(x).length!==keys.length||keys.some(k=>!Object.hasOwn(x,k))||typeof x.id!=='string'||!idPattern.test(x.id)||typeof x.requestId!=='string'||!uuid.test(x.requestId)||!Number.isSafeInteger(x.expectedVersion)||Number(x.expectedVersion)<1||typeof x.expectedUpdatedAt!=='string'||!x.expectedUpdatedAt||x.expectedUpdatedAt.length>=80||typeof x.pendingTaskId!=='string'||!x.pendingTaskId||x.pendingTaskId.length>250||!['CONFIRMED','NO_ANSWER','CALLBACK_REQUESTED','RESCHEDULE_REQUESTED','DECLINED','OTHER'].includes(clean(x.status))||typeof x.notes!=='string'||x.notes.length>2000||['callbackChoice','callbackDate','callbackTime'].some(k=>typeof x[k]!=='string'||clean(x[k]).length>32))return fail(400,'Complete the original CHUCK follow-up form')
- const owned=await db.prepare('SELECT q.id'+scope+" AND q.id=? AND q.qbo='Meeting' AND q.record_type='Meeting' LIMIT 1").bind(...binds(env,actor),x.id).first<Row>()
- if(!owned)return fail(404,'Meeting unavailable in your verified SDR scope')
+ if(!delegated){
+  const owned=await db.prepare('SELECT q.id'+scope+" AND q.id=? AND q.qbo='Meeting' AND q.record_type='Meeting' LIMIT 1").bind(...binds(env,actor),x.id).first<Row>()
+  if(!owned)return fail(404,'Meeting unavailable in your verified SDR scope')
+ }
+ // CHUCK rechecks verified ATL cluster membership inside the mutation CAS.
  return callStoryFollowup(env,'sdr-followup',{...x,actor})
 }
 
