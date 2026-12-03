@@ -6,6 +6,9 @@ import {
  updateCampaignTask,type CampaignClient,type CampaignDetail,type CampaignRecord,type NewCampaign,type TaskStatus
 } from './campaign-client';
 
+import {emptyBrief} from '../../integrations/operations/campaign-content.ts';
+import {BriefFields,cleanBrief,CampaignContentPanel} from './campaign-content-forms';
+
 const input='w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-foreground/40';
 const button='inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground transition hover:bg-muted disabled:opacity-40';
 const primary='inline-flex items-center justify-center gap-2 rounded-xl bg-foreground px-4 py-2.5 text-xs font-semibold text-background transition hover:opacity-90 disabled:opacity-50';
@@ -27,6 +30,7 @@ const shortStatus=(s:string)=>{
  return <span className={'inline-flex rounded-lg border px-2 py-1 text-[10px] font-semibold whitespace-nowrap '+tone}>{statusText(s)}</span>;
 };
 const blank=():NewCampaign=>({
+ brief:emptyBrief(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).slice(0,7)),
  clientId:0,name:'',objective:'',hypothesis:'',industry:'',geography:'',
  launchDate:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),
  requestId:crypto.randomUUID()
@@ -49,7 +53,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
  const refresh=useCallback(async()=>{
   setLoading(true);setError('');
   try{
-   const [c,rows]=await Promise.all([getCampaignClients(),createOnly?Promise.resolve([]):getCampaigns()]);
+   const [c,rows]=await Promise.all([getCampaignClients(),getCampaigns()]);
    const eligible=clientId===null?c.clients:c.clients.filter(x=>x.client_id===clientId);
    setClients(eligible);setCanCreate(c.canCreate===true&&eligible.length>0);setCampaigns(rows);
   }catch(e){setError(e instanceof Error?e.message:'Campaign workspace unavailable')}
@@ -84,7 +88,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
   if(busy||!canCreate||!clients.some(c=>c.client_id===form.clientId))return;
   setBusy(true);setNotice('');setError('');
   try{
-   const result=await createCampaign(form);
+   const result=await createCampaign({...form,brief:cleanBrief(form.brief!)});
    setNotice(result.storage_status==='INITIALIZED'?
     'Campaign created with its R2 manifest.':'Campaign created. The R2 path is reserved; connect the private bucket to initialize its manifest.');
    setForm({...blank(),clientId:clientId??0});setCreateOpen(false);
@@ -134,11 +138,11 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
   {createOnly&&!loading&&!canCreate&&!error&&<p className="text-xs text-muted-foreground">Campaign creation is not available for the current verified scope.</p>}
   {error&&<p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}
   {createOpen&&canCreate&&<form onSubmit={e=>void create(e)} className={panel+' space-y-4'}>
-   <div><h3 className="text-base font-semibold">New campaign</h3>
+   <div><h3 className="text-base font-semibold">New campaign · Campaign Brief</h3>
     <p className="mt-1 text-xs text-muted-foreground">The Client ID and the current India-time calendar week generate the campaign number automatically.</p></div>
    <div className="grid gap-3 sm:grid-cols-2">
     <label className="text-xs font-semibold">Client *
-     <select required className={input+' mt-1'} value={form.clientId||''} onChange={e=>setForm(x=>({...x,clientId:Number(e.target.value)}))}>
+     <select required className={input+' mt-1'} value={form.clientId||''} onChange={e=>setForm(x=>({...x,clientId:Number(e.target.value),brief:{...x.brief!,previousCampaignId:''}}))}>
       <option value="">Select client</option>{clients.map(c=><option key={c.client_id} value={c.client_id}>{c.client_id} · {c.client_name}</option>)}
      </select>
     </label>
@@ -148,20 +152,9 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
     <label className="text-xs font-semibold sm:col-span-2">Campaign name *
      <input required minLength={3} maxLength={160} className={input+' mt-1'} value={form.name} onChange={e=>setForm(x=>({...x,name:e.target.value}))} placeholder="Power Generation — OEMs"/>
     </label>
-    <label className="text-xs font-semibold">Target industry
-     <input maxLength={500} className={input+' mt-1'} value={form.industry} onChange={e=>setForm(x=>({...x,industry:e.target.value}))} placeholder="Power generation"/>
-    </label>
-    <label className="text-xs font-semibold">Target geography
-     <input maxLength={500} className={input+' mt-1'} value={form.geography} onChange={e=>setForm(x=>({...x,geography:e.target.value}))} placeholder="United States"/>
-    </label>
-    <label className="text-xs font-semibold sm:col-span-2">Campaign objective
-     <textarea maxLength={2000} rows={2} className={input+' mt-1 resize-y'} value={form.objective} onChange={e=>setForm(x=>({...x,objective:e.target.value}))} placeholder="What should this campaign achieve?"/>
-    </label>
-    <label className="text-xs font-semibold sm:col-span-2">Initial hypothesis
-     <textarea maxLength={6000} rows={3} className={input+' mt-1 resize-y'} value={form.hypothesis} onChange={e=>setForm(x=>({...x,hypothesis:e.target.value}))} placeholder="What do we believe, and what still needs evidence?"/>
-    </label>
    </div>
-   <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Creates ten initial tasks across six campaign stages, with owner suggestions from the verified client directory. No Cleaner files are linked automatically.</p>
+   <BriefFields value={form.brief!} onChange={brief=>setForm(x=>({...x,brief}))} predecessors={campaigns.filter(c=>c.client_id===form.clientId)} scheduleChanged={(month,slot)=>{if(month&&slot)setForm(x=>({...x,launchDate:month+'-'+(slot===1?'03':'17')}))}}/>
+   <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Saves a structured brief and creates the existing ten-task workflow. Dates default to the selected monthly slot; task scheduling still uses the existing launch-date rule.</p>
    <div className="flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={()=>setCreateOpen(false)}>Cancel</button>
     <button type="submit" disabled={busy||!form.clientId} className={primary}>{busy?<Loader2 className="size-4 animate-spin"/>:<Plus className="size-4"/>}Create draft</button></div>
   </form>}
@@ -203,12 +196,13 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
      {detailLoading&&!detail&&<p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading details…</p>}
      {detail&&<>
       <section className={panel+' space-y-3'}>
-       <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">Campaign intelligence</h4>{shortStatus(detail.campaign.status)}</div>
+       <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">Campaign overview</h4>{shortStatus(detail.campaign.status)}</div>
        <p className="text-xs"><strong>Objective:</strong> {text(detail.campaign.payload.objective)||'Not yet recorded'}</p>
        <p className="text-xs leading-5"><strong>Hypothesis:</strong> {text(detail.campaign.payload.hypothesis)||'Not yet recorded'}</p>
        <p className="text-xs text-muted-foreground">Industry: {text(detail.campaign.payload.industry)||'Not set'} · Geography: {text(detail.campaign.payload.geography)||'Not set'}</p>
        <p className="flex items-start gap-2 break-all text-xs text-muted-foreground"><FolderOpen className="mt-0.5 size-4 shrink-0"/>R2 key prefix: {text(detail.campaign.payload.storagePrefix)}</p>
       </section>
+      {!selectedTask&&<CampaignContentPanel key={detail.campaign.campaign_id} campaign={detail.campaign} onSaved={()=>{void loadDetail(detail.campaign.campaign_id);void refresh()}}/>}
       {!selectedTask&&<section className="overflow-hidden rounded-2xl border border-border bg-card">
        <div className="flex items-center justify-between border-b border-border px-4 py-3"><h4 className="text-sm font-semibold">Campaign tasks</h4>
         <span className="text-xs text-muted-foreground">{detail.tasks.filter(t=>t.status==='COMPLETED').length} / {detail.tasks.length} completed</span></div>
