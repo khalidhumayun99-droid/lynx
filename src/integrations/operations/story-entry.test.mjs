@@ -73,9 +73,9 @@ test('All verified employees can explore live role layouts without live imperson
 
 test('new Story landing and SDR work use aggregate and verified actor data, not role URL parameters',()=>{const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8'),ui=readFileSync(new URL('../../features/prototype/story-simple.tsx',import.meta.url),'utf8'),nav=readFileSync(new URL('../../features/prototype/story-navigation.tsx',import.meta.url),'utf8');assert.match(page,/<OrganizationStory\/>/);assert.match(page,/<SdrPersonalStory\/>/);assert.match(ui,/view:'organization'/);assert.match(ui,/\/api\/lynx-auth\/story\/sdr-register/);assert.doesNotMatch(ui,/view:'roles'|Story person|Story perspective/);assert.match(nav,/storyDockPrimary\(identity\)\.map/);assert.doesNotMatch(nav,/Where to next\?/);const table=readFileSync(new URL('../../features/prototype/story-dense-register.tsx',import.meta.url),'utf8');assert.match(table,/\[5,10,15\]/)})
 
-test('Story retains Account Intelligence only for PM, SDR, ATL and TL',()=>{
+test('Story consolidates Clients for the existing PM, SDR, ATL and TL scopes',()=>{
  const identity={id:'fixture',name:'Fixture',role:'pm',admin:false,readOnly:false}
- assert.deepEqual(storyDockPrimary(identity).map(x=>x.href),['/story/','/story/workspace','/story/account-intelligence'])
+ assert.deepEqual(storyDockPrimary(identity).map(x=>x.href),['/story/','/story/workspace','/story/clients'])
  for(const role of ['sdr','atl','tl','pm','apm','coe','coe_atl','coe_tl','management']){
   assert.equal(storyDockPrimary({...identity,role}).length,['pm','sdr','atl','tl'].includes(role)?3:2)
   assert.equal(storyPrimary({...identity,role}).length,role==='pm'?3:2)
@@ -182,3 +182,19 @@ test('client workspace has five views and preserves canonical campaign identity 
  assert.match(read('operations/campaign-launcher.tsx'),/d\.campaign\.client_id!==expectedClientId/)
  assert.match(read('prototype/story-campaign-register.tsx'),/onNavigationLockChange=\{setLocked\}/)
 });
+
+test('Progressive Clients keeps old routes, role scopes and the native campaign creator',()=>{
+ const read=path=>readFileSync(new URL('../../features/'+path,import.meta.url),'utf8')
+ const route=read('prototype/page.tsx'),shell=read('lynx-og/shell.tsx'),pm=read('prototype/story-pm.tsx'),campaign=read('operations/campaign-launcher.tsx'),rail=read('prototype/story-progressive.tsx')
+ assert.match(route,/canonical==='\/story\/account-intelligence'/)
+ assert.match(route,/canonical==='\/story\/clients'/)
+ assert.match(shell,/placement="header"/)
+ assert.match(shell,/placement="mobile"/)
+ assert.match(pm,/<CompactPortfolio/)
+ assert.match(pm,/accountsOnly&&showPortfolioPerformance&&<AccountPerformanceTable/)
+ assert.match(pm,/aria-label="Operations views"/)
+ assert.match(rail,/identity\.id.*identity\.role/)
+ assert.match(campaign,/brief:!createOnly\|\|fullBrief\?cleanBrief\(form\.brief!\):undefined/)
+ assert.match(campaign,/Campaign direction \/ objective/)
+ assert.match(campaign,/pageMode\?'execution':'overview'/)
+})
