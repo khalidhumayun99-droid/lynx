@@ -222,7 +222,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  const todayIST=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const taskOpen=(t:CampaignRecord)=>!['COMPLETED','CANCELLED','CANCELED'].includes(t.status);
  const overdueTasks=detail?.tasks.filter(t=>taskOpen(t)&&t.due_date!==null&&t.due_date<todayIST)??[];
- const orderedTasks=detail?.tasks.slice().sort((a,b)=>Number(taskOpen(b))-Number(taskOpen(a))||Number(!!detail.workflow?.[a.record_id]?.missing.length)-Number(!!detail.workflow?.[b.record_id]?.missing.length)||String(a.due_date||'9999-12-31').localeCompare(String(b.due_date||'9999-12-31')))??[];
+ const orderedTasks=detail?.tasks.slice().sort((a,b)=>Number(taskOpen(b))-Number(taskOpen(a))||Number(!!detail?.workflow?.[a.record_id]?.missing.length)-Number(!!detail?.workflow?.[b.record_id]?.missing.length)||String(a.due_date||'9999-12-31').localeCompare(String(b.due_date||'9999-12-31')))??[];
  const workspace=<section role={pageMode?undefined:'dialog'} aria-modal={pageMode?undefined:true} aria-label={pageMode?'Campaign control centre':'Campaign task workspace'} className={pageMode?'space-y-5 text-foreground':'flex h-full w-full max-w-[940px] flex-col overflow-y-auto bg-background text-foreground shadow-2xl'}>
     <header className={pageMode?'ss-header':'sticky top-0 z-10 flex flex-wrap items-start justify-between gap-3 border-b border-border bg-card px-5 py-4'}>
      <div><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Campaign · {campaignId}{detail?.campaign.payload.simulation===true?' · PRIVATE SIMULATION':''}{detail?.campaign.status==='ARCHIVED'?' · ARCHIVED':''}</p>
