@@ -25,7 +25,7 @@ const allCampaigns=()=>newCampaign?[...data.campaigns,newCampaign]:data.campaign
 const briefVersion=c=>c===newCampaign&&!campaignBriefs.has(c.campaign_id)?0:1
 const currentBrief=c=>campaignBriefs.get(c.campaign_id)||(briefVersion(c)?fixtureBrief(c):{...fixtureBrief(c),type:'',angle:'',slot:null})
 const campaignRecord=c=>({record_id:c.campaign_id,campaign_id:c.campaign_id,client_id:c.client_id,client_name:'Example Client',record_type:'CAMPAIGN',title:c.title,status:c.status,owner_user_id:7,owner_name:c.owner,due_date:c.due_date,record_version:campaignRevision.get(c.campaign_id)||0,created_by_user_id:7,updated_by_user_id:null,created_at_utc:today+'T00:00:00Z',updated_at_utc:today+'T00:00:00Z',tasks_total:1,tasks_completed:campaignTaskState.get(c.campaign_id)==='COMPLETED'?1:0,payload:{objective:c.objective,hypothesis:c.hypothesis,industry:c.industry,geography:c.geography,brief:currentBrief(c),briefVersion:briefVersion(c),storagePrefix:'clients/2001/'+c.campaign_id+'/'}})
-const campaignTask=c=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:PLAN-01',record_type:'TASK',title:'Example task',status:campaignTaskState.get(c.campaign_id)||'PENDING',record_version:campaignTaskState.has(c.campaign_id)?1:0,payload:{stage:'Planning',responsibility:'OWNER',requiresApproval:false}})
+const campaignTask=c=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:PLAN-01',record_type:'TASK',title:'Example task',status:campaignTaskState.get(c.campaign_id)||'PENDING',record_version:campaignTaskState.has(c.campaign_id)?1:0,payload:{stage:'Planning',taskCode:'PLAN-01',responsibility:'OWNER',requiresApproval:false}})
 const campaignPermissions=()=>({brief:sessionRole==='pm',email:sessionRole==='pm',call:sessionRole==='atl'})
 const contentSnapshot=c=>({ok:true,campaignId:c.campaign_id,expectedVersion:campaignRevision.get(c.campaign_id)||0,brief:currentBrief(c),briefVersion:briefVersion(c),permissions:campaignPermissions(),scripts:['CALL_PLAYBOOK','EMAIL_SEQUENCE'].map(kind=>{const editable=kind==='CALL_PLAYBOOK'?campaignPermissions().call:campaignPermissions().email;const history=(campaignVersions.get(c.campaign_id)||[]).filter(v=>v.payload.kind===kind&&(editable||v.status==='PUBLISHED'));return {kind,editable,history,published:history.find(v=>v.status==='PUBLISHED')||null,latest:history[0]||null,historyTruncated:false}})})
 const sdrRow=()=>({id:'101',is_own:1,sdr:'Example SDR',sdr_user_id:1,contact_number:'555-0123',prospect_email:'buyer@example.test',job_title:'Buyer',client:'Example Client',client_id:2001,company:'Example Prospect',prospect:'Example Buyer',type:'Meeting',booked:today,achievement:today,qualifying:1,meeting_date:today,meeting_time:storyReschedules?'10:00':'09:30',approval:'Approved',outcome:'Pending / other',pm:'Example PM',invite:'Yes',confirmation:'Confirmed',next_followup:null,followups:1,last_followup:'NO_ANSWER',followup_state:storyFollowups?'No pending task':'Due today',due_today:storyFollowups?0:1,overdue:0,upcoming_callback:0,awaiting_confirmation:1,call_confirmed:0,followup_exhausted:0,followup_unknown:0,reschedulable:1})
@@ -78,7 +78,7 @@ await page.route(base+'/**',async route=>{
  if(url.pathname.startsWith('/api/ops-campaigns/')){
   assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole),'No write or private read from unrelated preview roles');
   const [, , , id,...rest]=url.pathname.split('/'),c=allCampaigns().find(c=>c.campaign_id===id);assert.ok(c,'Must open a canonical fixture campaign');
-  if(!rest.length)return respond({ok:true,campaign:campaignRecord(c),initialBrief:fixtureBrief(c),tasks:[campaignTask(c)],notes:[],events:[],metrics:[],documents:[],scan_truncated:false});
+  if(!rest.length)return respond({ok:true,campaign:campaignRecord(c),initialBrief:fixtureBrief(c),tasks:[campaignTask(c)],notes:[],events:[],metrics:[],documents:[],workflow:{[campaignTask(c).record_id]:{code:'PLAN-01',requirements:['Saved structured brief','Objective','Hypothesis'],missing:['Record hypothesis'],dependencies:[],needsNote:false,needsLaunchDate:false,needsDecision:false,validated:false,historicalGap:false}},scan_truncated:false});
    if(rest[0]==='evidence'){
     const manager=['atl','tl'].includes(sessionRole),permissions={qbo:manager,workbook:manager||sessionRole==='coe',correct:manager},source={id:101,kind:'QBO',label:'Example Prospect',date:today,owner:'Example SDR',qboType:'Meeting',approval:'Approved',outcome:'Show',eligible:true};
     if(rest[1]==='choices'){assert.ok(manager);return respond({ok:true,choices:[{source,mapping:campaignEvidence.get(101)?.link||null,unavailable:false}],truncated:false})}
@@ -365,6 +365,10 @@ try{
  assert.equal(await campaignDrawer.getByRole('button',{name:'Write content',exact:true}).count(),0)
  await campaignDrawer.getByRole('button',{name:'Team & execution',exact:true}).click()
  await campaignDrawer.locator('tr').filter({hasText:'Example task'}).getByRole('button',{name:'Open',exact:true}).click()
+ await campaignDrawer.getByRole('heading',{name:'Required deliverable',exact:true}).waitFor()
+ await campaignDrawer.getByText('• Record hypothesis',{exact:true}).waitFor()
+ await campaignDrawer.getByLabel('Task status',{exact:true}).selectOption('COMPLETED')
+ assert.equal(await campaignDrawer.getByRole('button',{name:'Confirm deliverable',exact:true}).isDisabled(),true)
  await campaignDrawer.getByLabel('Task status',{exact:true}).selectOption('IN_PROGRESS')
  await campaignDrawer.getByRole('button',{name:'Save status',exact:true}).click()
  await campaignDrawer.getByText('Task status saved.',{exact:false}).waitFor()
