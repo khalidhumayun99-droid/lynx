@@ -10,7 +10,7 @@ import './story-workbench.css'
 import './story-pm.css'
 const NativeCampaignCreator=lazy(()=>import('../operations/campaign-launcher').then(m=>({default:m.CampaignLauncher})))
 const NativeCampaignWorkspace=lazy(()=>import('../operations/campaign-launcher').then(m=>({default:m.CampaignWorkspaceDrawer})))
-const columns:Column[]=[{key:'client',label:'Client',width:210},{key:'live',label:'Live campaigns'},{key:'draft',label:'Draft'},{key:'other',label:'Other open'},{key:'pending',label:'Pending tasks'},{key:'overdue',label:'Overdue'},{key:'blocked',label:'Blocked'},{key:'unassigned',label:'Unassigned'},{key:'mine',label:'My open tasks'},{key:'progress',label:'Task completion %'},{key:'closed',label:'Closed'},{key:'simulations',label:'Simulations'},{key:'archived',label:'Archived'}]
+const columns:Column[]=[{key:'client',label:'Client',width:210},{key:'total',label:'Open campaigns'},{key:'live',label:'Live campaigns'},{key:'draft',label:'Draft'},{key:'other',label:'Other open'},{key:'pending',label:'Pending tasks'},{key:'overdue',label:'Overdue'},{key:'blocked',label:'Blocked'},{key:'unassigned',label:'Unassigned'},{key:'mine',label:'My open tasks'},{key:'progress',label:'Task completion %'},{key:'closed',label:'Closed'},{key:'simulations',label:'Simulations'},{key:'archived',label:'Archived'}]
 const campaignColumns:Column[]=[{key:'campaign',label:'Campaign',width:220},{key:'status',label:'Lifecycle'},{key:'owner',label:'Owner'},{key:'mode',label:'Mode'},{key:'launch',label:'Planned launch'},{key:'pending',label:'Pending tasks'},{key:'overdue',label:'Overdue'},{key:'blocked',label:'Blocked'},{key:'unassigned',label:'Unassigned'},{key:'progress',label:'Task completion %'}]
 export function ClientWorkspaceTabs({clientId,view,locked=false,allowCampaigns=true,search}:{clientId:number;view:ClientView;locked?:boolean;allowCampaigns?:boolean;search?:string}){
  const navigate=useNavigate(),location=useLocation()
@@ -29,7 +29,7 @@ export function StoryCampaignRegister(){
   return()=>ctrl.abort()
  },[allowed,revision,shell?.identity?.id])
  if(!allowed)return <p role="alert" className="ss-error">Campaign access requires a verified operational identity.</p>
- const visible:RegisterRow[]=rows.map(r=>({id:String(r.client_id),client:r.client_name,live:r.live_campaigns,draft:r.draft_campaigns,other:r.other_campaigns,pending:r.pending_tasks,overdue:r.overdue_tasks,blocked:r.blocked_tasks,unassigned:r.unassigned_tasks,mine:r.my_open_tasks,progress:r.total_tasks?Math.round(100*r.completed_tasks/r.total_tasks):null,closed:r.closed_campaigns,archived:r.archived_campaigns,simulations:r.simulations}))
+ const visible:RegisterRow[]=rows.map(r=>({id:String(r.client_id),client:r.client_name,total:r.open_campaigns,live:r.live_campaigns,draft:r.draft_campaigns,other:r.other_campaigns,pending:r.pending_tasks,overdue:r.overdue_tasks,blocked:r.blocked_tasks,unassigned:r.unassigned_tasks,mine:r.my_open_tasks,progress:r.total_tasks?Math.round(100*r.completed_tasks/r.total_tasks):null,closed:r.closed_campaigns,archived:r.archived_campaigns,simulations:r.simulations}))
  const sum=(key:'open_campaigns'|'pending_tasks'|'overdue_tasks'|'my_open_tasks')=>rows.reduce((n,r)=>n+r[key],0)
  const changed=()=>setRevision(n=>n+1)
  return <section className="pm-story" aria-label="Campaign register workspace">
