@@ -8,6 +8,7 @@ import {CLIENT_VIEWS,storyClientHref,clientIdFromCampaign,type ClientView} from 
 export {campaignIdFromQuery,storyCampaignHref} from './story-client-workspace-model'
 import './story-workbench.css'
 import './story-pm.css'
+import {ProgressiveFrame,ClientRailLink} from './story-progressive'
 const NativeCampaignCreator=lazy(()=>import('../operations/campaign-launcher').then(m=>({default:m.CampaignLauncher})))
 const NativeCampaignWorkspace=lazy(()=>import('../operations/campaign-launcher').then(m=>({default:m.CampaignWorkspaceDrawer})))
 const columns:Column[]=[{key:'client',label:'Client',width:210},{key:'total',label:'Open campaigns'},{key:'live',label:'Live campaigns'},{key:'draft',label:'Draft'},{key:'other',label:'Other open'},{key:'pending',label:'Pending tasks'},{key:'overdue',label:'Overdue'},{key:'blocked',label:'Blocked'},{key:'unassigned',label:'Unassigned'},{key:'mine',label:'My open tasks'},{key:'progress',label:'Task completion %'},{key:'closed',label:'Closed'},{key:'simulations',label:'Simulations'},{key:'archived',label:'Archived'}]
@@ -62,8 +63,8 @@ export function StoryClientCampaignPage({clientId,campaignId=null}:{clientId:num
  if(campaignId&&clientIdFromCampaign(campaignId)!==clientId)return <main className="ss-page"><p role="alert">Campaign does not belong to this client.</p></main>
  const choose=(id:string)=>navigate(storyClientHref(clientId,'campaigns',location.search,id))
  const visible:RegisterRow[]=rows.map(r=>({id:r.campaign_id,campaign:r.title,owner:r.owner_name||null,status:r.status,mode:r.payload.simulation===true?'Private simulation':'Operational',launch:r.due_date,pending:r.tasks_pending??null,overdue:r.tasks_overdue??null,blocked:r.tasks_blocked??null,unassigned:r.tasks_unassigned??null,progress:r.tasks_total?Math.round((r.tasks_completed??0)/r.tasks_total*100):null}))
- return <main className="ss-page pm-story" data-story-section="client-campaigns"><header className="ss-header"><div><span className="ss-kicker">LYNX / Client Workspace / Campaigns</span><h1>{selectedClient?.client_name||'Client '+clientId}</h1><p>Canonical client #{clientId} · Campaign strategy and execution</p></div>{!campaignId&&<Link className="ss-primary" to="/story/work/campaigns">Campaign Register</Link>}</header>
- <ClientWorkspaceTabs clientId={clientId} view="campaigns" locked={locked}/>
+ return <main className="ss-page pm-story pi-client-page" data-story-section="client-campaigns"><ProgressiveFrame locked={locked} rail={<>{!locked&&<ClientRailLink to="/story/clients">← All clients</ClientRailLink>}<ClientWorkspaceTabs clientId={clientId} view="campaigns" locked={locked}/></>}><div className="pi-breadcrumb"><span>Clients</span><span>/</span><span>{selectedClient?.client_name||"Client"}</span><span>/</span><span>Campaigns</span></div><header className="ss-header"><div><span className="ss-kicker">LYNX / Client Workspace / Campaigns</span><h1>{selectedClient?.client_name||'Client '+clientId}</h1><p>Campaign strategy and execution</p></div>{!campaignId&&<Link className="ss-primary" to="/story/work/campaigns">Campaign Register</Link>}</header>
+
  {loading&&!campaignId&&<p role="status" className="ss-status">Loading client campaigns…</p>}
  {error&&!campaignId&&<p role="alert" className="ss-error">{error} <button type="button" onClick={()=>setRevision(n=>n+1)}>Retry</button></p>}
  {campaignId?<Suspense fallback={<p role="status">Loading campaign control centre…</p>}><NativeCampaignWorkspace key={campaignId} campaignId={campaignId} pageMode expectedClientId={clientId} onNavigationLockChange={setLocked} onClose={()=>{setLocked(false);navigate(storyClientHref(clientId,'campaigns',location.search))}} onChanged={()=>{}}/></Suspense>:!error&&!loading&&selectedClient&&<>
@@ -71,5 +72,5 @@ export function StoryClientCampaignPage({clientId,campaignId=null}:{clientId:num
   <Suspense fallback={<p role="status">Loading campaign creator…</p>}><NativeCampaignCreator key={clientId} search="" createOnly clientId={clientId} onCreated={choose}/></Suspense>
   <DenseRegister title="Client campaigns" description="Individual campaigns, including authorized history. Select one to open its strategy, execution, evidence and performance." rows={visible} columns={campaignColumns} filterKey="status" initialHidden={['mode','unassigned']} truncated={truncated} renderCell={percentCell} action={r=><button type="button" aria-label={'Open campaign '+r.id} onClick={()=>choose(r.id)}>Open</button>}/>
  </>}
- </main>
+ </ProgressiveFrame></main>
 }
