@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
-import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY,QBO_EXPORT_ADMIN_QUERY,QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
+import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY,QBO_EXPORT_ADMIN_QUERY,QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY,QBO_EXPORT_ATL_QUERY,QBO_EXPORT_ATL_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
 
 function fixture(){
  const db=new DatabaseSync(':memory:')
@@ -123,5 +123,36 @@ test('admin export equals union of all current TL exports without widening or du
   // No current TL -> no administrative export rows, not a raw data dump.
   db.exec("UPDATE org_people SET active=0 WHERE role='TL'")
   assert.deepEqual(db.prepare(QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY).all(100),[])
+ }finally{db.close()}
+})
+
+
+test('every verified SDR ATL exports all nonarchived QBOs, with no guessed attribution',()=>{
+ const db=fixture()
+ try{
+  const query=(id)=>db.prepare(QBO_EXPORT_ATL_FIRST_PAGE_QUERY).all(id,100)
+  const expected=db.prepare("SELECT id FROM qbo_records WHERE qbo IN ('Meeting','NDA','RFQ') AND NOT EXISTS(SELECT 1 FROM qbo_admin_archives ar WHERE ar.record_id=qbo_records.id AND ar.restored_at IS NULL) ORDER BY id").all().map(r=>r.id)
+  const rows=query(2)
+  assert.deepEqual(rows.map(r=>r.response_id),expected)
+  assert.deepEqual(query(5),rows)
+  assert.ok(expected.includes('OTHER'));assert.ok(expected.includes('UNOWNED'));assert.ok(expected.includes('N-1'));assert.ok(!expected.includes('ARCHIVED'))
+  for(const id of [1,3,4,9,999])assert.deepEqual(query(id),[])
+  for(const id of ['DUP','UNOWNED','WRONG-TL','INACTIVE']){
+   const row=rows.find(r=>r.response_id===id)
+   assert.equal(row.sdr_name,null,id);assert.equal(row.attribution_basis,'UNRESOLVED_OR_CONFLICTING',id)
+  }
+  assert.equal(rows.find(r=>r.response_id==='CONFLICT').current_atl_name,null)
+  assert.equal(rows.find(r=>r.response_id==='H-1').sdr_name,'Person 7')
+  assert.equal(rows.find(r=>r.response_id==='M-1').sdr_name,'Person 3')
+  assert.deepEqual(Object.keys(rows[0]),Object.keys(scoped(db,1)[0]))
+  const first=db.prepare(QBO_EXPORT_ATL_FIRST_PAGE_QUERY).all(2,2)
+  const next=db.prepare(QBO_EXPORT_ATL_QUERY).all(2,first.at(-1).response_id,first.at(-1).response_id,100)
+  assert.deepEqual([...first,...next],rows)
+  db.exec("DELETE FROM v_canonical_qbo_evidence_v3 WHERE response_id='M-1'")
+  assert.deepEqual(query(2).map(r=>r.response_id),expected)
+  assert.equal(query(2).find(r=>r.response_id==='M-1').sdr_name,null)
+  db.exec("UPDATE org_people SET active=0 WHERE member_id='member2'")
+  assert.deepEqual(query(2),[])
+  assert.deepEqual(query(5).map(r=>r.response_id),expected)
  }finally{db.close()}
 })

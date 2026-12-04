@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {parseQboDownloadColumns,parseQboExportDateRange,selectQboRowsByDate,DIRECT_QBO_COLUMNS,normalizeQboExportRow} from './qbo-export-model.ts'
 import {handleQboExport,readScopedQboRows} from './qbo-export.ts'
-import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY,QBO_EXPORT_ADMIN_QUERY,QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
+import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY,QBO_EXPORT_ADMIN_QUERY,QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY,QBO_EXPORT_ATL_QUERY,QBO_EXPORT_ATL_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
 import {QBO_EXPORT_COLUMNS} from '../../features/exports/qbo-export-columns.ts'
 
 test('direct route runs through Worker, not frontend; no additional binding',()=>{
@@ -93,8 +93,8 @@ test('authenticated SDR TL sees only approved checkbox fields; submit downloads 
    async all(){
     if(sql.startsWith('SELECT DISTINCT i.public_id'))return {success:true,results:[]}
     if(sql.startsWith('SELECT DISTINCT u.user_id')){
-     assert.match(sql,/p\.role='TL' AND p\.team='SDR'/)
-     return {results:allowTl?[{user_id:1}]:[]}
+     assert.match(sql,/p\.role IN \('TL','ATL'\) AND p\.team='SDR'/)
+     return {success:true,results:allowTl?[{user_id:1,role:'TL'}]:[]}
     }
     assert.equal(sql,QBO_EXPORT_FIRST_PAGE_QUERY)
     assert.deepEqual(values,[1,250])
@@ -233,4 +233,54 @@ test('verified Admin and Super Admin share the TL-union export; deny absent/revo
  const revoked=await handleQboExport(req('?download=1'),env)
  assert.equal(revoked.status,403)
  assert.equal(revoked.headers.get('Content-Disposition'),null)
+})
+
+
+test('verified SDR ATL can export organization-wide rows; role change during export denies attachment',async()=>{
+ const expires=Date.now()+600000
+ let role='ATL',orgRole='ATL',team='SDR',verified=true,active=true,revokeDuringRead=false,reads=0
+ const data=Array.from({length:251},(_,i)=>({response_id:'Q-'+String(i).padStart(4,'0'),qbo_type:'NDA'}))
+ const env={LYNX_QBO_EXPORTS_ENABLED:'true',LYNX_SLACK_OTP_ENABLED:'true',
+  LYNX_OTP_HASH_SECRET:'x'.repeat(40),LYNX_OTP_DISPATCH_TOKEN:'x'.repeat(40),
+  LYNX_OTP_RATE_LIMITER:{limit:async()=>({success:true})},CHUCK_OTP_DELIVERY:{fetch:async()=>new Response()},
+  injcoedb:{prepare(sql){return {bind(...values){return {
+   async first(){return active?{role:role.toLowerCase(),idle_expires_ms:expires,absolute_expires_ms:expires}:null},
+   async all(){
+    if(sql.startsWith('SELECT DISTINCT i.public_id'))return {success:true,results:[]}
+    if(sql.startsWith('SELECT DISTINCT u.user_id')){
+     assert.match(sql,/p\.role IN \('TL','ATL'\) AND p\.team='SDR'/)
+     assert.match(sql,/u\.primary_role_code=p\.role/)
+     assert.match(sql,/i\.verified_at_utc IS NOT NULL/)
+     assert.match(sql,/s\.revoked_ms IS NULL/)
+     return {success:true,results:verified&&active&&team==='SDR'&&role===orgRole&&['ATL','TL'].includes(role)?[{user_id:2,role}]:[]}
+    }
+    assert.ok(sql===QBO_EXPORT_ATL_FIRST_PAGE_QUERY||sql===QBO_EXPORT_ATL_QUERY)
+    const first=sql===QBO_EXPORT_ATL_FIRST_PAGE_QUERY,last=first?null:values[1]
+    assert.deepEqual(values,first?[2,250]:[2,last,last,250])
+    reads++
+    if(revokeDuringRead){role='TL';orgRole='TL'}
+    return {success:true,results:data.filter(x=>last===null||x.response_id>last).slice(0,250)}
+   }
+  }}}}}
+ }
+ const req=(suffix='')=>new Request('https://example.com/exports'+suffix,{headers:{Cookie:'__Host-lynx-otp='+'a'.repeat(43)}})
+ assert.equal((await handleQboExport(req(),env)).status,200)
+ assert.equal(reads,0)
+ const download=await handleQboExport(req('?columns=qbo_type'),env)
+ assert.equal(download.status,200);assert.match(download.headers.get('Content-Disposition'),/^attachment;/);assert.equal(reads,2)
+ for(const change of [()=>{team='COE'},()=>{team='SDR';orgRole='SDR'},()=>{orgRole='ATL';verified=false},()=>{verified=true;active=false}]){
+  change();assert.equal((await handleQboExport(req(),env)).status,403)
+  assert.equal((await handleQboExport(req('?download=1'),env)).status,403)
+  assert.equal(reads,2)
+ }
+ active=true;revokeDuringRead=true
+ const changed=await handleQboExport(req('?download=1'),env)
+ assert.equal(changed.status,403);assert.equal(changed.headers.get('Content-Disposition'),null)
+})
+
+test('organization-wide export labels unresolved SDR attribution without claiming a recorded TL',()=>{
+ const row=normalizeQboExportRow({response_id:'HIST-1',qbo_type:'NDA',attribution_basis:'UNRESOLVED_OR_CONFLICTING'},'2026-12-04')
+ assert.equal(row.sdr_name,'Unresolved')
+ assert.equal(row.attribution_quality,'Unresolved')
+ assert.equal(row.attribution_basis,'SDR attribution unresolved or conflicting')
 })
