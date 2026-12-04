@@ -171,7 +171,7 @@ export function PrototypePage(){
   if(!canUseStoryCampaigns(shell?.identity))return <Navigate replace to="/story/workspace"/>
   const id=campaignIdFromQuery(params.get('campaign'))
   if(id)return <Navigate replace to={storyCampaignHref(id)}/>
-  return shell?.identity?.role==='pm'?<PmStory key={'campaign-register-'+shell.identity.id+'-'+(params.get('campaign')||'')} startCampaigns/>:<StoryCampaignPage key={shell?.identity?.id+'-'+(params.get('campaign')||'')}/>
+  return shell?.identity?.role==='pm'&&shell.identity.superAdmin!==true?<PmStory key={'campaign-register-'+shell.identity.id+'-'+(params.get('campaign')||'')} startCampaigns/>:<StoryCampaignPage key={shell?.identity?.id+'-'+(params.get('campaign')||'')}/>
  }
  if(story&&canonical==='/story/account-intelligence'){
   const actual=shell?.identity?.role
