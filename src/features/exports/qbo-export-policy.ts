@@ -1,10 +1,10 @@
 /** Direct-link QBO export contract. UI role matching is not authorization. */
 export const QBO_EXPORT_PATH = '/exports'
-export const QBO_EXPORT_ALLOWED_ROLES = ['tl'] as const
+export const QBO_EXPORT_ALLOWED_ROLES = ['tl','atl'] as const
 export const QBO_LEGACY_BEFORE = '2026-07-01'
 
-export function isQboExportRole(role:unknown):role is 'tl' {
- return role === 'tl'
+export function isQboExportRole(role:unknown):role is 'tl'|'atl' {
+ return role === 'tl'||role === 'atl'
 }
 
 function validBusinessDate(value:unknown):value is string {

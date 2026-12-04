@@ -115,3 +115,22 @@ export const QBO_EXPORT_ADMIN_QUERY=QBO_EXPORT_QUERY
  .replace('SELECT s.user_id AS sdr_id','SELECT t.user_id AS scope_tl_id,s.user_id AS sdr_id')
  .replace('LEFT JOIN scope s ON s.sdr_id=CASE','LEFT JOIN scope s ON s.scope_tl_id=t.user_id AND s.sdr_id=CASE')
 export const QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY=QBO_EXPORT_ADMIN_QUERY.replace(' AND (? IS NULL OR q.id>?)\n','')
+
+
+/** ATL export uses the authenticated ATL's unique current SDR_ATL edges,
+ * never the enclosing TL's entire department. Historical SDR attribution
+ * retains existing semantics; current-email candidates must not contradict
+ * a recorded ATL or TL. Legacy rows with no SDR proof require an independent
+ * stable recorded ATL ID, with no conflicting recorded TL. Missing parent TL
+ * is not inferred and cannot satisfy a recorded TL constraint.
+ * Existing TL and admin queries remain unchanged. */
+export const QBO_EXPORT_ATL_QUERY=QBO_EXPORT_QUERY
+ .replace("user_id=? AND primary_role_code='TL'","user_id=? AND primary_role_code='ATL'")
+ .replace(" SELECT s.user_id AS sdr_id,s.display_name AS sdr_name,\n a.display_name AS atl_name,t.display_name AS tl_name\n FROM actor t JOIN active_edges ta ON ta.manager_user_id=t.user_id AND ta.relation_scope='ATL_TL'\n JOIN active_people a ON a.user_id=ta.user_id AND a.primary_role_code='ATL'\n JOIN active_edges sa ON sa.manager_user_id=a.user_id AND sa.relation_scope='SDR_ATL'\n JOIN active_people s ON s.user_id=sa.user_id AND s.primary_role_code='SDR'",
+ " SELECT s.user_id AS sdr_id,s.display_name AS sdr_name,\n a.display_name AS atl_name,t.display_name AS tl_name,t.user_id AS scope_tl_id\n FROM actor a JOIN active_edges sa ON sa.manager_user_id=a.user_id AND sa.relation_scope='SDR_ATL'\n JOIN active_people s ON s.user_id=sa.user_id AND s.primary_role_code='SDR'\n LEFT JOIN active_edges ta ON ta.user_id=a.user_id AND ta.relation_scope='ATL_TL'\n LEFT JOIN active_people t ON t.user_id=ta.manager_user_id AND t.primary_role_code='TL'")
+ .replace("OR length(trim(COALESCE(q.workflow_tl_member_id,'')))=0 OR rtl.user_id=t.user_id))",
+ "OR ((length(trim(COALESCE(q.workflow_atl_member_id,'')))=0 OR ratl.user_id=t.user_id)\n      AND (length(trim(COALESCE(q.workflow_tl_member_id,'')))=0 OR rtl.user_id=s.scope_tl_id))))")
+ .replace("stable TL identity must independently match this verified actor.","stable ATL identity must independently match this verified actor.")
+ .replace("AND q.workflow_tl_member_id=t.slack_member_id AND rtl.user_id=t.user_id)",
+ "AND q.workflow_atl_member_id=t.slack_member_id AND ratl.user_id=t.user_id\n    AND (length(trim(COALESCE(q.workflow_tl_member_id,'')))=0 OR EXISTS(\n     SELECT 1 FROM active_edges ta JOIN active_people parent ON parent.user_id=ta.manager_user_id AND parent.primary_role_code='TL'\n     WHERE ta.user_id=t.user_id AND ta.relation_scope='ATL_TL' AND parent.user_id=rtl.user_id)))")
+export const QBO_EXPORT_ATL_FIRST_PAGE_QUERY=QBO_EXPORT_ATL_QUERY.replace(' AND (? IS NULL OR q.id>?)\n','')

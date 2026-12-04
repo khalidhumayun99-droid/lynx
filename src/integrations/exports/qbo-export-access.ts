@@ -1,12 +1,12 @@
 /** Server-only export access. No identity or scope from the request.
- * The admin overlay is export-only: both Admin and owner-only Super Admin use
+ * The admin overlay is export-only: both Admin and Super Admin use
  * their existing live lynx.admin grant. The export query still proves each
  * row is visible to at least one active SDR TL. No new mutation privileges.
  */
 import {currentLynxInsightsSession,type OtpEnv} from '../lynx-otp/gateway.ts'
 
 export type QboExportEnv = OtpEnv & {LYNX_QBO_EXPORTS_ENABLED?:string}
-export type QboExportActor = Readonly<{userId:number;role:'tl'}|{publicId:string;role:'admin'}>
+export type QboExportActor = Readonly<{userId:number;role:'tl'|'atl'}|{publicId:string;role:'admin'}>
 
 export async function authorizeQboExportActor(request:Request,env:QboExportEnv):Promise<QboExportActor|null>{
  if(env.LYNX_QBO_EXPORTS_ENABLED!=='true'||!env.injcoedb)return null
@@ -37,9 +37,9 @@ export async function authorizeQboExportActor(request:Request,env:QboExportEnv):
     if(admin.results.length===1&&typeof admin.results[0].public_id==='string'&&admin.results[0].public_id.trim())
      return {publicId:admin.results[0].public_id,role:'admin'}
    }
-  }catch{/* No grant lookup means no admin access; ordinary TL gate is independent. */}
+  }catch{/* No grant lookup means no admin access; ordinary SDR manager gate is independent. */}
   const result=await env.injcoedb.prepare(
-   "SELECT DISTINCT u.user_id AS user_id "+
+   "SELECT DISTINCT u.user_id AS user_id,u.primary_role_code AS role "+
    "FROM lynx_otp_sessions s "+
    "JOIN lynx_otp_identities i ON i.public_id=s.public_id "+
    "JOIN user_registry u ON u.slack_member_id=i.slack_member_id "+
@@ -48,12 +48,14 @@ export async function authorizeQboExportActor(request:Request,env:QboExportEnv):
    "AND s.idle_expires_ms>? AND s.absolute_expires_ms>? "+
    "AND i.active=1 AND i.verified_at_utc IS NOT NULL "+
    "AND length(trim(i.verified_by))>0 "+
-   "AND p.active=1 AND p.role='TL' AND p.team='SDR' "+
-   "AND u.operational_active=1 AND u.primary_role_code='TL' "+
+   "AND p.active=1 AND p.role IN ('TL','ATL') AND p.team='SDR' "+
+   "AND u.operational_active=1 AND u.primary_role_code=p.role "+
    "AND u.operational_team='SDR' LIMIT 2"
-  ).bind(hash,now,now).all<{user_id:number}>()
+  ).bind(hash,now,now).all<{user_id:number;role:string}>()
   const rows=result.results??[]
-  if(rows.length!==1||!Number.isSafeInteger(rows[0].user_id)||rows[0].user_id<=0)return null
-  return {userId:rows[0].user_id,role:'tl'}
+  if(result.success===false||rows.length!==1||!Number.isSafeInteger(rows[0].user_id)||rows[0].user_id<=0)return null
+  const role=rows[0].role
+  if(role!=='TL'&&role!=='ATL')return null
+  return {userId:rows[0].user_id,role:role==='ATL'?'atl':'tl'}
  }catch{return null}
 }

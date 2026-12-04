@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import {QBO_EXPORT_PATH,QBO_EXPORT_ALLOWED_ROLES,QBO_LEGACY_BEFORE,isQboExportRole,qboLegacyDataQuality} from '../../features/exports/qbo-export-policy.ts'
 import {DEFAULT_QBO_COLUMNS,buildSelectedQboCsv} from '../../features/exports/qbo-export-columns.ts'
 
-test('direct route and TL-only UI role contract',()=>{
+test('direct route allows SDR TL and ATL roles',()=>{
  assert.equal(QBO_EXPORT_PATH,'/exports')
- assert.deepEqual(QBO_EXPORT_ALLOWED_ROLES,['tl'])
+ assert.deepEqual(QBO_EXPORT_ALLOWED_ROLES,['tl','atl'])
  assert.equal(isQboExportRole('tl'),true)
- for(const role of ['sdr','atl','coe_tl','coe_atl','pm','apm','management','admin','super_admin','TL',null,undefined])assert.equal(isQboExportRole(role),false)
+ assert.equal(isQboExportRole('atl'),true)
+ for(const role of ['sdr','coe_tl','coe_atl','pm','apm','management','admin','super_admin','TL',null,undefined])assert.equal(isQboExportRole(role),false)
 })
 test('legacy threshold labels incomplete records without rejecting them',()=>{
  assert.equal(QBO_LEGACY_BEFORE,'2026-07-01')

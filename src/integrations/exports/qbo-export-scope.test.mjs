@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
-import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY,QBO_EXPORT_ADMIN_QUERY,QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
+import {QBO_EXPORT_QUERY,QBO_EXPORT_FIRST_PAGE_QUERY,QBO_EXPORT_ADMIN_QUERY,QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY,QBO_EXPORT_ATL_QUERY,QBO_EXPORT_ATL_FIRST_PAGE_QUERY} from './qbo-export-query.ts'
 
 function fixture(){
  const db=new DatabaseSync(':memory:')
@@ -123,5 +123,27 @@ test('admin export equals union of all current TL exports without widening or du
   // No current TL -> no administrative export rows, not a raw data dump.
   db.exec("UPDATE org_people SET active=0 WHERE role='TL'")
   assert.deepEqual(db.prepare(QBO_EXPORT_ADMIN_FIRST_PAGE_QUERY).all(100),[])
+ }finally{db.close()}
+})
+
+test('ATL scope is independent, excludes other clusters, requires unambiguous evidence and protects legacy records',()=>{
+ const db=fixture()
+ try{
+  const query=(id)=>db.prepare(QBO_EXPORT_ATL_FIRST_PAGE_QUERY).all(id,100)
+  const ids=(id)=>query(id).map(r=>r.response_id)
+  assert.deepEqual(ids(2),['H-1','M-1','N-1','R-1'])
+  assert.deepEqual(ids(5),['OTHER'])
+  for(const id of [1,3,4,9,999])assert.deepEqual(ids(id),[])
+  db.exec("UPDATE qbo_records SET workflow_atl_member_id='member5' WHERE id='M-1'")
+  assert.deepEqual(ids(2),['H-1','N-1','R-1'])
+  db.exec("UPDATE qbo_records SET workflow_atl_member_id='member2' WHERE id='L-1'")
+  assert.deepEqual(ids(2),['H-1','L-1','N-1','R-1'])
+  db.exec("UPDATE qbo_records SET workflow_tl_member_id='member4' WHERE id='L-1'")
+  assert.deepEqual(ids(2),['H-1','N-1','R-1'])
+  const first=db.prepare(QBO_EXPORT_ATL_FIRST_PAGE_QUERY).all(2,2)
+  const next=db.prepare(QBO_EXPORT_ATL_QUERY).all(2,first.at(-1).response_id,first.at(-1).response_id,100)
+  assert.deepEqual([...first,...next],query(2))
+  db.exec("UPDATE org_people SET active=0 WHERE member_id='member2'")
+  assert.deepEqual(ids(2),[])
  }finally{db.close()}
 })
