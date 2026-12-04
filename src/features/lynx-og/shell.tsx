@@ -52,6 +52,7 @@ function MotionHub({destinations,storageScope,showLauncher=true}:{destinations:D
  },[open])
  useEffect(()=>{
   const keyboard=(e:KeyboardEvent)=>{
+   if(e.key==='Escape'&&dialog.current?.open){e.preventDefault();close();return}
    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setOpen(v=>!v)}
   }
   document.addEventListener('keydown',keyboard)
