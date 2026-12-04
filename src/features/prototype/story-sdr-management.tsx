@@ -1,6 +1,6 @@
 import {formatMeetingClock} from '../../lib/meeting-time-display.ts'
 import {lazy,Suspense,useEffect,useRef,useState,type ReactNode} from 'react'
-import {Link} from 'react-router-dom'
+import {Link,useLocation} from 'react-router-dom'
 import {DenseRegister,type Column,type RegisterRow} from './story-dense-register'
 import {chicagoDay,dayOffset,periodRange,validRange,qboMetrics,meetingMetrics,earnedRows,monthlyProjection,growth,streaks,periodPerformance,type Period,type Range} from './story-simple-model.ts'
 import type {Person,ManagementRole} from './story-sdr-management-model.ts'
@@ -188,7 +188,10 @@ export function SdrManagementStory({previewRole,actualRole,ownerManagement=false
  </ProgressiveFrame></main>
 }
 export function SdrManagementPreviewGate({children}:{children:ReactNode}){
+ const location=useLocation()
  const [role,setRole]=useState<ManagementRole|'TL_LIVE'|''>('')
+ // An explicit PM header choice returns to the actual verified workspace.
+ useEffect(()=>{if(location.state?.pmRegisterNavigation===true)setRole('')},[location.key])
  const ownerLive=role==='TL_LIVE'
  const change=(value:string)=>{const next=value==='ATL'||value==='TL'||value==='TL_LIVE'?value:'';if(next==='TL_LIVE'&&role!=='TL_LIVE'&&!window.confirm('Open live SDR TL management? Changes will update production under your own Super Admin identity.'))return;setRole(next)}
  return <><div className="smg-owner-switch"><label>View as<select aria-label="View as" value={role} onChange={e=>change(e.target.value)}><option value="">My actual workspace</option><option value="ATL">SDR ATL — preview</option><option value="TL_LIVE">SDR TL — live management</option><option value="TL">SDR TL — read-only preview</option></select></label>{role&&<button type="button" onClick={()=>setRole('')}>{ownerLive?'Exit management':'Exit preview'}</button>}<span>{ownerLive?'Super Admin · production writes':'Super Admin · select view or live management'}</span></div>{role?<SdrManagementStory key={role} previewRole={role==='ATL'?'ATL':'TL'} ownerManagement={ownerLive}/>:children}</>
