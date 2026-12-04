@@ -8,6 +8,7 @@ export type WorkflowInput={
  brief:Record<string,unknown>;briefVersion:number;
  email:WorkflowEvidence|null;call:WorkflowEvidence|null;workbooks:WorkflowEvidence[];
  tasks:WorkflowTask[];actualLaunchDate:string|null;today:string;
+ signatures?:Record<string,string>;
 };
 export type CompletionInput={reason:string;actualLaunchDate?:string;decision?:ReviewDecision};
 export type CompletionGate={code:string;requirements:string[];missing:string[];dependencies:string[];needsNote:boolean;needsLaunchDate:boolean;needsDecision:boolean};
@@ -36,7 +37,7 @@ const evidenceKey=(v:WorkflowEvidence|null)=>v?[v.id,v.version]:null;
 const workbookKey=(v:WorkflowEvidence[])=>v.map(e=>[e.id,e.version]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
 const strategy=(b:Record<string,unknown>)=>[b.objective??'',b.hypothesis??''];
 const targeting=(b:Record<string,unknown>)=>['products','industries','subIndustries','geographies','companyTypes','companySize','applications','buyerFunctions','designations','qualification','exclusions','references','clientInstructions'].map(k=>b[k]??null);
-export function workflowFingerprint(code:string,s:WorkflowInput):string{
+function workflowFingerprint(code:string,s:WorkflowInput):string{
  const b=s.brief;
  switch(code){
   case 'PLAN-01':return JSON.stringify(strategy(b));
@@ -49,6 +50,15 @@ export function workflowFingerprint(code:string,s:WorkflowInput):string{
   case 'REVIEW-01':case 'REVIEW-02':return JSON.stringify([s.actualLaunchDate]);
   default:return '';
  }
+}
+/** Compact exact evidence fingerprints avoid duplicating long briefs in receipts. */
+export async function workflowDigest(code:string,s:WorkflowInput):Promise<string>{
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(workflowFingerprint(code,s)));
+ return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+}
+export async function signWorkflow(s:WorkflowInput):Promise<WorkflowInput>{
+ const signatures=Object.fromEntries(await Promise.all(CAMPAIGN_TASKS.map(async t=>[t.code,await workflowDigest(t.code,s)])));
+ return {...s,signatures};
 }
 function deliverableGaps(code:string,s:WorkflowInput):string[]{
  const b=s.brief,m:string[]=[];
@@ -68,7 +78,7 @@ export function validatedCompletion(code:string,s:WorkflowInput,seen=new Set<str
  const rows=s.tasks.filter(t=>t.code===code),t=rows[0];
  if(rows.length!==1||t.status!=='COMPLETED'||!t.receipt||typeof t.receipt!=='object')return false;
  const r=t.receipt as Record<string,unknown>;
- if(r.policyVersion!==1||r.fingerprint!==workflowFingerprint(code,s)||r.completedVersion!==t.version)return false;
+ if(r.policyVersion!==1||!s.signatures?.[code]||r.fingerprint!==s.signatures[code]||r.completedVersion!==t.version)return false;
  if(code==='LAUNCH-01')return validDate(s.actualLaunchDate); // actual launch is a recorded event; later changes do not erase history.
  if(deliverableGaps(code,s).length)return false;
  const next=new Set(seen);next.add(code);
