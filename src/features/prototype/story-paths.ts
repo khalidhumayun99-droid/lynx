@@ -4,6 +4,15 @@ import type {Destination,Identity} from '../lynx-og/navigation.ts'
 export const STORY_PRIMARY=[{title:'Today’s Story',href:'/story/'},{title:'My Workspace',href:'/story/workspace'}] as const
 export const STORY_ACCOUNT={title:'Clients',href:'/story/clients'} as const
 export function canUseStoryCampaigns(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role))}
+export const PM_WORKSPACE_REGISTERS=[{id:'meetings',title:'Meeting Register'},{id:'campaigns',title:'Campaign Register'}] as const
+export type PmWorkspaceRegister=typeof PM_WORKSPACE_REGISTERS[number]['id']
+export function pmWorkspaceRegister(search:string,allowCampaigns:boolean):PmWorkspaceRegister{
+ return allowCampaigns&&new URLSearchParams(search).get('register')==='campaigns'?'campaigns':'meetings'
+}
+export function pmWorkspaceHref(register:PmWorkspaceRegister,search=''){
+ const q=new URLSearchParams(search);q.set('register',register)
+ return '/story/workspace?'+q.toString()
+}
 export function storyPrimary(identity:Identity|undefined){return identity?.role==='pm'?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
 /** Native Story only. G2 keeps its existing destinations. */
 export function storyDockPrimary(identity:Identity|undefined){return identity&&['pm','sdr','atl','tl'].includes(identity.role)?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}

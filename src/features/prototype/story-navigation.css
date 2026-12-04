@@ -46,3 +46,24 @@
  .story-mobile-navigation{display:none}
 }
 @media(min-width:1100px) and (max-width:1270px){.story-header-navigation .story-direct-dock a{padding:0 8px;font-size:11px;gap:5px}.og-story-header .search-btn span{display:none}.og-story-header .top-inner{gap:10px}}
+
+/* The PM split button uses the existing header surface and leaves the mobile
+   dock intact. The disclosure is not a separate global destination. */
+@media(min-width:1100px){
+ .story-header-navigation .story-workspace-split{display:flex;position:relative;align-items:center;flex:none;border:1px solid transparent;border-radius:9px;min-width:0;color:var(--og-muted)}
+ .story-header-navigation .story-workspace-split[data-active=true],.story-header-navigation .story-workspace-split:hover{background:var(--og-soft);border-color:var(--og-line);color:var(--og-accent-read)}
+ .story-header-navigation .story-direct-dock .story-workspace-split>a{height:36px;border:0;border-radius:8px 0 0 8px;padding-right:7px;background:transparent}
+ .story-header-navigation .story-workspace-chevron{display:grid;place-items:center;width:29px;height:28px;border:0;border-left:1px solid var(--og-line);border-radius:0 6px 6px 0;padding:0;margin-right:3px;color:inherit;background:transparent;cursor:pointer}
+ .story-header-navigation .story-workspace-chevron:hover,.story-header-navigation .story-workspace-chevron[aria-expanded=true]{background:var(--og-paper);color:var(--og-accent-read)}
+ .story-header-navigation .story-workspace-chevron:focus-visible{outline:2px solid var(--og-accent-read);outline-offset:-2px}
+ .story-header-navigation .story-workspace-chevron[aria-expanded=true] svg{transform:rotate(180deg)}
+ .story-header-navigation .story-workspace-popover{position:absolute;top:calc(100% + 7px);left:0;z-index:100;min-width:218px;display:grid;gap:3px;padding:5px;border:1px solid var(--og-line);border-radius:12px;background:var(--og-paper);color:var(--og-text);box-shadow:0 12px 32px #0003}
+ .story-header-navigation .story-direct-dock .story-workspace-popover>a{display:flex;align-items:center;gap:10px;height:auto;min-height:38px;padding:9px 10px;border:1px solid transparent;border-radius:8px;white-space:nowrap;background:transparent;color:var(--og-text);font-size:13px;text-align:left}
+ .story-header-navigation .story-direct-dock .story-workspace-popover>a>span{flex:1}
+ .story-header-navigation .story-direct-dock .story-workspace-popover>a:hover,.story-header-navigation .story-direct-dock .story-workspace-popover>a[aria-current=page]{background:var(--og-soft);border-color:var(--og-line);color:var(--og-accent-read)}
+ .story-header-navigation .story-direct-dock .story-workspace-popover>a:focus-visible{outline:2px solid var(--og-accent-read);outline-offset:-2px}
+}
+@media(min-width:1100px) and (max-width:1270px){
+ .story-header-navigation .story-workspace-chevron{width:24px}
+ .story-header-navigation .story-direct-dock .story-workspace-split>a{padding-right:4px}
+}

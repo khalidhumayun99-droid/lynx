@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # PM register navigation polish: presentation and tests only.
+            if [ "$GITHUB_HEAD_REF" = "karan/lynx-fullwidth-pm-registers-20261205" ]; then
+              case "$file" in
+                src/features/prototype/story-paths.ts|src/features/prototype/story-navigation.tsx|src/features/prototype/story-navigation.css|src/features/prototype/story-pm.tsx|src/features/prototype/story-pm.css|src/features/prototype/story-sdr-management.tsx|operations/tests/prototype-roles-browser.mjs|src/integrations/operations/story-entry.test.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside PM register navigation polish boundary"; exit 1 ;;
+              esac
+            fi
             # Phase 3: presentation-only workspace consolidation and exact regression files.
             if [ "$GITHUB_HEAD_REF" = "karan/lynx-unified-layout-20261204" ]; then
               case "$file" in

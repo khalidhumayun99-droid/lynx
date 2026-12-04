@@ -185,14 +185,14 @@ try{
   const nav=await storyNav.evaluate(el=>{const host=el.parentElement,box=host.getBoundingClientRect(),header=host.closest('header'),hb=header?.getBoundingClientRect();return {inHeader:!!header,position:getComputedStyle(host).position,left:box.left,right:box.right,top:box.top,bottom:box.bottom,headerTop:hb?.top,headerBottom:hb?.bottom,labels:[...el.querySelectorAll('.story-header-label')].map(n=>({text:n.textContent,visible:getComputedStyle(n).display!=='none'})),links:[...el.querySelectorAll('a')].map(n=>{const b=n.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom}}),viewport:innerWidth}})
   assert.equal(nav.inHeader,true);assert.notEqual(nav.position,'fixed');assert.ok(nav.labels.length===3&&nav.labels.every(l=>l.visible&&l.text),'Desktop labels must be visible');assert.ok(nav.links.every(b=>b.left>=0&&b.right<=nav.viewport&&b.top>=nav.headerTop&&b.bottom<=nav.headerBottom),'Desktop navigation must fit inside header: '+JSON.stringify(nav));assert.equal(await page.locator('.story-mobile-navigation:visible').count(),0)
  }
- const assertFluidFrame=async(root)=>{
+ const assertFluidFrame=async(root,expectRail=true)=>{
   await root.waitFor()
   await page.evaluate(()=>window.scrollTo(0,0))
   const b=await root.evaluate(el=>{const r=el.getBoundingClientRect(),rail=el.querySelector('.pi-rail'),work=el.querySelector('.pi-main'),d=el.querySelector('.pi-directory-list'),header=document.querySelector('.og-shell-header');return {left:r.left,right:r.right,top:r.top,width:r.width,viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,headerBottom:header.getBoundingClientRect().bottom,railLeft:rail?.getBoundingClientRect().left,railTop:rail?.getBoundingClientRect().top,workRight:work?.getBoundingClientRect().right,workWidth:work?.getBoundingClientRect().width,bodyMax:getComputedStyle(el.closest('.og-stage2-body')).maxWidth,directoryOverflow:d?getComputedStyle(d).overflowY:null,directoryMax:d?getComputedStyle(d).maxHeight:null}})
   assert.equal(b.bodyMax,'none','Fluid shell must not retain old centered max-width')
   assert.ok(b.left>=0&&b.left<=30&&b.viewport-b.right>=-2&&b.viewport-b.right<=30,'Workspace must use viewport width: '+JSON.stringify(b))
   assert.ok(b.top-b.headerBottom>=-2&&b.top-b.headerBottom<=28,'Workspace must start directly below header: '+JSON.stringify(b))
-  assert.ok(Math.abs(b.railLeft-b.left)<=2&&Math.abs(b.workRight-b.right)<=2,'Rail and content share the viewport budget: '+JSON.stringify(b))
+  if(expectRail)assert.ok(Math.abs(b.railLeft-b.left)<=2&&Math.abs(b.workRight-b.right)<=2,'Rail and content share the viewport budget: '+JSON.stringify(b));else assert.equal(await root.locator('.pi-rail,.pi-layout').count(),0,'PM registers must not reserve sidebar space')
   assert.ok(b.scroll<=b.viewport+2,'Tables must scroll locally, not widen the document: '+JSON.stringify(b))
   if(b.directoryOverflow!==null){assert.equal(b.directoryOverflow,'visible');assert.equal(b.directoryMax,'none')}
   return b
@@ -326,8 +326,9 @@ try{
  sessionRole='pm'
  await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'})
  const pm=page.locator('main[data-story-section="pm-portfolio"]')
- await pm.getByRole('complementary',{name:'PM navigation'}).waitFor()
- await assertFluidFrame(pm)
+ await pm.getByRole('group',{name:'Portfolio registers'}).waitFor()
+ for(const width of [1440,1650,1920]){await page.setViewportSize({width,height:960});await assertFluidFrame(pm,false);await assertDesktopHeader()}
+ await page.setViewportSize({width:1440,height:960})
  const tabs=pm.getByRole('group',{name:'Portfolio registers'})
  const meeting=pm.getByRole('region',{name:'Meeting Register',exact:true}),campaigns=pm.getByRole('region',{name:'Campaign Register',exact:true})
  await tabs.getByRole('button',{name:'Meeting Register',exact:true}).waitFor()
@@ -348,6 +349,28 @@ try{
  }
  await picker(pm,'Meeting clients',['Zero Client'])
  assert.equal(await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).count(),0)
+ const registerMenu=storyNav.getByRole('button',{name:'Choose workspace register',exact:true})
+ await registerMenu.click()
+ const menu=storyNav.getByRole('group',{name:'Workspace registers',exact:true})
+ await menu.waitFor()
+ assert.equal(await menu.getByRole('link').count(),2)
+ assert.equal(await menu.getByRole('link',{name:'Meeting Register',exact:true}).getAttribute('aria-current'),'page')
+ await page.keyboard.press('Escape');await menu.waitFor({state:'hidden'})
+ assert.equal(await registerMenu.evaluate(el=>document.activeElement===el),true)
+ await registerMenu.click()
+ await menu.getByRole('link',{name:'Campaign Register',exact:true}).click()
+ await page.waitForURL(url=>url.pathname==='/story/workspace'&&url.searchParams.get('register')==='campaigns')
+ await campaigns.waitFor()
+ assert.equal(await tabs.getByRole('button',{name:'Campaign Register',exact:true}).getAttribute('aria-pressed'),'true')
+ await page.goBack();await meeting.waitFor()
+ assert.match(await pm.getByRole('button',{name:'Meeting clients',exact:true}).innerText(),/Zero Client/)
+ assert.equal(await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).count(),0)
+ await page.goForward();await campaigns.waitFor()
+ await page.setViewportSize({width:390,height:844})
+ await tabs.getByRole('button',{name:'Meeting Register',exact:true}).click()
+ await meeting.waitFor();assert.equal(await tabs.getByRole('button',{name:'Meeting Register',exact:true}).getAttribute('aria-pressed'),'true')
+ assert.equal(await page.locator('.story-workspace-chevron:visible').count(),0)
+ await page.setViewportSize({width:1440,height:960})
  await tabs.getByRole('button',{name:'Campaign Register',exact:true}).click()
  await campaigns.getByRole('button',{name:'Open client campaigns 2001',exact:true}).click()
  await page.waitForURL(url=>url.pathname==='/story/client/2001'&&url.searchParams.get('view')==='campaigns')

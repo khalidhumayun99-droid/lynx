@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {canUseStoryCampaigns,isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS,storyPrimary,storyDockPrimary} from '../../features/prototype/story-paths.ts'
+import {canUseStoryCampaigns,isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS,storyPrimary,storyDockPrimary,pmWorkspaceRegister,pmWorkspaceHref} from '../../features/prototype/story-paths.ts'
 import {storyRoute} from '../../features/prototype/story-model.ts'
 import {employeeDestinations} from '../../features/lynx-og/navigation.ts'
 import {readFileSync} from 'node:fs'
@@ -209,4 +209,17 @@ test('Unified workspace geometry is presentation-only and role navigation retain
  assert.match(css,/grid-template-columns:48px minmax\(0,1fr\)/)
  assert.match(rail,/identity\.id.*identity\.role.*scope/)
  for(const path of ['prototype/story-pm.tsx','prototype/story-simple.tsx','prototype/story-sdr-management.tsx','prototype/role-workspace.tsx','admin-control/page.tsx','coe-dashboard/page.tsx'])assert.match(read(path),/<ProgressiveFrame/)
+})
+
+test('PM registers are URL-backed, full width and respect the existing campaign role gate',()=>{
+ assert.equal(pmWorkspaceRegister('',true),'meetings')
+ assert.equal(pmWorkspaceRegister('?register=campaigns',true),'campaigns')
+ assert.equal(pmWorkspaceRegister('?register=campaigns',false),'meetings')
+ assert.equal(pmWorkspaceRegister('?register=invalid',true),'meetings')
+ assert.equal(pmWorkspaceHref('campaigns','?meetingFrom=2026-12-04&register=meetings'),'/story/workspace?meetingFrom=2026-12-04&register=campaigns')
+ const read=path=>readFileSync(new URL('../../features/'+path,import.meta.url),'utf8')
+ assert.match(read('prototype/story-pm.tsx'),/<ProgressiveFrame enabled=\{!registersOnly\} rail=\{rail\}/)
+ assert.match(read('prototype/story-pm.tsx'),/pmWorkspaceRegister\(location.search,canManageCampaigns\)/)
+ assert.match(read('prototype/story-navigation.tsx'),/placement==='header'&&identity\?\.role==='pm'&&canUseStoryCampaigns\(identity\)/)
+ assert.match(read('prototype/story-navigation.tsx'),/aria-label="Choose workspace register"/)
 })
