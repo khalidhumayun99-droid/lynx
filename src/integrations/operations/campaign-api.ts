@@ -292,7 +292,8 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
  return output({ok:true,campaign_id:id,client_id:clientId,storage_prefix:prefix,
   storage_status:storage},201);
 }
-async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request,env:CampaignEnv):Promise<Response>{
+/** Internal task mutation called only after the route verifies the OTP actor and campaign scope. */
+export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request,env:CampaignEnv):Promise<Response>{
  const row=await db.prepare(
   "SELECT * FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='TASK' LIMIT 1"
  ).bind(taskId,root.campaign_id).first<BaseRow>();
@@ -327,9 +328,10 @@ async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,r
   if((code==='REVIEW-01'||code==='REVIEW-02')&&!['LIVE','IN_REVIEW'].includes(root.status))gate.missing.push('Campaign must be live or in review');
   if(gate.missing.length)return fail('Cannot complete: '+gate.missing.join('; '),409);
   const completeState={...state,actualLaunchDate:code==='LAUNCH-01'?submitted.actualLaunchDate!:state.actualLaunchDate};
+  const reviewSchedule=code==='LAUNCH-01'?rows.filter(r=>r.record_type==='TASK'&&r.status!=='COMPLETED'&&['REVIEW-01','REVIEW-02'].includes(String(json(r.payload_json).taskCode))).map(r=>({id:r.record_id,version:r.record_version,previous:r.due_date,next:dateShift(submitted.actualLaunchDate!,json(r.payload_json).taskCode==='REVIEW-01'?14:21)})).filter(r=>r.previous!==r.next):[];
   const receipt={policyVersion:1,fingerprint:await workflowDigest(code,completeState),completedVersion:row.record_version+1,actorUserId:actor.user_id,confirmedAt:new Date().toISOString(),confirmation:submitted.reason,briefVersion:state.briefVersion,...(submitted.actualLaunchDate?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(submitted.decision?{decision:submitted.decision}:{})};
   const eventId=root.campaign_id+':EVENT:'+crypto.randomUUID();
-  const event=JSON.stringify({action:'TASK_DELIVERABLE_CONFIRMED',taskId,previousStatus:old,nextStatus:newStatus,reason:reason.trim(),actorUserId:actor.user_id,receipt});
+  const event=JSON.stringify({action:'TASK_DELIVERABLE_CONFIRMED',taskId,previousStatus:old,nextStatus:newStatus,reason:reason.trim(),actorUserId:actor.user_id,receipt,...(reviewSchedule.length?{reviewSchedule}: {})});
   const expectedRows=JSON.stringify(rows.map(r=>[r.record_id,r.record_version]));
   // The event is inserted only when the entire relevant D1 snapshot remains
   // unchanged, including current assignment and root/content revision.
@@ -346,6 +348,7 @@ async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,r
    const lifecycle=code==='LAUNCH-01'?'LIVE':'IN_REVIEW';
    statements.push(db.prepare("UPDATE campaign_records SET status=?,payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND "+eventGuard).bind(lifecycle,JSON.stringify(next),actor.user_id,root.record_id,root.record_version,eventId));
   }
+  for(const review of reviewSchedule)statements.push(db.prepare("UPDATE campaign_records SET due_date=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND "+eventGuard).bind(review.next,actor.user_id,review.id,root.campaign_id,review.version,eventId));
   const results=await db.batch(statements);
   if(results.some(r=>r.meta.changes!==1))return fail('Campaign, task, assignment or evidence changed; refresh before completing',409);
   return output({ok:true,status:newStatus,record_version:row.record_version+1});
