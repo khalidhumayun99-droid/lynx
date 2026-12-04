@@ -59,3 +59,11 @@
 .pm-campaign-create{margin:8px 0 12px}
 @media(max-width:1080px){.pm-compact-meeting-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.pm-more-meeting-filters{padding-top:0;grid-column:1/-1;justify-self:end}.pm-more-meeting-filters>button{width:auto}}
 @media(max-width:520px){.pm-compact-meeting-filters{grid-template-columns:minmax(0,1fr);gap:8px}.pm-more-meeting-filters{grid-column:auto;justify-self:stretch}.pm-more-meeting-filters>button{width:100%}.pm-meeting-filter-panel,.pm-custom-dates{width:100%;max-width:100%;left:0;right:auto}}
+
+/* Two operational destinations do not need a permanent sidebar. */
+.pm-register-switch{display:inline-flex;align-items:center;gap:3px;width:max-content;max-width:100%;padding:3px;margin:0 0 6px;background:var(--og-paper);border:1px solid var(--og-line);border-radius:11px}
+.pm-register-switch button{border:1px solid transparent;border-radius:8px;padding:7px 12px;background:transparent;color:var(--og-muted);font:inherit;font-size:13px;font-weight:600;line-height:1.4;white-space:nowrap}
+.pm-register-switch button:hover{color:var(--og-accent-read);background:var(--og-paper2)}
+.pm-register-switch button[aria-pressed=true]{color:var(--og-accent-read);background:var(--og-soft);border-color:var(--og-line)}
+.pm-register-switch button:focus-visible{outline:2px solid var(--og-accent-read);outline-offset:-2px}
+@media(max-width:520px){.pm-register-switch{width:100%}.pm-register-switch button{flex:1;min-width:0;white-space:normal;padding:8px 6px}}
