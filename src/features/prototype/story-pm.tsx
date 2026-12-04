@@ -127,9 +127,6 @@ function CompactClientOverview({d,s,id,search,allowCampaigns}:{d:Portfolio;s:Sta
  <Timeline d={d} id={id}/>
  </>
 }
-function RegisterClient({d,value,onChange,label,all=true}:{d:Portfolio;value:string;onChange:(s:string)=>void;label:string;all?:boolean}){
- return <label className="pm-register-client">Client<select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{all&&<option value="">All active clients</option>}{d.clients.map(c=><option key={c.client_id} value={c.client_id}>{c.client_name}</option>)}</select></label>
-}
 /** A dedicated snapshot, period and scope for the moved Performance Table.
  * Portfolio filters never drive these controls or this request. */
 function AccountPerformanceTable({today,revision}:{today:string;revision:number}){
@@ -151,7 +148,7 @@ function AccountPerformanceTable({today,revision}:{today:string;revision:number}
 }
 export function PmStory({clientId=null,intelligence=false,startCampaigns=false}:{clientId?:number|null;intelligence?:boolean;startCampaigns?:boolean}){
  const canManageCampaigns=canUseStoryCampaigns(useOgShell()?.identity)
- const today=chicagoDay(),location=useLocation(),navigate=useNavigate(),initial=new URLSearchParams(location.search),detail=clientId!==null
+ const today=chicagoDay(),location=useLocation(),initial=new URLSearchParams(location.search),detail=clientId!==null
  const accountsOnly=intelligence&&!detail,registersOnly=!detail&&!intelligence
  const [range,setRange]=useState<Range>(()=>readRange(initial,'from','to',periodRange('month',today),today)),[meetingRange,setMeetingRange]=useState<Range>(()=>readRange(initial,'meetingFrom','meetingTo',accountsOnly?{from:dayOffset(today,-30),to:dayOffset(today,30)}:{from:today,to:today}))
  const section=clientWorkspaceView(initial.get('view'))
