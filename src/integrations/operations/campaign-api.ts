@@ -8,7 +8,7 @@ import {CAMPAIGN_TASKS,campaignBaseId,campaignCandidate,dateShift,numericId,stor
 import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,contentAuthorPermissions,type Brief,type ScriptKind} from './campaign-content.ts';
 
 import {handleCampaignEvidence,verifiedWorkflowWorkbooks} from './campaign-evidence.ts';
-import {completionGate,workflowOverview,workflowFingerprint,type WorkflowInput,type CompletionInput,type ReviewDecision} from './campaign-workflow.ts';
+import {completionGate,workflowOverview,workflowDigest,signWorkflow,type WorkflowInput,type CompletionInput,type ReviewDecision} from './campaign-workflow.ts';
 import {handleCampaignAdmin,isSimulation} from './campaign-admin.ts';
 import type {OperationsPilotEnv} from './private-gateway.ts';
 export type CampaignEnv=OtpEnv&OperationsPilotEnv&{
@@ -164,7 +164,7 @@ async function loadWorkflow(db:D1Database,root:BaseRow,env:CampaignEnv,verifyWor
  };
  const workbooks=verifyWorkbooks?await verifiedWorkflowWorkbooks(env,root,links):links.map(r=>({id:r.record_id,version:r.record_version}));
  const state:WorkflowInput={brief,briefVersion,tasks,workbooks,email:script('EMAIL_SEQUENCE'),call:script('CALL_PLAYBOOK'),actualLaunchDate:validDate(p.actualLaunchDate)?p.actualLaunchDate:null,today:istDay()};
- return {state,rows:rows.results};
+ return {state:await signWorkflow(state),rows:rows.results};
 }
 /** A normal completion is a role-specific attestation, not a manager override.
  * Super Admin exceptions remain available only through the existing audited admin endpoint. */
@@ -174,7 +174,7 @@ function completionAuthority(actor:Actor,root:BaseRow,row:BaseRow,code:string){
  if(task.responsibility==='OWNER')return campaignCreatorRoles.has(actor.role)&&root.owner_user_id===actor.user_id?{sql:"1=1",args:[]}:null;
  const role=task.responsibility;
  if(row.owner_user_id!==actor.user_id||(role==='ATL'?actor.role!=='atl':!['coe','coe_atl','coe_tl'].includes(actor.role)))return null;
- return {sql:"(SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? AND SUM(CASE WHEN a.evidence_status='CONFLICT_REVIEW' THEN 1 ELSE 0 END)=0 THEN 1 ELSE 0 END FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.client_id=? AND a.responsibility=? AND a.effective_to_utc IS NULL AND "+(role==='ATL'?"u.primary_role_code='ATL'":"u.primary_role_code IN ('COE','COE_ATL','COE_TL')")+")=1",args:[actor.user_id,root.client_id,role]};
+ return {sql:"(SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? AND SUM(CASE WHEN a.evidence_status='CONFLICT_REVIEW' OR NOT ("+(role==='ATL'?"coalesce(u.primary_role_code,'')='ATL'":"coalesce(u.primary_role_code,'') IN ('COE','COE_ATL','COE_TL')")+") THEN 1 ELSE 0 END)=0 THEN 1 ELSE 0 END FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.client_id=? AND a.responsibility=? AND a.effective_to_utc IS NULL)=1",args:[actor.user_id,root.client_id,role]};
 }
 async function asJson(db:D1Database,root:BaseRow,env:CampaignEnv){
  const rows=(await db.prepare(
@@ -327,7 +327,7 @@ async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,r
   if((code==='REVIEW-01'||code==='REVIEW-02')&&!['LIVE','IN_REVIEW'].includes(root.status))gate.missing.push('Campaign must be live or in review');
   if(gate.missing.length)return fail('Cannot complete: '+gate.missing.join('; '),409);
   const completeState={...state,actualLaunchDate:code==='LAUNCH-01'?submitted.actualLaunchDate!:state.actualLaunchDate};
-  const receipt={policyVersion:1,fingerprint:workflowFingerprint(code,completeState),completedVersion:row.record_version+1,actorUserId:actor.user_id,confirmedAt:new Date().toISOString(),confirmation:submitted.reason,briefVersion:state.briefVersion,...(submitted.actualLaunchDate?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(submitted.decision?{decision:submitted.decision}:{})};
+  const receipt={policyVersion:1,fingerprint:await workflowDigest(code,completeState),completedVersion:row.record_version+1,actorUserId:actor.user_id,confirmedAt:new Date().toISOString(),confirmation:submitted.reason,briefVersion:state.briefVersion,...(submitted.actualLaunchDate?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(submitted.decision?{decision:submitted.decision}:{})};
   const eventId=root.campaign_id+':EVENT:'+crypto.randomUUID();
   const event=JSON.stringify({action:'TASK_DELIVERABLE_CONFIRMED',taskId,previousStatus:old,nextStatus:newStatus,reason:reason.trim(),actorUserId:actor.user_id,receipt});
   const expectedRows=JSON.stringify(rows.map(r=>[r.record_id,r.record_version]));
