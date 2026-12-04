@@ -68,7 +68,7 @@ export async function evidencePermissions(db:D1Database,actor:EvidenceActor,root
  return denied;
 }
 const allowed=(p:EvidencePermissions,kind:EvidenceKind)=>kind==='QBO'?p.qbo:p.workbook;
-async function indexReady(db:D1Database){return !!await db.prepare("SELECT 1 ok FROM sqlite_master WHERE type='index' AND name='campaign_evidence_one_active_source'").first()}
+async function indexReady(db:D1Database){return !!await db.prepare("SELECT count(*) ok FROM sqlite_master WHERE name IN ('campaign_evidence_one_active_source','campaign_evidence_current','campaign_evidence_validate_insert','campaign_evidence_preserve_source') HAVING count(*)=4").first()}
 async function activeLink(db:D1Database,kind:EvidenceKind,id:number){return db.prepare("SELECT "+linkFields+linkFrom+" AND json_extract(r.payload_json,'$.evidenceKind')=? AND json_extract(r.payload_json,'$.sourceId')=? LIMIT 1").bind(kind,id).first<EvidenceLink>()}
 async function currentSources(db:D1Database,env:OperationsPilotEnv,root:EvidenceRoot,links:EvidenceLink[]){
  const qbos=new Map<number,EvidenceSource>(),books=new Map<number,EvidenceSource>();let workbookUnavailable=false;
@@ -124,7 +124,7 @@ async function change(db:D1Database,env:OperationsPilotEnv,actor:EvidenceActor,r
  if(!x)return fail('Invalid mapping request',400);
  if(!allowed(p,x.kind))return fail('Mapping permission required',403);
  const eventId=root.campaign_id+':EVENT:EVIDENCE:'+x.requestId;
- const fingerprint=JSON.stringify([x.kind,x.sourceId,x.action,x.previousMappingId,x.previousVersion,x.reason]);
+ const fingerprint=JSON.stringify([root.campaign_id,x.kind,x.sourceId,x.action,x.previousMappingId,x.previousVersion,x.reason]);
  const existing=await db.prepare("SELECT created_by_user_id,json_extract(payload_json,'$.fingerprint') fingerprint FROM campaign_records WHERE record_id=? AND record_type='EVENT'").bind(eventId).first<{created_by_user_id:number;fingerprint:string}>();
  if(existing)return existing.created_by_user_id===actor.user_id&&existing.fingerprint===fingerprint?reply({ok:true,already:true}):fail('Request ID already used',409);
  const old=await activeLink(db,x.kind,x.sourceId);
