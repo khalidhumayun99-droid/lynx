@@ -75,7 +75,7 @@ test('campaign API cannot query the retired table or enrollment provenance',()=>
  assert.doesNotMatch(apiSource,/ops_workspace_clients|enrollment_source/);
  assert.match(apiSource,/WHERE c.operational_active=1 AND a.responsibility=/);
  assert.match(apiSource,/client_team_assignments/);
- assert.match(apiSource,/currentLynxPreviewOwner/);
+ assert.match(apiSource,/currentLynxCampaignSuperAdmin/);
  assert.match(apiSource,/SELECT c.client_id FROM client_registry/);
 });
 

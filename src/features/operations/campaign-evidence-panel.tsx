@@ -1,0 +1,71 @@
+import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
+import {StoryChart} from '../prototype/story-charts';
+import {DenseRegister,type RegisterRow,type Column} from '../prototype/story-dense-register';
+import {getCampaignEvidence,getEvidenceChoices,changeCampaignEvidence,type CampaignRecord,type EvidenceKind,type EvidenceSnapshot,type EvidenceChoice,type EvidenceEntry,type EvidenceMutation} from './campaign-client';
+const columns=(...fields:[string,string][]):Column[]=>fields.map(([key,label])=>({key,label}));
+const qboCols=columns(['id','Response ID'],['company','Company'],['owner','Recorded SDR'],['type','QBO'],['date','Achievement date'],['approval','Approval'],['outcome','Outcome'],['qualifying','Qualifying'],['mapper','Mapped by']);
+const bookCols=columns(['id','Workbook ID'],['company','Workbook'],['date','Processed'],['rows','Prepared rows'],['sharing','SDR sharing'],['verification','Verification'],['mapper','Mapped by']);
+const button='inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground disabled:opacity-40';
+const input='rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground';
+const fmt=(v:number|null|undefined,suffix='')=>v==null?'—':v.toLocaleString('en-IN')+suffix;
+const name=(kind:EvidenceKind)=>kind==='QBO'?'QBO':'workbook';
+export function CampaignEvidencePanel({campaign,onChanged,onBusyChange,onDirtyChange}:{campaign:CampaignRecord;onChanged:()=>void;onBusyChange?:(v:boolean)=>void;onDirtyChange?:(v:boolean)=>void}){
+ const [data,setData]=useState<EvidenceSnapshot|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [picker,setPicker]=useState<EvidenceKind|null>(null),[query,setQuery]=useState(''),[choices,setChoices]=useState<EvidenceChoice[]>([]),[choiceLoading,setChoiceLoading]=useState(false),[choiceError,setChoiceError]=useState(''),[choiceTruncated,setChoiceTruncated]=useState(false),[searchVersion,setSearchVersion]=useState(0);
+ const [selected,setSelected]=useState<EvidenceChoice|null>(null),[remove,setRemove]=useState<EvidenceEntry|null>(null),[reason,setReason]=useState(''),[busy,setBusy]=useState(false);
+ const retry=useRef<{fingerprint:string;requestId:string}|null>(null);
+ const loadRef=useRef<AbortController|null>(null);
+ const refresh=useCallback(async()=>{
+  loadRef.current?.abort();const c=new AbortController();loadRef.current=c;setLoading(true);setError('');
+  try{const d=await getCampaignEvidence(campaign.campaign_id,c.signal);if(!c.signal.aborted)setData(d)}
+  catch(e){if(!c.signal.aborted){setData(null);setError(e instanceof Error?e.message:'Campaign evidence unavailable')}}
+  finally{if(!c.signal.aborted)setLoading(false)}
+ },[campaign.campaign_id]);
+ useEffect(()=>{void refresh();return()=>loadRef.current?.abort()},[refresh]);
+ useEffect(()=>{onBusyChange?.(busy);return()=>onBusyChange?.(false)},[busy,onBusyChange]);
+ useEffect(()=>{onDirtyChange?.(!!(selected||remove));return()=>onDirtyChange?.(false)},[selected,remove,onDirtyChange]);
+ useEffect(()=>{
+  if(!picker)return;
+  const c=new AbortController();setChoiceLoading(true);setChoiceError('');setChoices([]);
+  void getEvidenceChoices(campaign.campaign_id,picker,query,c.signal).then(r=>{if(!c.signal.aborted){setChoices(r.choices);setChoiceTruncated(r.truncated)}}).catch(e=>{if(!c.signal.aborted)setChoiceError(e instanceof Error?e.message:'Source lookup unavailable')}).finally(()=>{if(!c.signal.aborted)setChoiceLoading(false)});
+  return()=>c.abort()
+  // Explicit search only: do not make a network request for each keystroke.
+ },[campaign.campaign_id,picker,searchVersion]);
+ const reset=()=>{setSelected(null);setRemove(null);setReason('');retry.current=null};
+ const open=(kind:EvidenceKind)=>{reset();setQuery('');setChoices([]);setChoiceError('');setPicker(kind);setSearchVersion(n=>n+1)};
+ const save=async(e:FormEvent)=>{
+  e.preventDefault();if(busy||!data?.integrityReady||(!selected&&!remove))return;
+  const link=remove?.link||selected?.mapping||null,kind=remove?.link.evidenceKind||selected!.source.kind,sourceId=remove?.link.sourceId||selected!.source.id;
+  const body:Omit<EvidenceMutation,'requestId'>={kind,sourceId,action:remove?'UNLINK':'MAP',previousMappingId:link?.record_id||null,previousVersion:link?.record_version??null,reason:reason.trim()};
+  if(link&&(!data.permissions.correct||body.reason.length<3))return;
+  const fingerprint=JSON.stringify(body);const requestId=retry.current?.fingerprint===fingerprint?retry.current.requestId:crypto.randomUUID();retry.current={fingerprint,requestId};
+  setBusy(true);setNotice('');setError('');
+  try{await changeCampaignEvidence(campaign.campaign_id,{...body,requestId});setNotice(remove?'Mapping removed; source record preserved.':link?'Mapping corrected; both campaign histories preserved.':'Source mapped to this campaign.');reset();setPicker(null);await refresh();onChanged()}
+  catch(err){setNotice(err instanceof Error?err.message:'Mapping update failed')}
+  finally{setBusy(false)}
+ };
+ const target=(campaign.payload.brief as {targetQbos?:number|null}|undefined)?.targetQbos;
+ const m=data?.metrics;
+ const rows=(kind:EvidenceKind):RegisterRow[]=>data?.entries.filter(e=>e.link.evidenceKind===kind).map(e=>({id:String(e.link.sourceId),company:e.source?.label||'Source not verified',date:e.source?.date?.slice(0,10)||null,owner:e.source?.owner||null,type:e.source?.qboType||null,approval:e.source?.qboType==='Meeting'?e.source.approval||null:null,outcome:e.source?.outcome||null,qualifying:e.source?e.source.eligible?'Yes':'No':'Unknown',rows:e.source?.preparedRows??null,sharing:e.source?.sharing||null,verification:e.source?.verification||null,mapper:e.link.mapper||'Employee #'+e.link.created_by_user_id}))||[];
+ return <section className="space-y-5" aria-label="Campaign research and performance">
+ <div className="ss-split"><div><span className="ss-kicker">Evidence-linked results</span><h2 className="text-xl font-semibold">Research & performance</h2><p className="text-xs text-muted-foreground">Live source values, not manually entered totals. Only explicit campaign links are counted.</p></div><button type="button" className={button} disabled={loading||busy} onClick={()=>void refresh()}>Refresh evidence</button></div>
+ {loading&&<p role="status" className="ss-status">Loading mapped evidence…</p>}
+ {error&&<p role="alert" className="ss-error">{error}</p>}{notice&&<p role="status" className="rounded-xl border border-border p-3 text-sm">{notice}</p>}
+ {data&&!data.integrityReady&&<p role="status" className="swb-warning">Attribution writes are disabled until the uniqueness migration is installed.</p>}
+ {data&&(data.truncated||data.workbookUnavailable||!!m?.unresolvedQbos||!!m?.unresolvedWorkbooks)&&<p role="status" className="swb-warning">Some linked sources are missing, unavailable or outside the verified client identity. Affected totals are unknown, not zero. Unresolved QBOs: {m?.unresolvedQbos}; workbooks: {m?.unresolvedWorkbooks}.{data.truncated?' Evidence register limit reached.':''}</p>}
+ {data&&m&&<>
+ <div className="ss-stats" aria-label="Campaign evidence metrics">{([
+ ['Qualifying QBOs',fmt(m.qualifyingQbos)],['Mapped QBOs',fmt(m.mappedQbos)],['Target achievement',target&&target>0&&m.qualifyingQbos!=null?fmt(Math.round(m.qualifyingQbos/target*1000)/10,'%'):'—'],['Mapped workbooks',fmt(m.mappedWorkbooks)],['Prepared rows',fmt(m.preparedRows)],['Approval rate',fmt(m.approvalRate,'%')],['Show rate',fmt(m.showRate,'%')],['QBO mix',m.qualifyingQbos==null?'—':m.meetings+' M · '+m.ndas+' NDA · '+m.rfqs+' RFQ']
+ ]).map(([label,value])=><div key={label} className="p-4 border-b border-border"><p className="text-xs text-muted-foreground">{label}</p><strong className="text-2xl font-semibold tracking-tight">{value}</strong></div>)}</div>
+ <div className="story-chart-grid"><StoryChart title="Daily qualifying QBOs" description="Achievement dates of explicitly mapped records; dates without qualifying production are omitted." temporal unavailable={m.qualifyingQbos==null} items={m.daily.map(d=>({id:d.day,label:d.day,value:d.total}))}/><StoryChart title="Cumulative qualifying QBOs" description="Cumulative production from the same mapped sources." temporal unavailable={m.qualifyingQbos==null} items={m.daily.map(d=>({id:d.day,label:d.day,value:d.cumulative}))}/></div>
+ <p className="ss-foot">Approval rate uses approved / decided mapped meetings. Show rate uses shows / (shows + no-shows) among approved mapped meetings. Prepared rows are not verified unique companies or contacts. No call-to-QBO conversion is inferred.</p>
+ {(['WORKBOOK','QBO'] as const).map(kind=><section key={kind} className="space-y-2"><div className="ss-split"><h3 className="text-lg font-semibold">{kind==='QBO'?'QBO attribution':'COE workbook attribution'}</h3>{(kind==='QBO'?data.permissions.qbo:data.permissions.workbook)&&<button type="button" className="ss-primary" disabled={busy||!data.integrityReady} onClick={()=>open(kind)}>+ Map {name(kind)}</button>}</div><DenseRegister title={kind==='QBO'?'Mapped QBOs':'Mapped workbooks'} rows={rows(kind)} columns={kind==='QBO'?qboCols:bookCols} filterKey={kind==='QBO'?'type':'verification'} action={data.permissions.correct&&data.integrityReady?r=><button type="button" disabled={busy} onClick={()=>{reset();setPicker(null);setRemove(data.entries.find(e=>e.link.evidenceKind===kind&&String(e.link.sourceId)===r.id)||null)}}>Remove link</button>:undefined} truncated={data.truncated}/></section>)}
+ </>}
+ {picker&&data&&<section className="rounded-2xl border border-border bg-card p-4 space-y-3" aria-label={'Map '+name(picker)}><div className="ss-split"><h3 className="text-lg font-semibold">Map {name(picker)} to this campaign</h3><button type="button" className={button} disabled={busy} onClick={()=>{reset();setPicker(null)}}>Cancel mapping</button></div>
+ <form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();reset();setSearchVersion(n=>n+1)}}><label className="flex flex-col gap-1 text-xs font-semibold">Search by canonical ID or name<input className={input} value={query} maxLength={100} onChange={e=>setQuery(e.target.value)}/></label><button type="submit" className={button} disabled={busy||choiceLoading}>Search</button></form>
+ {choiceLoading&&<p role="status">Loading same-client sources…</p>}{choiceError&&<p role="alert" className="ss-error">{choiceError}</p>}{choiceTruncated&&<p className="ss-foot">Showing the latest 100 matches. Search for a specific ID to narrow the list.</p>}
+ <div className="max-h-[340px] overflow-auto space-y-2">{choices.map(c=><article key={c.source.id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3"><div className="min-w-0"><strong className="break-words text-sm">{c.source.label}</strong><p className="text-xs text-muted-foreground">{c.source.id} · {c.source.date?.slice(0,10)||'Date unknown'}{c.source.qboType?' · '+c.source.qboType:''}{c.source.owner?' · '+c.source.owner:''}</p><p className="text-xs">{c.unavailable?'Attribution conflict':c.mapping?c.mapping.campaign_id===campaign.campaign_id?'Already mapped here':'Mapped to '+c.mapping.campaign_id:'Unmapped'}</p></div><button type="button" className={button} disabled={busy||c.unavailable||c.mapping?.campaign_id===campaign.campaign_id||!!c.mapping&&!data.permissions.correct} onClick={()=>{reset();setSelected(c)}}>{c.mapping?'Correct mapping':'Select'}</button></article>)}</div>
+ {!choiceLoading&&!choiceError&&!choices.length&&<p>No verified sources match this search.</p>}</section>}
+ {(selected||remove)&&data&&<form onSubmit={e=>void save(e)} className="rounded-2xl border border-border bg-card p-4 space-y-3"><h3 className="text-base font-semibold">{remove?'Confirm removal':selected?.mapping?'Confirm mapping correction':'Confirm source mapping'}</h3><p className="text-sm">{remove?.source?.label||selected?.source.label||'Source '+remove?.link.sourceId} · {remove?.link.sourceId||selected?.source.id}</p>{(remove||selected?.mapping)&&<label className="grid gap-1 text-xs font-semibold">Correction reason *<textarea className={input} required minLength={3} maxLength={1000} rows={3} value={reason} onChange={e=>setReason(e.target.value)}/></label>}<p className="ss-foot">The underlying QBO or Cleaner workbook is not changed. The attribution and actor are recorded in activity history.</p><div className="flex gap-2"><button type="submit" className="ss-primary" disabled={busy||((!!remove||!!selected?.mapping)&&reason.trim().length<3)}>{busy?'Saving…':remove?'Remove link':selected?.mapping?'Move to this campaign':'Map to campaign'}</button><button type="button" className={button} disabled={busy} onClick={reset}>Cancel</button></div></form>}
+ </section>
+}

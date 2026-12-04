@@ -16,7 +16,7 @@ import {StoryTargetsPage} from './story-targets-page'
 import {storyRoute} from './story-model'
 import {OrganizationStory,SdrPersonalStory} from './story-simple'
 import {PmStory} from './story-pm'
-import {StoryCampaignPage} from './story-campaign-register'
+import {StoryCampaignPage,StoryCampaignControlCentre,campaignIdFromQuery,storyCampaignHref} from './story-campaign-register'
 import {SdrManagementStory,SdrManagementPreviewGate} from './story-sdr-management'
 import {periodRange} from './story-simple-model.ts'
 
@@ -161,9 +161,17 @@ function Home(){
 export function PrototypePage(){
  const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),role=roleRoute(pathname),[params]=useSearchParams(),canonical=pathname.replace(/\/+$/,'').toLowerCase()
  if(story&&(canonical==='/story'||canonical==='/story/today'))return <OrganizationStory/>
+ const campaignDetail=/^\/story\/work\/campaigns\/([^/]+)$/.exec(canonical)
+ if(story&&campaignDetail){
+  const id=campaignIdFromQuery(campaignDetail[1])
+  if(!id||!canUseStoryCampaigns(shell?.identity))return <Navigate replace to="/story/workspace"/>
+  return <StoryCampaignControlCentre key={shell?.identity?.id+'-'+id} campaignId={id}/>
+ }
  if(story&&canonical==='/story/work/campaigns'){
   if(!canUseStoryCampaigns(shell?.identity))return <Navigate replace to="/story/workspace"/>
-  return shell?.identity?.role==='pm'?<PmStory key={'campaign-register-'+shell.identity.id+'-'+(params.get('campaign')||'')} startCampaigns/>:<StoryCampaignPage key={shell?.identity?.id+'-'+(params.get('campaign')||'')}/>
+  const id=campaignIdFromQuery(params.get('campaign'))
+  if(id)return <Navigate replace to={storyCampaignHref(id)}/>
+  return shell?.identity?.role==='pm'&&shell.identity.superAdmin!==true?<PmStory key={'campaign-register-'+shell.identity.id+'-'+(params.get('campaign')||'')} startCampaigns/>:<StoryCampaignPage key={shell?.identity?.id+'-'+(params.get('campaign')||'')}/>
  }
  if(story&&canonical==='/story/account-intelligence'){
   const actual=shell?.identity?.role

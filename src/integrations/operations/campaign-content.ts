@@ -25,7 +25,9 @@ export type CallPlaybook={
 };
 export type EmailStep={purpose:typeof EMAIL_PURPOSES[number];dayOffset:number;subject:string;body:string;thread:'NEW'|'REPLY';callToAction:string;supportingMaterial:string};
 export type EmailSequence={name:string;persona:string;objective:typeof SEQUENCE_OBJECTIVES[number];emails:EmailStep[]};
-export type ScriptContent=CallPlaybook|EmailSequence;
+export type EmailDraft={type:string;subject:string;body:string;instructions:string};
+export type EmailDrafts={drafts:EmailDraft[]};
+export type ScriptContent=CallPlaybook|EmailSequence|EmailDrafts;
 export const emptyBrief=(month=''):Brief=>({type:'',angle:'',executionMonth:month,slot:null,previousCampaignId:'',
  objective:'',hypothesis:'',products:[],industries:[],subIndustries:[],geographies:[],companyTypes:[],companySize:'',applications:[],
  buyerFunctions:[],designations:[],qualification:'',exclusions:'',clientInstructions:'',references:[],
@@ -120,7 +122,7 @@ export function normalizeEmail(value:unknown,publish:boolean):EmailSequence{
  size(result,24000,'Email Sequence');return result;
 }
 export function normalizeScript(kind:ScriptKind,value:unknown,publish:boolean):ScriptContent{
- return kind==='CALL_PLAYBOOK'?normalizeCall(value,publish):normalizeEmail(value,publish);
+ return kind==='CALL_PLAYBOOK'?normalizeCall(value,publish):value&&typeof value==='object'&&Object.hasOwn(value,'drafts')?normalizeEmailDrafts(value,publish):normalizeEmail(value,publish);
 }
 
 /** Called only after server-side verified active employee authentication.
@@ -132,4 +134,21 @@ export function contentAuthorPermissions(input:{activeClient:boolean;closed:bool
  const admin=input.role==='super_admin';
  const owner=input.eligibleCreator&&input.actorId===input.ownerId;
  return {brief:admin||owner,email:admin||owner,call:admin||(input.role==='atl'&&input.uniqueAssignedAtl)};
+}
+
+export const emptyEmailDraft=():EmailDraft=>({type:'',subject:'',body:'',instructions:''});
+export const emptyEmailDrafts=():EmailDrafts=>({drafts:[emptyEmailDraft()]});
+/** Historical sequence revisions stay unchanged. A new revision is content-only. */
+export function emailDraftsFromStored(value:EmailDrafts|EmailSequence):EmailDrafts{
+ if('drafts' in value)return {drafts:value.drafts.map(d=>({...d}))};
+ return {drafts:value.emails.map(e=>({type:e.purpose,subject:e.subject,body:e.body,instructions:[e.callToAction?'CTA: '+e.callToAction:'',e.supportingMaterial?'Reference: '+e.supportingMaterial:'',value.persona?'Legacy persona: '+value.persona:''].filter(Boolean).join('\n')}))};
+}
+export function normalizeEmailDrafts(value:unknown,submit:boolean):EmailDrafts{
+ const e=obj(value,['drafts'],'Email Drafts');
+ const drafts=arr(e.drafts,20,'email drafts').map(x=>{
+  const d=obj(x,['type','subject','body','instructions'],'email draft');
+  return {type:str(d.type,160,'email type'),subject:str(d.subject,300,'email subject',submit),body:str(d.body,8000,'email body',submit),instructions:str(d.instructions,4000,'additional instructions')};
+ });
+ if(!drafts.length)invalid('email drafts');
+ const result={drafts};size(result,24000,'Email Drafts');return result;
 }

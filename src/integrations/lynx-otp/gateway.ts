@@ -306,6 +306,15 @@ export async function currentLynxPreviewOwner(request:Request,env:OtpEnv):Promis
   return {id:found.row.public_id,name:found.row.display_name}
  }catch{return null}
 }
+/** Campaign-only full-admin access. Uses the same revocable verified LYNX grant
+ * as the UI, without expanding private preview or QBO record permissions. */
+export async function currentLynxCampaignSuperAdmin(request:Request,env:OtpEnv):Promise<boolean>{
+ if(env.LYNX_SLACK_OTP_ENABLED!=='true'||!configReady(env)||!env.injcoedb)return false
+ try{
+  const found=await session(request,env,Date.now())
+  return !!found&&found.row.role!=='management'&&await grantedFullAdmin(env.injcoedb,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+ }catch{return false}
+}
 /** Private preview-only directory. Reuse the exact existing OTP eligibility conditions;
  * caller must already pass currentLynxPreviewOwner. Never returns Slack IDs, email or roles.
  */

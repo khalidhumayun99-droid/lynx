@@ -19,7 +19,7 @@ const dayShift=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOStrin
 const priorPeriod=(from,to)=>({from:dayShift(from,-(Math.round((Date.parse(to)-Date.parse(from))/86400000)+1)),to:dayShift(from,-1)})
 const q={response_id:101,client_id:2001,client_name:'Example Client',company:'Example Prospect',qbo:'Meeting',booked_date:today,achievement_date:today,eligible:1,approval:'Approved',approval_status:'APPROVED',sdr_user_id:1,sdr_evidence:'RECORDED'}
 const data={ok:true,from:today,to:today,today,generated_at:new Date().toISOString(),read_only:true,viewer_user_id:1,people,lines:[line(1,2,'SDR_ATL'),line(2,3,'ATL_TL'),line(4,5,'ORG_MANAGER'),line(5,6,'ORG_MANAGER')],clients:[{client_id:2001,client_name:'Example Client'}],assignments:[assign(2,'ATL'),assign(4,'COE'),assign(8,'APM')],campaigns:[{client_id:2001,campaign_id:'2001-01-12-2026',title:'Example campaign',status:'DRAFT',due_date:today,owner:'Example PM',hypothesis:'Example hypothesis',objective:'Example objective',industry:'Industry',geography:'Region'}],tasks:[{client_id:2001,campaign_id:'2001-01-12-2026',record_id:'task',title:'Example task',status:'PENDING',due_date:today,stage:'Planning',owner_user_id:7,owner:'Example PM',requires_approval:1}],qbos:[q,{...q,response_id:102,eligible:0,approval:'Pending / unverified',approval_status:'PENDING',sdr_evidence:'CURRENT_DIRECTORY'}],followups:[{response_id:101,client_id:2001,client_name:'Example Client',company:'Example Prospect',owner_user_id:1,due_at:today+'T00:00:00Z'}],meetings:[{response_id:101,client_id:2001,client_name:'Example Client',company:'Example Prospect',date_ct:today,time_ct:'09:30',pm_user_id:7,pm:'Example PM',approval:'Approved',outcome:'Show',outcome_source:'PM recorded',rating:8}],workbooks:[{workbook_id:2001261201001,client_id:2001,client_name:'Example Client',workbook_name:'Example workbook.xlsx',processed_at:today+'T00:00:00Z',total_rows:200,sharing_status:'SHARED',verification_status:'APPROVED'}],delivery:[{client_id:2001,client_name:'Example Client',next_due:today}],verifications:[],qbo_truncated:false,followup_truncated:false,meeting_truncated:false}
-const campaignVersions=new Map(),campaignRevision=new Map(),campaignBriefs=new Map(),campaignTaskState=new Map();
+const campaignVersions=new Map(),campaignRevision=new Map(),campaignBriefs=new Map(),campaignTaskState=new Map(),campaignEvidence=new Map();
 const fixtureBrief=c=>({type:'NEW',angle:'INDUSTRY',executionMonth:c.due_date.slice(0,7),slot:1,previousCampaignId:'',objective:c.objective||'',hypothesis:c.hypothesis||'',products:[],industries:[],subIndustries:[],geographies:[],companyTypes:[],companySize:'',applications:[],buyerFunctions:[],designations:[],qualification:'',exclusions:'',clientInstructions:'',references:[],targetCompanies:null,targetContacts:null,targetQbos:null,minimumRunDays:21})
 const allCampaigns=()=>newCampaign?[...data.campaigns,newCampaign]:data.campaigns
 const campaignRecord=c=>({record_id:c.campaign_id,campaign_id:c.campaign_id,client_id:c.client_id,client_name:'Example Client',record_type:'CAMPAIGN',title:c.title,status:c.status,owner_user_id:7,owner_name:c.owner,due_date:c.due_date,record_version:campaignRevision.get(c.campaign_id)||0,created_by_user_id:7,updated_by_user_id:null,created_at_utc:today+'T00:00:00Z',updated_at_utc:today+'T00:00:00Z',tasks_total:1,tasks_completed:campaignTaskState.get(c.campaign_id)==='COMPLETED'?1:0,payload:{objective:c.objective,hypothesis:c.hypothesis,industry:c.industry,geography:c.geography,brief:campaignBriefs.get(c.campaign_id)||fixtureBrief(c),briefVersion:1,storagePrefix:'clients/2001/'+c.campaign_id+'/'}})
@@ -75,7 +75,19 @@ await page.route(base+'/**',async route=>{
  if(url.pathname.startsWith('/api/ops-campaigns/')){
   assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole),'No write or private read from unrelated preview roles');
   const [, , , id,...rest]=url.pathname.split('/'),c=allCampaigns().find(c=>c.campaign_id===id);assert.ok(c,'Must open a canonical fixture campaign');
-  if(!rest.length)return respond({ok:true,campaign:campaignRecord(c),tasks:[campaignTask(c)],notes:[],events:[],metrics:[],documents:[],scan_truncated:false});
+  if(!rest.length)return respond({ok:true,campaign:campaignRecord(c),initialBrief:fixtureBrief(c),tasks:[campaignTask(c)],notes:[],events:[],metrics:[],documents:[],scan_truncated:false});
+   if(rest[0]==='evidence'){
+    const manager=['atl','tl'].includes(sessionRole),permissions={qbo:manager,workbook:manager||sessionRole==='coe',correct:manager},source={id:101,kind:'QBO',label:'Example Prospect',date:today,owner:'Example SDR',qboType:'Meeting',approval:'Approved',outcome:'Show',eligible:true};
+    if(rest[1]==='choices'){assert.ok(manager);return respond({ok:true,choices:[{source,mapping:campaignEvidence.get(101)?.link||null,unavailable:false}],truncated:false})}
+    if(route.request().method()==='POST'){
+     assert.ok(manager);const x=route.request().postDataJSON();assert.equal(x.sourceId,101);assert.equal(x.kind,'QBO');
+     if(x.action==='UNLINK'){assert.equal(x.previousMappingId,campaignEvidence.get(101).link.record_id);campaignEvidence.delete(101)}
+     else {assert.equal(x.previousMappingId,campaignEvidence.get(101)?.link.record_id||null);campaignEvidence.set(101,{link:{record_id:id+':METRIC:EVIDENCE:'+x.requestId,campaign_id:id,client_id:2001,record_version:0,evidenceKind:'QBO',sourceId:101,created_by_user_id:2,mapper:'Example ATL'},source})}
+     return respond({ok:true})
+    }
+    const entries=[...campaignEvidence.values()].filter(e=>e.link.campaign_id===id),n=entries.length;
+    return respond({ok:true,permissions,integrityReady:true,entries,metrics:{mappedQbos:n,mappedWorkbooks:0,qualifyingQbos:n,meetings:n,ndas:0,rfqs:0,approvalRate:n?100:null,showRate:n?100:null,preparedRows:0,unresolvedQbos:0,unresolvedWorkbooks:0,daily:n?[{day:today,total:n,cumulative:n}]:[]},truncated:false,workbookUnavailable:false})
+   }
   if(rest[0]==='content'&&!rest[1])return respond(contentSnapshot(c));
   if(rest[0]==='content'&&rest[1]&&route.request().method()==='POST'){
    const kind=rest[1],x=route.request().postDataJSON(),p=campaignPermissions();
@@ -310,42 +322,48 @@ try{
  await pm.getByLabel('Campaign angle *',{exact:true}).selectOption('INDUSTRY')
  await pm.getByLabel('Campaign slot *',{exact:true}).selectOption('1')
  await pm.getByRole('button',{name:'Create draft',exact:true}).click()
- const campaignDrawer=page.getByRole('dialog',{name:'Campaign task workspace',exact:true})
+ const campaignDrawer=page.getByRole('region',{name:'Campaign control centre',exact:true})
  await campaignDrawer.getByRole('heading',{name:'Story campaign fixture',exact:true}).waitFor()
- await campaignDrawer.getByRole('button',{name:'Email Sequence',exact:true}).click()
+ await page.waitForURL('**/story/work/campaigns/'+newCampaign.campaign_id)
+ await campaignDrawer.getByRole('button',{name:'Strategy & content',exact:true}).click()
+ await campaignDrawer.getByRole('button',{name:'Email Drafts',exact:true}).click()
  await campaignDrawer.getByRole('button',{name:'Write content',exact:true}).click()
- await campaignDrawer.getByLabel('Sequence name',{exact:true}).fill('Story sequence')
+ assert.equal(await campaignDrawer.getByLabel('Day offset',{exact:true}).count(),0)
+ await campaignDrawer.getByLabel('Email type (optional)',{exact:true}).fill('Introduction')
  await campaignDrawer.getByLabel('Subject',{exact:true}).fill('Fixture subject')
  await campaignDrawer.getByLabel('Email body',{exact:true}).fill('Fixture email body')
  page.once('dialog',dialog=>dialog.accept())
- await campaignDrawer.getByRole('button',{name:'Publish version',exact:true}).click()
+ await campaignDrawer.getByRole('button',{name:'Submit email drafts',exact:true}).click()
  await campaignDrawer.getByText('Fixture email body',{exact:true}).waitFor()
- await campaignDrawer.getByText('Published. Previous versions preserved.',{exact:true}).waitFor()
+ await campaignDrawer.getByText('Email drafts submitted. Previous versions preserved.',{exact:true}).waitFor()
  assert.equal((campaignVersions.get(newCampaign.campaign_id)||[]).filter(v=>v.status==='PUBLISHED').length,1)
- await campaignDrawer.getByRole('button',{name:'Close',exact:true}).click()
+ await campaignDrawer.getByRole('button',{name:'Back to Campaign Register',exact:true}).click()
  await campaignDrawer.waitFor({state:'hidden'})
  await campaigns.getByText('Story campaign fixture',{exact:true}).waitFor()
  assert.ok(newCampaign)
  await picker(pm,'Campaign clients',['Example Client','Zero Client'])
  assert.match(await pm.getByRole('button',{name:'Campaign clients',exact:true}).innerText(),/All 2 clients/)
  await campaigns.getByRole('button',{name:'Open campaign 2001-01-12-2026',exact:true}).click()
- await campaignDrawer.getByText('Example task',{exact:true}).waitFor()
+ await campaignDrawer.getByRole('button',{name:'Strategy & content',exact:true}).click()
  await campaignDrawer.getByRole('button',{name:'Calling Playbook',exact:true}).click()
  await campaignDrawer.getByText('The uniquely assigned ATL authors the calling playbook.',{exact:false}).waitFor()
  assert.equal(await campaignDrawer.getByRole('button',{name:'Write content',exact:true}).count(),0)
+ await campaignDrawer.getByRole('button',{name:'Team & execution',exact:true}).click()
  await campaignDrawer.locator('tr').filter({hasText:'Example task'}).getByRole('button',{name:'Open',exact:true}).click()
  await campaignDrawer.getByLabel('Task status',{exact:true}).selectOption('IN_PROGRESS')
  await campaignDrawer.getByRole('button',{name:'Save status',exact:true}).click()
  await campaignDrawer.getByText('Task status saved.',{exact:false}).waitFor()
  assert.equal(campaignTaskState.get('2001-01-12-2026'),'IN_PROGRESS')
- await page.keyboard.press('Escape')
+ await campaignDrawer.getByRole('button',{name:'Back to Campaign Register',exact:true}).click()
  await campaignDrawer.waitFor({state:'hidden'})
+ await tabs.getByRole('button',{name:'Campaign Register',exact:true}).waitFor()
  await pm.getByRole('button',{name:'Last Month',exact:true}).click()
  assert.equal(await pm.getByRole('combobox',{name:'Campaign due date',exact:true}).inputValue(),'lastMonth')
  assert.equal(await campaigns.getByRole('button',{name:/^Open campaign /}).count(),0)
  await pm.getByRole('button',{name:'Last Month',exact:true}).click()
- await tabs.getByRole('button',{name:'Meeting Register',exact:true}).click()
- assert.match(await pm.getByRole('button',{name:'Meeting clients',exact:true}).innerText(),/Zero Client/)
+ await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'})
+ await tabs.getByRole('button',{name:'Meeting Register',exact:true}).waitFor()
+ assert.match(await pm.getByRole('button',{name:'Meeting clients',exact:true}).innerText(),/All active clients/)
  await picker(pm,'Meeting clients',[])
  await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).waitFor()
  await pm.getByRole('combobox',{name:'Meeting status',exact:true}).selectOption('Show')
@@ -506,7 +524,14 @@ try{
  const manager=page.locator('main[data-story-section="sdr-management"]')
  await manager.getByRole('button',{name:'Campaign Register',exact:true}).click()
  await manager.getByRole('button',{name:'Open campaign 2001-01-12-2026',exact:true}).click()
- const atlCampaign=page.getByRole('dialog',{name:'Campaign task workspace',exact:true})
+ const atlCampaign=page.getByRole('region',{name:'Campaign control centre',exact:true})
+ await page.waitForURL('**/story/work/campaigns/2001-01-12-2026')
+ await atlCampaign.getByRole('button',{name:'+ Map QBO',exact:true}).click()
+ await atlCampaign.getByRole('button',{name:'Select',exact:true}).click()
+ await atlCampaign.getByRole('button',{name:'Map to campaign',exact:true}).click()
+ await atlCampaign.getByText('Source mapped to this campaign.',{exact:true}).waitFor()
+ assert.equal(campaignEvidence.get(101).link.campaign_id,'2001-01-12-2026')
+ await atlCampaign.getByRole('button',{name:'Strategy & content',exact:true}).click()
  await atlCampaign.getByRole('button',{name:'Calling Playbook',exact:true}).click()
  await atlCampaign.getByRole('button',{name:'Write content',exact:true}).click()
  await atlCampaign.getByLabel('Opening statement',{exact:true}).fill('Fixture opening')
@@ -518,10 +543,10 @@ try{
  await atlCampaign.getByRole('button',{name:'Publish version',exact:true}).click()
  await atlCampaign.getByText('Fixture opening',{exact:true}).waitFor()
  await atlCampaign.getByText('Published. Previous versions preserved.',{exact:true}).waitFor()
- await atlCampaign.getByRole('button',{name:'Email Sequence',exact:true}).click()
- await atlCampaign.getByText('The authorized campaign owner authors the email sequence.',{exact:true}).waitFor()
+ await atlCampaign.getByRole('button',{name:'Email Drafts',exact:true}).click()
+ await atlCampaign.getByText('The authorized campaign owner submits the email drafts.',{exact:true}).waitFor()
  assert.equal(await atlCampaign.getByRole('button',{name:'Write content',exact:true}).count(),0)
- await atlCampaign.getByRole('button',{name:'Close',exact:true}).click()
+ await atlCampaign.getByRole('button',{name:'Back to Campaign Register',exact:true}).click()
  await atlCampaign.waitFor({state:'hidden'})
  sessionRole='sdr'
  await page.goto(base+'/story/work/campaigns',{waitUntil:'domcontentloaded'})
