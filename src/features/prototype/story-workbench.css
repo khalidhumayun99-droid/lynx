@@ -13,3 +13,17 @@
 .ss-meeting-overlay{position:fixed;inset:0;z-index:120;background:#0007;display:flex;justify-content:flex-end}.ss-meeting-drawer{width:min(650px,100vw);height:100%;overflow-y:auto;padding:24px clamp(15px,3vw,30px) 50px;background:var(--og-paper);color:var(--og-text);border-left:1px solid var(--og-line);box-shadow:-10px 0 70px #0004}.ss-meeting-drawer h2{font-size:28px;margin:6px 0}.ss-meeting-drawer h3{font-size:15px;font-weight:650;margin:8px 0}.ss-meeting-drawer p{font-size:12px;color:var(--og-muted);line-height:1.6}.ss-meeting-current{padding:16px;background:var(--og-soft);border:1px solid var(--og-line);border-radius:10px;margin:15px 0}.ss-meeting-current span{display:block;font-size:12px;color:var(--og-muted);margin-top:6px}.ss-journey-history{padding:10px 0 17px;border-bottom:1px solid var(--og-line)}.ss-journey-history article{border-left:2px solid var(--og-line);padding:9px 13px;margin:5px 0;display:grid;gap:5px;font-size:12px}.ss-journey-history article[data-actionable=true]{border-left-color:var(--og-accent-read);background:var(--og-soft)}.ss-journey-history time,.ss-journey-history small{color:var(--og-muted);font-size:11px}.ss-meeting-drawer .ss-period{margin:17px 0 10px}.ss-meeting-drawer form label{display:grid;gap:5px;font-size:12px;margin:10px 0;color:var(--og-muted)}.ss-meeting-drawer select,.ss-meeting-drawer textarea,.ss-meeting-drawer input{background:var(--og-paper);color:var(--og-text);border:1px solid var(--og-line);border-radius:7px;padding:9px;width:100%;font-size:13px}.ss-meeting-drawer textarea{min-height:86px;resize:vertical}.ss-meeting-drawer .ss-split>button{border:1px solid var(--og-line);border-radius:7px;padding:8px 12px;font-size:12px}.ss-meeting-drawer .swb-reschedule{margin-top:12px}
 
 .ss-followup-metrics{margin:16px 0 12px;padding:13px 15px;border:1px solid var(--og-line);border-radius:10px;background:var(--og-paper)}.ss-followup-metrics h3{font-weight:650;font-size:14px;margin-bottom:8px}.ss-followup-metrics .ss-period{margin-bottom:6px}.ss-followup-metrics button b{margin-left:3px}
+
+/* Adaptive semantic chips: opaque theme-derived paper blend, independent of accent. */
+.lynx-semantic-status{display:inline-flex;align-items:center;max-width:100%;box-sizing:border-box;padding:3px 7px;border:1px solid;border-radius:6px;font-size:11px;font-weight:500;line-height:1.45;white-space:normal;overflow-wrap:anywhere;box-shadow:none}
+.swb-column-heading{display:flex;align-items:center;gap:4px;min-width:0}
+.swb-column-heading button{min-width:0;text-align:left}
+.swb-column-grip{display:inline-flex;flex:none;cursor:grab;color:var(--og-muted);opacity:.65}
+.swb-column-grip:hover{opacity:1}
+.swb-table th[data-dragging=true]{opacity:.65}
+.swb-layout-picker{align-items:start}
+.swb-column-option{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:180px}
+.swb-column-option>div,.swb-layout-actions{display:flex;gap:4px}
+.swb-column-option button{padding:3px 7px}
+.swb-column-option button:disabled{opacity:.35;cursor:not-allowed}
+.swb-layout-picker>small{flex-basis:100%;color:var(--og-muted)}
