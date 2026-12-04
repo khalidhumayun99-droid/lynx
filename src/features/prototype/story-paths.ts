@@ -1,12 +1,16 @@
 /** Story is an additive namespace. No route alias is an authorization grant. */
 import type {Destination,Identity} from '../lynx-og/navigation.ts'
-/** Two shared destinations; Account Intelligence is a verified PM destination. */
+/** Ordinary employees retain personal navigation; verified full admins have a separate organization-wide Story scope. */
 export const STORY_PRIMARY=[{title:'Today’s Story',href:'/story/'},{title:'My Workspace',href:'/story/workspace'}] as const
 export const STORY_ACCOUNT={title:'Account Intelligence',href:'/story/account-intelligence'} as const
+export const STORY_DIRECTORY={title:'All Spaces',href:'/story/spaces'} as const
+export function hasStoryAdminScope(identity:Identity|undefined):boolean{
+ return !!identity&&identity.superAdmin===true&&!identity.readOnly
+}
 export function canUseStoryCampaigns(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role))}
-export function storyPrimary(identity:Identity|undefined){return identity?.role==='pm'?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
+export function storyPrimary(identity:Identity|undefined){return hasStoryAdminScope(identity)?[...STORY_PRIMARY,STORY_ACCOUNT,STORY_DIRECTORY]:identity?.role==='pm'?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
 /** Native Story only. G2 keeps its existing destinations. */
-export function storyDockPrimary(identity:Identity|undefined){return identity&&['pm','sdr','atl','tl'].includes(identity.role)?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
+export function storyDockPrimary(identity:Identity|undefined){return hasStoryAdminScope(identity)?[...STORY_PRIMARY,STORY_ACCOUNT,STORY_DIRECTORY]:identity&&['pm','sdr','atl','tl'].includes(identity.role)?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
 export const STORY_CHAPTERS=[
  {title:'Today',href:'/story/',description:'What deserves my attention?'},
  {title:'Work',href:'/story/work',description:'What do I need to move forward?'},
@@ -100,12 +104,12 @@ const liveTools:Record<string,{title:string;chapter:Chapter;description:string}>
 export function storySpaces(identity:Identity|undefined,destinations:Destination[]):Space[]{
  if(!identity)return []
  const routes=new Set(destinations.map(d=>d.href))
- // The verified owner may navigate to every existing tool; each destination
+ // Verified full admins may discover existing tools; each destination
  // still enforces its own server-side permissions and feature gates.
- if(identity.superAdmin===true)for(const href of Object.keys(liveTools))routes.add(href)
+ if(hasStoryAdminScope(identity))for(const href of Object.keys(liveTools))routes.add(href)
  if(['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role)||identity.superAdmin===true)routes.add('/Campaigns')
  const linked=Object.entries(liveTools).filter(([href])=>routes.has(href)).map(([href,space])=>({...space,href,legacy:true}))
- return [...STORY_SPACES.filter(s=>(s.href!=='/story/workspace'||identity.role!=='management')&&(s.href!=='/story/work/campaigns'||canUseStoryCampaigns(identity))),...(identity.role==='pm'?[{...STORY_ACCOUNT,chapter:'Clients' as const,description:'Account delivery, performance and client health.'}]:[]),...linked]
+ return [...STORY_SPACES.filter(s=>(s.href!=='/story/workspace'||identity.role!=='management')&&(s.href!=='/story/work/campaigns'||canUseStoryCampaigns(identity))),...(identity.role==='pm'||hasStoryAdminScope(identity)?[{...STORY_ACCOUNT,chapter:'Clients' as const,description:'Account delivery, performance and client health.'}]:[]),...linked]
 }
 export function searchStory(spaces:Space[],query:string){
  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean)

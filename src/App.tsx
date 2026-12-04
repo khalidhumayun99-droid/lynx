@@ -337,7 +337,7 @@ function AppRoutes(){
  if(route==='/pm'){
   if(otpMode==='loading')return <OgLoginStatus message="Checking PM access…"/>
   if(otpMode!=='enabled')return <OgLoginStatus message="Secure PM sign-in is unavailable." error/>
-  return <SlackOtpGate allowedRoles={['pm','apm','atl','tl']}>
+  return <SlackOtpGate allowSuperAdmin allowedRoles={['pm','apm','atl','tl']}>
    <OgRouteBoundary path={pathname}><Suspense fallback={<OgRouteLoading/>}>
     <PmWorkspacePage/>
    </Suspense></OgRouteBoundary>

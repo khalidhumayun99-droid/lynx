@@ -306,8 +306,9 @@ export async function currentLynxPreviewOwner(request:Request,env:OtpEnv):Promis
   return {id:found.row.public_id,name:found.row.display_name}
  }catch{return null}
 }
-/** Campaign-only full-admin access. Uses the same revocable verified LYNX grant
- * as the UI, without expanding private preview or QBO record permissions. */
+/** Shared verified full-admin capability for business workspaces. The
+ * revocable grant is independent of job role; private preview and protected
+ * QBO write permissions retain their distinct owner-only checks. */
 export async function currentLynxCampaignSuperAdmin(request:Request,env:OtpEnv):Promise<boolean>{
  if(env.LYNX_SLACK_OTP_ENABLED!=='true'||!configReady(env)||!env.injcoedb)return false
  try{
@@ -315,6 +316,8 @@ export async function currentLynxCampaignSuperAdmin(request:Request,env:OtpEnv):
   return !!found&&found.row.role!=='management'&&await grantedFullAdmin(env.injcoedb,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
  }catch{return false}
 }
+/** Same server-verified capability used by Story and Campaigns. */
+export const currentLynxSuperAdmin=currentLynxCampaignSuperAdmin
 /** Private preview-only directory. Reuse the exact existing OTP eligibility conditions;
  * caller must already pass currentLynxPreviewOwner. Never returns Slack IDs, email or roles.
  */
@@ -544,7 +547,10 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     apm:{role:'APM',team:'APM'}
    }
    const verifiedRole=teamRoles[role]
-   if(!ownerInviteMode){
+   // Full-admin reads do not impersonate a PM or widen protected mutations.
+   const adminRead=!ownerInviteMode&&!verifiedRole&&!saving&&!path.endsWith('/pms')&&role!=='management'&&
+    await grantedFullAdmin(db,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+   if(!ownerInviteMode&&!adminRead){
    if(!verifiedRole)return reply({ok:false,error:'Meeting workspace permission required'},403)
    // The verified session is necessary but not sufficient: every request checks
    // the active CHUCK org role and team. A browser cannot assert a role.
@@ -583,7 +589,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      readOnly:!canPmWrite&&!canInviteWrite,canWrite:canPmWrite||canInviteWrite,
      canOutcome:canPmWrite,canReschedule:canPmWrite,canUpdateInvite:canInviteWrite,
      canAssignPm,canReassignPm,
-     role:ownerInviteMode?'super_admin':role,timezone:'America/Chicago',source:'qbo_records+qbo_activity'}}
+     role:ownerInviteMode||adminRead?'super_admin':role,timezone:'America/Chicago',source:'qbo_records+qbo_activity'}}
    }else if(path.endsWith('/atls')){
     result=await listPmAtlOptions(db,env)
    }else if(path.endsWith('/pms')){
@@ -909,9 +915,12 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   try{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false,error:'Sign in through Slack OTP'},401)
-   const ownerGrant=await grantedFullAdmin(db,found.row.public_id,
-    env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true',true)
-   const actor=await authorizeSdrtl(db,found.row.public_id,found.row.slack_member_id,ownerGrant)
+   // Existing plan/target/history/inspection operations use the real admin
+   // actor and the same OTP freshness, versions and audit requirements.
+   // Separate organization and delegated QBO mutation handlers stay unchanged.
+   const fullGrant=await grantedFullAdmin(db,found.row.public_id,
+    env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+   const actor=await authorizeSdrtl(db,found.row.public_id,found.row.slack_member_id,fullGrant)
    if(!actor)return reply({ok:false,error:'SDR TL permission required'},403)
    const url=new URL(request.url)
    const keys=[...url.searchParams.keys()]

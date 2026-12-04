@@ -73,18 +73,26 @@ test('All verified employees can explore live role layouts without live imperson
 
 test('new Story landing and SDR work use aggregate and verified actor data, not role URL parameters',()=>{const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8'),ui=readFileSync(new URL('../../features/prototype/story-simple.tsx',import.meta.url),'utf8'),nav=readFileSync(new URL('../../features/prototype/story-navigation.tsx',import.meta.url),'utf8');assert.match(page,/<OrganizationStory\/>/);assert.match(page,/<SdrPersonalStory\/>/);assert.match(ui,/view:'organization'/);assert.match(ui,/\/api\/lynx-auth\/story\/sdr-register/);assert.doesNotMatch(ui,/view:'roles'|Story person|Story perspective/);assert.match(nav,/storyDockPrimary\(identity\)\.map/);assert.doesNotMatch(nav,/Where to next\?/);const table=readFileSync(new URL('../../features/prototype/story-dense-register.tsx',import.meta.url),'utf8');assert.match(table,/\[5,10,15\]/)})
 
-test('Story retains Account Intelligence only for PM, SDR, ATL and TL',()=>{
+test('Story preserves ordinary role navigation and grants full admins the directory and Account Intelligence',()=>{
  const identity={id:'fixture',name:'Fixture',role:'pm',admin:false,readOnly:false}
  assert.deepEqual(storyDockPrimary(identity).map(x=>x.href),['/story/','/story/workspace','/story/account-intelligence'])
  for(const role of ['sdr','atl','tl','pm','apm','coe','coe_atl','coe_tl','management']){
   assert.equal(storyDockPrimary({...identity,role}).length,['pm','sdr','atl','tl'].includes(role)?3:2)
   assert.equal(storyPrimary({...identity,role}).length,role==='pm'?3:2)
  }
+ const admin={...identity,role:'coe_atl',admin:true,superAdmin:true}
+ assert.deepEqual(storyDockPrimary(admin).map(x=>x.href),['/story/','/story/workspace','/story/account-intelligence','/story/spaces'])
+ assert.ok(storySpaces(admin,[]).some(x=>x.href==='/story/account-intelligence'))
+ assert.ok(storySpaces(admin,[]).some(x=>x.href==='/story/work/meetings'))
+ assert.equal(storyDockPrimary({...admin,readOnly:true}).length,2)
+ assert.equal(storyDockPrimary({...admin,superAdmin:false}).length,2)
  assert.equal(storyChapter('/story/account-intelligence'),'Clients')
  const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8')
  assert.ok(page.includes("if(actual==='sdr')return <SdrPersonalStory"))
  assert.ok(page.includes("if(actual==='atl'||actual==='tl')return <SdrManagementStory"))
  assert.ok(page.includes("if(actual==='pm')return <PmStory"))
+ assert.match(page,/hasStoryAdminScope\(shell\?\.identity\).*<PmStory key="admin-account-intelligence"/)
+ assert.match(page,/hasStoryAdminScope\(shell\?\.identity\)\).*Number\.isSafeInteger\(clientId\)/)
  assert.ok(page.includes("return <Navigate replace to=\"/story/workspace\"/>"))
 })
  

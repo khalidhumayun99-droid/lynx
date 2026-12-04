@@ -809,3 +809,39 @@ test('Insights access grant preview and apply remain Super Admin only',async()=>
  assert.equal(calls.at(-1).body.input.kind,input.kind)
  assert.equal(calls.at(-1).body.input.patch.atl_member_id,input.patch.atl_member_id)
 })
+
+test('Story admin access is independent of COE ATL role, revocable, and does not widen PM mutations',async()=>{
+ const m=mock()
+ m.identities.get(who).slack_member_id=APPROVED_SECOND
+ m.canonicalRoles.set(APPROVED_SECOND,'COE_ATL')
+ m.grants.add(who)
+ m.env.LYNX_PM_WORKSPACE_ENABLED='true'
+ m.env.LYNX_PM_WORKSPACE_WRITES_ENABLED='true'
+ m.env.LYNX_SDRTL_PLAN_WRITES_ENABLED='true'
+ const prepare=m.db.prepare.bind(m.db)
+ m.db.prepare=statement=>{
+  if(statement.startsWith('SELECT u.user_id,u.primary_role_code,u.operational_team,u.operational_active'))return {bind:(id,member)=>({first:async()=>id===who&&member===APPROVED_SECOND?{user_id:1029,primary_role_code:'COE_ATL',operational_team:'COE',operational_active:1}:null})}
+  return prepare(statement)
+ }
+ const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ assert.equal(login.status,200)
+ const cookie=login.headers.get('Set-Cookie')
+ const access='/api/lynx-auth/pm/access',plan='/api/lynx-auth/sdrtl/access'
+ assert.equal((await handleLynxOtp(get(access,cookie),m.env,{now:clock+1000})).status,403)
+ assert.equal((await handleLynxOtp(get(plan,cookie),m.env,{now:clock+1000})).status,403)
+ m.fullGrants.add(who)
+ const read=await handleLynxOtp(get(access,cookie),m.env,{now:clock+2000})
+ assert.equal(read.status,200)
+ const caps=await read.json();assert.equal(caps.allowed,true);assert.equal(caps.readOnly,true)
+ for(const k of ['canWrite','canOutcome','canReschedule','canUpdateInvite','canAssignPm','canReassignPm'])assert.equal(caps[k],false,k)
+ const plans=await handleLynxOtp(get(plan,cookie),m.env,{now:clock+2000})
+ assert.equal(plans.status,200);const p=await plans.json();assert.equal(p.canPlan,true);assert.equal(p.actorUserId,1029)
+ for(const path of ['/api/lynx-auth/pm/outcome','/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/assign','/api/lynx-auth/pm/invite-accepted'])
+  assert.equal((await handleLynxOtp(request(path,{},cookie),m.env,{now:clock+3000})).status,403,path)
+ const session=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+3000})
+ assert.equal((await session.json()).user.role,'coe_atl')
+ m.fullGrants.delete(who)
+ assert.equal((await handleLynxOtp(get(access,cookie),m.env,{now:clock+4000})).status,403)
+ assert.equal((await handleLynxOtp(get(plan,cookie),m.env,{now:clock+4000})).status,403)
+});

@@ -3,7 +3,7 @@ import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {useSearchParams} from 'react-router-dom'
 import {Navigate,useLocation} from 'react-router-dom'
 import {StoryLink as Link,StorySpaces,StoryTools} from './story-navigation'
-import {isStoryPath,isStoryRolePath,prototypePathForStory,storyChapter,canUseStoryCampaigns} from './story-paths'
+import {isStoryPath,isStoryRolePath,prototypePathForStory,storyChapter,canUseStoryCampaigns,hasStoryAdminScope} from './story-paths'
 import {useOgShell} from '@/features/lynx-og/shell'
 import {ArrowRight,ArrowUpRight,CalendarDays,ChartNoAxesCombined,ClipboardList,Database,Layers3,Search,Users} from 'lucide-react'
 import {stageProgress,nextStep,percentage,monthSeries,dayLabel,clockLabel,dateOffset,weekAgenda} from './presentation.ts'
@@ -175,6 +175,7 @@ export function PrototypePage(){
  }
  if(story&&canonical==='/story/account-intelligence'){
   const actual=shell?.identity?.role
+  if(hasStoryAdminScope(shell?.identity))return <PmStory key="admin-account-intelligence" intelligence/>
   if(actual==='pm')return <PmStory key="account-intelligence" intelligence/>
   if(actual==='sdr')return <SdrPersonalStory key="sdr-accounts" intelligence/>
   if(actual==='atl'||actual==='tl')return <SdrManagementStory key={'accounts-'+actual} actualRole={actual==='atl'?'ATL':'TL'} intelligence/>
@@ -187,7 +188,8 @@ export function PrototypePage(){
  if(story&&(canonical==='/story/workspace'||canonical==='/story/work')&&(shell?.identity?.role==='atl'||shell?.identity?.role==='tl'))return <SdrManagementStory key={shell.identity.id} actualRole={shell.identity.role==='atl'?'ATL':'TL'}/>
  if(story&&shell?.identity?.role==='pm'&&(canonical==='/story/workspace'||canonical==='/story/work'))return <PmStory key="pm-registers"/>
  const pmClient=/^\/story\/client\/([1-9]\d*)$/.exec(canonical)
- if(pmClient){const clientId=Number(pmClient[1]);return shell?.identity?.role==='pm'&&Number.isSafeInteger(clientId)?<PmStory key={clientId} clientId={clientId}/>:<Navigate replace to="/story/workspace"/>}
+ if(pmClient){const clientId=Number(pmClient[1]);return (shell?.identity?.role==='pm'||hasStoryAdminScope(shell?.identity))&&Number.isSafeInteger(clientId)?<PmStory key={clientId} clientId={clientId}/>:<Navigate replace to="/story/workspace"/>}
+ if(story&&canonical==='/story/work/meetings'&&hasStoryAdminScope(shell?.identity))return <PmStory key="admin-meeting-register"/>
  if(story&&shell?.identity?.role==='sdr'&&(canonical==='/story/workspace'||canonical==='/story/work'))return <SdrPersonalStory/>
  if(story&&shell?.identity?.role==='sdr'&&!shell.identity.superAdmin)return <Navigate replace to="/story/workspace"/>
  if(story&&canonical==='/story/work')return <Navigate replace to="/story/workspace"/>

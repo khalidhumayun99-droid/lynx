@@ -1,5 +1,5 @@
 /** Separate read-only operational prototype. All verified LYNX roles; never a production permission grant. */
-import {currentLynxOrgRole,currentLynxInsightsSession,currentLynxPreviewOwner,type OtpEnv} from '../lynx-otp/gateway.ts'
+import {currentLynxOrgRole,currentLynxInsightsSession,currentLynxPreviewOwner,currentLynxSuperAdmin,type OtpEnv} from '../lynx-otp/gateway.ts'
 import type {OperationsPilotEnv} from './private-gateway.ts'
 import {readStoryTargets} from './story-targets.ts'
 import {organizationLeaderboard} from '../../features/prototype/story-simple-model.ts'
@@ -109,14 +109,15 @@ export async function handlePrototype(request:Request,env:Env){
  try{
   if(view==='sdr-management')return await managementProjection(request,env,db,verifiedRole,from,to,today,base)
   if(view==='pm-story'){
-   // The native PM register already permits company-wide meeting reads to active PMs.
-   // This additive read-only view uses the same active PM role; it grants no write privileges.
-   if(verifiedRole!=='pm')return fail('Active PM portfolio access required',403)
+   // Active PMs and verified full admins can inspect the existing portfolio.
+   // This projection is GET-only and never grants a PM identity or mutations.
+   const fullAdmin=await currentLynxSuperAdmin(request,env)
+   if(verifiedRole!=='pm'&&!fullAdmin)return fail('Active PM portfolio access required',403)
    if(env.LYNX_PM_WORKSPACE_ENABLED!=='true')return fail('PM workspace unavailable',404)
    const hash=await currentLynxInsightsSession(request,env)
    if(!hash)return fail('Verified LYNX login required',401)
    const actor=await db.prepare("SELECT 1 AS active FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN org_people p ON p.member_id=i.slack_member_id WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND p.active=1 AND p.role='PM' AND p.team='APM' LIMIT 1").bind(hash).first<{active:number}>()
-   if(actor?.active!==1)return fail('Active PM portfolio access required',403)
+   if(actor?.active!==1&&!fullAdmin)return fail('Active PM portfolio access required',403)
    if(env.LYNX_OTP_RATE_LIMITER&&!(await env.LYNX_OTP_RATE_LIMITER.limit({key:'lynx-pm-story-read:'+hash.slice(0,24)})).success)return fail('Too many requests',429)
    const params=url.searchParams
    if([...params.keys()].some(k=>!['view','from','to','meetingFrom','meetingTo','clientId'].includes(k)||params.getAll(k).length!==1)||to>today)return fail('Invalid portfolio parameters',400)
@@ -204,7 +205,7 @@ export async function readPmStory(db:D1Database,from:string,to:string,today:stri
 }
 
 
-/** Only the authenticated manager or verified owner may select a management scope.
+/** Only the authenticated manager or verified full admin may select a management scope.
  * The selected manager is never used as a session, write actor or permission grant. */
 async function managementProjection(request:Request,env:Env,db:D1Database,verifiedRole:string,from:string,to:string,today:string,base:Row){
  const params=new URL(request.url).searchParams
@@ -216,7 +217,7 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
  const ownerManagement=ownerMode==='1'
  if(preview!==null&&preview!=='ATL'&&preview!=='TL'||preview===null&&selected!==null||selected!==null&&positiveId(selected)===null)return fail('Invalid preview selection',400)
  if(preview===null&&!['atl','tl'].includes(verifiedRole))return fail('Active SDR manager required',403)
- if(preview!==null&&!await currentLynxPreviewOwner(request,env))return fail('Verified Super Admin required for preview',403)
+ if(preview!==null&&!await currentLynxSuperAdmin(request,env))return fail('Verified Super Admin required for preview',403)
  const hash=await currentLynxInsightsSession(request,env)
  if(!hash)return fail('Verified LYNX login required',401)
  if(env.LYNX_OTP_RATE_LIMITER&&!(await env.LYNX_OTP_RATE_LIMITER.limit({key:'lynx-sdr-management:'+hash.slice(0,24)})).success)return fail('Too many requests',429)

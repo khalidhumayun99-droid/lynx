@@ -1,7 +1,7 @@
 import {useState,type ReactNode} from 'react'
 import type {LinkProps} from 'react-router-dom'
 import {Link as RouterLink,useLocation} from 'react-router-dom'
-import {ArrowRight,ArrowUpRight,BookOpen,ClipboardList,BarChart3,Search} from 'lucide-react'
+import {ArrowRight,ArrowUpRight,BookOpen,ClipboardList,BarChart3,Compass,Search} from 'lucide-react'
 import type {Destination,Identity} from '../lynx-og/navigation'
 import {storyDockPrimary,STORY_CHAPTERS,storySpaces,searchStory,isStoryPath,isStoryRolePath,toStoryHref,toRoleStoryHref,type Chapter,type Space} from './story-paths.ts'
 import './story-navigation.css'
@@ -23,8 +23,8 @@ type Props={identity?:Identity;destinations:Destination[]}
 /** Always-visible OG Story dock; no launcher or extra menu click. */
 export function StoryNavigator({identity}:Props){
  const {pathname}=useLocation(),path=pathname.replace(/\/+$/,'').toLowerCase()
- const active=path==='/story'||path==='/story/today'?'/story/':path==='/story/account-intelligence'||path.startsWith('/story/client/')?'/story/account-intelligence':'/story/workspace'
- return <div className="story-floating-launcher"><nav className="story-direct-dock" aria-label="Story navigation">{storyDockPrimary(identity).map((item,i)=>{const Icon=i===0?BookOpen:i===1?ClipboardList:BarChart3;return <RouterLink key={item.href} to={item.href} title={item.title} aria-label={item.title} aria-current={active===item.href?'page':undefined}><Icon size={21} strokeWidth={1.8} aria-hidden="true"/><span className="story-dock-tooltip" aria-hidden="true">{item.title}</span></RouterLink>})}</nav></div>
+ const active=path==='/story/spaces'?'/story/spaces':path==='/story'||path==='/story/today'?'/story/':path==='/story/account-intelligence'||path.startsWith('/story/client/')?'/story/account-intelligence':'/story/workspace'
+ return <div className="story-floating-launcher"><nav className="story-direct-dock" aria-label="Story navigation">{storyDockPrimary(identity).map((item,i)=>{const Icon=item.href==='/story/spaces'?Compass:i===0?BookOpen:i===1?ClipboardList:BarChart3;return <RouterLink key={item.href} to={item.href} title={item.title} aria-label={item.title} aria-current={active===item.href?'page':undefined}><Icon size={21} strokeWidth={1.8} aria-hidden="true"/><span className="story-dock-tooltip" aria-hidden="true">{item.title}</span></RouterLink>})}</nav></div>
 }
 function Group({title,children}:{title:string;children:ReactNode}){return <section className="story-space-group"><h2>{title}</h2>{children}</section>}
 function SpaceRow({s,search}:{s:Space;search:string}){return <RouterLink className="story-space-row" to={withPeriod(s.href,search)}><div><strong>{s.title}</strong><small>{s.description}</small></div><span>{s.legacy?'Open LYNX':s.href==='/story/work/campaigns'?'Open Story workspace':'Read-only Story'} <ArrowUpRight size={13}/></span></RouterLink>}

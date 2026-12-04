@@ -15,7 +15,7 @@ test('management scope includes only uniquely verified active reporting lines',(
 })
 test('preview is separately server-gated and cannot become a business actor',()=>{
  const src=readFileSync(new URL('./prototype.ts',import.meta.url),'utf8')
- assert.match(src,/preview!==null&&!await currentLynxPreviewOwner/)
+ assert.match(src,/preview!==null&&!await currentLynxSuperAdmin/)
  assert.match(src,/preview===null&&selected!==null/)
  assert.match(src,/s\.token_hash=\? AND s\.revoked_ms IS NULL/)
  assert.match(src,/if\(request\.method!=='GET'\)/)
@@ -81,7 +81,7 @@ test('inline organization writes use the existing signed preview and apply endpo
  assert.match(src,/departmentAccounts=controlRead&&people\.filter/)
 })
 
-test('owner management unlocks only the TL view with server-verified owner mode and existing capabilities',()=>{
+test('admin management unlocks only the TL view with verified full grant and existing action-specific capabilities',()=>{
  const spec=gridEdit(ctx,'sdr',5,'capacity'),org=gridEdit(ctx,'client',10,'atl')
  assert.equal(mayManageGrid({...ctx,preview:true}),false)
  assert.equal(mayEditGrid({...ctx,preview:true},spec,true,true),false)
@@ -95,7 +95,7 @@ test('owner management unlocks only the TL view with server-verified owner mode 
  assert.equal(mayManageGrid({...owner,controls:null}),false)
  const source=readFileSync(new URL('./prototype.ts',import.meta.url),'utf8')
  assert.match(source,/ownerMode!==null&&\(ownerMode!=='1'\|\|preview!=='TL'\)/)
- assert.match(source,/preview!==null&&!await currentLynxPreviewOwner/)
+ assert.match(source,/preview!==null&&!await currentLynxSuperAdmin/)
  assert.match(source,/owner_management:ownerManagement/)
  const ui=readFileSync(new URL('../../features/prototype/story-sdr-management.tsx',import.meta.url),'utf8')
  assert.match(ui,/b\.owner_management===true\)!==ownerLive/)
