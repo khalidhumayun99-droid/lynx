@@ -290,6 +290,8 @@ try{
  assert.equal(roleReads,0)
  // PM Story: Account Intelligence owns performance; all client selectors and date ranges are independent.
  {
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='pm'
  await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'})
  const pm=page.locator('main[data-story-section="pm-portfolio"]')
@@ -497,6 +499,8 @@ try{
  await clientTabs.getByRole('button',{name:'Overview',exact:true}).click()
  await page.screenshot({path:'operations/tests/prototype-previews/story-pm-client.png',fullPage:true})
  for(const role of ['sdr','atl','tl']){
+  // Tear down the old document before changing the mock authenticated session.
+  await page.goto('about:blank',{waitUntil:'load'})
   sessionRole=role
   await page.goto(base+'/story/account-intelligence',{waitUntil:'domcontentloaded'})
   const section=page.locator('main[data-story-section="'+(role==='sdr'?'sdr-account-intelligence':'management-account-intelligence')+'"]')
@@ -516,12 +520,16 @@ try{
    await page.screenshot({path:'operations/tests/prototype-previews/story-'+role+'-plotted-performance.png',fullPage:true})
   }
  }
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr'
  await page.goto(base+'/story/client/2001',{waitUntil:'domcontentloaded'})
  await page.waitForURL('**/story/workspace')
  await page.locator('main[data-story-section="sdr-workspace"]').waitFor()
  }
  // Actual ATL receives the same native campaign drawer; PM email editing stays denied.
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='atl'
  await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'})
  const manager=page.locator('main[data-story-section="sdr-management"]')
@@ -552,10 +560,14 @@ try{
  assert.equal(await atlCampaign.getByRole('button',{name:'Write content',exact:true}).count(),0)
  await atlCampaign.getByRole('button',{name:'Back to client campaigns',exact:true}).click()
  await atlCampaign.waitFor({state:'hidden'})
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr'
  await page.goto(base+'/story/work/campaigns',{waitUntil:'domcontentloaded'})
  await page.waitForURL('**/story/workspace')
  // Authorized TL target editor remains reachable by its existing direct route.
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='tl'
  await page.goto(base+'/story/targets',{waitUntil:'domcontentloaded'})
  await page.getByRole('button',{name:'Edit target'}).click()
@@ -564,6 +576,8 @@ try{
  await page.getByRole('button',{name:'Save target',exact:true}).click()
  await page.getByText('Client target saved as version 2.').waitFor()
  assert.equal(targetWriteCalls,1)
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr'
  await page.goto(base+'/Login',{waitUntil:'domcontentloaded'})
  await page.waitForURL('**/story/workspace')
@@ -655,6 +669,8 @@ try{
  await page.keyboard.press('Escape')
  await page.getByRole('dialog',{name:'Campaign details'}).waitFor({state:'hidden'})
  // The retired alternate interface must resolve to native Story, not its own skin.
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr'
  await page.goto(base+'/G2',{waitUntil:'domcontentloaded'})
  await page.waitForURL('**/story/workspace')
@@ -668,6 +684,8 @@ try{
  await page.waitForURL('**/story/today')
  await page.getByRole('heading',{name:'Today’s Story',exact:true}).waitFor()
  assert.equal(await page.locator('.g2-story,.g2-panel').count(),0)
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='pm'
  await page.goto(base+'/G2/client/2001?days=30',{waitUntil:'domcontentloaded'})
  await page.waitForURL('**/story/client/2001?days=30')
@@ -675,6 +693,8 @@ try{
  console.log('PASS retired G2 bookmarks resolve to native gated Story, including client links')
  // Returning sessions always open their own workspace, never a mode chooser.
  for(const role of ['sdr','atl','tl','coe','coe_atl','coe_tl','pm','apm','management']){
+  // Tear down the old document before changing the mock authenticated session.
+  await page.goto('about:blank',{waitUntil:'load'})
   sessionRole=role
   await page.goto(base+'/Login',{waitUntil:'domcontentloaded'})
   await page.waitForURL('**/story/workspace')
@@ -685,6 +705,8 @@ try{
   if(role==='management'){await page.getByRole('button',{name:'Workspace profile',exact:true}).click();assert.equal(await page.locator('.og-profile-menu').getByRole('link',{name:'Existing tools',exact:true}).getAttribute('href'),'/MyWorkspace')}
  }
  // Fresh login on an explicit deep link must not redirect to the default.
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr';signedIn=false
  await page.goto(base+'/story/today',{waitUntil:'domcontentloaded'})
  await authenticateFixture()
