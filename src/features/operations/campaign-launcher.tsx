@@ -92,7 +92,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
     <p className="mt-1 text-xs text-muted-foreground">The Client ID and the current India-time calendar week generate the campaign number automatically.</p></div>
    <div className="grid gap-3 sm:grid-cols-2">
     <label className="text-xs font-semibold">Client *
-     <select required className={input+' mt-1'} value={form.clientId||''} onChange={e=>setForm(x=>({...x,clientId:Number(e.target.value),brief:{...x.brief!,previousCampaignId:''}}))}>
+     <select aria-label="Client *" required className={input+' mt-1'} value={form.clientId||''} onChange={e=>setForm(x=>({...x,clientId:Number(e.target.value),brief:{...x.brief!,previousCampaignId:''}}))}>
       <option value="">Select client</option>{clients.map(c=><option key={c.client_id} value={c.client_id}>{c.client_id} · {c.client_name}</option>)}
      </select>
     </label>

@@ -319,6 +319,7 @@ try{
  const clientCampaigns=page.locator('main[data-story-section="client-campaigns"]')
  await clientCampaigns.getByRole('combobox',{name:'Select campaign',exact:true}).waitFor()
  await clientCampaigns.getByRole('button',{name:'Create campaign',exact:true}).click()
+ assert.equal(await clientCampaigns.getByRole('combobox',{name:'Client *',exact:true}).inputValue(),'2001')
  await clientCampaigns.getByRole('textbox',{name:'Campaign name *',exact:true}).fill('Story campaign fixture')
  await clientCampaigns.getByLabel('Campaign type *',{exact:true}).selectOption('NEW')
  await clientCampaigns.getByLabel('Campaign angle *',{exact:true}).selectOption('INDUSTRY')

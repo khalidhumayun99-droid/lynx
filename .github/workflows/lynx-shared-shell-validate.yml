@@ -63,7 +63,7 @@ jobs:
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
             if [ "$GITHUB_HEAD_REF" = "feature/client-centric-campaign-workspace-20261204" ]; then
               case "$file" in
-                src/integrations/operations/campaign-core.ts|src/integrations/operations/campaign-api.ts|src/features/operations/campaign-client.ts|src/integrations/operations/campaign-core.test.mjs|src/features/operations/campaign-launcher.tsx|src/features/prototype/story-campaign-register.tsx|src/features/prototype/page.tsx|src/features/prototype/story-client-workspace-model.ts|src/features/prototype/story-pm.tsx|src/features/prototype/story.tsx|src/integrations/operations/story-entry.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|docs/LYNX_CLIENT_WORKSPACE_20261204.md) continue ;;
+                src/integrations/operations/campaign-core.ts|src/integrations/operations/campaign-api.ts|src/features/operations/campaign-client.ts|src/integrations/operations/campaign-core.test.mjs|src/features/operations/campaign-launcher.tsx|src/features/operations/campaign-content-forms.tsx|src/features/prototype/story-campaign-register.tsx|src/features/prototype/page.tsx|src/features/prototype/story-client-workspace-model.ts|src/features/prototype/story-pm.tsx|src/features/prototype/story.tsx|src/integrations/operations/story-entry.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|docs/LYNX_CLIENT_WORKSPACE_20261204.md) continue ;;
                 *) echo "Unexpected client workspace change: $file"; exit 1 ;;
               esac
             fi
