@@ -24,7 +24,7 @@ type Meeting={
  meetingDateCt:string;meetingDateLocal:string;meetingTimeCt:string
  meetingTimeLocal:string;meetingTimezone:string;meetingDatetimeIst:string
  approved:boolean;approval:string;status:string;origin:'CHUCK'|'QFR'
- writable:boolean;rescheduleAllowed:boolean;cancellationAllowed?:boolean;proposal:Proposal|null
+ writable:boolean;rescheduleAllowed:boolean;cancellationAllowed?:boolean;pmUpdateRequired?:boolean;dispositionSource?:string;proposal:Proposal|null
  sourceSync?:{workbookSyncRequired:boolean;sourceDiffers:boolean;observedAt:string;
   sourceDate:string;sourceTime:string;sourceTimezone:string}
  followupCount:number;latestFollowup:Followup|null;followupResults?:FollowupResult[];
@@ -91,7 +91,7 @@ const clock=(time:string)=>formatMeetingClock(time)||'Time unavailable'
 const tone=(value:string)=>{
  const text=value.toLowerCase()
  if(text==='show')return 'border-emerald-200 bg-emerald-50 text-emerald-800'
- if(text.includes('no show')||text.includes('cancel'))return 'border-rose-200 bg-rose-50 text-rose-800'
+ if(text.includes('no show')||text.includes('cancel')||text.includes('declin'))return 'border-rose-200 bg-rose-50 text-rose-800'
  if(text.includes('resched'))return 'border-amber-200 bg-amber-50 text-amber-800'
  return 'border-slate-200 bg-slate-100 text-slate-600'
 }
@@ -101,13 +101,13 @@ const followupLabel=(value:string)=>{
  const labels:Record<string,string>={
   NO_ANSWER:'DNP / No Answer',CONFIRMED:'Confirmed',
   CALLBACK_REQUESTED:'Callback requested',RESCHEDULE_REQUESTED:'Reschedule requested',
-  DECLINED:'Declined',INFORMATION_SHARED:'Information shared',OTHER:'Other'
+  DECLINED:'Declined',CANCELLED:'Cancelled',INFORMATION_SHARED:'Information shared',OTHER:'Other'
  }
  return labels[value.toUpperCase()]||value.replaceAll('_',' ')||'Update recorded'
 }
 const followupTint=(value:string)=>value==='CONFIRMED'?
  'border-emerald-200 bg-emerald-50 text-emerald-800':
- value==='DECLINED'?'border-rose-200 bg-rose-50 text-rose-800':
+ ['DECLINED','CANCELLED'].includes(value)?'border-rose-200 bg-rose-50 text-rose-800':
  'border-slate-200 bg-slate-100 text-slate-700'
 const input='w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100'
 const control='rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:bg-indigo-50'
@@ -418,7 +418,8 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
  const pageCounts=useMemo(()=>({
   shown:rows.filter(x=>x.status.toLowerCase()==='show').length,
   noShow:rows.filter(x=>x.status.toLowerCase()==='no show').length,
-  pending:rows.filter(x=>!['show','no show'].includes(x.status.toLowerCase())).length
+  closed:rows.filter(x=>['declined','cancelled'].includes(x.status.toLowerCase())).length,
+   pending:rows.filter(x=>!['show','no show','declined','cancelled'].includes(x.status.toLowerCase())).length
  }),[rows])
  const filterFor=(key:ColumnKey):ReactNode=>{
   if(key==='client')return <input aria-label="Filter client or company" className={input}
@@ -445,7 +446,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
    value={outcomeFilter} onChange={e=>{setOutcomeFilter(e.target.value);setOffset(0)}}>
    <option value="">All outcomes</option><option value="show">Show</option>
    <option value="no_show">No Show</option><option value="rescheduled">Rescheduled</option>
-   <option value="pending">Pending</option></select>
+   <option value="declined">Declined</option><option value="cancelled">Cancelled</option><option value="pending">Pending</option></select>
   if(key==='origin')return <select aria-label="Filter QBO source" className={input}
    value={originFilter} onChange={e=>{setOriginFilter(e.target.value);setOffset(0)}}>
    <option value="">All sources</option><option value="CHUCK">CHUCK</option><option value="QFR">QFR</option></select>
@@ -513,7 +514,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
       <span className="rounded-lg border border-slate-200 px-3 py-2 font-semibold">{total} matching</span>
       <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-800">{pageCounts.shown} Show</span>
       <span className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-800">{pageCounts.noShow} No Show</span>
-      <span className="rounded-lg border border-slate-200 px-3 py-2 text-slate-600">{pageCounts.pending} other on page</span>
+      <span className="rounded-lg border border-slate-200 px-3 py-2 text-slate-600">{pageCounts.pending} other on page</span><span className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600">{pageCounts.closed} declined / cancelled</span>
       <button type="button" className={control+' flex items-center gap-2'} onClick={()=>void load()}><RefreshCcw className="size-4"/> Refresh</button>
      </div>
     </div>
@@ -664,7 +665,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
        <div><p className="text-slate-500">Original prospect time</p><p className="mt-1 font-semibold">{short(selected.meeting.meetingDateLocal)} · {clock(selected.meeting.meetingTimeLocal)} · {selected.meeting.meetingTimezone}</p></div>
        <div><p className="text-slate-500">Mobile / contact number</p><p className="mt-1 font-semibold">{selected.meeting.prospectPhone||'Not recorded'}</p></div>
        <div><p className="text-slate-500">SDR follow-ups</p><p className="mt-1 font-semibold">{selected.meeting.followupCount} recorded</p></div>
-       <div><p className="text-slate-500">PM rating</p><p className="mt-1 font-semibold">{selected.meeting.pmOutcome?.rating?selected.meeting.pmOutcome.rating+'/10':'Not recorded'}</p>
+       <div><p className="text-slate-500">PM rating</p><p className="mt-1 font-semibold">{selected.meeting.pmOutcome?.rating?selected.meeting.pmOutcome.rating+'/10':selected.meeting.pmUpdateRequired===false&&['Declined','Cancelled'].includes(selected.meeting.status)?'Not required':'Not recorded'}</p>
         {selected.meeting.pmOutcome?.actor&&<p className="mt-1 text-[11px] text-slate-500">Recorded by {selected.meeting.pmOutcome.actor}</p>}</div>
        <div><p className="text-slate-500">Assigned PM</p><p className="mt-1 font-semibold">{selected.meeting.assignedPmName||'Unassigned'}</p></div>
        <div><p className="text-slate-500">Client invited</p><p className="mt-1 font-semibold">{inviteLabel(selected.meeting.clientInvited)}</p></div>
@@ -689,7 +690,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Update SDR Follow-up</button>}
       </div>
       {access?.readOnly&&<p className="mt-3 text-xs text-slate-600">View only: this role cannot modify meeting outcomes, rescheduling, or invitation acceptance here.</p>}
-      {access?.canOutcome&&!selected.meeting.writable&&<p className="mt-3 text-xs text-amber-700">Attendance updates are available only for approved, non-cancelled production meetings.</p>}
+      {['Declined','Cancelled'].includes(selected.meeting.status)?<p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-700"><strong>{selected.meeting.status}</strong> · PM attendance update not required.{selected.meeting.dispositionSource&&(' Reported via '+({SDR_FOLLOWUP:'SDR follow-up',VIKTOR:'Viktor',LYNX_PM:'LYNX PM',SLACK_PM:'Slack PM',SLACK:'Slack'} as Record<string,string>)[selected.meeting.dispositionSource]||'')}</p>:access?.canOutcome&&!selected.meeting.writable&&<p className="mt-3 text-xs text-amber-700">Attendance updates are available only for approved production meetings.</p>}
       {access?.canReschedule&&selected.meeting.origin==='QFR'&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
        CHUCK can update the operational schedule for approved numeric QFR meetings. The source workbook and external calendar still require separate reconciliation.</p>}
      </section>}

@@ -544,3 +544,16 @@ test('PM cancellation is a separate authenticated action with no attendance, rat
  const completed=fixture({...base(),is_show:1,verdict:'Show',canonical_status:'Show'});
  assert.equal((await getPmMeeting(completed.db,'1087',completed.env)).body.meeting.cancellationAllowed,false);
 })
+
+test('declined and cancelled remain separate closed dispositions; no PM attendance update required',async()=>{
+ for(const status of ['Declined','Cancelled']){
+  const f=fixture({...base(),verdict:status,canonical_status:status,is_cancelled:status==='Cancelled'?1:0,is_rescheduled:1});
+  const detail=await getPmMeeting(f.db,'1087',f.env);
+  assert.equal(detail.body.meeting.status,status);assert.equal(detail.body.meeting.pmUpdateRequired,false);assert.equal(detail.body.meeting.writable,false);assert.equal(detail.body.meeting.cancellationAllowed,false);
+  assert.equal(detail.body.meeting.pmOutcome,null);
+ }
+ const f=fixture();
+ for(const status of ['declined','cancelled','pending'])assert.equal((await listPmMeetings(f.db,{from:'2026-11-25',to:'2026-11-25',status},f.env)).status,200);
+ const pending=f.calls.filter(x=>x.sql.startsWith('SELECT COUNT(*)')).at(-1).sql;
+ assert.match(pending,/NOT .*declined/i);
+})
