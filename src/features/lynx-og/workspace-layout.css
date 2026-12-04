@@ -1,0 +1,82 @@
+/* LYNX Progressive Intelligence: one viewport budget, not a centered page inside
+ * a centered shell. Login, chooser, personal home and immersive chat retain
+ * their existing focused layouts. This is presentation, never authorization. */
+.og-shell{--lx-gutter:clamp(16px,1.45vw,28px);--lx-top:20px;--lx-gap:18px;--lx-radius:14px;--lx-title:clamp(27px,2.3vw,36px);--lx-dock-clearance:108px}
+.og-shell.og-scope .og-shell-content[data-og-layout="fluid"]>.og-stage2-body{
+ width:100%;max-width:none;margin:0;box-sizing:border-box;
+ padding:var(--lx-top) var(--lx-gutter) var(--lx-dock-clearance);
+ min-height:calc(100dvh - var(--og-workspace-header-height,60px));min-width:0
+}
+/* Direct workspace roots only; do not resize dialogs or nested editor cards. */
+.og-shell .og-shell-content[data-og-layout="fluid"] .og-stage2-body>main.ss-page,
+.og-shell .og-shell-content[data-og-layout="fluid"] .og-stage2-body>main.p2-main,
+.og-shell .og-shell-content[data-og-layout="fluid"] .og-stage2-body>main.coe-dashboard:not(.coe-present){
+ width:100%;max-width:none;min-width:0;min-height:0;margin:0;padding:0
+}
+.og-shell .og-shell-content[data-og-layout="fluid"] .og-stage2-body>.smg-owner-switch{width:100%;max-width:none;margin:0 0 14px;padding:0}
+.og-shell .og-shell-content[data-og-layout="fluid"] :is(.ss-header,.p2-page-head){margin:0 0 16px;padding:0;gap:12px;align-items:center}
+.og-shell .og-shell-content[data-og-layout="fluid"] :is(.ss-header,.p2-page-head,.og-core-lead) h1{
+ font-size:var(--lx-title);line-height:1.16;letter-spacing:-.04em;margin:4px 0 6px;overflow-wrap:anywhere
+}
+.og-shell .og-shell-content[data-og-layout="fluid"] :is(.ss-header,.p2-page-head) p{font-size:13px;line-height:1.5}
+.og-shell .og-shell-content[data-og-layout="fluid"] :is(.ss-kicker,.p2-eyebrow){letter-spacing:.10em}
+.og-shell .og-shell-content[data-og-layout="fluid"] .ss-section{margin:16px 0 24px;min-width:0}
+.og-shell .og-shell-content[data-og-layout="fluid"] .ss-section h2{font-size:20px;letter-spacing:-.025em}
+.og-shell .og-shell-content[data-og-layout="fluid"] .ss-stat b{font-variant-numeric:tabular-nums}
+.og-shell .og-shell-content[data-og-layout="fluid"] .ss-primary{padding:9px 13px}
+.og-shell .og-shell-content[data-og-layout="fluid"] .p2-section-head{margin-bottom:12px}
+.og-shell .og-shell-content[data-og-layout="fluid"] .og-core-focus{margin:20px 0 12px}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-main{padding:0;min-width:0}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-layout{gap:var(--lx-gap);grid-template-columns:216px minmax(0,1fr)}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-layout[data-collapsed=true]{grid-template-columns:48px minmax(0,1fr)}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail{
+ top:calc(var(--og-workspace-header-height,60px) + var(--lx-top));
+ max-height:calc(100dvh - var(--og-workspace-header-height,60px) - var(--lx-top) - 20px);
+ margin:0;overscroll-behavior:contain
+}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-directory-list{max-height:none;overflow:visible}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-layout [id]{scroll-margin-top:calc(var(--og-workspace-header-height,60px) + var(--lx-top))}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-heading{position:sticky;top:-11px;background:var(--og-paper);z-index:1;padding-top:4px}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-layout[data-collapsed=true] .pi-rail-heading{top:-5px;padding:0}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body{min-width:0;align-content:start}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body>.ss-period{display:grid;gap:3px;margin:0;padding:0;border:0;background:none}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body>.ss-period>button,
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body>.ss-period>a{
+ width:100%;min-width:0;justify-content:flex-start;text-align:left;white-space:normal;
+ font-size:13px;font-weight:550;line-height:1.4;padding:9px 10px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--og-text)
+}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body>.ss-period>button[aria-pressed=true],
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body>.ss-period>button:not(:disabled):hover,
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body>.ss-period>a:hover{
+ background:var(--og-soft);border-color:var(--og-line);color:var(--og-accent-read);font-weight:650
+}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body button:disabled{opacity:.55}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-link:focus-visible,
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body button:focus-visible{outline:2px solid var(--og-accent-read);outline-offset:-2px}
+@media(min-width:1100px){
+ .og-shell:has(>.og-story-header){--lx-dock-clearance:32px}
+ .og-shell:has(>.og-story-header) .og-global-motion .nav-launch{display:none}
+ .og-shell.og-atmosphere>.og-story-header>.top-inner{padding-inline:var(--lx-gutter);max-width:none}
+}
+@media(min-width:761px) and (max-width:1050px){
+ .og-shell{--lx-gap:14px;--lx-top:16px}
+ .og-shell .og-shell-content[data-og-layout="fluid"] .pi-layout{grid-template-columns:186px minmax(0,1fr)}
+ .og-shell .og-shell-content[data-og-layout="fluid"] .pi-layout[data-collapsed=true]{grid-template-columns:48px minmax(0,1fr)}
+}
+@media(max-width:760px){
+ .og-shell{--lx-top:12px;--lx-gutter:12px;--lx-gap:12px;--lx-title:28px}
+ .og-shell .og-shell-content[data-og-layout="fluid"] .pi-layout,
+ .og-shell .og-shell-content[data-og-layout="fluid"] .pi-layout[data-collapsed=true]{grid-template-columns:minmax(0,1fr);gap:12px}
+ .og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail{position:relative;top:auto;max-height:260px;margin:0;padding:8px}
+ .og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-heading{top:-8px}
+ .og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body>.ss-period{display:flex;flex-wrap:wrap}
+ .og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body>.ss-period>button,
+ .og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body>.ss-period>a{width:auto;flex:1 1 auto}
+}
+
+.og-shell .og-shell-content[data-og-layout="fluid"] .og-stage2-body>.og-atmosphere-nested>main.coe-dashboard:not(.coe-present){width:100%;max-width:none;min-width:0;min-height:0;margin:0;padding:0}
+.og-shell .og-shell-content[data-og-layout="fluid"] .coe-dashboard:not(.coe-present)>.pi-layout>.pi-main{display:grid;gap:16px}
+.og-shell .og-shell-content[data-og-layout="fluid"] .coe-dashboard:not(.coe-present) .coe-insights-switch>span{display:none}
+.og-shell .og-shell-content[data-og-layout="fluid"] .og-governance-main .pi-main>:is(.og-control-top,.og-admin-body){width:100%;max-width:none;padding:0;margin:0}
+.og-shell .og-shell-content[data-og-layout="fluid"] .og-governance-main .pi-main>.og-control-top{margin-bottom:16px}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-main :is(section,header,div)[tabindex="-1"]:focus-visible{outline:2px solid var(--og-accent-read);outline-offset:3px}

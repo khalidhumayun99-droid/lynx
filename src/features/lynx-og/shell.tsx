@@ -6,8 +6,9 @@ import {referenceVariables} from './reference-palette'
 import {LynxLogo} from '@/components/lynx-logo'
 import {isOgPreview,ogStoragePrefix} from './preview-client'
 import {StoryNavigator} from '@/features/prototype/story-navigation'
-import {isStoryPath,storyChapter} from '@/features/prototype/story-paths'
-import {CATEGORIES,employeeDestinations,legacyDestinations,isDestination,workspaceKind,currentDestination,visibleSavedPaths,searchDestinations,type Destination,type Identity,type Category} from './navigation'
+import './workspace-layout.css'
+import {isStoryPath,storyChapter,storyDockPrimary} from '@/features/prototype/story-paths'
+import {CATEGORIES,employeeDestinations,legacyDestinations,uniqueDestinations,isDestination,workspaceKind,currentDestination,visibleSavedPaths,searchDestinations,type Destination,type Identity,type Category} from './navigation'
 
 type Saved={favorites:string[];recent:string[]}
 const emptySaved=():Saved=>({favorites:[],recent:[]})
@@ -18,7 +19,7 @@ type ShellContext={destinations:Destination[];identity?:Identity}
 const Shell=createContext<ShellContext|null>(null)
 export const useOgShell=()=>useContext(Shell)
 type Group=Category|'Favorites'|'Recently Opened'
-function MotionHub({destinations,storageScope}:{destinations:Destination[];storageScope:string}){
+function MotionHub({destinations,storageScope,showLauncher=true}:{destinations:Destination[];storageScope:string;showLauncher?:boolean}){
  const location=useLocation(),navigate=useNavigate()
  const {prefs}=useOgAppearance()
  const key=ogStoragePrefix+'-navigation-v1:'+storageScope
@@ -51,12 +52,13 @@ function MotionHub({destinations,storageScope}:{destinations:Destination[];stora
  },[open])
  useEffect(()=>{
   const keyboard=(e:KeyboardEvent)=>{
+   if(e.key==='Escape'&&dialog.current?.open){e.preventDefault();close();return}
    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setOpen(v=>!v)}
   }
   document.addEventListener('keydown',keyboard)
   return ()=>document.removeEventListener('keydown',keyboard)
  },[])
- function close(){setOpen(false);launcher.current?.focus()}
+ function close(){setOpen(false);if(dialog.current?.open)dialog.current.close();if(launcher.current?.getClientRects().length)launcher.current.focus();else document.querySelector<HTMLButtonElement>('.og-shell-header .search-btn')?.focus()}
  function go(d:Destination){setOpen(false);navigate(d.href)}
  function toggleFavorite(href:string){
   setSaved(s=>({...s,favorites:s.favorites.includes(href)?s.favorites.filter(x=>x!==href):[href,...s.favorites].slice(0,20)}))
@@ -72,8 +74,8 @@ function MotionHub({destinations,storageScope}:{destinations:Destination[];stora
  }
  const GroupIcon=categoryInfo[group].icon
  const title=group==='Favorites'?'Pinned':group
- return <div className="og-ref-mono" data-motion={prefs.motion} style={referenceVariables(prefs,'mono') as CSSProperties}>
-  <div className="nav-launch"><button ref={launcher} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)}><span className="launch-mark"><Compass size={15}/></span> Navigate LYNX <kbd className="launch-kbd">Ctrl K</kbd></button></div>
+ return <div className="og-ref-mono og-global-motion" data-motion={prefs.motion} style={referenceVariables(prefs,'mono') as CSSProperties}>
+  {showLauncher&&<div className="nav-launch"><button ref={launcher} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(true)}><span className="launch-mark"><Compass size={15}/></span> Navigate LYNX <kbd className="launch-kbd">Ctrl K</kbd></button></div>}
   <dialog ref={dialog} className="launcher hub-dialog" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===dialog.current)close()}}>
    <div className="launcher-head"><div className="hub-title-block"><div className="kicker">LYNX / MOTION HUB</div><h2 id={titleId}>Where to <span className="hub-title-question">next?</span></h2><div className="hub-heading-sub">Your workspaces, one movement away.</div></div><button type="button" className="icon-btn hub-close" aria-label="Close navigation" onClick={close}><X size={18}/></button></div>
    <div className="launcher-search"><Search size={18}/><input ref={search} className="input" type="search" value={query} placeholder="Search any workspace..." aria-label="Search workspace shortcuts" onChange={e=>{setQuery(e.target.value)}} onKeyDown={e=>{if(e.key==='ArrowDown'&&shown.length){e.preventDefault();resultRefs.current[0]?.focus()}if(e.key==='Enter'&&shown.length){e.preventDefault();go(shown[0])}}}/><kbd>Ctrl K</kbd></div>
@@ -95,6 +97,9 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
  const {prefs,update}=useOgAppearance()
  const storyPath=pathname,kind=workspaceKind(storyPath),story=isStoryPath(storyPath)
  const workspaceHome=identity&&!isOgPreview?'/story/workspace':'/MyWorkspace'
+ const fluid=story||!!identity&&!['home','selector','chat'].includes(kind)
+ const globalNav=story||fluid&&!!identity&&!isOgPreview&&!pathname.toLowerCase().startsWith('/prototype')
+ const hubDestinations=useMemo(()=>globalNav?uniqueDestinations([...storyDockPrimary(identity).map(d=>({...d,category:'Core Work' as const,description:'Open your verified Story workspace.'})),...destinations]):destinations,[globalNav,identity,destinations])
  const [profile,setProfile]=useState(false),profileRef=useRef<HTMLDivElement>(null),profileButton=useRef<HTMLButtonElement>(null)
  const current=currentDestination(pathname,destinations)
  useEffect(()=>setProfile(false),[pathname])
@@ -106,17 +111,18 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
   return ()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',key)}
  },[profile])
  return <Shell.Provider value={{destinations,identity}}><OgSurface className="og-shell">
-  <header className={'og-shell-header og-ref-mono'+(story?' og-story-header':'')} data-motion={prefs.motion} style={referenceVariables(prefs,'mono') as CSSProperties}><div className="top-inner">
+  <header className={'og-shell-header og-ref-mono'+(globalNav?' og-story-header':'')} data-motion={prefs.motion} style={referenceVariables(prefs,'mono') as CSSProperties}><div className="top-inner">
    <Link to={identity?workspaceHome:'/Workspaces'} className="brand"><LynxLogo full className="og-header-logo"/></Link>
    <span className="crumb"><span>{story?'Story':'Workspace'}</span><i>/</i><strong>{story?storyChapter(storyPath):current?.title||pathname.split('/').filter(Boolean)[0]||'Home'}</strong></span>
-   {story&&<StoryNavigator identity={identity} destinations={destinations} placement="header"/>}
+   {globalNav&&<StoryNavigator identity={identity} destinations={destinations} placement="header"/>}
    <div className="top-right"><button className="search-btn" type="button" aria-label="Search workspaces" onClick={()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))}><Search size={16}/><span>Search anything...</span><span className="key">Ctrl K</span></button><button className="icon-btn" type="button" aria-label="Toggle light and deep darkness" onClick={()=>update({darkness:prefs.darkness>=50?0:100})}>{prefs.darkness>=50?<Sun size={17}/>:<Moon size={17}/>}</button><OgAppearanceStudio/>
     <div className="og-profile-wrap" ref={profileRef}><button type="button" ref={profileButton} className="og-profile" aria-expanded={profile} aria-label="Workspace profile" onClick={()=>setProfile(v=>!v)}><span className="og-profile-initial">{identity?identity.name.split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase():'LX'}</span><span><strong>{identity?identity.name:'Legacy workspace'}</strong><small>{identity?(identity.readOnly?'Management viewer':identity.role.toUpperCase()):'Existing access rules'}</small></span></button>
     {profile&&<div className="og-profile-menu"><strong>{identity?.name||'Existing workspace'}</strong><p>{identity?'Verified employee session':'Legacy workspace selection is not authentication.'}</p><Link to={workspaceHome}>My Workspace<ArrowRight size={14}/></Link>{identity&&!isOgPreview&&<Link to="/MyWorkspace">Existing tools<ArrowRight size={14}/></Link>}{story&&destinations.some(d=>d.href==='/AdminControl')&&<Link to="/AdminControl">Administration<ArrowRight size={14}/></Link>}{onSwitch?<button type="button" onClick={()=>{setProfile(false);onSwitch()}}>Switch workspace<ArrowRight size={14}/></button>:(identity&&['pm','apm'].includes(identity.role)&&!identity.admin&&!identity.readOnly)?null:<Link to="/Workspaces">Existing workspace selector<ArrowRight size={14}/></Link>}{onLogout&&<button type="button" onClick={onLogout}>Log out<LogOut size={14}/></button>}</div>}</div>
    </div>
   </div></header>
-  <div className="og-shell-content og-workspace" data-og-workspace={kind}>{isOgPreview&&<div className="og-preview-banner" role="status">LYNX OG PREVIEW · Owner only · Business writes disabled</div>}<div className="og-stage2-body">{children}</div></div>
-  {story?<StoryNavigator identity={identity} destinations={destinations} placement="mobile"/>:<MotionHub key={storageScope} destinations={destinations} storageScope={storageScope}/>}
+  <div className="og-shell-content og-workspace" data-og-workspace={kind} data-og-layout={fluid?'fluid':'focused'}>{isOgPreview&&<div className="og-preview-banner" role="status">LYNX OG PREVIEW · Owner only · Business writes disabled</div>}<div className="og-stage2-body">{children}</div></div>
+  {story&&<StoryNavigator identity={identity} destinations={destinations} placement="mobile"/>}
+  <MotionHub key={storageScope} destinations={hubDestinations} storageScope={storageScope} showLauncher={!story}/>
  </OgSurface></Shell.Provider>
 }
 export function OgAuthenticatedShell({person,children,onLogout}:{person:Identity;children:ReactNode;onLogout:()=>void}){
