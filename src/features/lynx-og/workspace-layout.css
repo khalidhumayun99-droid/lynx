@@ -72,3 +72,10 @@
  .og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body>.ss-period>button,
  .og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body>.ss-period>a{width:auto;flex:1 1 auto}
 }
+
+.og-shell .og-shell-content[data-og-layout="fluid"] .og-stage2-body>.og-atmosphere-nested>main.coe-dashboard:not(.coe-present){width:100%;max-width:none;min-width:0;min-height:0;margin:0;padding:0}
+.og-shell .og-shell-content[data-og-layout="fluid"] .coe-dashboard:not(.coe-present)>.pi-layout>.pi-main{display:grid;gap:16px}
+.og-shell .og-shell-content[data-og-layout="fluid"] .coe-dashboard:not(.coe-present) .coe-insights-switch>span{display:none}
+.og-shell .og-shell-content[data-og-layout="fluid"] .og-governance-main .pi-main>:is(.og-control-top,.og-admin-body){width:100%;max-width:none;padding:0;margin:0}
+.og-shell .og-shell-content[data-og-layout="fluid"] .og-governance-main .pi-main>.og-control-top{margin-bottom:16px}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-main :is(section,header,div)[tabindex="-1"]:focus{outline:none}
