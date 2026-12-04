@@ -5,7 +5,7 @@ import {handleIdentityInsightsGateway} from '../chuck-insights/identity-gateway.
 import {QBO_ADMIN_COLUMNS} from '../admin-control/qbo-field-contract.ts'
 
 const origin='https://lynx.test',who='e0000000000000A',slack='U012345678A'
-const UNAPPROVED_SECOND='U0BGWJ4LFBM'
+const APPROVED_SECOND='U0BGWJ4LFBM'
 const clock=Date.parse('2026-11-13T15:00:00.000Z')
 const secret='hash-secret-'.repeat(4),dispatch='private-dispatch-'.repeat(4)
 function mock(){
@@ -464,31 +464,38 @@ test('non-owner Admin may edit business records but cannot manage privilege gran
  // Configure the bridge so the request reaches the explicit no-privilege-grants guard.
  m.env.LYNX_ADMIN_BRIDGE_TOKEN='private-bridge-secret-'.repeat(3)
  m.env.CHUCK_OTP_DELIVERY={fetch:async()=>Response.json({ok:true,ready:true,writesEnabled:false})}
- const access={kind:'person.access',key:UNAPPROVED_SECOND,
+ const access={kind:'person.access',key:APPROVED_SECOND,
   patch:{access_role:'ADMIN'},expectedUpdatedAt:null,
   reason:'Request to assign administrator privileges'}
  const attempt=await handleLynxOtp(request('/api/lynx-auth/admin/full/preview',access,cookie),m.env,{now:clock+3000})
  assert.equal(attempt.status,403)
 })
 
-test('previously approved second identity is NOT Super Admin even with forged full-grant row',async()=>{
+test('approved second LYNX identity requires an independent full grant and loses access on revocation',async()=>{
  const m=mock()
- m.identities.get(who).slack_member_id=UNAPPROVED_SECOND
+ m.identities.get(who).slack_member_id=APPROVED_SECOND
  m.grants.add(who)
- m.fullGrants.add(who)
  const {data,delivered}=await start(m)
  const login=await verify(m,data.challengeId,delivered[0].code)
  const cookie=login.headers.get('Set-Cookie')
- const status=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+1000})
- assert.equal(status.status,200)
- const identity=(await status.json()).user
- assert.equal(identity.admin,true)
- assert.equal(identity.superAdmin,false)
- assert.equal(identity.appRole,'ADMIN')
+ const read=async offset=>{
+  const status=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+offset})
+  assert.equal(status.status,200)
+  return (await status.json()).user
+ }
+ assert.equal((await read(1000)).appRole,'ADMIN')
+ m.fullGrants.add(who)
+ const identity=await read(2000)
+ assert.equal(identity.superAdmin,true)
+ assert.equal(identity.appRole,'SUPER_ADMIN')
+ m.env.LYNX_ADMIN_FULL_WRITES_ENABLED='true'
+ m.env.LYNX_ADMIN_BRIDGE_TOKEN='private-bridge-second-test-'.repeat(3)
+ m.env.CHUCK_OTP_DELIVERY={fetch:async()=>Response.json({ok:true,ready:true,writesEnabled:true,roleEditingReady:true})}
+ const caps=await handleLynxOtp(get('/api/lynx-auth/admin/full/capabilities',cookie),m.env,{now:clock+3000})
+ assert.equal(caps.status,200)
+ assert.equal((await caps.json()).canApply,true)
  m.fullGrants.delete(who)
- const downgraded=await handleLynxOtp(get('/api/lynx-auth/session',cookie),m.env,{now:clock+2000})
- assert.equal(downgraded.status,200)
- assert.equal((await downgraded.json()).user.superAdmin,false)
+ assert.equal((await read(4000)).superAdmin,false)
 })
 
 test('Championship context is OTP-bound, scoped to current employee, and OFF by default',async()=>{
@@ -653,6 +660,13 @@ test('read-only Admin alone never has QBO write capability, even when write flag
  const ownerCaps=await owner.json()
  assert.equal(ownerCaps.canEdit,true)
  assert.equal(ownerCaps.canArchive,true)
+ // An independent QBO grant cannot broaden the reserved owner-only policy.
+ m.identities.get(who).slack_member_id=APPROVED_SECOND
+ const second=await handleLynxOtp(get(path,cookie),m.env,{now:clock+4000})
+ assert.equal(second.status,200)
+ const secondCaps=await second.json()
+ assert.equal(secondCaps.canEdit,false)
+ assert.equal(secondCaps.canArchive,false)
 })
 
 
