@@ -3,9 +3,10 @@
  */
 import type {OperationsPilotEnv} from './private-gateway.ts';
 import {numericId,validDate} from './campaign-core.ts';
+import {isSimulation} from './campaign-admin.ts';
 export type EvidenceKind='QBO'|'WORKBOOK';
 export type EvidenceActor={user_id:number;role:string};
-export type EvidenceRoot={campaign_id:string;client_id:number;status:string};
+export type EvidenceRoot={campaign_id:string;client_id:number;status:string;payload_json?:string};
 export type EvidenceLink={record_id:string;campaign_id:string;client_id:number;record_version:number;created_by_user_id:number;created_at_utc:string;evidenceKind:EvidenceKind;sourceId:number;mapper:string|null};
 export type EvidenceSource={id:number;label:string;date:string|null;owner:string|null;kind:EvidenceKind;qboType?:string;approval?:string;outcome?:string;eligible?:boolean;preparedRows?:number|null;sharing?:string|null;verification?:string|null};
 export type EvidenceEntry={link:EvidenceLink;source:EvidenceSource|null};
@@ -50,7 +51,7 @@ async function workbookSources(env:OperationsPilotEnv,clientId:number):Promise<E
 }
 export async function evidencePermissions(db:D1Database,actor:EvidenceActor,root:EvidenceRoot):Promise<EvidencePermissions>{
  const denied={qbo:false,workbook:false,correct:false};
- if(root.status==='CLOSED'||!(await db.prepare("SELECT 1 ok FROM client_registry WHERE client_id=? AND operational_active=1").bind(root.client_id).first()))return denied;
+ if(root.status==='ARCHIVED'||root.status==='CLOSED'&&actor.role!=='super_admin'||isSimulation(root)&&actor.role!=='super_admin'||!(await db.prepare("SELECT 1 ok FROM client_registry WHERE client_id=? AND operational_active=1").bind(root.client_id).first()))return denied;
  if(actor.role==='super_admin')return {qbo:true,workbook:true,correct:true};
  // Conflicting current assignments never authorize an attribution write.
  const atl=(await db.prepare("SELECT DISTINCT a.user_id,a.evidence_status,u.primary_role_code role FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.client_id=? AND a.responsibility='ATL' AND a.effective_to_utc IS NULL").bind(root.client_id).all<{user_id:number;evidence_status:string;role:string}>()).results;
@@ -69,7 +70,7 @@ export async function evidencePermissions(db:D1Database,actor:EvidenceActor,root
 }
 const allowed=(p:EvidencePermissions,kind:EvidenceKind)=>kind==='QBO'?p.qbo:p.workbook;
 async function indexReady(db:D1Database){return !!await db.prepare("SELECT count(*) ok FROM sqlite_master WHERE name IN ('campaign_evidence_one_active_source','campaign_evidence_current','campaign_evidence_validate_insert','campaign_evidence_preserve_source') HAVING count(*)=4").first()}
-async function activeLink(db:D1Database,kind:EvidenceKind,id:number){return db.prepare("SELECT "+linkFields+linkFrom+" AND json_extract(r.payload_json,'$.evidenceKind')=? AND json_extract(r.payload_json,'$.sourceId')=? LIMIT 1").bind(kind,id).first<EvidenceLink>()}
+async function activeLink(db:D1Database,kind:EvidenceKind,id:number,simulation:number){return db.prepare("SELECT "+linkFields+linkFrom+" AND json_extract(r.payload_json,'$.evidenceKind')=? AND json_extract(r.payload_json,'$.sourceId')=? AND coalesce(json_extract(r.payload_json,'$.simulation'),0)=? LIMIT 1").bind(kind,id,simulation).first<EvidenceLink>()}
 async function currentSources(db:D1Database,env:OperationsPilotEnv,root:EvidenceRoot,links:EvidenceLink[]){
  const qbos=new Map<number,EvidenceSource>(),books=new Map<number,EvidenceSource>();let workbookUnavailable=false;
  const ids=links.filter(l=>l.evidenceKind==='QBO').map(l=>l.sourceId);
@@ -104,7 +105,7 @@ async function choices(db:D1Database,env:OperationsPilotEnv,root:EvidenceRoot,p:
   truncated=rows.length>100;sources=rows.slice(0,100);
  }
  const mapped=new Map<number,EvidenceLink>();
- for(let i=0;i<sources.length;i+=80){const batch=sources.slice(i,i+80);const links=(await db.prepare("SELECT "+linkFields+linkFrom+" AND json_extract(r.payload_json,'$.evidenceKind')=? AND json_extract(r.payload_json,'$.sourceId') IN ("+batch.map(()=>'?').join(',')+")").bind(kind,...batch.map(x=>x.id)).all<EvidenceLink>()).results;for(const link of links)mapped.set(link.sourceId,link)}
+ for(let i=0;i<sources.length;i+=80){const batch=sources.slice(i,i+80);const links=(await db.prepare("SELECT "+linkFields+linkFrom+" AND json_extract(r.payload_json,'$.evidenceKind')=? AND coalesce(json_extract(r.payload_json,'$.simulation'),0)=? AND json_extract(r.payload_json,'$.sourceId') IN ("+batch.map(()=>'?').join(',')+")").bind(kind,Number(isSimulation(root)),...batch.map(x=>x.id)).all<EvidenceLink>()).results;for(const link of links)mapped.set(link.sourceId,link)}
  // Never reveal the identity of a mapped campaign in an unrelated client.
  return reply({ok:true,choices:sources.map(source=>{const m=mapped.get(source.id);return {source,mapping:m&&m.client_id===root.client_id?m:null,unavailable:!!m&&m.client_id!==root.client_id}}),truncated});
 }
@@ -127,14 +128,14 @@ async function change(db:D1Database,env:OperationsPilotEnv,actor:EvidenceActor,r
  const fingerprint=JSON.stringify([root.campaign_id,x.kind,x.sourceId,x.action,x.previousMappingId,x.previousVersion,x.reason]);
  const existing=await db.prepare("SELECT created_by_user_id,json_extract(payload_json,'$.fingerprint') fingerprint FROM campaign_records WHERE record_id=? AND record_type='EVENT'").bind(eventId).first<{created_by_user_id:number;fingerprint:string}>();
  if(existing)return existing.created_by_user_id===actor.user_id&&existing.fingerprint===fingerprint?reply({ok:true,already:true}):fail('Request ID already used',409);
- const old=await activeLink(db,x.kind,x.sourceId);
+ const old=await activeLink(db,x.kind,x.sourceId,Number(isSimulation(root)));
  if((old?.record_id||null)!==x.previousMappingId||(old?.record_version??null)!==x.previousVersion)return fail('Attribution changed; refresh and review before retrying',409);
  if(old&&old.client_id!==root.client_id)return fail('Source has an attribution conflict requiring Super Admin review',409);
  if(x.action==='UNLINK'&&(!old||old.campaign_id!==root.campaign_id))return fail('No active mapping in this campaign',409);
  if(x.action==='MAP'&&old?.campaign_id===root.campaign_id)return reply({ok:true,already:true});
  if(old&&(!p.correct||x.reason.length<3))return fail('ATL/TL correction permission and a reason are required',403);
  if(old&&old.campaign_id!==root.campaign_id){
-  const previous=await db.prepare("SELECT campaign_id,client_id,status FROM campaign_records WHERE record_id=? AND record_type='CAMPAIGN'").bind(old.campaign_id).first<EvidenceRoot>();
+  const previous=await db.prepare("SELECT campaign_id,client_id,status,payload_json FROM campaign_records WHERE record_id=? AND record_type='CAMPAIGN'").bind(old.campaign_id).first<EvidenceRoot>();
   if(!previous||!(await evidencePermissions(db,actor,previous)).correct)return fail('Correction is not permitted in the previous campaign',403);
  }
  if(x.action==='MAP'){
@@ -142,9 +143,9 @@ async function change(db:D1Database,env:OperationsPilotEnv,actor:EvidenceActor,r
   if(!valid)return fail('Canonical source not verified for this client',400);
  }
  const newId=root.campaign_id+':METRIC:EVIDENCE:'+x.requestId;
- const payload={evidenceKind:x.kind,sourceId:x.sourceId,previousMappingId:old?.record_id||null,requestId:x.requestId};
+ const payload={evidenceKind:x.kind,sourceId:x.sourceId,simulation:isSimulation(root),previousMappingId:old?.record_id||null,requestId:x.requestId};
  const event={action:x.action==='UNLINK'?'CAMPAIGN_EVIDENCE_UNLINKED':old?'CAMPAIGN_EVIDENCE_MOVED':'CAMPAIGN_EVIDENCE_MAPPED',evidenceKind:x.kind,sourceId:x.sourceId,fromCampaign:old?.campaign_id||null,toCampaign:x.action==='MAP'?root.campaign_id:null,reason:x.reason,actorUserId:actor.user_id,fingerprint};
- const rootGuard="EXISTS(SELECT 1 FROM campaign_records c JOIN client_registry d ON d.client_id=c.client_id AND d.operational_active=1 WHERE c.record_id=? AND c.record_type='CAMPAIGN' AND c.client_id=? AND c.status<>'CLOSED')";
+ const rootGuard="EXISTS(SELECT 1 FROM campaign_records c JOIN client_registry d ON d.client_id=c.client_id AND d.operational_active=1 WHERE c.record_id=? AND c.record_type='CAMPAIGN' AND c.client_id=? AND c.status<>'ARCHIVED'"+(actor.role==='super_admin'?"":" AND c.status<>'CLOSED' AND coalesce(json_extract(c.payload_json,'$.simulation'),0)=0")+")";
  const sourceGuard=x.action==='MAP'&&x.kind==='QBO'?" AND EXISTS(SELECT 1 FROM qbo_records q WHERE q.client_id=? AND q.id=? AND "+qboSafe+")":"";
  const sourceArgs=sourceGuard?[root.client_id,x.sourceId]:[];
  const statements:D1PreparedStatement[]=[];
