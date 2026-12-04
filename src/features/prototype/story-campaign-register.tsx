@@ -9,7 +9,7 @@ import './story-pm.css'
 
 const NativeCampaignCreator=lazy(()=>import('../operations/campaign-launcher').then(m=>({default:m.CampaignLauncher})))
 const NativeCampaignWorkspace=lazy(()=>import('../operations/campaign-launcher').then(m=>({default:m.CampaignWorkspaceDrawer})))
-const columns:Column[]=[{key:'id',label:'Campaign ID'},{key:'campaign',label:'Campaign'},{key:'client',label:'Client'},{key:'owner',label:'Owner'},{key:'status',label:'Lifecycle'},{key:'launch',label:'Planned launch'},{key:'tasks',label:'Tasks'},{key:'done',label:'Done'},{key:'progress',label:'Task completion %'},{key:'industry',label:'Industry'}]
+const columns:Column[]=[{key:'id',label:'Campaign ID'},{key:'campaign',label:'Campaign'},{key:'client',label:'Client'},{key:'owner',label:'Owner'},{key:'status',label:'Lifecycle'},{key:'mode',label:'Mode'},{key:'launch',label:'Planned launch'},{key:'tasks',label:'Tasks'},{key:'done',label:'Done'},{key:'progress',label:'Task completion %'},{key:'industry',label:'Industry'}]
 export const campaignIdFromQuery=(value:string|null)=>value&&/^\d+-\d{2}-\d{2}-\d{4}(?:-\d{2})?$/.test(value)?value:null
 /** Actual verified employee only; never derive access from a Story role preview.
  * Reuse the existing campaign API, which applies current client/task/owner scope.
@@ -29,7 +29,7 @@ export function StoryCampaignRegister(){
  if(!allowed)return <p role="alert" className="ss-error">Campaign access requires a verified operational identity.</p>
  const clients=[...new Map(rows.map(r=>[r.client_id,r.client_name||String(r.client_id)])).entries()].sort((a,b)=>a[1].localeCompare(b[1]))
  const owners=[...new Set(rows.map(r=>r.owner_name).filter((v):v is string=>!!v))].sort()
- const visible:RegisterRow[]=rows.filter(r=>(!client||String(r.client_id)===client)&&(!owner||r.owner_name===owner)).map(r=>({id:r.campaign_id,campaign:r.title,client:r.client_name||String(r.client_id),owner:r.owner_name||null,status:r.status,launch:r.due_date,tasks:r.tasks_total??null,done:r.tasks_completed??null,progress:r.tasks_total?Math.round((r.tasks_completed||0)/r.tasks_total*100):null,industry:typeof r.payload.industry==='string'?r.payload.industry:null}))
+ const visible:RegisterRow[]=rows.filter(r=>(!client||String(r.client_id)===client)&&(!owner||r.owner_name===owner)).map(r=>({id:r.campaign_id,campaign:r.title+(r.payload.simulation===true?' · SIMULATION':''),client:r.client_name||String(r.client_id),owner:r.owner_name||null,status:r.status,mode:r.payload.simulation===true?'Private simulation':'Operational',launch:r.due_date,tasks:r.tasks_total??null,done:r.tasks_completed??null,progress:r.tasks_total?Math.round((r.tasks_completed||0)/r.tasks_total*100):null,industry:typeof r.payload.industry==='string'?r.payload.industry:null}))
  const changed=()=>setRevision(n=>n+1)
  return <section className="pm-story" aria-label="Campaign register workspace">
   <div className="ss-split"><div><span className="ss-kicker">Campaign execution</span><p>Write the brief and email drafts, prepare the calling playbook, and update assigned tasks without leaving Story.</p></div><button type="button" className="ss-primary" disabled={loading} onClick={changed}>Refresh campaigns</button></div>
