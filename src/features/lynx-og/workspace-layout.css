@@ -2,7 +2,7 @@
  * a centered shell. Login, chooser, personal home and immersive chat retain
  * their existing focused layouts. This is presentation, never authorization. */
 .og-shell{--lx-gutter:clamp(16px,1.45vw,28px);--lx-top:20px;--lx-gap:18px;--lx-radius:14px;--lx-title:clamp(27px,2.3vw,36px);--lx-dock-clearance:108px}
-.og-shell .og-shell-content[data-og-layout="fluid"]>.og-stage2-body{
+.og-shell.og-scope .og-shell-content[data-og-layout="fluid"]>.og-stage2-body{
  width:100%;max-width:none;margin:0;box-sizing:border-box;
  padding:var(--lx-top) var(--lx-gutter) var(--lx-dock-clearance);
  min-height:calc(100dvh - var(--og-workspace-header-height,60px));min-width:0
@@ -55,6 +55,7 @@
 .og-shell .og-shell-content[data-og-layout="fluid"] .pi-rail-body button:focus-visible{outline:2px solid var(--og-accent-read);outline-offset:-2px}
 @media(min-width:1100px){
  .og-shell:has(>.og-story-header){--lx-dock-clearance:32px}
+ .og-shell:has(>.og-story-header) .og-global-motion .nav-launch{display:none}
  .og-shell.og-atmosphere>.og-story-header>.top-inner{padding-inline:var(--lx-gutter);max-width:none}
 }
 @media(min-width:761px) and (max-width:1050px){
@@ -78,4 +79,4 @@
 .og-shell .og-shell-content[data-og-layout="fluid"] .coe-dashboard:not(.coe-present) .coe-insights-switch>span{display:none}
 .og-shell .og-shell-content[data-og-layout="fluid"] .og-governance-main .pi-main>:is(.og-control-top,.og-admin-body){width:100%;max-width:none;padding:0;margin:0}
 .og-shell .og-shell-content[data-og-layout="fluid"] .og-governance-main .pi-main>.og-control-top{margin-bottom:16px}
-.og-shell .og-shell-content[data-og-layout="fluid"] .pi-main :is(section,header,div)[tabindex="-1"]:focus{outline:none}
+.og-shell .og-shell-content[data-og-layout="fluid"] .pi-main :is(section,header,div)[tabindex="-1"]:focus-visible{outline:2px solid var(--og-accent-read);outline-offset:3px}
