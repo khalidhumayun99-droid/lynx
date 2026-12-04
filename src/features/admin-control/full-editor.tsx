@@ -165,7 +165,7 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
     <option value="NONE">None (operational role only)</option>
     <option value="ADMIN">Admin (read-only Admin Control)</option>
     <option value="SUPER_ADMIN" disabled={!isApprovedSuperAdminSlackIdentity(id)}>
-     Super Admin (verified CHUCK owner only)
+     Super Admin (approved verified identities only)
     </option>
     {value==='UNAVAILABLE'&&<option value="UNAVAILABLE" disabled>Role-grant schema unavailable</option>}
    </select>:field.type==='role'?<select className={input+' mt-2'} value={String(value)}
@@ -194,14 +194,14 @@ export function AdminFullEditor({people,accountRows,onCommitted}:{
    </p>
   </label>
  }
- // Base Admin may inspect and preview. Only the verified owner Super Admin
+ // Base Admin may inspect and preview. Only an approved verified Super Admin
  // can apply privileged business writes or change administrative roles.
  if(capError)return null
  return <section className="og-control-editor og-performance-card mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-label="Full-access granular Admin Control">
   <OgSectionTitle number="01" title="Audited business editor" description="Choose an operation, review the affected identity or account, and validate the change." actions={<span className="rounded-lg border px-3 py-1 text-[11px] font-semibold og-core-muted">{caps?.canApply?'Audited changes available':'Read / preview by default'}</span>}/>
   <p className="mb-3 text-xs leading-5 text-slate-600">
    Edit operational roles, employee details, reporting managers, account owners and statuses.
-   Only the verified owner Super Admin may apply changes or modify administrative privileges; CHUCK validates reporting dependencies.
+   Only an approved verified Super Admin may apply changes or modify administrative privileges; CHUCK validates reporting dependencies.
    Slack IDs, record identities, audit history and system timestamps cannot be overwritten.
   </p>
   {capError&&<p role="alert" className="mb-3 text-xs text-amber-800">{capError}</p>}
