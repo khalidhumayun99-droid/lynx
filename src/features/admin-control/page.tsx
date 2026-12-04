@@ -146,8 +146,8 @@ export function AdminControlPage(){
      <LockKeyhole className="mt-0.5 size-4 shrink-0 text-indigo-600"/>
      <p><strong className="text-slate-800">Two roles maximum: one operational plus one optional Admin or Super Admin.</strong> TL/ATL retain only their operational privileges. Operational role and business-record edits require verified Admin or Super Admin access, fresh OTP, signed preview, reason, CHUCK validation and immutable audit. Only Super Admin may manage administrator privileges. Unapproved deployments remain read-only.</p>
     </div>
-    {!snapshot.viewerMode&&<div id="admin-changes" tabIndex={-1}><OgFocusLine>Audited business changes</OgFocusLine><AdminFullEditor people={snapshot.people} accountRows={snapshot.accounts} onCommitted={refresh}/>
-    <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls||[]}/></div>}
+    {!snapshot.viewerMode&&<><div id="admin-changes" tabIndex={-1}><OgFocusLine>Audited business changes</OgFocusLine><AdminFullEditor people={snapshot.people} accountRows={snapshot.accounts} onCommitted={refresh}/>
+    <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls||[]}/></div></>}
     <OgFocusLine>Governance registers</OgFocusLine><section id="admin-registers" tabIndex={-1} className={panel+' overflow-hidden'}>
      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
       <div className="og-control-tabs flex flex-wrap gap-2" role="tablist" aria-label="Admin Control sections">
