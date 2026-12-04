@@ -528,3 +528,19 @@ test('Viktor evidence is separate from attendance and call slots; corrections an
  const finished=fixture({...row,pm_prospect_showed:1,pm_client_showed:1,pm_attempt_key:'qfr|2026-11-25|10:00 AM|America/New_York',pm_update_date_utc:'2026-11-25T16:00:00Z'}),b=await getPmMeeting(finished.db,row.id,finished.env);assert.equal(b.body.meeting.status,'Show');assert.equal(b.body.meeting.viktorIntelligence.discrepancy,false)
  const moved=fixture({...row,meeting_datetime_ist:'2026-11-26T20:30:00'}),m=await getPmMeeting(moved.db,row.id,moved.env);assert.equal(m.body.meeting.viktorIntelligence,null);assert.ok(m.body.timeline.some(x=>x.actor==='Viktor'))
 })
+
+
+test('PM cancellation is a separate authenticated action with no attendance, rating or assignment inputs',async()=>{
+ const f=fixture();
+ const detail=await getPmMeeting(f.db,'1087',f.env);
+ assert.equal(detail.body.meeting.cancellationAllowed,true);
+ const saved=await submitPmAction(f.db,common,actor,'cancel',f.env);
+ assert.equal(saved.status,200);assert.equal(f.requests.length,1);
+ assert.match(f.requests[0].url,/\/internal\/lynx-pm\/cancel$/);
+ assert.deepEqual(f.requests[0].keys.sort(),[...Object.keys(common),'actor'].sort());
+ const cancelled=fixture({...base(),is_cancelled:1,verdict:'Cancelled',canonical_status:'Cancelled'});
+ const closed=await getPmMeeting(cancelled.db,'1087',cancelled.env);
+ assert.equal(closed.body.meeting.status,'Cancelled');assert.equal(closed.body.meeting.cancellationAllowed,false);
+ const completed=fixture({...base(),is_show:1,verdict:'Show',canonical_status:'Show'});
+ assert.equal((await getPmMeeting(completed.db,'1087',completed.env)).body.meeting.cancellationAllowed,false);
+})
