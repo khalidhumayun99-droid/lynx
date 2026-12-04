@@ -175,9 +175,32 @@ test('team and control refinement preserves legacy sources and privileged operat
  for(const p of paths){assert.ok(manifest.paths.includes(p),p);assert.ok(file('legacy-ui/'+p+'.snapshot').length>100,p)}
  // The complete state, data, permission and mutation logic before rendering
  // stays byte-identical to the frozen source for these privileged views.
- // The explicitly approved SDR enrollment workflow is the sole exception;
- // preserve its original snapshot and test its new confirmation contract below.
- for(const [p,begin,end] of [
+ // Explicitly approved targeted changes are listed below; all other source
+ // remains frozen. Preserve the original snapshots.
+ // PR #208: exact, reviewed archive lock feedback and re-authentication changes.
+ // Keep the original frozen snapshot; every other privileged line must match it.
+ const qboArchiveHotfix=(frozen)=>{
+  const replacements=[
+  [
+    " const [success,setSuccess]=useState('')\n",
+    " const [success,setSuccess]=useState('')\n const archiveBlockReason=!capabilities?'Archive permissions could not be verified. Reload the page and try again.':\n  !capabilities.enabled?'Archive is disabled by deployment policy.':\n  capabilities.sourceGuardsReady===false?'Required database source protections are not ready.':\n  capabilities.requiresFreshOtp?'A fresh CHUCK OTP login within the last 10 minutes is required. Sign in again to unlock archive.':\n  !capabilities.canArchive?'Your current account does not have QBO archive permission.':\n  auditReason.trim().length<12?'Enter an audit reason of at least 12 characters.':\n  !archive?'Preview archive impact to obtain a signed confirmation.':\n  confirmationCode!=='ARCHIVE'?'Type ARCHIVE to confirm.':''\n"
+  ],
+  [
+    " async function applyArchive(){\n",
+    " async function renewArchiveSession(){\n  setBusy(true);setError('');setArchive(null);setConfirmation('')\n  try{\n   await call<{ok:true}>('/api/lynx-auth/logout',{})\n   window.location.reload()\n  }catch(e){setError(e instanceof Error?e.message:'Unable to sign out. Use the main LYNX sign-out control.');setBusy(false)}\n }\n async function applyArchive(){\n"
+  ],
+  [
+    "  }catch(e){setError(e instanceof Error?e.message:'Unable to archive record')}\n",
+    "  }catch(e){\n   setError(e instanceof Error?e.message:'Unable to archive record');setArchive(null)\n   try{setCapabilities(await call<Capabilities>(apiBase+'/capabilities'))}catch{setCapabilities(null)}\n  }\n"
+  ]
+]
+  for(const [before,after] of replacements){
+   assert.equal(frozen.split(before).length,2,'QBO archive hotfix anchor must be unique')
+   frozen=frozen.replace(before,()=>after)
+  }
+  return frozen
+ }
+  for(const [p,begin,end] of [
   [paths[0],'async function authorizedGet',' return <main'],
   [paths[1],'export function AdminFullEditor',' return <section className="'],
   [paths[2],'export function AdminChangePreview',' return <section'],
@@ -194,7 +217,7 @@ test('team and control refinement preserves legacy sources and privileged operat
   // and exact permission/mutation/UI logic outside these two text changes.
   const expected=p===paths[1]?frozen
    .replace('Super Admin (verified CHUCK owner only)','Super Admin (approved verified identities only)')
-   .replace('Only the verified owner Super Admin','Only an approved verified Super Admin'):frozen
+   .replace('Only the verified owner Super Admin','Only an approved verified Super Admin'):p===paths[3]?qboArchiveHotfix(frozen):frozen
   assert.equal(extract(file(p)),expected,p)
  }
  const admin=file(paths[0]),editor=file(paths[1]),qbo=file(paths[3]),sdrtl=file(paths[4])
@@ -204,6 +227,9 @@ test('team and control refinement preserves legacy sources and privileged operat
  assert.match(editor,/!caps\?\.canApply\|\|!preview.canApply\|\|confirmation!=='APPLY'/)
  assert.match(qbo,/!viewerMode&&<section/)
  assert.match(qbo,/capabilities\?\.requiresFreshOtp/)
+ assert.match(qbo,/disabled=\{disabled\|\|!capabilities\?\.canArchive\|\|!archive\|\|confirmationCode!=='ARCHIVE'\|\|auditReason.trim\(\).length<12\}/)
+ assert.match(qbo,/apiBase==='\/api\/lynx-auth\/admin\/qbo'&&capabilities\?\.requiresFreshOtp/)
+ assert.match(qbo,/role="status"[^>]*>\s*<p>\{archiveBlockReason\}<\/p>/)
  assert.match(sdrtl,/<AdminQboRecords apiBase="\/api\/lynx-auth\/sdrtl\/qbo" automaticAudit/)
  assert.match(sdrtl,/<SdrtlOrganizationEditor onCommitted=/)
  assert.match(file(paths[8]),/data.operations.writeEnabled&&data.operations.scopes.length>0/)

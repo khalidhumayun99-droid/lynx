@@ -1366,7 +1366,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/admin/qbo/archive-preview','/api/lynx-auth/admin/qbo/capabilities',
   '/api/lynx-auth/admin/qbo/options'])
  if(qboPaths.has(path)){
-  const isPreview=path.endsWith('/preview')
+  const isPreview=path.endsWith('/preview')||path.endsWith('/archive-preview')
   if(request.method!==(isPreview?'POST':'GET'))return reply({ok:false},405)
   if(isPreview&&!secureOrigin(request))return reply({ok:false,error:'Forbidden'},403)
   try{
