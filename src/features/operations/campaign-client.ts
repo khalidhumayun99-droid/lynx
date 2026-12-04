@@ -7,7 +7,7 @@ export type CampaignRecord={
  title:string;status:string;owner_user_id:number|null;owner_name?:string|null;
  due_date:string|null;record_version:number;created_by_user_id:number;updated_by_user_id:number|null;
  created_at_utc:string;updated_at_utc:string;
- client_name?:string|null;created_by_name?:string|null;tasks_total?:number;tasks_completed?:number;
+ client_name?:string|null;created_by_name?:string|null;tasks_total?:number;tasks_completed?:number;tasks_pending?:number;tasks_overdue?:number;tasks_blocked?:number;tasks_unassigned?:number;
  payload:Record<string,unknown>;
 };
 export type CampaignDetail={
@@ -28,9 +28,13 @@ export async function getCampaignClients():Promise<{clients:CampaignClient[];can
  const result=await campaignCall<{ok:true;clients:CampaignClient[];canCreate:boolean;canAdmin?:boolean}>('/clients');
  return {clients:result.clients,canCreate:result.canCreate,canAdmin:result.canAdmin===true};
 }
-export async function getCampaignRegister(signal?:AbortSignal):Promise<{campaigns:CampaignRecord[];scan_truncated:boolean}>{
- const result=await campaignCall<{ok:true;campaigns:CampaignRecord[];scan_truncated:boolean}>('',{signal});
- return {campaigns:result.campaigns,scan_truncated:result.scan_truncated};
+export type ClientCampaignSummary={client_id:number;client_name:string;open_campaigns:number;live_campaigns:number;draft_campaigns:number;other_campaigns:number;closed_campaigns:number;archived_campaigns:number;simulations:number;total_tasks:number;completed_tasks:number;pending_tasks:number;blocked_tasks:number;overdue_tasks:number;unassigned_tasks:number;my_open_tasks:number};
+export async function getClientCampaignRegister(signal?:AbortSignal):Promise<{clients:ClientCampaignSummary[];today:string}>{
+ return campaignCall('/client-register',{signal});
+}
+export async function getCampaignRegister(signal?:AbortSignal,clientId?:number):Promise<{campaigns:CampaignRecord[];scan_truncated:boolean;client?:CampaignClient|null}>{
+ const result=await campaignCall<{ok:true;campaigns:CampaignRecord[];scan_truncated:boolean;client?:CampaignClient|null}>(clientId===undefined?'':'?clientId='+encodeURIComponent(String(clientId)),{signal});
+ return {campaigns:result.campaigns,scan_truncated:result.scan_truncated,client:result.client};
 }
 export async function getCampaigns():Promise<CampaignRecord[]>{
  return (await getCampaignRegister()).campaigns;

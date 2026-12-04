@@ -63,3 +63,55 @@ export function taskTransition(previous:TaskState,next:TaskState,reason:string):
  if(next==='COMPLETED'&&previous==='BLOCKED')return false;
  return true;
 }
+
+
+/** Reuse the authenticated campaign scope; no role or actor from the URL. */
+export function campaignVisibility(actor:{role:string;user_id:number},clientIds:number[]){
+ return {
+  sql:actor.role==='super_admin'?'1=1':"c.status<>'ARCHIVED' AND coalesce(json_extract(c.payload_json,'$.simulation'),0)=0 AND (c.owner_user_id=? OR EXISTS(SELECT 1 FROM campaign_records task WHERE task.campaign_id=c.campaign_id AND task.record_type='TASK' AND task.owner_user_id=?) OR c.client_id IN (SELECT value FROM json_each(?)))",
+  params:actor.role==='super_admin'?[]:[actor.user_id,actor.user_id,JSON.stringify(clientIds)]
+ };
+}
+/** Aggregate the complete authorized scope, not a limited campaign page.
+ * Closed, archived and simulation campaigns are not current workload. */
+export function campaignClientRegisterQuery(actor:{role:string;user_id:number},clientIds:number[],today:string){
+ if(!validDate(today))throw Error('Invalid campaign register date');
+ const scope=campaignVisibility(actor,clientIds);
+ return {sql:`
+ WITH visible AS (
+  SELECT c.*, CASE WHEN coalesce(json_extract(c.payload_json,'$.simulation'),0)=0 AND c.status NOT IN ('ARCHIVED','CLOSED') THEN 1 ELSE 0 END AS operational_open
+  FROM campaign_records c WHERE c.record_type='CAMPAIGN' AND (${scope.sql})
+ ), campaigns AS (
+  SELECT client_id,COUNT(*) FILTER (WHERE operational_open=1) AS open_campaigns,
+   COUNT(*) FILTER (WHERE operational_open=1 AND status='LIVE') AS live_campaigns,
+   COUNT(*) FILTER (WHERE operational_open=1 AND status='DRAFT') AS draft_campaigns,
+   COUNT(*) FILTER (WHERE operational_open=1 AND status NOT IN ('LIVE','DRAFT')) AS other_campaigns,
+   COUNT(*) FILTER (WHERE status='CLOSED' AND coalesce(json_extract(payload_json,'$.simulation'),0)=0) AS closed_campaigns,
+   COUNT(*) FILTER (WHERE status='ARCHIVED' AND coalesce(json_extract(payload_json,'$.simulation'),0)=0) AS archived_campaigns,
+   COUNT(*) FILTER (WHERE coalesce(json_extract(payload_json,'$.simulation'),0)<>0) AS simulations
+  FROM visible GROUP BY client_id
+ ), tasks AS (
+  SELECT v.client_id,COUNT(*) AS total_tasks,
+   COUNT(*) FILTER (WHERE t.status='COMPLETED') AS completed_tasks,
+   COUNT(*) FILTER (WHERE t.status<>'COMPLETED') AS pending_tasks,
+   COUNT(*) FILTER (WHERE t.status='BLOCKED') AS blocked_tasks,
+   COUNT(*) FILTER (WHERE t.status<>'COMPLETED' AND t.due_date<?) AS overdue_tasks,
+   COUNT(*) FILTER (WHERE t.status<>'COMPLETED' AND t.owner_user_id IS NULL) AS unassigned_tasks,
+   COUNT(*) FILTER (WHERE t.status<>'COMPLETED' AND t.owner_user_id=?) AS my_open_tasks
+  FROM visible v JOIN campaign_records t ON t.campaign_id=v.campaign_id AND t.record_type='TASK'
+  WHERE v.operational_open=1 GROUP BY v.client_id
+ )
+ SELECT r.client_id,coalesce(r.display_name,r.account_key) AS client_name,
+  coalesce(c.open_campaigns,0) AS open_campaigns,coalesce(c.live_campaigns,0) AS live_campaigns,
+  coalesce(c.draft_campaigns,0) AS draft_campaigns,coalesce(c.other_campaigns,0) AS other_campaigns,
+  coalesce(c.closed_campaigns,0) AS closed_campaigns,coalesce(c.archived_campaigns,0) AS archived_campaigns,
+  coalesce(c.simulations,0) AS simulations,coalesce(t.total_tasks,0) AS total_tasks,
+  coalesce(t.completed_tasks,0) AS completed_tasks,coalesce(t.pending_tasks,0) AS pending_tasks,
+  coalesce(t.blocked_tasks,0) AS blocked_tasks,coalesce(t.overdue_tasks,0) AS overdue_tasks,
+  coalesce(t.unassigned_tasks,0) AS unassigned_tasks,coalesce(t.my_open_tasks,0) AS my_open_tasks
+ FROM client_registry r LEFT JOIN campaigns c ON c.client_id=r.client_id
+ LEFT JOIN tasks t ON t.client_id=r.client_id
+ WHERE (r.operational_active=1 AND r.client_id IN (SELECT value FROM json_each(?))) OR c.client_id IS NOT NULL
+ ORDER BY overdue_tasks DESC,pending_tasks DESC,lower(client_name),r.client_id
+`,params:[...scope.params,today,actor.user_id,JSON.stringify(clientIds)]};
+}

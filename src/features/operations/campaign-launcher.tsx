@@ -92,7 +92,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
     <p className="mt-1 text-xs text-muted-foreground">The Client ID and the current India-time calendar week generate the campaign number automatically.</p></div>
    <div className="grid gap-3 sm:grid-cols-2">
     <label className="text-xs font-semibold">Client *
-     <select required className={input+' mt-1'} value={form.clientId||''} onChange={e=>setForm(x=>({...x,clientId:Number(e.target.value),brief:{...x.brief!,previousCampaignId:''}}))}>
+     <select aria-label="Client *" required className={input+' mt-1'} value={form.clientId||''} onChange={e=>setForm(x=>({...x,clientId:Number(e.target.value),brief:{...x.brief!,previousCampaignId:''}}))}>
       <option value="">Select client</option>{clients.map(c=><option key={c.client_id} value={c.client_id}>{c.client_id} · {c.client_name}</option>)}
      </select>
     </label>
@@ -143,7 +143,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
 /** One authoritative campaign workspace for both Story and the existing tools.
  * The selected canonical ID is loaded directly; there is no campaign-register fetch.
  */
-export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=false}:{campaignId:string;onClose:()=>void;onChanged:()=>void;pageMode?:boolean}){
+export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=false,expectedClientId,onNavigationLockChange}:{campaignId:string;onClose:()=>void;onChanged:()=>void;pageMode?:boolean;expectedClientId?:number;onNavigationLockChange?:(locked:boolean)=>void}){
  const [detail,setDetail]=useState<CampaignDetail|null>(null),[detailLoading,setDetailLoading]=useState(true),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selectedTaskId,setSelectedTaskId]=useState<string|null>(null),[taskStatus,setTaskStatus]=useState<TaskStatus>('PENDING');
@@ -153,6 +153,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  const loadController=useRef<AbortController|null>(null);
  const selectedTask=detail?.tasks.find(t=>t.record_id===selectedTaskId)||null;
  const dirty=contentDirty||evidenceDirty||!!(selectedTask&&(reason.trim()||note.trim()||taskStatus!==selectedTask.status));
+ useEffect(()=>{onNavigationLockChange?.(dirty||busy||contentBusy||evidenceBusy)},[dirty,busy,contentBusy,evidenceBusy,onNavigationLockChange]);
  const requestClose=()=>{
   if(busy||contentBusy||evidenceBusy)return;
   if(dirty&&!window.confirm('Discard unsaved campaign edits?'))return;
@@ -165,11 +166,11 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
   setDetailLoading(true);setError('');
   try{
    const d=await getCampaignDetail(campaignId,controller.signal);
-   if(d.campaign.campaign_id!==campaignId)throw Error('Campaign identity mismatch');
+   if(d.campaign.campaign_id!==campaignId||(expectedClientId!==undefined&&d.campaign.client_id!==expectedClientId))throw Error('Campaign identity mismatch');
    if(!controller.signal.aborted)setDetail(d);
   }catch(e){if(!controller.signal.aborted){setDetail(null);setError(e instanceof Error?e.message:'Could not load campaign')}}
   finally{if(!controller.signal.aborted)setDetailLoading(false)}
- },[campaignId]);
+ },[campaignId,expectedClientId]);
  useEffect(()=>{void loadDetail();return()=>loadController.current?.abort()},[loadDetail]);
  useEffect(()=>{
   if(pageMode)return;
@@ -210,7 +211,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
      <div><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Campaign · {campaignId}{detail?.campaign.payload.simulation===true?' · PRIVATE SIMULATION':''}{detail?.campaign.status==='ARCHIVED'?' · ARCHIVED':''}</p>
       {pageMode?<h1>{detail?.campaign.title||'Loading campaign…'}</h1>:<h3 className="mt-1 text-xl font-semibold">{detail?.campaign.title||'Loading campaign…'}</h3>}
       <p className="mt-1 text-xs text-muted-foreground">{detail?.campaign.client_name||'Client '+(detail?.campaign.client_id||'—')} · Planned launch {fmtDate(detail?.campaign.due_date||null)} · Owner {detail?.campaign.owner_name||'Not recorded'}</p></div>
-     <button type="button" className={pageMode?'ss-primary':button} autoFocus={!pageMode} disabled={busy||contentBusy||evidenceBusy} onClick={requestClose}>{pageMode?'Back to Campaign Register':<><X className="size-4"/>Close</>}</button>
+     <button type="button" className={pageMode?'ss-primary':button} autoFocus={!pageMode} disabled={busy||contentBusy||evidenceBusy} onClick={requestClose}>{pageMode?(expectedClientId===undefined?'Back to Campaign Register':'Back to client campaigns'):<><X className="size-4"/>Close</>}</button>
     </header>
     <div className={pageMode?'space-y-5':'space-y-4 p-4 sm:p-5'}>
      {error&&<p role="alert" className="rounded-xl border border-border p-3 text-xs">{error} <button type="button" className={button} disabled={busy||contentBusy} onClick={()=>{if(!dirty||window.confirm('Discard unsaved edits and refresh?')){setContentDirty(false);setSelectedTaskId(null);setDetail(null);void loadDetail()}}}>Retry</button></p>}
@@ -264,7 +265,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
        <form onSubmit={e=>void changeTask(e)} className="space-y-3 rounded-xl border border-border p-3">
         <h5 className="text-sm font-semibold">Update status</h5>
         <label className="block text-xs font-semibold">Task status
-         <select className={input+' mt-1'} value={taskStatus} onChange={e=>setTaskStatus(e.target.value as TaskStatus)}>
+         <select aria-label="Task status" className={input+' mt-1'} value={taskStatus} onChange={e=>setTaskStatus(e.target.value as TaskStatus)}>
           {states.map(s=><option key={s} value={s}>{statusText(s)}</option>)}
          </select>
         </label>

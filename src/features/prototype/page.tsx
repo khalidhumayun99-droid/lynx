@@ -16,7 +16,8 @@ import {StoryTargetsPage} from './story-targets-page'
 import {storyRoute} from './story-model'
 import {OrganizationStory,SdrPersonalStory} from './story-simple'
 import {PmStory} from './story-pm'
-import {StoryCampaignPage,StoryCampaignControlCentre,campaignIdFromQuery,storyCampaignHref} from './story-campaign-register'
+import {StoryCampaignPage,StoryClientCampaignPage,campaignIdFromQuery,storyCampaignHref} from './story-campaign-register'
+import {clientWorkspaceView} from './story-client-workspace-model'
 import {SdrManagementStory,SdrManagementPreviewGate} from './story-sdr-management'
 import {periodRange} from './story-simple-model.ts'
 
@@ -165,13 +166,13 @@ export function PrototypePage(){
  if(story&&campaignDetail){
   const id=campaignIdFromQuery(campaignDetail[1])
   if(!id||!canUseStoryCampaigns(shell?.identity))return <Navigate replace to="/story/workspace"/>
-  return <StoryCampaignControlCentre key={shell?.identity?.id+'-'+id} campaignId={id}/>
+  return <Navigate replace to={storyCampaignHref(id)}/>
  }
  if(story&&canonical==='/story/work/campaigns'){
   if(!canUseStoryCampaigns(shell?.identity))return <Navigate replace to="/story/workspace"/>
   const id=campaignIdFromQuery(params.get('campaign'))
   if(id)return <Navigate replace to={storyCampaignHref(id)}/>
-  return shell?.identity?.role==='pm'&&shell.identity.superAdmin!==true?<PmStory key={'campaign-register-'+shell.identity.id+'-'+(params.get('campaign')||'')} startCampaigns/>:<StoryCampaignPage key={shell?.identity?.id+'-'+(params.get('campaign')||'')}/>
+  return <StoryCampaignPage key={shell?.identity?.id}/>
  }
  if(story&&canonical==='/story/account-intelligence'){
   const actual=shell?.identity?.role
@@ -186,8 +187,22 @@ export function PrototypePage(){
  }
  if(story&&(canonical==='/story/workspace'||canonical==='/story/work')&&(shell?.identity?.role==='atl'||shell?.identity?.role==='tl'))return <SdrManagementStory key={shell.identity.id} actualRole={shell.identity.role==='atl'?'ATL':'TL'}/>
  if(story&&shell?.identity?.role==='pm'&&(canonical==='/story/workspace'||canonical==='/story/work'))return <PmStory key="pm-registers"/>
- const pmClient=/^\/story\/client\/([1-9]\d*)$/.exec(canonical)
- if(pmClient){const clientId=Number(pmClient[1]);return shell?.identity?.role==='pm'&&Number.isSafeInteger(clientId)?<PmStory key={clientId} clientId={clientId}/>:<Navigate replace to="/story/workspace"/>}
+ const pmClient=/^\/story\/clients?\/([1-9]\d*)$/.exec(canonical)
+ if(pmClient){
+  const clientId=Number(pmClient[1]),view=clientWorkspaceView(params.get('view'))
+  if(!Number.isSafeInteger(clientId))return <Navigate replace to="/story/workspace"/>
+  if(view==='campaigns'){
+   if(!canUseStoryCampaigns(shell?.identity))return <Navigate replace to="/story/workspace"/>
+   const id=campaignIdFromQuery(params.get('campaign'))
+   if(params.has('campaign')&&!id)return <main className="ss-page"><p role="alert">Invalid campaign ID.</p></main>
+   return <StoryClientCampaignPage key={shell?.identity?.id+'-'+clientId+'-'+(id||'list')} clientId={clientId} campaignId={id}/>
+  }
+  if(shell?.identity?.role==='pm')return <PmStory key={clientId} clientId={clientId}/>
+  if(canonical.startsWith('/story/client/')){
+   if(!canUseStoryCampaigns(shell?.identity))return <Navigate replace to="/story/workspace"/>
+   return <Navigate replace to={'/story/clients/'+clientId+(params.size?'?'+params.toString():'')}/>
+  }
+ }
  if(story&&shell?.identity?.role==='sdr'&&(canonical==='/story/workspace'||canonical==='/story/work'))return <SdrPersonalStory/>
  if(story&&shell?.identity?.role==='sdr'&&!shell.identity.superAdmin)return <Navigate replace to="/story/workspace"/>
  if(story&&canonical==='/story/work')return <Navigate replace to="/story/workspace"/>

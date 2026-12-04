@@ -70,7 +70,8 @@ await page.route(base+'/**',async route=>{
  }
  if(url.pathname==='/api/ops-campaigns/clients'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole));return respond({ok:true,clients:data.clients,canCreate:sessionRole!=='coe'})}
  if(url.pathname==='/api/ops-campaigns'&&route.request().method()==='POST'){assert.equal(sessionRole,'pm');assert.equal(newCampaign,null);const x=route.request().postDataJSON();assert.equal(x.clientId,2001);assert.equal(x.name,'Story campaign fixture');assert.match(x.requestId,/^[0-9a-f-]{36}$/i);assert.equal(x.brief.type,'NEW');assert.equal(x.brief.angle,'INDUSTRY');assert.equal(x.brief.slot,1);newCampaign={client_id:2001,campaign_id:'2001-02-12-2026',title:x.name,status:'DRAFT',due_date:x.launchDate,owner:'Example PM',objective:x.brief.objective,hypothesis:x.brief.hypothesis,industry:x.brief.industries.join(', '),geography:x.brief.geographies.join(', ')};campaignBriefs.set(newCampaign.campaign_id,x.brief);return respond({ok:true,campaign_id:newCampaign.campaign_id,storage_status:'INITIALIZED'})}
- if(url.pathname==='/api/ops-campaigns'&&route.request().method()==='GET'){assert.ok(['atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole),'PM Story must not duplicate the portfolio register');return respond({ok:true,campaigns:allCampaigns().map(campaignRecord),scan_truncated:false})}
+ if(url.pathname==='/api/ops-campaigns/client-register'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole));const total=allCampaigns().length,done=allCampaigns().filter(c=>campaignTaskState.get(c.campaign_id)==='COMPLETED').length;return respond({ok:true,today,clients:[{client_id:2001,client_name:'Example Client',open_campaigns:total,live_campaigns:0,draft_campaigns:total,other_campaigns:0,closed_campaigns:0,archived_campaigns:0,simulations:0,total_tasks:total,completed_tasks:done,pending_tasks:total-done,blocked_tasks:0,overdue_tasks:0,unassigned_tasks:0,my_open_tasks:total-done}]})}
+ if(url.pathname==='/api/ops-campaigns'&&route.request().method()==='GET'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole));const selected=url.searchParams.get('clientId');assert.ok(selected===null||selected==='2001');return respond({ok:true,client:selected?data.clients[0]:null,campaigns:allCampaigns().map(campaignRecord),scan_truncated:false})}
  if(url.pathname==='/api/ops-campaigns/choices'){assert.equal(url.searchParams.get('clientId'),'2001');return respond({ok:true,campaigns:allCampaigns().map(c=>({campaign_id:c.campaign_id,title:c.title})),scan_truncated:false})}
  if(url.pathname.startsWith('/api/ops-campaigns/')){
   assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole),'No write or private read from unrelated preview roles');
@@ -289,6 +290,8 @@ try{
  assert.equal(roleReads,0)
  // PM Story: Account Intelligence owns performance; all client selectors and date ranges are independent.
  {
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='pm'
  await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'})
  const pm=page.locator('main[data-story-section="pm-portfolio"]')
@@ -313,18 +316,20 @@ try{
  await picker(pm,'Meeting clients',['Zero Client'])
  assert.equal(await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).count(),0)
  await tabs.getByRole('button',{name:'Campaign Register',exact:true}).click()
- assert.match(await pm.getByRole('button',{name:'Campaign clients',exact:true}).innerText(),/All active clients/)
- await campaigns.getByRole('button',{name:'Open campaign 2001-01-12-2026',exact:true}).waitFor()
- await pm.getByRole('button',{name:'Create campaign',exact:true}).click()
- await pm.getByRole('combobox',{name:'Client *',exact:true}).selectOption('2001')
- await pm.getByRole('textbox',{name:'Campaign name *',exact:true}).fill('Story campaign fixture')
- await pm.getByLabel('Campaign type *',{exact:true}).selectOption('NEW')
- await pm.getByLabel('Campaign angle *',{exact:true}).selectOption('INDUSTRY')
- await pm.getByLabel('Campaign slot *',{exact:true}).selectOption('1')
- await pm.getByRole('button',{name:'Create draft',exact:true}).click()
+ await campaigns.getByRole('button',{name:'Open client campaigns 2001',exact:true}).click()
+ await page.waitForURL(url=>url.pathname==='/story/client/2001'&&url.searchParams.get('view')==='campaigns')
+ const clientCampaigns=page.locator('main[data-story-section="client-campaigns"]')
+ await clientCampaigns.getByRole('combobox',{name:'Select campaign',exact:true}).waitFor()
+ await clientCampaigns.getByRole('button',{name:'Create campaign',exact:true}).click()
+ assert.equal(await clientCampaigns.getByRole('combobox',{name:'Client *',exact:true}).inputValue(),'2001')
+ await clientCampaigns.getByRole('textbox',{name:'Campaign name *',exact:true}).fill('Story campaign fixture')
+ await clientCampaigns.getByLabel('Campaign type *',{exact:true}).selectOption('NEW')
+ await clientCampaigns.getByLabel('Campaign angle *',{exact:true}).selectOption('INDUSTRY')
+ await clientCampaigns.getByLabel('Campaign slot *',{exact:true}).selectOption('1')
+ await clientCampaigns.getByRole('button',{name:'Create draft',exact:true}).click()
  const campaignDrawer=page.getByRole('region',{name:'Campaign control centre',exact:true})
  await campaignDrawer.getByRole('heading',{name:'Story campaign fixture',exact:true}).waitFor()
- await page.waitForURL('**/story/work/campaigns/'+newCampaign.campaign_id)
+ await page.waitForURL(url=>url.pathname==='/story/client/2001'&&url.searchParams.get('campaign')===newCampaign.campaign_id)
  await campaignDrawer.getByRole('button',{name:'Strategy & content',exact:true}).click()
  await campaignDrawer.getByRole('button',{name:'Email Drafts',exact:true}).click()
  await campaignDrawer.getByRole('button',{name:'Write content',exact:true}).click()
@@ -337,13 +342,11 @@ try{
  await campaignDrawer.getByText('Fixture email body',{exact:true}).waitFor()
  await campaignDrawer.getByText('Email drafts submitted. Previous versions preserved.',{exact:true}).waitFor()
  assert.equal((campaignVersions.get(newCampaign.campaign_id)||[]).filter(v=>v.status==='PUBLISHED').length,1)
- await campaignDrawer.getByRole('button',{name:'Back to Campaign Register',exact:true}).click()
+ await campaignDrawer.getByRole('button',{name:'Back to client campaigns',exact:true}).click()
  await campaignDrawer.waitFor({state:'hidden'})
- await campaigns.getByText('Story campaign fixture',{exact:true}).waitFor()
+ await clientCampaigns.getByRole('region',{name:'Client campaigns',exact:true}).getByText('Story campaign fixture',{exact:true}).waitFor()
  assert.ok(newCampaign)
- await picker(pm,'Campaign clients',['Example Client','Zero Client'])
- assert.match(await pm.getByRole('button',{name:'Campaign clients',exact:true}).innerText(),/All 2 clients/)
- await campaigns.getByRole('button',{name:'Open campaign 2001-01-12-2026',exact:true}).click()
+ await clientCampaigns.getByRole('combobox',{name:'Select campaign',exact:true}).selectOption('2001-01-12-2026')
  await campaignDrawer.getByRole('button',{name:'Strategy & content',exact:true}).click()
  await campaignDrawer.getByRole('button',{name:'Calling Playbook',exact:true}).click()
  await campaignDrawer.getByText('The uniquely assigned ATL authors the calling playbook.',{exact:false}).waitFor()
@@ -354,13 +357,13 @@ try{
  await campaignDrawer.getByRole('button',{name:'Save status',exact:true}).click()
  await campaignDrawer.getByText('Task status saved.',{exact:false}).waitFor()
  assert.equal(campaignTaskState.get('2001-01-12-2026'),'IN_PROGRESS')
- await campaignDrawer.getByRole('button',{name:'Back to Campaign Register',exact:true}).click()
+ await campaignDrawer.getByRole('button',{name:'Back to client campaigns',exact:true}).click()
  await campaignDrawer.waitFor({state:'hidden'})
- await tabs.getByRole('button',{name:'Campaign Register',exact:true}).waitFor()
- await pm.getByRole('button',{name:'Last Month',exact:true}).click()
- assert.equal(await pm.getByRole('combobox',{name:'Campaign due date',exact:true}).inputValue(),'lastMonth')
- assert.equal(await campaigns.getByRole('button',{name:/^Open campaign /}).count(),0)
- await pm.getByRole('button',{name:'Last Month',exact:true}).click()
+ await clientCampaigns.getByRole('link',{name:'Campaign Register',exact:true}).click()
+ const clientRegister=page.getByRole('region',{name:'Campaign Register',exact:true})
+ await clientRegister.getByRole('button',{name:'Open client campaigns 2001',exact:true}).waitFor()
+ assert.equal(await clientRegister.locator('tbody tr').count(),1)
+ assert.equal(await clientRegister.getByText('Story campaign fixture',{exact:true}).count(),0)
  await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'})
  await tabs.getByRole('button',{name:'Meeting Register',exact:true}).waitFor()
  assert.match(await pm.getByRole('button',{name:'Meeting clients',exact:true}).innerText(),/All active clients/)
@@ -485,15 +488,19 @@ try{
  await client.getByRole('heading',{name:'Example Client',exact:true}).waitFor()
  await client.getByRole('heading',{name:'Opportunity creation over time'}).waitFor()
  const clientTabs=client.getByRole('group',{name:'Client views'})
- await clientTabs.getByRole('button',{name:'Meetings',exact:true}).click()
+ assert.equal(await clientTabs.getByRole('button').count(),5)
+ await clientTabs.getByRole('button',{name:'QBOs',exact:true}).click()
+ await client.getByRole('group',{name:'QBO views'}).getByRole('button',{name:'Meetings',exact:true}).click()
  assert.equal(await client.getByRole('combobox',{name:'Meeting period',exact:true}).inputValue(),'today')
- await clientTabs.getByRole('button',{name:'Performance',exact:true}).click()
+ await client.getByRole('group',{name:'QBO views'}).getByRole('button',{name:'QBO evidence',exact:true}).click()
  await client.getByRole('region',{name:'QBO evidence'}).getByText('101',{exact:true}).waitFor()
- await clientTabs.getByRole('button',{name:'Research',exact:true}).click()
+ await clientTabs.getByRole('button',{name:'Intelligence',exact:true}).click()
  await client.getByRole('region',{name:'Recorded client workbooks'}).getByText('Example workbook.xlsx',{exact:true}).waitFor()
  await clientTabs.getByRole('button',{name:'Overview',exact:true}).click()
  await page.screenshot({path:'operations/tests/prototype-previews/story-pm-client.png',fullPage:true})
  for(const role of ['sdr','atl','tl']){
+  // Tear down the old document before changing the mock authenticated session.
+  await page.goto('about:blank',{waitUntil:'load'})
   sessionRole=role
   await page.goto(base+'/story/account-intelligence',{waitUntil:'domcontentloaded'})
   const section=page.locator('main[data-story-section="'+(role==='sdr'?'sdr-account-intelligence':'management-account-intelligence')+'"]')
@@ -513,19 +520,24 @@ try{
    await page.screenshot({path:'operations/tests/prototype-previews/story-'+role+'-plotted-performance.png',fullPage:true})
   }
  }
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr'
  await page.goto(base+'/story/client/2001',{waitUntil:'domcontentloaded'})
  await page.waitForURL('**/story/workspace')
  await page.locator('main[data-story-section="sdr-workspace"]').waitFor()
  }
  // Actual ATL receives the same native campaign drawer; PM email editing stays denied.
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='atl'
  await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'})
  const manager=page.locator('main[data-story-section="sdr-management"]')
  await manager.getByRole('button',{name:'Campaign Register',exact:true}).click()
- await manager.getByRole('button',{name:'Open campaign 2001-01-12-2026',exact:true}).click()
+ await manager.getByRole('button',{name:'Open client campaigns 2001',exact:true}).click()
+ await page.getByRole('combobox',{name:'Select campaign',exact:true}).selectOption('2001-01-12-2026')
  const atlCampaign=page.getByRole('region',{name:'Campaign control centre',exact:true})
- await page.waitForURL('**/story/work/campaigns/2001-01-12-2026')
+ await page.waitForURL(url=>url.pathname==='/story/client/2001'&&url.searchParams.get('campaign')==='2001-01-12-2026')
  await atlCampaign.getByRole('button',{name:'+ Map QBO',exact:true}).click()
  await atlCampaign.getByRole('button',{name:'Select',exact:true}).click()
  await atlCampaign.getByRole('button',{name:'Map to campaign',exact:true}).click()
@@ -546,12 +558,16 @@ try{
  await atlCampaign.getByRole('button',{name:'Email Drafts',exact:true}).click()
  await atlCampaign.getByText('The authorized campaign owner submits the email drafts.',{exact:true}).waitFor()
  assert.equal(await atlCampaign.getByRole('button',{name:'Write content',exact:true}).count(),0)
- await atlCampaign.getByRole('button',{name:'Back to Campaign Register',exact:true}).click()
+ await atlCampaign.getByRole('button',{name:'Back to client campaigns',exact:true}).click()
  await atlCampaign.waitFor({state:'hidden'})
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr'
  await page.goto(base+'/story/work/campaigns',{waitUntil:'domcontentloaded'})
  await page.waitForURL('**/story/workspace')
  // Authorized TL target editor remains reachable by its existing direct route.
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='tl'
  await page.goto(base+'/story/targets',{waitUntil:'domcontentloaded'})
  await page.getByRole('button',{name:'Edit target'}).click()
@@ -560,6 +576,8 @@ try{
  await page.getByRole('button',{name:'Save target',exact:true}).click()
  await page.getByText('Client target saved as version 2.').waitFor()
  assert.equal(targetWriteCalls,1)
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr'
  await page.goto(base+'/Login',{waitUntil:'domcontentloaded'})
  await page.waitForURL('**/story/workspace')
@@ -651,6 +669,8 @@ try{
  await page.keyboard.press('Escape')
  await page.getByRole('dialog',{name:'Campaign details'}).waitFor({state:'hidden'})
  // The retired alternate interface must resolve to native Story, not its own skin.
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr'
  await page.goto(base+'/G2',{waitUntil:'domcontentloaded'})
  await page.waitForURL('**/story/workspace')
@@ -664,6 +684,8 @@ try{
  await page.waitForURL('**/story/today')
  await page.getByRole('heading',{name:'Today’s Story',exact:true}).waitFor()
  assert.equal(await page.locator('.g2-story,.g2-panel').count(),0)
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='pm'
  await page.goto(base+'/G2/client/2001?days=30',{waitUntil:'domcontentloaded'})
  await page.waitForURL('**/story/client/2001?days=30')
@@ -671,6 +693,8 @@ try{
  console.log('PASS retired G2 bookmarks resolve to native gated Story, including client links')
  // Returning sessions always open their own workspace, never a mode chooser.
  for(const role of ['sdr','atl','tl','coe','coe_atl','coe_tl','pm','apm','management']){
+  // Tear down the old document before changing the mock authenticated session.
+  await page.goto('about:blank',{waitUntil:'load'})
   sessionRole=role
   await page.goto(base+'/Login',{waitUntil:'domcontentloaded'})
   await page.waitForURL('**/story/workspace')
@@ -681,6 +705,8 @@ try{
   if(role==='management'){await page.getByRole('button',{name:'Workspace profile',exact:true}).click();assert.equal(await page.locator('.og-profile-menu').getByRole('link',{name:'Existing tools',exact:true}).getAttribute('href'),'/MyWorkspace')}
  }
  // Fresh login on an explicit deep link must not redirect to the default.
+ // Tear down the old document before changing the mock authenticated session.
+ await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr';signedIn=false
  await page.goto(base+'/story/today',{waitUntil:'domcontentloaded'})
  await authenticateFixture()
