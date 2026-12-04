@@ -6,6 +6,7 @@ import {referenceVariables} from './reference-palette'
 import {LynxLogo} from '@/components/lynx-logo'
 import {isOgPreview,ogStoragePrefix} from './preview-client'
 import {StoryNavigator} from '@/features/prototype/story-navigation'
+import './workspace-layout.css'
 import {isStoryPath,storyChapter} from '@/features/prototype/story-paths'
 import {CATEGORIES,employeeDestinations,legacyDestinations,isDestination,workspaceKind,currentDestination,visibleSavedPaths,searchDestinations,type Destination,type Identity,type Category} from './navigation'
 
@@ -95,6 +96,7 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
  const {prefs,update}=useOgAppearance()
  const storyPath=pathname,kind=workspaceKind(storyPath),story=isStoryPath(storyPath)
  const workspaceHome=identity&&!isOgPreview?'/story/workspace':'/MyWorkspace'
+ const fluid=story||!!identity&&!['home','selector','chat'].includes(kind)
  const [profile,setProfile]=useState(false),profileRef=useRef<HTMLDivElement>(null),profileButton=useRef<HTMLButtonElement>(null)
  const current=currentDestination(pathname,destinations)
  useEffect(()=>setProfile(false),[pathname])
@@ -115,7 +117,7 @@ function OgShell({children,destinations,storageScope,identity,onLogout,onSwitch}
     {profile&&<div className="og-profile-menu"><strong>{identity?.name||'Existing workspace'}</strong><p>{identity?'Verified employee session':'Legacy workspace selection is not authentication.'}</p><Link to={workspaceHome}>My Workspace<ArrowRight size={14}/></Link>{identity&&!isOgPreview&&<Link to="/MyWorkspace">Existing tools<ArrowRight size={14}/></Link>}{story&&destinations.some(d=>d.href==='/AdminControl')&&<Link to="/AdminControl">Administration<ArrowRight size={14}/></Link>}{onSwitch?<button type="button" onClick={()=>{setProfile(false);onSwitch()}}>Switch workspace<ArrowRight size={14}/></button>:(identity&&['pm','apm'].includes(identity.role)&&!identity.admin&&!identity.readOnly)?null:<Link to="/Workspaces">Existing workspace selector<ArrowRight size={14}/></Link>}{onLogout&&<button type="button" onClick={onLogout}>Log out<LogOut size={14}/></button>}</div>}</div>
    </div>
   </div></header>
-  <div className="og-shell-content og-workspace" data-og-workspace={kind}>{isOgPreview&&<div className="og-preview-banner" role="status">LYNX OG PREVIEW · Owner only · Business writes disabled</div>}<div className="og-stage2-body">{children}</div></div>
+  <div className="og-shell-content og-workspace" data-og-workspace={kind} data-og-layout={fluid?'fluid':'focused'}>{isOgPreview&&<div className="og-preview-banner" role="status">LYNX OG PREVIEW · Owner only · Business writes disabled</div>}<div className="og-stage2-body">{children}</div></div>
   {story?<StoryNavigator identity={identity} destinations={destinations} placement="mobile"/>:<MotionHub key={storageScope} destinations={destinations} storageScope={storageScope}/>}
  </OgSurface></Shell.Provider>
 }
