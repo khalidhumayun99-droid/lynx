@@ -121,7 +121,9 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
   (!attemptKey||row.pm_attempt_key===attemptKey)
  let status=hasCurrentOutcome?(Number(row.pm_prospect_showed)===1&&Number(row.pm_client_showed)===1?'Show':'No Show'):
   clean(row.verdict)||clean(row.canonical_status)||'Pending'
- if(proposal)status='Reschedule requested'
+ const cancelled=Number(row.is_cancelled)===1||/^(cancelled|canceled)$/i.test(clean(row.verdict)||clean(row.canonical_status))
+ if(cancelled)status='Cancelled'
+ else if(proposal)status='Reschedule requested'
  return {
   id:clean(row.id),account:clean(row.account),company:clean(row.company_name),
   atl:clean(row.atl_name),assignedPmMemberId:clean(row.assigned_pm_member_id),
@@ -136,7 +138,8 @@ const safeRecord=(row:any,env:{LYNX_PM_TEST_CHANNEL_ID?:string})=>{
   meetingTimeLocal:clean(row.meeting_time),meetingTimezone:clean(row.time_zone),
   meetingDatetimeIst:clean(row.meeting_datetime_ist),
   approved:recordApproved(row),approval:clean(row.approval_status)||'UNVERIFIED',
-  status,origin:rowSource(row),writable:writeable(row,env),
+  status,origin:rowSource(row),writable:writeable(row,env)&&!cancelled,
+  cancellationAllowed:writeable(row,env)&&!cancelled&&!row.pm_update_date_utc&&Number(row.is_show)!==1&&Number(row.is_no_show)!==1&&['','rescheduled'].includes(clean(row.verdict).toLowerCase())&&!/^(show|no show|showed|attended|completed)$/i.test(clean(row.canonical_status)),
   rescheduleAllowed:writeable(row,env)&&Number(row.is_show)!==1&&
    !/^(show|showed|attended|completed)$/i.test(clean(row.verdict))&&
    !(hasCurrentOutcome&&Number(row.pm_prospect_showed)===1&&Number(row.pm_client_showed)===1),
@@ -449,11 +452,12 @@ export type PmActionInput={id?:unknown;expectedVersion?:unknown;expectedUpdatedA
  prospectName?:unknown;prospectEmail?:unknown}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const actionKeys={
+ cancel:['id','expectedVersion','expectedUpdatedAt','requestId'],
  outcome:['id','expectedVersion','expectedUpdatedAt','requestId','prospectShowed','clientShowed','rating','notes'],
  reschedule:['id','expectedVersion','expectedUpdatedAt','requestId','newDate','newClock','newAmpm','newZone','prospectName','prospectEmail']
 }
 export async function submitPmAction(db:D1Database,input:PmActionInput,actor:string,
- mode:'outcome'|'reschedule',env:PmWorkspaceEnv={}){
+ mode:'outcome'|'reschedule'|'cancel',env:PmWorkspaceEnv={}){
  const allowed=actionKeys[mode]
  if(!input||typeof input!=='object'||Object.keys(input).length!==allowed.length||
   Object.keys(input).some(k=>!allowed.includes(k))||
@@ -486,7 +490,7 @@ export async function submitPmAction(db:D1Database,input:PmActionInput,actor:str
   return response(responseFromChuck.status>=400&&responseFromChuck.status<500?
    responseFromChuck.status:503,clean(content.error).slice(0,220)||'CHUCK workflow unavailable.')
  return success({saved:true,already:content.already===true,
-  ...(mode==='outcome'?{verdict:clean(content.verdict),eventId:clean(content.eventId)}:{
+  ...((mode==='outcome'||mode==='cancel')?{verdict:clean(content.verdict),eventId:clean(content.eventId)}:{
    sourceConfirmed:true,newDate:clean(content.newDate),meetingCt:clean(content.meetingCt),
    identityReviewRequired:content.identityReviewRequired===true,
    warning:clean(content.warning)})})

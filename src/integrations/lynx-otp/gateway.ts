@@ -361,7 +361,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
   '/api/lynx-auth/story/sdr-register','/api/lynx-auth/story/sdr-cluster-meetings','/api/lynx-auth/story/sdr-meeting','/api/lynx-auth/story/sdr-reschedule','/api/lynx-auth/story/sdr-followup',
   '/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
   '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/atls','/api/lynx-auth/pm/outcome',
-  '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/invite-accepted',
+  '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/cancel','/api/lynx-auth/pm/invite-accepted',
   '/api/lynx-auth/pm/pms','/api/lynx-auth/pm/assign',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
    '/api/lynx-auth/admin/control/audit',
@@ -407,7 +407,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  const internalOrgRoutes=new Set([
   '/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
   '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/atls','/api/lynx-auth/pm/outcome',
-  '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/invite-accepted',
+  '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/cancel','/api/lynx-auth/pm/invite-accepted',
   '/api/lynx-auth/pm/pms','/api/lynx-auth/pm/assign',
   '/api/lynx-auth/session','/api/lynx-auth/activity','/api/lynx-auth/logout',
   '/api/lynx-auth/admin/roster','/api/lynx-auth/admin/control/snapshot',
@@ -515,11 +515,11 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
  // only the existing invitation action in dedicated SDR TL management mode.
  const pmPaths=new Set(['/api/lynx-auth/pm/access','/api/lynx-auth/pm/meetings',
   '/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/atls','/api/lynx-auth/pm/outcome',
-  '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/invite-accepted',
+  '/api/lynx-auth/pm/reschedule','/api/lynx-auth/pm/cancel','/api/lynx-auth/pm/invite-accepted',
   '/api/lynx-auth/pm/pms','/api/lynx-auth/pm/assign'])
  if(pmPaths.has(path)){
   if(env.LYNX_PM_WORKSPACE_ENABLED!=='true')return reply({ok:false},404)
-  const saving=path.endsWith('/outcome')||path.endsWith('/reschedule')||
+  const saving=path.endsWith('/outcome')||path.endsWith('/reschedule')||path.endsWith('/cancel')||
    path.endsWith('/invite-accepted')||path.endsWith('/assign')
   if(request.method!==(saving?'POST':'GET'))return reply({ok:false,error:'Method not allowed'},405)
   if(saving&&!secureOrigin(request))return reply({ok:false,error:'Same-origin request required'},403)
@@ -560,7 +560,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'||ownerInviteMode&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
    const canAssignPm=role==='pm'&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'&&!ownerInviteMode
    const canReassignPm=canAssignPm&&isPmReassignmentActor(found.row.slack_member_id)
-   if((path.endsWith('/outcome')||path.endsWith('/reschedule'))&&!canPmWrite)
+   if((path.endsWith('/outcome')||path.endsWith('/reschedule')||path.endsWith('/cancel'))&&!canPmWrite)
     return reply({ok:false,error:'PM/APM-only meeting outcome or rescheduling permission'},403)
    if(path.endsWith('/invite-accepted')&&!canInviteWrite)
     return reply({ok:false,error:'ATL/TL-only invitation acceptance permission'},403)
@@ -618,7 +618,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     }else if(path.endsWith('/assign')){
      result=await submitPmAssignment(input,found.row.slack_member_id,role,env)
     }else{
-     const keys=path.endsWith('/outcome')?
+     const keys=path.endsWith('/cancel')?['id','expectedVersion','expectedUpdatedAt','requestId']:path.endsWith('/outcome')?
       ['id','expectedVersion','expectedUpdatedAt','requestId',
        'prospectShowed','clientShowed','rating','notes']:
       ['id','expectedVersion','expectedUpdatedAt','requestId','newDate','newClock',
@@ -626,7 +626,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
      if(Object.keys(input).length!==keys.length||Object.keys(input).some(x=>!keys.includes(x)))
       return reply({ok:false,error:'Unexpected meeting update fields'},400)
      result=await submitPmAction(db,input,found.row.slack_member_id,
-      path.endsWith('/outcome')?'outcome':'reschedule',env)
+      path.endsWith('/cancel')?'cancel':path.endsWith('/outcome')?'outcome':'reschedule',env)
     }
    }
    if(result.status!==200)return reply(result.body,result.status)
