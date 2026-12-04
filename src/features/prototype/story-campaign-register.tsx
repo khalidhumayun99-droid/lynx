@@ -1,5 +1,5 @@
 import {lazy,Suspense,useEffect,useState} from 'react'
-import {Link,useSearchParams} from 'react-router-dom'
+import {Link,useNavigate} from 'react-router-dom'
 import {useOgShell} from '@/features/lynx-og/shell'
 import {DenseRegister,type RegisterRow,type Column} from './story-dense-register'
 import {getCampaignRegister,type CampaignRecord} from '../operations/campaign-client'
@@ -14,9 +14,10 @@ export const campaignIdFromQuery=(value:string|null)=>value&&/^\d+-\d{2}-\d{2}-\
 /** Actual verified employee only; never derive access from a Story role preview.
  * Reuse the existing campaign API, which applies current client/task/owner scope.
  */
-export function StoryCampaignRegister({initialCampaign=null}:{initialCampaign?:string|null}){
- const shell=useOgShell(),allowed=canUseStoryCampaigns(shell?.identity)
- const [rows,setRows]=useState<CampaignRecord[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[truncated,setTruncated]=useState(false),[revision,setRevision]=useState(0),[client,setClient]=useState(''),[owner,setOwner]=useState(''),[campaign,setCampaign]=useState<string|null>(()=>campaignIdFromQuery(initialCampaign))
+export const storyCampaignHref=(id:string)=>'/story/work/campaigns/'+encodeURIComponent(id);
+export function StoryCampaignRegister(){
+ const shell=useOgShell(),allowed=canUseStoryCampaigns(shell?.identity),navigate=useNavigate()
+ const [rows,setRows]=useState<CampaignRecord[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[truncated,setTruncated]=useState(false),[revision,setRevision]=useState(0),[client,setClient]=useState(''),[owner,setOwner]=useState('')
  useEffect(()=>{
   if(!allowed)return
   const ctrl=new AbortController();setLoading(true);setError('')
@@ -31,16 +32,21 @@ export function StoryCampaignRegister({initialCampaign=null}:{initialCampaign?:s
  const visible:RegisterRow[]=rows.filter(r=>(!client||String(r.client_id)===client)&&(!owner||r.owner_name===owner)).map(r=>({id:r.campaign_id,campaign:r.title,client:r.client_name||String(r.client_id),owner:r.owner_name||null,status:r.status,launch:r.due_date,tasks:r.tasks_total??null,done:r.tasks_completed??null,progress:r.tasks_total?Math.round((r.tasks_completed||0)/r.tasks_total*100):null,industry:typeof r.payload.industry==='string'?r.payload.industry:null}))
  const changed=()=>setRevision(n=>n+1)
  return <section className="pm-story" aria-label="Campaign register workspace">
-  <div className="ss-split"><div><span className="ss-kicker">Campaign execution</span><p>Write the brief and email sequence, prepare the calling playbook, and update assigned tasks without leaving Story.</p></div><button type="button" className="ss-primary" disabled={loading} onClick={changed}>Refresh campaigns</button></div>
-  <Suspense fallback={<p role="status">Loading campaign creator…</p>}><NativeCampaignCreator search="" createOnly onCreated={id=>{setCampaign(id);changed()}}/></Suspense>
+  <div className="ss-split"><div><span className="ss-kicker">Campaign execution</span><p>Write the brief and email drafts, prepare the calling playbook, and update assigned tasks without leaving Story.</p></div><button type="button" className="ss-primary" disabled={loading} onClick={changed}>Refresh campaigns</button></div>
+  <Suspense fallback={<p role="status">Loading campaign creator…</p>}><NativeCampaignCreator search="" createOnly onCreated={id=>navigate(storyCampaignHref(id))}/></Suspense>
   <div className="pm-register-controls"><label>Client<select aria-label="Campaign clients" value={client} onChange={e=>setClient(e.target.value)}><option value="">All authorized clients</option>{clients.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label><label>Owner<select aria-label="Campaign owner" value={owner} onChange={e=>setOwner(e.target.value)}><option value="">All</option>{owners.map(v=><option key={v}>{v}</option>)}</select></label></div>
   {loading&&<p role="status" className="ss-status">Loading authorized campaigns…</p>}
   {error&&<p role="alert" className="ss-error">{error} <button type="button" onClick={changed}>Retry</button></p>}
-  {!error&&!loading&&<DenseRegister title="Campaign Register" description="Current recorded tasks and lifecycle. Client QBOs are not attributed to a campaign without verified links." rows={visible} columns={columns} filterKey="status" initialHidden={['industry','done']} truncated={truncated} renderCell={(r,c)=>c.key==='progress'&&typeof r.progress==='number'?r.progress+'%':undefined} action={r=><button type="button" aria-label={'Open campaign '+r.id} onClick={()=>setCampaign(r.id)}>Open</button>}/>}
-  {campaign&&<Suspense fallback={<p role="status">Loading campaign workspace… <button type="button" onClick={()=>setCampaign(null)}>Cancel</button></p>}><NativeCampaignWorkspace key={campaign} campaignId={campaign} onClose={()=>setCampaign(null)} onChanged={changed}/></Suspense>}
+  {!error&&!loading&&<DenseRegister title="Campaign Register" description="Current recorded tasks and lifecycle. Client QBOs are not attributed to a campaign without verified links." rows={visible} columns={columns} filterKey="status" initialHidden={['industry','done']} truncated={truncated} renderCell={(r,c)=>c.key==='progress'&&typeof r.progress==='number'?r.progress+'%':undefined} action={r=><button type="button" aria-label={'Open campaign '+r.id} onClick={()=>navigate(storyCampaignHref(r.id))}>Open</button>}/>}
  </section>
 }
 export function StoryCampaignPage(){
- const [params]=useSearchParams(),shell=useOgShell()
- return <main className="ss-page" data-story-section="campaign-register"><header className="ss-header"><div><span className="ss-kicker">LYNX / Campaign execution</span><h1>Campaign Register</h1><p>Strategy, scripts, execution tasks and revision history in your verified workspace.</p></div><Link className="ss-primary" to="/story/workspace">My Workspace</Link></header><StoryCampaignRegister key={shell?.identity?.id} initialCampaign={params.get('campaign')}/></main>
+ const shell=useOgShell()
+ return <main className="ss-page" data-story-section="campaign-register"><header className="ss-header"><div><span className="ss-kicker">LYNX / Campaign execution</span><h1>Campaign Register</h1><p>Strategy, scripts, execution tasks and revision history in your verified workspace.</p></div><Link className="ss-primary" to="/story/workspace">My Workspace</Link></header><StoryCampaignRegister key={shell?.identity?.id} /></main>
+}
+
+export function StoryCampaignControlCentre({campaignId}:{campaignId:string}){
+ const navigate=useNavigate(),shell=useOgShell()
+ if(!canUseStoryCampaigns(shell?.identity))return <main className="ss-page"><p role="alert">Campaign access requires a verified operational identity.</p></main>
+ return <main className="ss-page pm-story" data-story-section="campaign-control-centre"><Suspense fallback={<p role="status">Loading campaign control centre…</p>}><NativeCampaignWorkspace key={campaignId} campaignId={campaignId} pageMode onClose={()=>navigate('/story/work/campaigns')} onChanged={()=>{}}/></Suspense></main>
 }
