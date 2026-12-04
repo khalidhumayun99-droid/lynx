@@ -204,6 +204,12 @@ jobs:
                 *) echo "::error file=$file::Outside approved PM Story release boundary"; exit 1 ;;
               esac
             fi
+            if [ "$GITHUB_HEAD_REF" = "fix/distinct-meeting-dispositions-20261204" ]; then
+              case "$file" in
+                src/integrations/lynx-otp/pm-workspace.ts|src/features/pm-workspace/page.tsx|src/integrations/operations/prototype.ts|src/integrations/operations/story-sdr-workbench.ts|src/features/prototype/story-pm.tsx|src/integrations/lynx-otp/pm-workspace.test.mjs|.github/workflows/lynx-shared-shell-validate.yml ) continue ;;
+                *) echo "::error file=$file::Outside approved distinct meeting disposition boundary"; exit 1 ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "feat/meeting-cancellation-20261204" ]; then
               case "$file" in
                 src/features/pm-workspace/page.tsx|src/integrations/lynx-otp/gateway.ts|src/integrations/lynx-otp/pm-workspace.ts|src/integrations/lynx-otp/pm-workspace.test.mjs|src/integrations/operations/story-sdr-workbench.ts|src/features/prototype/story-simple.tsx|.github/workflows/lynx-shared-shell-validate.yml ) continue ;;
