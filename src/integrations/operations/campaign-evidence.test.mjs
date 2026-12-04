@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
+import {handleCampaignAdmin} from './campaign-admin.ts';
 import {handleCampaignEvidence,evidenceMetrics} from './campaign-evidence.ts';
 const migration=readFileSync(new URL('../../../migrations/lynx-campaign-evidence-20261204.sql',import.meta.url),'utf8');
 const foundation=readFileSync(new URL('../../../migrations/lynx-campaign-records-20261127.sql',import.meta.url),'utf8');
@@ -76,5 +77,47 @@ test('daily performance counts only explicit qualifying sources; source changes 
  f.sql.exec("UPDATE qbo_records SET is_approved=0 WHERE id=101");assert.equal((await f.call(A,ATL)).metrics.qualifyingQbos,1);
  f.sql.exec("UPDATE qbo_records SET client_id=2002 WHERE id=102");const changed=await f.call(A,ATL);assert.equal(changed.metrics.qualifyingQbos,null);assert.equal(changed.metrics.unresolvedQbos,1);
  assert.equal(evidenceMetrics([],true,false).qualifyingQbos,null);
+ }finally{f.sql.close()}
+});
+
+test('Super Admin controls preserve immutable identity, task ownership audit, archive and restore',async()=>{
+ const f=fixture();try{
+ const root=()=>f.sql.prepare("SELECT * FROM campaign_records WHERE record_id=?").get(A.campaign_id);
+ const admin={role:'super_admin',user_id:4};
+ const invoke=async(actor,body)=>{const r=await handleCampaignAdmin(new Request('https://lynx.test/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),f.db,actor,root());return {status:r.status,...await r.json()}};
+ const base=(action,expectedVersion,extra={})=>({action,expectedVersion,requestId:crypto.randomUUID(),reason:'Lifecycle verification',...extra});
+ const change=base('UPDATE_CAMPAIGN',0,{title:'Updated fixture',ownerUserId:4,status:'LIVE',launchDate:'2026-01-10',decision:'RETAIN'});
+ assert.equal((await invoke(PM,change)).status,403);
+ assert.equal((await invoke(admin,{...change,clientId:2002})).status,400);
+ assert.equal((await invoke(admin,change)).status,200);
+ assert.equal(root().status,'LIVE');assert.equal(root().title,'Updated fixture');
+ assert.equal((await invoke(admin,change)).already,true);
+ const taskId=A.campaign_id+':TASK:PLAN-01';
+ f.sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,status,owner_user_id,created_by_user_id) VALUES(?,?,2001,'TASK','Original task','BLOCKED',1,4)").run(taskId,A.campaign_id);
+ assert.equal((await invoke(admin,base('UPDATE_TASK',0,{taskId,title:'Updated task',ownerUserId:3,status:'COMPLETED',dueDate:'2026-01-08'}))).status,200);
+ assert.equal(f.sql.prepare('SELECT status FROM campaign_records WHERE record_id=?').get(taskId).status,'COMPLETED');
+ assert.equal((await f.call({...A,status:'LIVE'},ATL,'POST',f.map('QBO',101))).status,200);
+ const archive=base('ARCHIVE',1);
+ assert.equal((await invoke(admin,archive)).status,200);
+ assert.equal(root().status,'ARCHIVED');
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM campaign_records WHERE record_type='METRIC' AND status='LINKED'").get().n,0);
+ assert.equal((await invoke(admin,archive)).already,true);
+ assert.equal((await invoke(admin,base('RESTORE',2))).status,200);
+ assert.equal(root().status,'LIVE');
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM qbo_records").get().n,5);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM campaign_records WHERE record_type='METRIC' AND status='UNLINKED'").get().n,1);
+ }finally{f.sql.close()}
+});
+test('private simulation has independent source uniqueness and rejects non-admin writes',async()=>{
+ const f=fixture();try{
+ const S={...A,campaign_id:'2001-01-12-2026-03',payload_json:JSON.stringify({simulation:true})};
+ f.sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,status,payload_json,created_by_user_id) VALUES(?,?,2001,'CAMPAIGN','Private simulation','DRAFT',?,4)").run(S.campaign_id,S.campaign_id,S.payload_json);
+ const admin={role:'super_admin',user_id:4};
+ assert.equal((await f.call(S,ATL,'POST',f.map('QBO',101))).status,403);
+ assert.equal((await f.call(A,ATL,'POST',f.map('QBO',101))).status,200);
+ assert.equal((await f.call(S,admin,'POST',f.map('QBO',101))).status,200);
+ assert.equal((await f.call(A,ATL)).metrics.mappedQbos,1);
+ assert.equal((await f.call(S,admin)).metrics.mappedQbos,1);
+ assert.throws(()=>f.sql.prepare("UPDATE campaign_records SET payload_json=json_set(payload_json,'$.simulation',0) WHERE record_id=?").run(S.campaign_id));
  }finally{f.sql.close()}
 });
