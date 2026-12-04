@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {emptyBrief,emptyCall,emptyEmail,emptyEmailStep,legacyBrief,normalizeBrief,normalizeCall,normalizeEmail,contentAuthorPermissions} from './campaign-content.ts';
+import {emptyBrief,emptyCall,emptyEmail,emptyEmailStep,legacyBrief,normalizeBrief,normalizeCall,normalizeEmail,normalizeEmailDrafts,emptyEmailDrafts,emailDraftsFromStored,contentAuthorPermissions} from './campaign-content.ts';
 const brief=()=>({...emptyBrief('2026-12'),type:'NEW',angle:'INDUSTRY',slot:1,objective:'Qualified opportunities',industries:['Power generation'],products:['Castings']});
 test('structured brief preserves unknown targets and multiple targeting dimensions',()=>{
  const x=normalizeBrief({...brief(),industries:['Power generation',' Energy ','Power generation'],targetQbos:0,references:[{name:'Example OEM',purpose:'REFERENCE'}]});
@@ -46,7 +46,7 @@ test('content API and workspace preserve existing architecture and role-specific
  assert.match(api,/ownerId:root\.owner_user_id/);
  assert.match(api,/eligibleCreator:campaignCreatorRoles\.has\(actor\.role\)/);
  assert.doesNotMatch(api.slice(api.indexOf('async function contentPermissions'),api.indexOf('type ContentPermission=')),/responsibility='PM'|direct\('PM'/);
- assert.match(ui,/Campaign Creator · Email Sequence/);
+ assert.match(ui,/Campaign Creator · Email Drafts/);
  assert.match(api,/r\.record_version=\?/);
  assert.match(api,/db\.batch\(statements\)/);
  assert.match(api,/status='PUBLISHED'/);
@@ -87,4 +87,15 @@ test('creator owns brief and email independent of direct PM mapping; calling rem
  assert.deepEqual(contentAuthorPermissions({...base,role:'super_admin',actorId:1}),{brief:true,email:true,call:true});
  assert.deepEqual(contentAuthorPermissions({...base,closed:true}),{brief:false,email:false,call:false});
  assert.deepEqual(contentAuthorPermissions({...base,activeClient:false}),{brief:false,email:false,call:false});
+});
+
+test('email drafts require only subject and body at submission and do not require schedule or sequence metadata',()=>{
+ const empty=emptyEmailDrafts();assert.deepEqual(normalizeEmailDrafts(empty,false),empty);
+ assert.throws(()=>normalizeEmailDrafts(empty,true));
+ const good={drafts:[{type:'',subject:'Introduction',body:'Hello {{custom_name}}',instructions:''}]};
+ assert.deepEqual(normalizeEmailDrafts(good,true),good);
+ assert.throws(()=>normalizeEmailDrafts({drafts:[{...good.drafts[0],dayOffset:3}]},true));
+ const old={...emptyEmail(),emails:[{...emptyEmailStep(),subject:'Legacy subject',body:'Legacy body',callToAction:'Call us',supportingMaterial:'Case study'}]};
+ assert.equal(emailDraftsFromStored(old).drafts[0].subject,'Legacy subject');
+ assert.match(emailDraftsFromStored(old).drafts[0].instructions,/Case study/);
 });
