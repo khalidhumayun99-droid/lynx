@@ -4,6 +4,7 @@ import {Link} from 'react-router-dom'
 import {AdminChangePreview} from './change-preview'
 import {AdminQboRecords} from './qbo-records'
 import {AdminFullEditor} from './full-editor'
+import {ProgressiveFrame,SectionRailLink} from '@/features/prototype/story-progressive'
 import {ArrowLeft,BookOpenCheck,Building2,History,LockKeyhole,RefreshCw,Search,ShieldCheck,UsersRound,UserRoundCheck,Link2,Clock3} from 'lucide-react'
 
 type Account={
@@ -124,15 +125,15 @@ export function AdminControlPage(){
   {label:'Unassigned SDRs',count:snapshot.stats.unmappedSdrs,icon:UserRoundCheck},
   {label:'Logged mapping changes',count:(snapshot.stats.auditEvents||0)+(snapshot.stats.mappingHistoryEvents||0),icon:History}
  ]:[]
- return <main className="og-governance-main min-h-screen bg-[#f6f8fc] text-slate-900">
-  <div className="og-control-top">
+ return <main className="og-governance-main min-h-screen bg-[#f6f8fc] text-slate-900"><ProgressiveFrame enabled={!!snapshot} title="Administration" navigationLabel="Administration navigation" scope="admin" rail={<><SectionRailLink id="admin-overview">Overview</SectionRailLink>{snapshot&&!snapshot.viewerMode&&<SectionRailLink id="admin-changes">Audited changes</SectionRailLink>}<SectionRailLink id="admin-registers">Governance registers</SectionRailLink></>}>
+  <div id="admin-overview" tabIndex={-1} className="og-control-top">
    <Link to="/MyWorkspace" className="inline-flex items-center gap-2 text-xs font-semibold text-indigo-700"><ArrowLeft className="size-4"/>Employee workspace</Link>
    <OgPageLead eyebrow="CHUCK / Governance" title="Admin Control" description="Manage verified employee identities, account ownership, QBO records and audited organizational changes."
     actions={<>{snapshot&&!snapshot.viewerMode&&<Link to="/COE/Dashboard" className={button}>COE Intelligence</Link>}<button type="button" onClick={()=>void doRefresh()} className={button} disabled={refreshing||loading||!snapshot}><RefreshCw className={'size-4 '+(refreshing?'animate-spin':'')}/>Refresh live data</button></>}>
     <div className="mt-4 flex flex-wrap gap-2"><span className="rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700">{snapshot?.viewerMode?'Verified management viewer':snapshot?'Verified Slack OTP admin':'Administrator verification required'}</span><span className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600">{snapshot?.viewerMode?'Read-only management access':'Edits require verified privileges and a signed audit'}</span></div>
    </OgPageLead>
   </div>
-  <div className="mx-auto max-w-7xl px-5 py-8 sm:px-8">
+  <div className="og-admin-body mx-auto max-w-7xl px-5 py-8 sm:px-8">
    {loading&&<div className={panel+' p-12 text-center text-sm text-slate-500'} role="status">Verifying administrator session and loading CHUCK records…</div>}
    {error&&<div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800" role="alert">{error}
     <p className="mt-2"><Link className="font-semibold underline" to="/Insights/admin">Open your verified employee admin profile</Link></p>
@@ -145,9 +146,9 @@ export function AdminControlPage(){
      <LockKeyhole className="mt-0.5 size-4 shrink-0 text-indigo-600"/>
      <p><strong className="text-slate-800">Two roles maximum: one operational plus one optional Admin or Super Admin.</strong> TL/ATL retain only their operational privileges. Operational role and business-record edits require verified Admin or Super Admin access, fresh OTP, signed preview, reason, CHUCK validation and immutable audit. Only Super Admin may manage administrator privileges. Unapproved deployments remain read-only.</p>
     </div>
-    {!snapshot.viewerMode&&<><OgFocusLine>Audited business changes</OgFocusLine><AdminFullEditor people={snapshot.people} accountRows={snapshot.accounts} onCommitted={refresh}/>
-    <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls||[]}/></>}
-    <OgFocusLine>Governance registers</OgFocusLine><section className={panel+' overflow-hidden'}>
+    {!snapshot.viewerMode&&<div id="admin-changes" tabIndex={-1}><OgFocusLine>Audited business changes</OgFocusLine><AdminFullEditor people={snapshot.people} accountRows={snapshot.accounts} onCommitted={refresh}/>
+    <AdminChangePreview accounts={snapshot.accounts} sdrs={snapshot.sdrs} atls={snapshot.atls||[]}/></div>}
+    <OgFocusLine>Governance registers</OgFocusLine><section id="admin-registers" tabIndex={-1} className={panel+' overflow-hidden'}>
      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 sm:p-5">
       <div className="og-control-tabs flex flex-wrap gap-2" role="tablist" aria-label="Admin Control sections">
        {tabs.map(([key,label])=><button key={key} type="button" role="tab" aria-selected={tab===key}
@@ -246,5 +247,5 @@ export function AdminControlPage(){
     <p className="mt-6 text-xs text-slate-500">Server-enforced administrator entitlement · Verified CHUCK OTP · Signed preview and audited writes only · No browser-stored privileged token.</p>
    </>}
   </div>
- </main>
+ </ProgressiveFrame></main>
 }
