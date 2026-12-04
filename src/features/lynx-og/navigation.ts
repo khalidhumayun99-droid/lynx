@@ -57,7 +57,7 @@ export function employeeDestinations(person:Identity,sdrtlAccess:boolean,insight
  const list:Destination[]=[HOME,LEGACY_SELECTOR]
  // These links already exist in the workspace selectors. Keep the existing
  // server-enforced permissions and do not infer admin or business write access.
- if(isPmTeam||['atl','tl'].includes(person.role))list.push(pmWorkspace)
+ if(isPmTeam||['atl','tl'].includes(person.role)||person.superAdmin===true&&!person.readOnly)list.push(pmWorkspace)
  if(person.role==='sdr')list.push(SDR_HUB,byPath('/SDRChat'),...INSIGHT_TOOLS,byPath('/Championship'),byPath('/Performance'))
  if(person.role==='atl'||person.role==='tl')list.push(...INSIGHT_TOOLS,byPath('/Championship'),byPath('/Performance'))
  if(['coe','coe_atl','coe_tl'].includes(person.role))list.push(byPath('/DomainEngine'),byPath('/MarketIntelligence'),byPath('/market-analytics'))

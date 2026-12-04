@@ -58,6 +58,17 @@ test('all active OTP roles can read real projections; source data and existing p
   assert.equal((await handlePrototype(pmReq('&clientId=2001&clientId=2001'),pmEnv)).status,400)
   assert.equal((await handlePrototype(pmReq('&role=PM'),pmEnv)).status,400)
   assert.equal((await handlePrototype(new Request(pmReq().url,{method:'POST',headers:{Cookie:'__Host-lynx-otp='+token}}),pmEnv)).status,405)
+  // Real D1-like fixture: a verified COE ATL gains the PM projection from
+  // the independent live grant, without changing the job role or impersonating a PM.
+  db.exec("ALTER TABLE lynx_otp_identities ADD COLUMN verified_at_utc TEXT; ALTER TABLE lynx_otp_identities ADD COLUMN verified_by TEXT; CREATE TABLE lynx_otp_access_grants(public_id TEXT,permission TEXT,revoked_at_utc TEXT); CREATE TABLE lynx_admin_full_grants(public_id TEXT,revoked_at_utc TEXT); UPDATE lynx_otp_identities SET slack_member_id='U0BGWJ4LFBM',verified_at_utc='2026-11-20T00:00:00Z',verified_by='fixture'; UPDATE org_people SET member_id='U0BGWJ4LFBM',role='COE_ATL',team='COE'; UPDATE user_registry SET slack_member_id='U0BGWJ4LFBM',primary_role_code='COE_ATL' WHERE user_id=1; INSERT INTO lynx_otp_access_grants VALUES('synthetic','lynx.admin',NULL)")
+  assert.equal((await handlePrototype(pmReq('&clientId=2001'),pmEnv)).status,403)
+  db.exec("INSERT INTO lynx_admin_full_grants VALUES('synthetic',NULL)")
+  const adminRes=await handlePrototype(pmReq('&clientId=2001'),pmEnv)
+  assert.equal(adminRes.status,200);assert.deepEqual((await adminRes.json()).clients,pm.clients)
+  assert.equal(db.prepare('SELECT role FROM org_people').get().role,'COE_ATL')
+  assert.equal((await handlePrototype(pmReq('&clientId=2001'),env)).status,404)
+  db.exec("UPDATE lynx_admin_full_grants SET revoked_at_utc='2026-12-04T00:00:00Z'")
+  assert.equal((await handlePrototype(pmReq('&clientId=2001'),pmEnv)).status,403)
   db.exec('UPDATE org_people SET active=0');assert.equal((await handlePrototype(req(),env)).status,401)
   db.exec('UPDATE org_people SET active=1;UPDATE lynx_otp_sessions SET revoked_ms=1');assert.equal((await handlePrototype(req(),env)).status,401)
  }finally{db.close()}
