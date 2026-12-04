@@ -4,6 +4,10 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {handleCampaignAdmin} from './campaign-admin.ts';
 import {handleCampaignEvidence,evidenceMetrics} from './campaign-evidence.ts';
+import {updateTask} from './campaign-api.ts';
+import {CAMPAIGN_TASKS,istParts,dateShift} from './campaign-core.ts';
+import {emptyBrief,emptyCall} from './campaign-content.ts';
+import {completionGate,signWorkflow,workflowDigest,workflowOverview} from './campaign-workflow.ts';
 const migration=readFileSync(new URL('../../../migrations/lynx-campaign-evidence-20261204.sql',import.meta.url),'utf8');
 const foundation=readFileSync(new URL('../../../migrations/lynx-campaign-records-20261127.sql',import.meta.url),'utf8');
 const A={campaign_id:'2001-01-12-2026',client_id:2001,status:'DRAFT'},B={campaign_id:'2001-01-12-2026-02',client_id:2001,status:'DRAFT'},C={campaign_id:'2002-01-12-2026',client_id:2002,status:'DRAFT'};
@@ -15,13 +19,14 @@ function fixture(install=true){
  sql.exec(foundation);if(install)sql.exec(migration);
  for(const root of [A,B,C])sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,created_by_user_id) VALUES(?,?,?,'CAMPAIGN','Fixture campaign',4,'DRAFT',4)").run(root.campaign_id,root.campaign_id,root.client_id);
  sql.exec("INSERT INTO qbo_records(id,client_id,qbo,record_type,account,company_name,achievement_date,booked_date,workflow_sdr_member_id,is_approved,is_cancelled,verdict) VALUES(101,2001,'Meeting','Meeting','Fixture','OEM','2026-01-02','2026-01-01','U5',1,0,'Show'),(102,2001,'RFQ','NonMeeting','Fixture','Supplier','2026-01-03','2026-01-03','U5',NULL,0,NULL),(103,2002,'NDA','NonMeeting','Other','Other','2026-01-03','2026-01-03','U5',NULL,0,NULL),(104,2001,'Meeting','Meeting','Fixture','Pending','2026-01-04','2026-01-04','U5',0,0,NULL),(105,2001,'Meeting','Meeting','Fixture','test','2026-01-04','2026-01-04','U5',1,0,'Show'); INSERT INTO qbo_activity VALUES(101,'APPROVED',NULL,NULL,NULL); INSERT INTO v_canonical_qbo_evidence VALUES(101,5);");
- const statement=(query,args=[])=>({bind:(...next)=>statement(query,next),first:async()=>sql.prepare(query).get(...args)||null,all:async()=>({results:sql.prepare(query).all(...args)}),_run:()=>({meta:{changes:Number(sql.prepare(query).run(...args).changes)}})});
- const db={prepare:query=>statement(query),batch:async statements=>{sql.exec('BEGIN');try{const result=statements.map(s=>s._run());sql.exec('COMMIT');return result}catch(e){sql.exec('ROLLBACK');throw e}}};
+ const statement=(query,args=[])=>({bind:(...next)=>statement(query,next),first:async()=>sql.prepare(query).get(...args)||null,all:async()=>({success:true,results:sql.prepare(query).all(...args)}),_run:()=>({meta:{changes:Number(sql.prepare(query).run(...args).changes)}})});
+ let beforeBatch=null;
+ const db={prepare:query=>statement(query),batch:async statements=>{if(beforeBatch){const hook=beforeBatch;beforeBatch=null;hook()}sql.exec('BEGIN');try{const result=statements.map(s=>s._run());sql.exec('COMMIT');return result}catch(e){sql.exec('ROLLBACK');throw e}}};
  let unavailable=false;let books=[{canonical_workbook_id:2001260101001,client_id:2001,workbook_name:'Fixture sheet',processed_at:'2026-01-02T00:00:00Z',total_leads:120,sdr_sharing_status:'SHARED',client_verification_status:'APPROVED'},{canonical_workbook_id:2002260101001,client_id:2002,workbook_name:'Other sheet',total_leads:60},{canonical_workbook_id:null,client_id:2001,workbook_name:'Unverified sheet',total_leads:99}];
  const env={OPS_PILOT_SHARED_SECRET:'fixture-secret-not-production-000000',OPERATIONS_API:{fetch:async()=>unavailable?new Response('',{status:503}):Response.json({ok:true,sheets:books,total:books.length,scan_truncated:false})}};
  const call=async(root,actor,method='GET',value=null,kind=null)=>{const r=await handleCampaignEvidence(new Request('https://lynx.test/api/ops-campaigns/'+root.campaign_id+'/evidence'+(kind?'/choices?kind='+kind:''),{method,headers:method==='POST'?{'Content-Type':'application/json'}:undefined,body:method==='POST'?JSON.stringify(value):undefined}),env,db,actor,root,!!kind);return {status:r.status,...await r.json()}};
  const map=(kind,sourceId,extra={})=>({kind,sourceId,action:'MAP',previousMappingId:null,previousVersion:null,reason:'',requestId:crypto.randomUUID(),...extra});
- return {sql,db,env,call,map,setUnavailable:v=>unavailable=v,setBooks:v=>books=v};
+ return {sql,db,env,call,map,setUnavailable:v=>unavailable=v,setBooks:v=>books=v,beforeBatch:fn=>beforeBatch=fn};
 }
 test('unique live QBO attribution, replay safety, scoped correction and immutable history',async()=>{
  const f=fixture();try{
@@ -120,4 +125,70 @@ test('private simulation has independent source uniqueness and rejects non-admin
  assert.equal((await f.call(S,admin)).metrics.mappedQbos,1);
  assert.throws(()=>f.sql.prepare("UPDATE campaign_records SET payload_json=json_set(payload_json,'$.simulation',0) WHERE record_id=?").run(S.campaign_id));
  }finally{f.sql.close()}
+});
+
+test('real campaign completion writes enforce deliverables, authority, concurrency and actual launch',async()=>{
+ const f=fixture();try{
+ const id=A.campaign_id,root=()=>f.sql.prepare('SELECT * FROM campaign_records WHERE record_id=?').get(id);
+ const task=code=>f.sql.prepare('SELECT * FROM campaign_records WHERE record_id=?').get(id+':TASK:'+code);
+ const {year,month,day}=istParts(new Date()),today=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-'),actual=dateShift(today,-22);
+ const plan={...emptyBrief(actual.slice(0,7)),type:'NEW',angle:'INDUSTRY',slot:1,objective:'Generate qualified power distribution opportunities',hypothesis:'OEMs need manufacturing partners',products:['Enclosures'],industries:['Electrical equipment'],geographies:['US'],qualification:'OEM with relevant manufacturing needs',exclusions:'Distributors excluded',targetQbos:3};
+ f.sql.prepare('UPDATE campaign_records SET due_date=?,payload_json=? WHERE record_id=?').run(actual,JSON.stringify({launchDate:actual,simulation:false}),id);
+ for(const t of CAMPAIGN_TASKS)f.sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id) VALUES(?,?,2001,'TASK',?,?,'PENDING',?,?,4)").run(id+':TASK:'+t.code,id,t.title,t.responsibility==='OWNER'?4:t.responsibility==='ATL'?1:3,dateShift(today,t.daysFromLaunch),JSON.stringify({taskCode:t.code,responsibility:t.responsibility,requiresApproval:t.requiresApproval}));
+ const change=async(code,actor,extra={},status='COMPLETED')=>{const r=await updateTask(f.db,actor,root(),task(code).record_id,new Request('https://lynx.test/task',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status,reason:'Verified deliverable and reviewed evidence',expectedVersion:task(code).record_version,...extra})}),f.env);return {status:r.status,...await r.json()}};
+ assert.match((await change('PLAN-01',PM)).error,/structured brief/);
+ f.sql.prepare('UPDATE campaign_records SET payload_json=?,record_version=record_version+1 WHERE record_id=?').run(JSON.stringify({brief:plan,briefVersion:1,simulation:false,launchDate:actual}),id);
+ assert.equal((await change('PLAN-02',PM)).status,403);
+ assert.match((await change('PLAN-02',ATL)).error,/PLAN-01/);
+ assert.equal((await change('PLAN-01',PM)).status,200);
+ f.sql.exec("INSERT INTO client_team_assignments VALUES (2001,2,'ATL',NULL,'CURRENT_SOURCE_ONLY')");
+ assert.equal((await change('PLAN-02',ATL)).status,403);
+ f.sql.exec("DELETE FROM client_team_assignments WHERE user_id=2 AND responsibility='ATL'");
+ assert.equal((await change('PLAN-02',ATL,{reason:''})).status,409);
+ assert.equal((await change('PLAN-02',ATL)).status,200);
+ assert.match((await change('LIST-01',COE)).error,/workbook/);
+ assert.equal((await f.call(A,COE,'POST',f.map('WORKBOOK',2001260101001))).status,200);
+ f.setUnavailable(true);assert.equal((await change('LIST-01',COE)).status,503);f.setUnavailable(false);
+ assert.equal((await change('LIST-01',COE)).status,200);
+ assert.equal((await change('LIST-02',PM)).status,403);
+ assert.equal((await change('LIST-02',ATL)).status,200);
+ assert.match((await change('CONTENT-01',PM)).error,/email drafts/);
+ for(const [kind,author,content] of [['EMAIL_SEQUENCE',4,{drafts:[{type:'Intro',subject:'Fixture',body:'Recorded email body',instructions:''}]}],['CALL_PLAYBOOK',1,{...emptyCall(),opening:'Opening',valueProposition:'Value',discoveryQuestions:['What requirements?'],callToAction:'Request a meeting'}]]){
+  f.sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) VALUES(?,?,2001,'DOCUMENT',?,?,'PUBLISHED',?,?)").run(id+':DOCUMENT:CONTENT:'+kind+':1',id,kind,author,JSON.stringify({kind,revision:1,briefVersion:1,content}),author);
+ }
+ f.sql.prepare('UPDATE campaign_records SET record_version=record_version+1 WHERE record_id=?').run(id);
+ assert.equal((await change('CONTENT-01',PM)).status,200);
+ assert.equal((await change('CONTENT-02',ATL)).status,200);
+ const countEvents=()=>f.sql.prepare("SELECT COUNT(*) n FROM campaign_records WHERE campaign_id=? AND record_type='EVENT' AND title='TASK_DELIVERABLE_CONFIRMED'").get(id).n;
+ const before=countEvents();
+ f.beforeBatch(()=>f.sql.prepare('UPDATE campaign_records SET record_version=record_version+1 WHERE record_id=?').run(id));
+ assert.equal((await change('PREP-01',ATL)).status,409);
+ assert.equal(countEvents(),before);assert.equal(task('PREP-01').status,'PENDING');
+ assert.equal((await change('PREP-01',ATL)).status,200);
+ assert.equal((await change('LAUNCH-01',ATL,{actualLaunchDate:dateShift(today,1)})).status,409);
+ assert.equal((await change('LAUNCH-01',ATL,{actualLaunchDate:actual})).status,200);
+ assert.equal(root().status,'LIVE');assert.equal(JSON.parse(root().payload_json).actualLaunchDate,actual);
+ assert.equal(task('REVIEW-01').due_date,dateShift(actual,14));assert.equal(task('REVIEW-02').due_date,dateShift(actual,21));
+ assert.match((await change('REVIEW-02',PM,{decision:'STOP'})).error,/REVIEW-01/);
+ assert.equal((await change('REVIEW-01',PM)).status,200);
+ assert.equal((await change('REVIEW-02',PM)).status,409);
+ assert.equal((await change('REVIEW-02',PM,{decision:'REFINE'})).status,200);
+ assert.equal(root().status,'IN_REVIEW');assert.equal(JSON.parse(root().payload_json).decision,'REFINE');
+ assert.equal(countEvents(),10);
+ assert.equal(JSON.parse(task('LAUNCH-01').payload_json).workflowReceipt.fingerprint.length,64);
+ assert.equal((await change('PLAN-01',PM,{reason:'Correct strategy'},'IN_PROGRESS')).status,200);
+ assert.equal(countEvents(),10);assert.equal(task('PLAN-01').status,'IN_PROGRESS');
+ }finally{f.sql.close()}
+});
+
+test('historical task state is retained but does not masquerade as validated evidence; changes invalidate dependencies',async()=>{
+ const base={brief:{objective:'Objective',hypothesis:'Hypothesis'},briefVersion:1,email:null,call:null,workbooks:[],tasks:[{id:'t1',code:'PLAN-01',status:'COMPLETED',version:0}],actualLaunchDate:null,today:'2026-12-04'};
+ let s=await signWorkflow(base);assert.equal(workflowOverview(s).t1.historicalGap,true);assert.equal(base.tasks[0].status,'COMPLETED');
+ base.tasks[0].receipt={policyVersion:1,completedVersion:0,fingerprint:await workflowDigest('PLAN-01',s)};
+ s=await signWorkflow(base);assert.equal(workflowOverview(s).t1.validated,true);
+ s=await signWorkflow({...base,brief:{...base.brief,hypothesis:'Changed hypothesis'}});
+ assert.equal(workflowOverview(s).t1.historicalGap,true);assert.ok(completionGate('PLAN-02',s).missing.some(m=>m.includes('PLAN-01')));
+ const recent={...base,actualLaunchDate:'2026-12-03'};
+ assert.ok(completionGate('REVIEW-01',recent).missing.includes('Review is available 2026-12-17'));
+ assert.ok(completionGate('REVIEW-02',recent).missing.includes('Review is available 2026-12-24'));
 });
