@@ -176,10 +176,14 @@ export function PrototypePage(){
  }
  if(story&&canonical==='/story/account-intelligence'){
   const actual=shell?.identity?.role
+  if(actual&&['pm','sdr','atl','tl'].includes(actual))return <Navigate replace to={'/story/clients'+(params.size?'?'+params.toString():'')}/>
+  return <Navigate replace to="/story/workspace"/>
+ }
+ if(story&&canonical==='/story/clients'){
+  const actual=shell?.identity?.role
   if(actual==='pm')return <PmStory key="account-intelligence" intelligence/>
   if(actual==='sdr')return <SdrPersonalStory key="sdr-accounts" intelligence/>
   if(actual==='atl'||actual==='tl')return <SdrManagementStory key={'accounts-'+actual} actualRole={actual==='atl'?'ATL':'TL'} intelligence/>
-  return <Navigate replace to="/story/workspace"/>
  }
  if(story&&(canonical==='/story/workspace'||canonical==='/story/work')&&shell?.identity?.superAdmin&&!shell.identity.readOnly){
   const actual=shell.identity.role,verified=ROLES.find(r=>r.code.toLowerCase()===actual)

@@ -5,7 +5,10 @@ const field='w-full rounded-xl border border-border bg-card px-3 py-2 text-sm te
 const btn='rounded-xl border border-border px-3 py-2 text-xs font-semibold hover:bg-muted disabled:opacity-50';
 const primary='rounded-xl bg-foreground px-4 py-2 text-xs font-semibold text-background disabled:opacity-50';
 const human=(v:string)=>v.toLowerCase().replaceAll('_',' ').replace(/^\w/,x=>x.toUpperCase());
-function Section({title,children}:{title:string;children:ReactNode}){return <section className="space-y-3 rounded-xl border border-border p-3 sm:p-4"><h4 className="text-sm font-semibold">{title}</h4><div className="grid gap-3 sm:grid-cols-2">{children}</div></section>}
+function Section({title,children,collapsible=false,defaultOpen=false}:{title:string;children:ReactNode;collapsible?:boolean;defaultOpen?:boolean}){
+ const body=<div className="grid gap-3 sm:grid-cols-2">{children}</div>
+ return collapsible?<details open={defaultOpen} className="space-y-3 rounded-xl border border-border p-3 sm:p-4"><summary className="cursor-pointer text-sm font-semibold">{title}</summary>{body}</details>:<section className="space-y-3 rounded-xl border border-border p-3 sm:p-4"><h4 className="text-sm font-semibold">{title}</h4>{body}</section>
+}
 function Text({label,value,onChange,max=240,long=false,required=false}:{label:string;value:string;onChange:(v:string)=>void;max?:number;long?:boolean;required?:boolean}){
  return <label className={'block space-y-1 text-xs font-semibold '+(long?'sm:col-span-2':'')}><span>{label}{required?' *':''}</span>{long?<textarea className={field+' resize-y'} rows={3} value={value} maxLength={max} required={required} onChange={e=>onChange(e.target.value)}/>:<input className={field} value={value} maxLength={max} required={required} onChange={e=>onChange(e.target.value)}/>}</label>
 }
@@ -47,25 +50,25 @@ export function BriefFields({value:b,onChange,clientId,excludeId,scheduleChanged
  const set=<K extends keyof Brief>(k:K,v:Brief[K])=>onChange({...b,[k]:v});
  const previous=b.previousCampaignId&&!predecessors.some(c=>c.campaign_id===b.previousCampaignId);
  return <div className="space-y-3">
- <Section title="Campaign classification">
+ <Section title="Campaign classification" collapsible defaultOpen>
  <Choice label="Campaign type *" value={b.type} choices={CAMPAIGN_TYPES} empty onChange={v=>onChange({...b,type:v,previousCampaignId:v==='NEW'?'':b.previousCampaignId})}/>
  <Choice label="Campaign angle *" value={b.angle} choices={CAMPAIGN_ANGLES} empty onChange={v=>set('angle',v)}/>
  <label className="block space-y-1 text-xs font-semibold">Execution month *<input className={field} type="month" required value={b.executionMonth} onChange={e=>{set('executionMonth',e.target.value);scheduleChanged?.(e.target.value,b.slot)}}/></label>
  <label className="block space-y-1 text-xs font-semibold">Campaign slot *<select aria-label="Campaign slot *" className={field} required value={b.slot??''} onChange={e=>{const slot=e.target.value?Number(e.target.value) as 1|2:null;set('slot',slot);scheduleChanged?.(b.executionMonth,slot)}}><option value="">Select slot</option><option value="1">Campaign 1</option><option value="2">Campaign 2</option></select></label>
  {(b.type==='RETAINED'||b.type==='REFINED')&&<label className="block space-y-1 text-xs font-semibold sm:col-span-2">Previous campaign *<select className={field} required value={b.previousCampaignId} onChange={e=>set('previousCampaignId',e.target.value)}><option value="">Select previous campaign</option>{previous&&<option value={b.previousCampaignId}>{b.previousCampaignId} (recorded predecessor)</option>}{predecessors.map(c=><option key={c.campaign_id} value={c.campaign_id}>{c.title} · {c.campaign_id}</option>)}</select>{!clientId&&<span className="text-muted-foreground">Select a client first.</span>}{choices.loading&&<span role="status">Loading previous campaigns…</span>}{choices.error&&<span role="alert">{choices.error} <button type="button" className={btn} onClick={choices.retry}>Retry</button></span>}{choices.truncated&&<span className="text-muted-foreground">Showing latest 200 campaigns.</span>}{clientId&&!choices.loading&&!choices.error&&!predecessors.length&&!previous&&<span className="text-muted-foreground">No previous campaign available.</span>}</label>}
  </Section>
- <Section title="Strategy">
+ <Section title="Strategy" collapsible defaultOpen>
  <Text label="Objective" value={b.objective} onChange={v=>set('objective',v)} max={2000} long/>
  <Text label="Strategic reasoning / hypothesis" value={b.hypothesis} onChange={v=>set('hypothesis',v)} max={4000} long/>
  <Text label="Qualification criteria" value={b.qualification} onChange={v=>set('qualification',v)} max={3000} long/>
  <Text label="Exclusion criteria" value={b.exclusions} onChange={v=>set('exclusions',v)} max={3000} long/>
  <Text label="Client instructions" value={b.clientInstructions} onChange={v=>set('clientInstructions',v)} max={3000} long/>
  </Section>
- <Section title="Ideal customer profile">{briefLists.map(k=><Values key={k} label={labels[k]} values={b[k]} onChange={v=>set(k,v)}/>)}
+ <Section title="Ideal customer profile" collapsible>{briefLists.map(k=><Values key={k} label={labels[k]} values={b[k]} onChange={v=>set(k,v)}/>)}
  <Text label="Company size" value={b.companySize} onChange={v=>set('companySize',v)}/>
  <div className="space-y-2 sm:col-span-2"><p className="text-xs font-semibold">Reference companies and exclusions</p>{b.references.map((r,i)=><div key={i} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_auto]"><Text label="Company or domain" value={r.name} onChange={name=>set('references',b.references.map((x,j)=>i===j?{...x,name}:x))}/><Choice label="Purpose" value={r.purpose} choices={REFERENCE_PURPOSES} onChange={purpose=>{if(purpose)set('references',b.references.map((x,j)=>i===j?{...x,purpose}:x))}}/><button type="button" className={btn} onClick={()=>set('references',b.references.filter((_,j)=>i!==j))}>Remove</button></div>)}<button type="button" className={btn} disabled={b.references.length>=30} onClick={()=>set('references',[...b.references,{name:'',purpose:'REFERENCE'}])}>+ Add reference company</button></div>
  </Section>
- <Section title="Targets and duration">
+ <Section title="Targets and duration" collapsible>
  <NumberField label="Companies" value={b.targetCompanies} onChange={v=>set('targetCompanies',v)}/>
  <NumberField label="Contacts" value={b.targetContacts} onChange={v=>set('targetContacts',v)}/>
  <NumberField label="QBOs" value={b.targetQbos} onChange={v=>set('targetQbos',v)}/>
@@ -152,7 +155,7 @@ export function CampaignContentPanel({campaign,onSaved,onDirtyChange,onBusyChang
  {error&&<p role="alert" className="rounded-lg border border-red-300 p-2 text-xs">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-muted p-2 text-xs">{notice}</p>}
  {!data&&!error&&<p className="text-sm">Loading campaign content…</p>}
  {data&&brief&&<><nav aria-label="Campaign content" className="flex flex-wrap gap-2">{(['BRIEF','CALL_PLAYBOOK','EMAIL_SEQUENCE'] as const).map(k=><button key={k} type="button" className={tab===k?primary:btn} aria-pressed={tab===k} disabled={busy} onClick={()=>{if(k!==tab&&(!edit||window.confirm('Discard unsaved changes?'))){apply(data);setTab(k);setNotice('');setError('');setSource('');setReuseOpen(false)}}}>{k==='BRIEF'?'Campaign Brief':k==='CALL_PLAYBOOK'?'Calling Playbook':'Email Drafts'}</button>)}</nav>
- {tab==='BRIEF'?<><p className="text-xs text-muted-foreground">{data.briefVersion?'Brief v'+data.briefVersion:'Legacy campaign · structured brief not yet saved'} · Planned launch: {campaign.due_date||'Not set'}</p>{edit?<BriefFields value={brief} onChange={setBrief} clientId={campaign.client_id} excludeId={campaign.campaign_id}/>:<BriefRead b={data.brief}/>}</>:<>
+ {tab==='BRIEF'?<><p className="text-xs text-muted-foreground">{data.briefVersion?'Brief v'+data.briefVersion:'Structured brief not yet saved · complete before publishing content'} · Planned launch: {campaign.due_date||'Not set'}</p>{edit?<BriefFields value={brief} onChange={setBrief} clientId={campaign.client_id} excludeId={campaign.campaign_id}/>:<BriefRead b={data.brief}/>}</>:<>
  <div className="rounded-lg bg-muted/40 p-3 text-xs space-y-1"><p><strong>Inherited from Campaign Brief v{data.briefVersion||0}</strong></p><p>Products: {brief.products.join(' · ')||'Not recorded'}</p><p>Audience: {[...brief.buyerFunctions,...brief.designations].join(' · ')||'Not recorded'}</p><p>Qualification: {brief.qualification||'Not recorded'}</p><p>Exclusions: {brief.exclusions||'Not recorded'}</p><p>Client instructions: {brief.clientInstructions||'Not recorded'}</p></div>
  {active&&<p className="text-xs">Published revision {active.payload.revision} · Brief v{active.payload.briefVersion}{active.payload.briefVersion!==data.briefVersion?' · Review against updated brief':''}</p>}
  {script?.editable&&script.latest?.status==='DRAFT'&&<p className="text-xs text-muted-foreground">Unpublished draft revision {script.latest.payload.revision} is available to edit.</p>}

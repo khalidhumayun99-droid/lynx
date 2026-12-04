@@ -45,7 +45,8 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [createOpen,setCreateOpen]=useState(false);
- const [form,setForm]=useState<NewCampaign>(()=>({...blank(),clientId:clientId??0}));
+ const [form,setForm]=useState<NewCampaign>(()=>({...blank(),clientId:clientId??0,...(createOnly?{launchDate:''}:{})}));
+ const [fullBrief,setFullBrief]=useState(false);
  const [selectedId,setSelectedId]=useState<string|null>(null);
  const refresh=useCallback(async()=>{
   setLoading(true);setError('');
@@ -67,10 +68,13 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
   if(busy||!canCreate||!clients.some(c=>c.client_id===form.clientId))return;
   setBusy(true);setNotice('');setError('');
   try{
-   const result=await createCampaign({...form,brief:cleanBrief(form.brief!)});
+   // Minimal drafts intentionally omit the structured brief. The existing server
+   // contract supports this and requires a real saved brief before publication.
+   // No campaign classification, targeting or client capabilities are invented.
+   const result=await createCampaign({...form,objective:form.objective.trim(),brief:!createOnly||fullBrief?cleanBrief(form.brief!):undefined});
    setNotice(result.storage_status==='INITIALIZED'?
     'Campaign created with its R2 manifest.':'Campaign created. The R2 path is reserved; connect the private bucket to initialize its manifest.');
-   setForm({...blank(),clientId:clientId??0});setCreateOpen(false);
+   setForm({...blank(),clientId:clientId??0,...(createOnly?{launchDate:''}:{})});setFullBrief(false);setCreateOpen(false);
    if(createOnly){onCreated?.(result.campaign_id)}else{await refresh();setSelectedId(result.campaign_id)}
   }catch(err){setError(err instanceof Error?err.message:'Could not create campaign')}
   finally{setBusy(false)}
@@ -88,26 +92,30 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
   {createOnly&&!loading&&!canCreate&&!error&&<p className="text-xs text-muted-foreground">Campaign creation is not available for the current verified scope.</p>}
   {error&&<p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}
   {createOpen&&canCreate&&<form onSubmit={e=>void create(e)} className={panel+' space-y-4'}>
-   <div><h3 className="text-base font-semibold">New campaign · Campaign Brief</h3>
-    <p className="mt-1 text-xs text-muted-foreground">The Client ID and the current India-time calendar week generate the campaign number automatically.</p></div>
+   <div><h3 className="text-base font-semibold">{createOnly?'Create campaign':'New campaign · Campaign Brief'}</h3>
+    <p className="mt-1 text-xs text-muted-foreground">{createOnly?'Start with the commercial direction. Develop the full brief, research and content with the team after creation.':'The Client ID and the current India-time calendar week generate the campaign number automatically.'}</p></div>
    <div className="grid gap-3 sm:grid-cols-2">
     <label className="text-xs font-semibold">Client *
-     <select aria-label="Client *" required className={input+' mt-1'} value={form.clientId||''} onChange={e=>setForm(x=>({...x,clientId:Number(e.target.value),brief:{...x.brief!,previousCampaignId:''}}))}>
-      <option value="">Select client</option>{clients.map(c=><option key={c.client_id} value={c.client_id}>{c.client_id} · {c.client_name}</option>)}
+     <select aria-label="Client *" required disabled={createOnly&&clientId!==null} className={input+' mt-1'} value={form.clientId||''} onChange={e=>setForm(x=>({...x,clientId:Number(e.target.value),brief:{...x.brief!,previousCampaignId:''}}))}>
+      <option value="">Select client</option>{clients.map(c=><option key={c.client_id} value={c.client_id}>{createOnly?c.client_name:c.client_id+' · '+c.client_name}</option>)}
      </select>
     </label>
     <label className="text-xs font-semibold">Planned launch date *
-     <input required type="date" className={input+' mt-1'} value={form.launchDate} onChange={e=>setForm(x=>({...x,launchDate:e.target.value}))}/>
+     <input required type="date" className={input+' mt-1'} value={form.launchDate} onChange={e=>setForm(x=>({...x,launchDate:e.target.value,brief:{...x.brief!,executionMonth:e.target.value.slice(0,7)}}))}/>
     </label>
     <label className="text-xs font-semibold sm:col-span-2">Campaign name *
      <input required minLength={3} maxLength={160} className={input+' mt-1'} value={form.name} onChange={e=>setForm(x=>({...x,name:e.target.value}))} placeholder="Power Generation — OEMs"/>
     </label>
    </div>
    {canAdmin&&<label className="flex items-start gap-2 rounded-xl border border-border bg-muted/30 p-3 text-sm"><input type="checkbox" checked={form.simulation===true} onChange={e=>setForm(x=>({...x,simulation:e.target.checked}))}/><span><strong>Private simulation campaign</strong><span className="block text-xs text-muted-foreground">Super Admin only. Test task assignments and source attribution without appearing in employee registers or operational reporting. Uncheck to create a real campaign.</span></span></label>}
-   <BriefFields value={form.brief!} onChange={brief=>setForm(x=>({...x,brief}))} clientId={form.clientId} scheduleChanged={(month,slot)=>{if(month&&slot)setForm(x=>({...x,launchDate:month+'-'+(slot===1?'03':'17')}))}}/>
-   <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">Saves a structured brief and creates the existing ten-task workflow. Dates default to the selected monthly slot; task scheduling still uses the existing launch-date rule.</p>
+   {createOnly&&!fullBrief&&<><label className="block text-xs font-semibold">Campaign direction / objective *
+    <textarea required maxLength={2000} rows={4} className={input+' mt-1'} value={form.objective} onChange={e=>setForm(x=>({...x,objective:e.target.value}))} placeholder="What do we want to achieve, and which opportunity are we pursuing?"/>
+   </label><button type="button" className={button} disabled={busy} onClick={()=>{setForm(x=>({...x,brief:{...x.brief!,objective:x.objective,executionMonth:x.launchDate.slice(0,7)||x.brief!.executionMonth}}));setFullBrief(true)}}>Plan full brief now</button></>}
+   {createOnly&&fullBrief&&<button type="button" className={button} disabled={busy} onClick={()=>{if(window.confirm('Return to a minimal draft? Additional brief details will not be saved until the full brief is completed.')){setForm(x=>({...x,objective:x.brief!.objective}));setFullBrief(false)}}}>Use minimal draft</button>}
+   {(!createOnly||fullBrief)&&<BriefFields value={form.brief!} onChange={brief=>setForm(x=>({...x,brief}))} clientId={form.clientId} scheduleChanged={(month,slot)=>{if(month&&slot)setForm(x=>({...x,launchDate:month+'-'+(slot===1?'03':'17')}))}}/>}
+   <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{createOnly&&!fullBrief?'Creates a draft and the existing ten-task workflow using the planned launch date. The structured brief must be saved before content can be published.':'Saves a structured brief and creates the existing ten-task workflow. Dates default to the selected monthly slot; task scheduling still uses the existing launch-date rule.'}</p>
    <div className="flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={()=>setCreateOpen(false)}>Cancel</button>
-    <button type="submit" disabled={busy||!form.clientId} className={primary}>{busy?<Loader2 className="size-4 animate-spin"/>:<Plus className="size-4"/>}Create draft</button></div>
+    <button type="submit" disabled={busy||!form.clientId||(createOnly&&!fullBrief&&!form.objective.trim())} className={primary}>{busy?<Loader2 className="size-4 animate-spin"/>:<Plus className="size-4"/>}Create draft</button></div>
   </form>}
   {!createOnly&&<><section className="overflow-hidden rounded-2xl border border-border bg-card">
    <div className="border-b border-border px-4 py-3"><p className="text-sm font-semibold">Campaigns</p>
@@ -149,7 +157,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  const [selectedTaskId,setSelectedTaskId]=useState<string|null>(null),[taskStatus,setTaskStatus]=useState<TaskStatus>('PENDING');
  const [reason,setReason]=useState(''),[note,setNote]=useState('');
  const [contentDirty,setContentDirty]=useState(false),[contentBusy,setContentBusy]=useState(false);
- const [evidenceDirty,setEvidenceDirty]=useState(false),[evidenceBusy,setEvidenceBusy]=useState(false),[pageTab,setPageTab]=useState<'overview'|'content'|'execution'|'activity'|'admin'>('overview');
+ const [evidenceDirty,setEvidenceDirty]=useState(false),[evidenceBusy,setEvidenceBusy]=useState(false),[pageTab,setPageTab]=useState<'overview'|'content'|'execution'|'activity'|'admin'>(pageMode?'execution':'overview');
  const loadController=useRef<AbortController|null>(null);
  const selectedTask=detail?.tasks.find(t=>t.record_id===selectedTaskId)||null;
  const dirty=contentDirty||evidenceDirty||!!(selectedTask&&(reason.trim()||note.trim()||taskStatus!==selectedTask.status));
@@ -206,6 +214,10 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
   }catch(err){setNotice(err instanceof Error?err.message:'Unable to save note')}
   finally{setBusy(false)}
  };
+ const todayIST=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const taskOpen=(t:CampaignRecord)=>!['COMPLETED','CANCELLED','CANCELED'].includes(t.status);
+ const overdueTasks=detail?.tasks.filter(t=>taskOpen(t)&&t.due_date!==null&&t.due_date<todayIST)??[];
+ const orderedTasks=detail?.tasks.slice().sort((a,b)=>Number(taskOpen(b))-Number(taskOpen(a))||String(a.due_date||'9999-12-31').localeCompare(String(b.due_date||'9999-12-31')))??[];
  const workspace=<section role={pageMode?undefined:'dialog'} aria-modal={pageMode?undefined:true} aria-label={pageMode?'Campaign control centre':'Campaign task workspace'} className={pageMode?'space-y-5 text-foreground':'flex h-full w-full max-w-[940px] flex-col overflow-y-auto bg-background text-foreground shadow-2xl'}>
     <header className={pageMode?'ss-header':'sticky top-0 z-10 flex flex-wrap items-start justify-between gap-3 border-b border-border bg-card px-5 py-4'}>
      <div><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Campaign · {campaignId}{detail?.campaign.payload.simulation===true?' · PRIVATE SIMULATION':''}{detail?.campaign.status==='ARCHIVED'?' · ARCHIVED':''}</p>
@@ -218,8 +230,8 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
      {detailLoading&&!detail&&<p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading details…</p>}
      {detail&&!error&&<>
       {pageMode&&<><div className="ss-stats" aria-label="Campaign delivery status">{([
-       ['Lifecycle',statusText(detail.campaign.status)],['Tasks completed',detail.tasks.filter(t=>t.status==='COMPLETED').length+' / '+detail.tasks.length],['Blocked tasks',String(detail.tasks.filter(t=>t.status==='BLOCKED').length)],['Unassigned tasks',String(detail.tasks.filter(t=>!t.owner_user_id).length)]
-      ]).map(([label,value])=><div className="p-4" key={label}><p className="text-xs text-muted-foreground">{label}</p><strong className="text-2xl font-semibold tracking-tight">{value}</strong></div>)}</div><nav className="ss-period" aria-label="Individual campaign sections">{([['overview','Overview, research & performance'],['content','Strategy & content'],['execution','Team & execution'],['activity','Feedback & activity'],['admin','Super Admin controls']] as const).filter(([tab])=>tab!=='admin'||detail.canAdmin===true).map(([tab,label])=><button type="button" key={tab} aria-pressed={pageTab===tab} disabled={busy||contentBusy||evidenceBusy} onClick={()=>selectPageTab(tab)}>{label}</button>)}</nav></>}
+       ['Lifecycle',statusText(detail.campaign.status)],['Tasks completed',detail.tasks.filter(t=>t.status==='COMPLETED').length+' / '+detail.tasks.length],['Overdue tasks',String(overdueTasks.length)],['Blocked tasks',String(detail.tasks.filter(t=>t.status==='BLOCKED').length)]
+      ]).map(([label,value])=><div className="p-4" key={label}><p className="text-xs text-muted-foreground">{label}</p><strong className="text-2xl font-semibold tracking-tight">{value}</strong></div>)}</div><nav className="ss-period" aria-label="Individual campaign sections">{([['execution','Team & execution'],['content','Strategy & content'],['overview','Overview, research & performance'],['activity','Feedback & activity'],['admin','Super Admin controls']] as const).filter(([tab])=>tab!=='admin'||detail.canAdmin===true).map(([tab,label])=><button type="button" key={tab} aria-pressed={pageTab===tab} disabled={busy||contentBusy||evidenceBusy} onClick={()=>selectPageTab(tab)}>{label}</button>)}</nav></>}
       {pageMode&&pageTab==='admin'&&detail.canAdmin===true&&<CampaignAdminPanel key={detail.campaign.campaign_id} detail={detail} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onSaved={()=>{void loadDetail();onChanged()}}/>}
       {(!pageMode||pageTab==='overview')&&<section className={panel+' space-y-3'}>
        <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">Campaign overview</h4>{shortStatus(detail.campaign.status)}</div>
@@ -229,7 +241,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
        <p className="text-xs text-muted-foreground">Campaign performance uses only explicit, verified source links. Planned launch is not evidence of an actual launch.</p>
        {pageMode&&<p className="text-xs"><strong>Review decision:</strong> {text(detail.campaign.payload.decision)||'Not decided'}</p>}
        {pageMode&&<p className="text-xs"><strong>Launch confirmation:</strong> {shortStatus(detail.tasks.find(t=>t.payload.taskCode==='LAUNCH-01')?.status||'NOT_RECORDED')}</p>}
-       <p className="flex items-start gap-2 break-all text-xs text-muted-foreground"><FolderOpen className="mt-0.5 size-4 shrink-0"/>R2 key prefix: {text(detail.campaign.payload.storagePrefix)}</p>
+       <details><summary className="cursor-pointer text-xs text-muted-foreground">Storage details</summary><p className="flex items-start gap-2 break-all text-xs text-muted-foreground"><FolderOpen className="mt-0.5 size-4 shrink-0"/>R2 key prefix: {text(detail.campaign.payload.storagePrefix)}</p></details>
       </section>}
       {pageMode&&pageTab==='overview'&&<CampaignEvidencePanel key={detail.campaign.campaign_id} campaign={detail.campaign} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onChanged={()=>{void loadDetail();onChanged()}}/>}
       {pageMode&&pageTab==='content'&&detail.initialBrief&&<details className={panel}><summary className="cursor-pointer font-semibold">Original campaign brief · starting point</summary><p className="my-2 text-xs text-muted-foreground">Captured at creation or preserved as the previous brief before its first recorded revision.</p><BriefRead b={detail.initialBrief}/></details>}
@@ -242,11 +254,11 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
         <thead className="bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"><tr>
          {['Task name','Responsible person','Due date','Status',''].map(x=><th key={x} className="px-3 py-3">{x}</th>)}
         </tr></thead>
-        <tbody className="divide-y divide-border">{detail.tasks.map(t=><tr key={t.record_id} className="hover:bg-muted/40">
+        <tbody className="divide-y divide-border">{(pageMode?orderedTasks:detail.tasks).map(t=><tr key={t.record_id} className="hover:bg-muted/40">
          <td className="px-3 py-3"><p className="text-xs font-semibold">{t.title}</p>
           <p className="mt-1 text-[10px] text-muted-foreground">{text(t.payload.stage)}</p></td>
          <td className="px-3 py-3 text-xs">{t.owner_name||'Unassigned'}</td>
-         <td className="px-3 py-3 text-xs">{fmtDate(t.due_date)}</td>
+         <td className="px-3 py-3 text-xs">{fmtDate(t.due_date)}{pageMode&&overdueTasks.some(x=>x.record_id===t.record_id)&&<span className="block text-[11px] font-medium text-muted-foreground">Overdue</span>}</td>
          <td className="px-3 py-3">{shortStatus(t.status)}</td>
          <td className="px-3 py-3 text-right"><button type="button" className={button} disabled={busy||contentBusy} onClick={()=>pickTask(t)}>Open <ArrowRight className="size-3.5"/></button></td>
         </tr>)}</tbody>

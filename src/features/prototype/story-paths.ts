@@ -2,7 +2,7 @@
 import type {Destination,Identity} from '../lynx-og/navigation.ts'
 /** Two shared destinations; Account Intelligence is a verified PM destination. */
 export const STORY_PRIMARY=[{title:'Today’s Story',href:'/story/'},{title:'My Workspace',href:'/story/workspace'}] as const
-export const STORY_ACCOUNT={title:'Account Intelligence',href:'/story/account-intelligence'} as const
+export const STORY_ACCOUNT={title:'Clients',href:'/story/clients'} as const
 export function canUseStoryCampaigns(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role))}
 export function storyPrimary(identity:Identity|undefined){return identity?.role==='pm'?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
 /** Native Story only. G2 keeps its existing destinations. */

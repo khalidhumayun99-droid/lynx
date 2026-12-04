@@ -30,3 +30,19 @@
 
 /* Native Story icon dock: discrete theme-aware buttons with transparent gaps. */
 .story-direct-dock{display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px}.story-direct-dock a{position:relative;display:grid;place-items:center;width:48px;height:44px;box-sizing:border-box;border:1px solid var(--og-line);border-radius:12px;background:var(--og-paper);box-shadow:0 4px 14px #0002;color:var(--og-muted);text-decoration:none;pointer-events:auto}.story-direct-dock a:hover,.story-direct-dock a:focus-visible,.story-direct-dock a[aria-current=page]{color:var(--og-accent-read);background:var(--og-soft)}.story-direct-dock a:focus-visible{outline:2px solid var(--og-accent-read);outline-offset:2px}.story-direct-dock a[aria-current=page]:after{content:'';position:absolute;bottom:2px;left:calc(50% - 6px);width:12px;height:2px;border-radius:2px;background:var(--og-accent-read)}.story-dock-tooltip{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);padding:5px 8px;font-size:10px;font-weight:600;white-space:nowrap;background:var(--og-paper);color:var(--og-text);border:1px solid var(--og-line);border-radius:5px;visibility:hidden;pointer-events:none}.story-direct-dock a:hover .story-dock-tooltip,.story-direct-dock a:focus-visible .story-dock-tooltip{visibility:visible}
+
+/* Desktop: use existing header space; mobile/tablet retain the original dock. */
+.story-header-navigation{display:none}
+@media(min-width:1100px){
+ .og-story-header .top-inner{max-width:1900px;width:100%;gap:18px}
+ .og-story-header .crumb{display:none}
+ .story-header-navigation{display:block;flex:1;min-width:0}
+ .story-header-navigation .story-direct-dock{justify-content:flex-start;gap:4px;min-height:38px;flex-wrap:nowrap}
+ .story-header-navigation .story-direct-dock a{display:flex;align-items:center;gap:7px;width:auto;height:38px;padding:0 12px;border:1px solid transparent;box-shadow:none;background:transparent;border-radius:9px;white-space:nowrap;font-size:12px;font-weight:600}
+ .story-header-navigation .story-direct-dock a[aria-current=page],.story-header-navigation .story-direct-dock a:hover{background:var(--og-soft);border-color:var(--og-line);color:var(--og-accent-read)}
+ .story-header-navigation .story-direct-dock a:after{display:none}
+ .story-header-navigation .story-direct-dock a svg{width:17px;height:17px;flex:none}
+ .story-header-label{display:block;white-space:nowrap}
+ .story-mobile-navigation{display:none}
+}
+@media(min-width:1100px) and (max-width:1270px){.story-header-navigation .story-direct-dock a{padding:0 8px;font-size:11px;gap:5px}.og-story-header .search-btn span{display:none}.og-story-header .top-inner{gap:10px}}
