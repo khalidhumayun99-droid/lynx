@@ -387,7 +387,7 @@ test('QBO archive preview is a same-origin POST and issues a signed non-mutating
   if(sql.startsWith('PRAGMA table_info'))return {all:async()=>({results:QBO_ADMIN_COLUMNS.map(name=>({name}))})}
   if(sql.startsWith('SELECT CASE WHEN workflow_submission_id'))return {bind:id=>({first:async()=>{assert.equal(id,input.id);return {n:1}}})}
   if(sql.startsWith('SELECT ')&&sql.includes('FROM qbo_records WHERE id='))return {bind:id=>({first:async()=>{assert.equal(id,input.id);reads++;return record}})}
-  if(/\\b(INSERT|UPDATE|DELETE|REPLACE)\\b/i.test(sql)&&/qbo_/i.test(sql))throw Error('Unexpected QBO write')
+  if(/\b(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql)&&/qbo_/i.test(sql))throw Error('Unexpected QBO write')
   return originalPrepare(sql)
  }
  const preview=await handleLynxOtp(request(path,input,cookie),m.env,{now:clock+2000})
