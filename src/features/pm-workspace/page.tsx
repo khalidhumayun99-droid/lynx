@@ -24,7 +24,7 @@ type Meeting={
  meetingDateCt:string;meetingDateLocal:string;meetingTimeCt:string
  meetingTimeLocal:string;meetingTimezone:string;meetingDatetimeIst:string
  approved:boolean;approval:string;status:string;origin:'CHUCK'|'QFR'
- writable:boolean;rescheduleAllowed:boolean;proposal:Proposal|null
+ writable:boolean;rescheduleAllowed:boolean;cancellationAllowed?:boolean;proposal:Proposal|null
  sourceSync?:{workbookSyncRequired:boolean;sourceDiffers:boolean;observedAt:string;
   sourceDate:string;sourceTime:string;sourceTimezone:string}
  followupCount:number;latestFollowup:Followup|null;followupResults?:FollowupResult[];
@@ -194,7 +194,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
  // This handoff only exposes the existing action to an authenticated, writable ATL in Story.
  const canAtlPanel=!!embeddedMeeting&&!ownerManagement&&access?.role==='atl'
  const canDelegate=canAtlPanel&&!access?.readOnly&&selected?.meeting.approved===true
- const [action,setAction]=useState<'none'|'outcome'|'reschedule'|'invite'|'assign'>('none')
+ const [action,setAction]=useState<'none'|'outcome'|'reschedule'|'invite'|'assign'|'cancel'>('none')
  const [notice,setNotice]=useState('')
  const [saving,setSaving]=useState(false),[detailStale,setDetailStale]=useState(false)
  const [prospectShowed,setProspectShowed]=useState('')
@@ -353,6 +353,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
   if(!selected||saving||detailStale||action==='none')return
   if(action==='invite'&&!access?.canUpdateInvite)return
   if(action==='assign'&&(!access?.canAssignPm||!assignedMemberId||(selected.meeting.assignedPmMemberId&&!access.canReassignPm)))return
+  if(action==='cancel'&&(!access?.canOutcome||!selected.meeting.cancellationAllowed))return
   if(action==='outcome'&&(!access?.canOutcome||!selected.meeting.writable))return
   if(action==='reschedule'&&(!access?.canReschedule||!selected.meeting.rescheduleAllowed))return
   setSaving(true);setNotice('')
@@ -360,7 +361,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
   try{
    const common={id:m.id,expectedVersion:m.activityVersion,
     expectedUpdatedAt:m.masterUpdatedAt,requestId:crypto.randomUUID()}
-   const payload=action==='assign'?{...common,assignedPmMemberId:assignedMemberId}:
+   const payload=action==='cancel'?common:action==='assign'?{...common,assignedPmMemberId:assignedMemberId}:
     action==='invite'?{...common,
     accepted:inviteChoice==='NOT_RECORDED'?null:inviteChoice==='YES',
     reason:inviteReason.trim()}:action==='outcome'?{
@@ -375,6 +376,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
     result.notification==='UNCHANGED'?'PM assignment is unchanged.':
     'PM assignment saved; Slack DM pending or failed. Do not create a duplicate assignment.'):
     action==='invite'?(ownerManagement?'Invite Accepted updated with an audited Super Admin record.':'Invite Accepted updated with an audited ATL/TL record.'):
+    action==='cancel'?'Meeting cancelled in CHUCK. Pending follow-up reminders stopped. External calendar not changed.':
     action==='outcome'?'Outcome recorded through CHUCK Ops Meeting Update.':
     'Operational meeting schedule updated through CHUCK.'
    setNotice([msg,result.identityReviewRequired?'Prospect identity change awaits ATL/TL approval.':'',
@@ -675,7 +677,9 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
       <div className="mt-4 flex flex-wrap gap-2">
        {access?.canOutcome&&<button type="button" onClick={beginOutcome} disabled={!selected.meeting.writable||saving||detailStale}
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Record Show / No Show</button>}
-       {access?.canReschedule&&<button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving||detailStale}
+       {access?.canOutcome&&selected.meeting.cancellationAllowed&&<button type="button" onClick={()=>{setNotice('');setAction('cancel')}} disabled={saving||detailStale}
+         className="rounded-lg border border-red-200 bg-white px-4 py-2.5 text-xs font-semibold text-red-700 disabled:opacity-40">Cancel meeting</button>}
+        {access?.canReschedule&&<button type="button" onClick={beginReschedule} disabled={!selected.meeting.rescheduleAllowed||saving||detailStale}
         className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">Reschedule meeting</button>}
        {access?.canAssignPm&&(!selected.meeting.assignedPmMemberId||access.canReassignPm)&&<button type="button" onClick={beginAssign} disabled={saving||detailStale}
         className="rounded-lg border border-indigo-200 bg-white px-4 py-2.5 text-xs font-semibold text-indigo-700 disabled:opacity-40">{selected.meeting.assignedPmMemberId?'Reassign PM':'Assign PM'}</button>}
@@ -685,17 +689,17 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
         className="rounded-lg bg-indigo-700 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">Update SDR Follow-up</button>}
       </div>
       {access?.readOnly&&<p className="mt-3 text-xs text-slate-600">View only: this role cannot modify meeting outcomes, rescheduling, or invitation acceptance here.</p>}
-      {access?.canOutcome&&!selected.meeting.writable&&<p className="mt-3 text-xs text-amber-700">Only approved production Meetings can be updated.</p>}
+      {access?.canOutcome&&!selected.meeting.writable&&<p className="mt-3 text-xs text-amber-700">Attendance updates are available only for approved, non-cancelled production meetings.</p>}
       {access?.canReschedule&&selected.meeting.origin==='QFR'&&<p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
        CHUCK can update the operational schedule for approved numeric QFR meetings. The source workbook and external calendar still require separate reconciliation.</p>}
      </section>}
      {notice&&<p role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">{notice}</p>}
      {detailStale&&<div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">A write was accepted. Reload the authoritative meeting before making any further changes. <button type="button" disabled={saving} className={control} onClick={()=>void open(selected.meeting.id)}>Reload meeting</button></div>}
      {action!=='none'&&!detailStale&&<form onSubmit={e=>void save(e)} className={card+' p-4'}>
-      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='assign'?(selected.meeting.assignedPmMemberId?'Reassign responsible PM':'Assign responsible PM'):action==='invite'?'Update invitation acceptance':action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
+      <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{action==='cancel'?'Confirm meeting cancellation':action==='assign'?(selected.meeting.assignedPmMemberId?'Reassign responsible PM':'Assign responsible PM'):action==='invite'?'Update invitation acceptance':action==='outcome'?'CHUCK Ops Meeting Update':'Original CHUCK Reschedule form'}</h3>
        <button type="button" onClick={()=>setAction('none')} className="text-xs font-semibold text-slate-500">Cancel</button>
       </div>
-      {action==='assign'?<div className="grid gap-3">
+      {action==='cancel'?<p className="rounded-lg border border-red-100 bg-red-50 p-3 text-xs leading-5 text-red-900">Mark this meeting as Cancelled. No attendance, rating, notes or assigned AM are required. CHUCK will stop pending follow-up reminders and retain the original booking and meeting history. This does not cancel the external calendar invitation.</p>:action==='assign'?<div className="grid gap-3">
        <p className="rounded-lg bg-indigo-50 p-3 text-xs text-indigo-800">All active PMs can assign an unassigned meeting. Only Baruch and Pedro can reassign an existing meeting. APMs are excluded.</p>
        <label className="text-xs font-semibold">Responsible PM
         <select aria-label="Responsible PM" required className={input+' mt-1'} value={assignedMemberId} onChange={e=>setAssignedMemberId(e.target.value)}>
@@ -748,7 +752,7 @@ export function PmWorkspacePage({embeddedMeeting}:{embeddedMeeting?:EmbeddedMeet
         <input required type="email" maxLength={254} readOnly={selected.meeting.origin==='QFR'} className={input+' mt-1'} value={prospectEmail} onChange={e=>setProspectEmail(e.target.value)}/></label>
       </div>}
       <button type="submit" disabled={saving} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-indigo-700 px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-40">
-       <CheckCircle2 className="size-4"/>{saving?'Saving…':action==='assign'?'Save PM assignment':action==='invite'?'Save Invite Accepted':action==='outcome'?'Save original Ops outcome':'Submit original CHUCK reschedule'}</button>
+       <CheckCircle2 className="size-4"/>{saving?'Saving…':action==='cancel'?'Confirm cancellation':action==='assign'?'Save PM assignment':action==='invite'?'Save Invite Accepted':action==='outcome'?'Save original Ops outcome':'Submit original CHUCK reschedule'}</button>
      </form>}
      {canAtlPanel&&atlTab==='followups'&&canDelegate&&!detailStale&&<Suspense fallback={<p role="status">Loading follow-up actions…</p>}><AtlFollowupActions key={selected.meeting.id} embedded id={selected.meeting.id} onBusyChange={setAtlChildBusy} onClose={()=>setAtlTab('overview')} onChanged={()=>{setDetailStale(true);embeddedMeeting?.onChanged();void open(selected.meeting.id).then(()=>setNotice('Follow-up recorded through CHUCK.'))}}/></Suspense>}
      {canAtlPanel&&(atlTab==='details'||atlTab==='recording'||atlTab==='history')&&!detailStale&&<div className="atl-meeting-panel"><Suspense fallback={<p role="status">Loading QBO evidence…</p>}><AtlMeetingEditor key={selected.meeting.id+'-'+atlTab} id={selected.meeting.id} section={atlTab} onBusyChange={setAtlChildBusy} onCommitted={message=>{setDetailStale(true);embeddedMeeting?.onChanged();void open(selected.meeting.id).then(()=>setNotice(message||'QBO correction saved.'))}}/></Suspense></div>}
