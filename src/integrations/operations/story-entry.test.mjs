@@ -198,3 +198,15 @@ test('Progressive Clients keeps old routes, role scopes and the native campaign 
  assert.match(campaign,/Campaign direction \/ objective/)
  assert.match(campaign,/pageMode\?'execution':'overview'/)
 })
+
+test('Unified workspace geometry is presentation-only and role navigation retains its existing scopes',()=>{
+ const read=path=>readFileSync(new URL('../../features/'+path,import.meta.url),'utf8')
+ const shell=read('lynx-og/shell.tsx'),css=read('lynx-og/workspace-layout.css'),rail=read('prototype/story-progressive.tsx')
+ assert.match(shell,/data-og-layout=\{fluid\?'fluid':'focused'\}/)
+ assert.match(shell,/showLauncher=\{!story\}/)
+ assert.match(css,/\.og-shell\.og-scope .og-shell-content\[data-og-layout="fluid"\]>\.og-stage2-body\{\s*width:100%;max-width:none/)
+ assert.match(css,/\.pi-directory-list\{max-height:none;overflow:visible\}/)
+ assert.match(css,/grid-template-columns:48px minmax\(0,1fr\)/)
+ assert.match(rail,/identity\.id.*identity\.role.*scope/)
+ for(const path of ['prototype/story-pm.tsx','prototype/story-simple.tsx','prototype/story-sdr-management.tsx','prototype/role-workspace.tsx','admin-control/page.tsx','coe-dashboard/page.tsx'])assert.match(read(path),/<ProgressiveFrame/)
+})
