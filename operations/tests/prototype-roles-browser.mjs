@@ -176,8 +176,12 @@ try{
   const dock=await storyNav.evaluate(el=>{const host=el.parentElement,style=getComputedStyle(host),box=host.getBoundingClientRect();return {width:box.width,height:box.height,left:box.left,right:box.right,bottom:box.bottom,viewportWidth:innerWidth,viewportHeight:innerHeight,background:style.backgroundColor,border:style.borderTopWidth,position:style.position,hostPointer:style.pointerEvents,buttonPointers:[...el.querySelectorAll('a')].map(a=>getComputedStyle(a).pointerEvents)}})
   assert.equal(dock.position,'fixed');assert.equal(dock.background,'rgba(0, 0, 0, 0)');assert.equal(dock.border,'0px');assert.equal(dock.hostPointer,'none');assert.ok(dock.buttonPointers.every(p=>p==='auto'));assert.ok(dock.width<240&&dock.left>=0&&dock.right<=dock.viewportWidth&&dock.bottom<dock.viewportHeight,'Only a compact floating dock may occupy the bottom of Story: '+JSON.stringify(dock));assert.ok(Math.abs((dock.left+dock.right)/2-dock.viewportWidth/2)<2,'Dock must be horizontally centered')
  }
- await assertNativeFloatingDock()
- await page.setViewportSize({width:390,height:844});await assertNativeFloatingDock();await page.setViewportSize({width:1440,height:960})
+ const assertDesktopHeader=async()=>{
+  const nav=await storyNav.evaluate(el=>{const host=el.parentElement,box=host.getBoundingClientRect(),header=host.closest('header'),hb=header?.getBoundingClientRect();return {inHeader:!!header,position:getComputedStyle(host).position,left:box.left,right:box.right,top:box.top,bottom:box.bottom,headerTop:hb?.top,headerBottom:hb?.bottom,labels:[...el.querySelectorAll('.story-header-label')].map(n=>({text:n.textContent,visible:getComputedStyle(n).display!=='none'})),links:[...el.querySelectorAll('a')].map(n=>{const b=n.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom}}),viewport:innerWidth}})
+  assert.equal(nav.inHeader,true);assert.notEqual(nav.position,'fixed');assert.ok(nav.labels.length===3&&nav.labels.every(l=>l.visible&&l.text),'Desktop labels must be visible');assert.ok(nav.links.every(b=>b.left>=0&&b.right<=nav.viewport&&b.top>=nav.headerTop&&b.bottom<=nav.headerBottom),'Desktop navigation must fit inside header: '+JSON.stringify(nav));assert.equal(await page.locator('.story-mobile-navigation:visible').count(),0)
+ }
+ await assertDesktopHeader()
+ await page.setViewportSize({width:390,height:844});await assertNativeFloatingDock();assert.equal(await page.locator('.story-header-navigation:visible').count(),0);await page.setViewportSize({width:1440,height:960});await assertDesktopHeader()
  await assertPlot(page.getByRole('region',{name:'QBO production comparison',exact:true}),'column')
  await assertPlot(page.getByRole('region',{name:'QBO leaderboard',exact:true}),'column')
  assert.equal(await page.locator('main table:visible').count(),0)
