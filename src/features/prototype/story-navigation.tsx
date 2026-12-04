@@ -37,7 +37,7 @@ function PmWorkspaceMenu({active}:{active:boolean}){
   return()=>{document.removeEventListener('pointerdown',pointer);document.removeEventListener('keydown',keyboard)}
  },[open])
  return <div ref={root} className="story-workspace-split" data-active={active?'true':'false'} onBlur={e=>{if(e.relatedTarget instanceof Node&&!e.currentTarget.contains(e.relatedTarget))close()}}>
-  <RouterLink to="/story/workspace" title="My Workspace" aria-label="My Workspace" aria-current={active?'page':undefined}><ClipboardList size={21} strokeWidth={1.8} aria-hidden="true"/><span className="story-header-label" aria-hidden="true">My Workspace</span></RouterLink>
+  <RouterLink to="/story/workspace" state={{pmRegisterNavigation:true}} title="My Workspace" aria-label="My Workspace" aria-current={active?'page':undefined}><ClipboardList size={21} strokeWidth={1.8} aria-hidden="true"/><span className="story-header-label" aria-hidden="true">My Workspace</span></RouterLink>
   <button type="button" className="story-workspace-chevron" ref={trigger} aria-label="Choose workspace register" aria-expanded={open} aria-controls={menuId} onClick={()=>setOpen(v=>!v)}><ChevronDown size={14} aria-hidden="true"/></button>
   {open&&<div className="story-workspace-popover" id={menuId} role="group" aria-label="Workspace registers">{PM_WORKSPACE_REGISTERS.map(r=>{const Icon=r.id==='meetings'?CalendarDays:FolderKanban;return <RouterLink key={r.id} to={pmWorkspaceHref(r.id,here?search:'')} state={{pmRegisterNavigation:true}} onClick={()=>close()} aria-current={selected===r.id?'page':undefined}><Icon size={16} aria-hidden="true"/><span>{r.title}</span>{selected===r.id&&<Check size={14} aria-hidden="true"/>}</RouterLink>})}</div>}
  </div>
