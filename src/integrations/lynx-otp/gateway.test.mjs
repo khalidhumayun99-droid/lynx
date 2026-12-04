@@ -365,6 +365,44 @@ test('QBO preview requests deny cross-origin even with a logged-in admin cookie'
  assert.equal(m.sessions.size,0)
 })
 
+
+test('QBO archive preview is a same-origin POST and issues a signed non-mutating preview',async()=>{
+ const m=mock(),path='/api/lynx-auth/admin/qbo/archive-preview'
+ const version='2026-11-13T10:00:00.000Z'
+ const input={id:'261204001',expectedUpdatedAt:version,reason:'Duplicate record confirmed'}
+ assert.equal((await handleLynxOtp(request(path,input,null),m.env,{now:clock})).status,401)
+ assert.equal((await handleLynxOtp(get(path),m.env,{now:clock})).status,405)
+ assert.equal((await handleLynxOtp(request(path,input,null,'POST',{Origin:'https://attacker.test'}),m.env,{now:clock})).status,403)
+ m.identities.get(who).slack_member_id=SUPER_ADMIN_OWNER_SLACK_ID
+ const {data,delivered}=await start(m)
+ const login=await verify(m,data.challengeId,delivered[0].code)
+ const cookie=login.headers.get('Set-Cookie')
+ assert.equal((await handleLynxOtp(request(path,input,cookie),m.env,{now:clock+1000})).status,403)
+ m.grants.add(who);m.fullGrants.add(who)
+ const originalPrepare=m.db.prepare
+ const record={...Object.fromEntries(QBO_ADMIN_COLUMNS.map(name=>[name,null])),id:261204001,
+  updated_at:version,record_type:'NonMeeting',qbo:'RFQ',account:'Test account',refresh_run_id:'CHUCK_SLACK'}
+ let reads=0
+ m.db.prepare=sql=>{
+  if(sql.startsWith('PRAGMA table_info'))return {all:async()=>({results:QBO_ADMIN_COLUMNS.map(name=>({name}))})}
+  if(sql.startsWith('SELECT CASE WHEN workflow_submission_id'))return {bind:id=>({first:async()=>{assert.equal(id,input.id);return {n:1}}})}
+  if(sql.startsWith('SELECT ')&&sql.includes('FROM qbo_records WHERE id='))return {bind:id=>({first:async()=>{assert.equal(id,input.id);reads++;return record}})}
+  if(/\\b(INSERT|UPDATE|DELETE|REPLACE)\\b/i.test(sql)&&/qbo_/i.test(sql))throw Error('Unexpected QBO write')
+  return originalPrepare(sql)
+ }
+ const preview=await handleLynxOtp(request(path,input,cookie),m.env,{now:clock+2000})
+ assert.equal(preview.status,200)
+ const result=await preview.json()
+ assert.equal(result.action,'archive')
+ assert.equal(result.applied,false)
+ assert.equal(result.linkedSubmissionEvidence,1)
+ assert.equal(result.expiresInSeconds,180)
+ assert.ok(typeof result.ticket==='string'&&result.ticket.includes('.'))
+ assert.equal(reads,1)
+ const stale=await handleLynxOtp(request(path,{...input,expectedUpdatedAt:'old'},cookie),m.env,{now:clock+3000})
+ assert.equal(stale.status,409)
+})
+
 test('QBO edit/archive/restore APIs are invisible unless the production write flag is enabled',async()=>{
  const m=mock(),{data,delivered}=await start(m)
  const verified=await verify(m,data.challengeId,delivered[0].code)
@@ -660,6 +698,11 @@ test('read-only Admin alone never has QBO write capability, even when write flag
  const ownerCaps=await owner.json()
  assert.equal(ownerCaps.canEdit,true)
  assert.equal(ownerCaps.canArchive,true)
+ const expired=await handleLynxOtp(get(path,cookie),m.env,{now:clock+11*60*1000})
+ assert.equal(expired.status,200)
+ const expiredCaps=await expired.json()
+ assert.equal(expiredCaps.requiresFreshOtp,true)
+ assert.equal(expiredCaps.canArchive,false)
  // An independent QBO grant cannot broaden the reserved owner-only policy.
  m.identities.get(who).slack_member_id=APPROVED_SECOND
  const second=await handleLynxOtp(get(path,cookie),m.env,{now:clock+4000})

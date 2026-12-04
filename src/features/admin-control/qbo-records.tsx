@@ -6,7 +6,7 @@ type RecordRow={id:string;[name:string]:unknown}
 type Listing={ok:true;readOnly:true;records:Array<{id:string;account:string|null;qbo:string;recordType:string;status:string|null;achievementDate:string|null;source:string;updatedAt:string}>;hasMore:boolean;offset:number;limit:number}
 type Detail={ok:true;readOnly:true;record:RecordRow;source:string;fields:Field[]}
 type Preview={before:Record<string,unknown>;after:Record<string,unknown>;warnings:string[];advancedFields:string[];applied:false;ticket:string}
-type Capabilities={ok:true;canEdit:boolean;canArchive:boolean;canRestore:boolean;enabled:boolean;requiresFreshOtp:boolean;reason:string}
+type Capabilities={ok:true;canEdit:boolean;canArchive:boolean;canRestore:boolean;enabled:boolean;requiresFreshOtp:boolean;sourceGuardsReady?:boolean;reason:string}
 type Archived={record_id:string;archived_at:string;reason:string}
 type ArchivedList={ok:true;records:Archived[];hasMore:boolean;offset:number}
 type Action='view'|'edit'|'archive'|'restore'
@@ -63,6 +63,14 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
  const confirmationCode=automaticAudit?(
   action==='archive'?'ARCHIVE':action==='restore'?'RESTORE':'APPLY'):confirmation
  const [success,setSuccess]=useState('')
+ const archiveBlockReason=!capabilities?'Archive permissions could not be verified. Reload the page and try again.':
+  !capabilities.enabled?'Archive is disabled by deployment policy.':
+  capabilities.sourceGuardsReady===false?'Required database source protections are not ready.':
+  capabilities.requiresFreshOtp?'A fresh CHUCK OTP login within the last 10 minutes is required. Sign in again to unlock archive.':
+  !capabilities.canArchive?'Your current account does not have QBO archive permission.':
+  auditReason.trim().length<12?'Enter an audit reason of at least 12 characters.':
+  !archive?'Preview archive impact to obtain a signed confirmation.':
+  confirmationCode!=='ARCHIVE'?'Type ARCHIVE to confirm.':''
  const [archivedList,setArchivedList]=useState<ArchivedList|null>(null)
  const [archivedOffset,setArchivedOffset]=useState(0)
  const [restoreIntent,setRestoreIntent]=useState<{id:string;archivedAt:string;ticket:string}|null>(null)
@@ -172,6 +180,13 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
   }catch(e){setError(e instanceof Error?e.message:'Unable to apply edit')}
   finally{setBusy(false)}
  }
+ async function renewArchiveSession(){
+  setBusy(true);setError('');setArchive(null);setConfirmation('')
+  try{
+   await call<{ok:true}>('/api/lynx-auth/logout',{})
+   window.location.reload()
+  }catch(e){setError(e instanceof Error?e.message:'Unable to sign out. Use the main LYNX sign-out control.');setBusy(false)}
+ }
  async function applyArchive(){
   if(!detail||!archive||!capabilities?.canArchive||confirmationCode!=='ARCHIVE'||auditReason.trim().length<12)return
   setBusy(true);setError('');setSuccess('')
@@ -184,7 +199,10 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
    setSuccess('Record archived. Original snapshot and audit retained; reimport suppressed.')
    setDetail(null);setArchive(null);setConfirmation('');setReason('')
    void load(actualSearch,offset)
-  }catch(e){setError(e instanceof Error?e.message:'Unable to archive record')}
+  }catch(e){
+   setError(e instanceof Error?e.message:'Unable to archive record');setArchive(null)
+   try{setCapabilities(await call<Capabilities>(apiBase+'/capabilities'))}catch{setCapabilities(null)}
+  }
   finally{setBusy(false)}
  }
  async function loadArchived(at=0){
@@ -402,6 +420,11 @@ export function AdminQboRecords({viewerMode=false,apiBase='/api/lynx-auth/admin/
       {capabilities?.canArchive?'Archive & audit record':'Delete / archive (locked)'}
      </button>
     </div>
+    {archiveBlockReason&&<div role="status" className="mt-3 rounded-lg border border-amber-200 bg-white p-3 text-xs text-amber-900">
+     <p>{archiveBlockReason}</p>
+     {apiBase==='/api/lynx-auth/admin/qbo'&&capabilities?.requiresFreshOtp&&<button type="button" disabled={busy} onClick={()=>void renewArchiveSession()}
+      className="mt-2 rounded-lg border border-indigo-200 px-3 py-2 font-semibold text-indigo-700 disabled:opacity-40">Sign in again with CHUCK OTP</button>}
+    </div>}
     {archive&&<div className="mt-3 rounded-lg bg-white p-4 text-xs text-slate-700">
      <strong>Archive preview: no changes made</strong>
      <p className="mt-2">Canonical CHUCK submission linked: {format(archive.linkedSubmissionEvidence)}</p>
