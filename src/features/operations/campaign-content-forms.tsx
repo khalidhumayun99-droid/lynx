@@ -72,7 +72,7 @@ export function BriefFields({value:b,onChange,clientId,excludeId,scheduleChanged
  <NumberField label="Minimum run days" value={b.minimumRunDays} min={1} max={366} required onChange={v=>set('minimumRunDays',v??21)}/>
  </Section></div>
 }
-function BriefRead({b}:{b:Brief}){
+export function BriefRead({b}:{b:Brief}){
  return <dl className="grid gap-3 sm:grid-cols-2 text-sm">
  {([['Classification',[b.type,b.angle].filter(Boolean).map(human).join(' · ')],['Execution cycle',[b.executionMonth,b.slot?'Campaign '+b.slot:''].filter(Boolean).join(' · ')],['Previous campaign',b.previousCampaignId],['Objective',b.objective],['Hypothesis',b.hypothesis],...briefLists.map(k=>[labels[k],b[k].join(' · ')]),['Company size',b.companySize],['Qualification',b.qualification],['Exclusions',b.exclusions],['Client instructions',b.clientInstructions],['Reference companies',b.references.map(r=>r.name+' ('+human(r.purpose)+')').join('\n')],['Targets','Companies: '+(b.targetCompanies??'Not set')+' · Contacts: '+(b.targetContacts??'Not set')+' · QBOs: '+(b.targetQbos??'Not set')],['Minimum duration',b.minimumRunDays+' days']] as [string,string][]).map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 whitespace-pre-wrap break-words">{value||'Not recorded'}</dd></div>)}
  </dl>
