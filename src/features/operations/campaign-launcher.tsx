@@ -265,7 +265,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
        <form onSubmit={e=>void changeTask(e)} className="space-y-3 rounded-xl border border-border p-3">
         <h5 className="text-sm font-semibold">Update status</h5>
         <label className="block text-xs font-semibold">Task status
-         <select className={input+' mt-1'} value={taskStatus} onChange={e=>setTaskStatus(e.target.value as TaskStatus)}>
+         <select aria-label="Task status" className={input+' mt-1'} value={taskStatus} onChange={e=>setTaskStatus(e.target.value as TaskStatus)}>
           {states.map(s=><option key={s} value={s}>{statusText(s)}</option>)}
          </select>
         </label>
