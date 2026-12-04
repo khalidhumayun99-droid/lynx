@@ -55,7 +55,7 @@ export async function handleCampaignAdmin(req:Request,db:D1Database,actor:AdminA
   let next={...previous},nextPayload={...payload};
   if(action==='UPDATE_CAMPAIGN'){
    if(!shortText(b.title,160,3)||!lifecycle(b.status)||!validDate(b.launchDate)||!await activeOwner(db,b.ownerUserId,false)||!(b.decision===null||['RETAIN','REFINE','REPLACE','STOP'].includes(String(b.decision))))return fail('Invalid campaign fields or employee',400);
-   next={title:b.title.trim(),ownerUserId:b.ownerUserId as number,status:b.status as string,launchDate:b.launchDate,decision:b.decision};
+   next={title:b.title.trim(),ownerUserId:b.ownerUserId as number,status:b.status as string,launchDate:b.launchDate,decision:b.decision as string|null};
    nextPayload={...payload,launchDate:b.launchDate,decision:b.decision};
    // A changed month is also an audited brief revision; do not erase the starting strategy.
    if(payload.brief&&typeof payload.brief==='object'&&!Array.isArray(payload.brief)){
