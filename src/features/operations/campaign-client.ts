@@ -7,12 +7,12 @@ export type CampaignRecord={
  title:string;status:string;owner_user_id:number|null;owner_name?:string|null;
  due_date:string|null;record_version:number;created_by_user_id:number;updated_by_user_id:number|null;
  created_at_utc:string;updated_at_utc:string;
- client_name?:string|null;tasks_total?:number;tasks_completed?:number;
+ client_name?:string|null;created_by_name?:string|null;tasks_total?:number;tasks_completed?:number;
  payload:Record<string,unknown>;
 };
 export type CampaignDetail={
  campaign:CampaignRecord;tasks:CampaignRecord[];notes:CampaignRecord[];events:CampaignRecord[];
- metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;
+ metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;initialBrief?:Brief;
 };
 async function campaignCall<T>(route:string,init?:RequestInit):Promise<T>{
  const r=await fetch('/api/ops-campaigns'+route,{
