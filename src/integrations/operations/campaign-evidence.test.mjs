@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {handleCampaignEvidence,evidenceMetrics} from './campaign-evidence.ts';
+const migration=readFileSync(new URL('../../../migrations/lynx-campaign-evidence-20261204.sql',import.meta.url),'utf8');
+const foundation=readFileSync(new URL('../../../migrations/lynx-campaign-records-20261127.sql',import.meta.url),'utf8');
+const A={campaign_id:'2001-01-12-2026',client_id:2001,status:'DRAFT'},B={campaign_id:'2001-01-12-2026-02',client_id:2001,status:'DRAFT'},C={campaign_id:'2002-01-12-2026',client_id:2002,status:'DRAFT'};
+const ATL={role:'atl',user_id:1},TL={role:'tl',user_id:2},COE={role:'coe',user_id:3},PM={role:'pm',user_id:4};
+function fixture(install=true){
+ const sql=new DatabaseSync(':memory:');
+ sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE client_registry(client_id INTEGER PRIMARY KEY,operational_active INTEGER); CREATE TABLE user_registry(user_id INTEGER PRIMARY KEY,display_name TEXT,primary_role_code TEXT,operational_active INTEGER,slack_member_id TEXT); CREATE TABLE client_team_assignments(client_id INTEGER,user_id INTEGER,responsibility TEXT,effective_to_utc TEXT,evidence_status TEXT); CREATE TABLE user_reporting_lines(user_id INTEGER,manager_user_id INTEGER,relation_scope TEXT,effective_to_utc TEXT,evidence_status TEXT); CREATE TABLE qbo_records(id INTEGER PRIMARY KEY,client_id INTEGER,qbo TEXT,record_type TEXT,account TEXT,company_name TEXT,refresh_run_id TEXT,workflow_source_channel_id TEXT,achievement_date TEXT,booked_date TEXT,workflow_sdr_member_id TEXT,is_approved INTEGER,is_cancelled INTEGER,is_rescheduled INTEGER,actual_date TEXT,meeting_time TEXT,time_zone TEXT,verdict TEXT,canonical_status TEXT); CREATE TABLE qbo_activity(response_id INTEGER PRIMARY KEY,approval_status TEXT,pm_prospect_showed INTEGER,pm_client_showed INTEGER,pm_attempt_key TEXT); CREATE TABLE v_canonical_qbo_evidence(response_id INTEGER PRIMARY KEY,historically_recorded_sdr_user_id INTEGER);");
+ sql.exec("INSERT INTO client_registry VALUES (2001,1),(2002,1); INSERT INTO user_registry VALUES (1,'ATL','ATL',1,'U1'),(2,'TL','TL',1,'U2'),(3,'COE','COE',1,'U3'),(4,'PM','PM',1,'U4'),(5,'SDR','SDR',1,'U5'); INSERT INTO client_team_assignments VALUES (2001,1,'ATL',NULL,'CURRENT_SOURCE_ONLY'),(2001,3,'COE',NULL,'VERIFIED_EFFECTIVE_DATE'); INSERT INTO user_reporting_lines VALUES (1,2,'ATL_TL',NULL,'VERIFIED_EFFECTIVE_DATE');");
+ sql.exec(foundation);if(install)sql.exec(migration);
+ for(const root of [A,B,C])sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,created_by_user_id) VALUES(?,?,?,'CAMPAIGN','Fixture campaign',4,'DRAFT',4)").run(root.campaign_id,root.campaign_id,root.client_id);
+ sql.exec("INSERT INTO qbo_records(id,client_id,qbo,record_type,account,company_name,achievement_date,booked_date,workflow_sdr_member_id,is_approved,is_cancelled,verdict) VALUES(101,2001,'Meeting','Meeting','Fixture','OEM','2026-01-02','2026-01-01','U5',1,0,'Show'),(102,2001,'RFQ','NonMeeting','Fixture','Supplier','2026-01-03','2026-01-03','U5',NULL,0,NULL),(103,2002,'NDA','NonMeeting','Other','Other','2026-01-03','2026-01-03','U5',NULL,0,NULL),(104,2001,'Meeting','Meeting','Fixture','Pending','2026-01-04','2026-01-04','U5',0,0,NULL),(105,2001,'Meeting','Meeting','Fixture','test','2026-01-04','2026-01-04','U5',1,0,'Show'); INSERT INTO qbo_activity VALUES(101,'APPROVED',NULL,NULL,NULL); INSERT INTO v_canonical_qbo_evidence VALUES(101,5);");
+ const statement=(query,args=[])=>({bind:(...next)=>statement(query,next),first:async()=>sql.prepare(query).get(...args)||null,all:async()=>({results:sql.prepare(query).all(...args)}),_run:()=>({meta:{changes:Number(sql.prepare(query).run(...args).changes)}})});
+ const db={prepare:query=>statement(query),batch:async statements=>{sql.exec('BEGIN');try{const result=statements.map(s=>s._run());sql.exec('COMMIT');return result}catch(e){sql.exec('ROLLBACK');throw e}}};
+ let unavailable=false;let books=[{canonical_workbook_id:2001260101001,client_id:2001,workbook_name:'Fixture sheet',processed_at:'2026-01-02T00:00:00Z',total_leads:120,sdr_sharing_status:'SHARED',client_verification_status:'APPROVED'},{canonical_workbook_id:2002260101001,client_id:2002,workbook_name:'Other sheet',total_leads:60},{canonical_workbook_id:null,client_id:2001,workbook_name:'Unverified sheet',total_leads:99}];
+ const env={OPS_PILOT_SHARED_SECRET:'fixture-secret-not-production-000000',OPERATIONS_API:{fetch:async()=>unavailable?new Response('',{status:503}):Response.json({ok:true,sheets:books,total:books.length,scan_truncated:false})}};
+ const call=async(root,actor,method='GET',value=null,kind=null)=>{const r=await handleCampaignEvidence(new Request('https://lynx.test/api/ops-campaigns/'+root.campaign_id+'/evidence'+(kind?'/choices?kind='+kind:''),{method,headers:method==='POST'?{'Content-Type':'application/json'}:undefined,body:method==='POST'?JSON.stringify(value):undefined}),env,db,actor,!!kind);return {status:r.status,...await r.json()}};
+ const map=(kind,sourceId,extra={})=>({kind,sourceId,action:'MAP',previousMappingId:null,previousVersion:null,reason:'',requestId:crypto.randomUUID(),...extra});
+ return {sql,db,env,call,map,setUnavailable:v=>unavailable=v,setBooks:v=>books=v};
+}
+test('unique live QBO attribution, replay safety, scoped correction and immutable history',async()=>{
+ const f=fixture();try{
+ const first=f.map('QBO',101);
+ assert.equal((await f.call(A,PM,'POST',first)).status,403);
+ assert.equal((await f.call(A,COE,'POST',first)).status,403);
+ assert.equal((await f.call(A,ATL,'POST',f.map('QBO',103))).status,400);
+ assert.equal((await f.call(A,ATL,'POST',f.map('QBO',105))).status,400);
+ assert.equal((await f.call(A,ATL,'POST',first)).status,200);
+ assert.equal((await f.call(A,ATL,'POST',first)).already,true);
+ const a=await f.call(A,ATL);assert.equal(a.metrics.qualifyingQbos,1);assert.equal(a.metrics.showRate,100);
+ assert.equal(a.entries[0].source.owner,'SDR');
+ assert.equal((await f.call(B,ATL,'POST',f.map('QBO',101))).status,409);
+ const link=a.entries[0].link;
+ const move=f.map('QBO',101,{previousMappingId:link.record_id,previousVersion:link.record_version,reason:'Wrong campaign selected'});
+ assert.equal((await f.call(B,TL,'POST',move)).status,200);
+ assert.equal((await f.call(A,ATL)).metrics.qualifyingQbos,0);
+ const b=await f.call(B,ATL);assert.equal(b.metrics.qualifyingQbos,1);
+ assert.equal((await f.call(B,TL,'POST',move)).already,true);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM campaign_records WHERE record_type='METRIC' AND status='LINKED'").get().n,1);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM campaign_records WHERE record_type='EVENT'").get().n,3);
+ const current=b.entries[0].link;
+ const unlink=f.map('QBO',101,{action:'UNLINK',previousMappingId:current.record_id,previousVersion:current.record_version,reason:'Corrected attribution'});
+ assert.equal((await f.call(B,ATL,'POST',unlink)).status,200);
+ assert.equal((await f.call(B,ATL)).metrics.mappedQbos,0);
+ assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM qbo_records").get().n,5);
+ }finally{f.sql.close()}
+});
+test('Cleaner canonical identity is required, COE can map only, ATL can correct; unavailable evidence is unknown',async()=>{
+ const f=fixture();try{
+ const options=await f.call(A,COE,'GET',null,'WORKBOOK');assert.equal(options.status,200);assert.deepEqual(options.choices.map(x=>x.source.id),[2001260101001]);
+ assert.equal((await f.call(A,COE,'POST',f.map('WORKBOOK',2002260101001))).status,400);
+ assert.equal((await f.call(A,COE,'POST',f.map('WORKBOOK',2001260101001))).status,200);
+ const a=await f.call(A,COE);assert.equal(a.metrics.preparedRows,120);
+ const l=a.entries[0].link;const move=f.map('WORKBOOK',l.sourceId,{previousMappingId:l.record_id,previousVersion:l.record_version,reason:'Wrong sheet'});
+ assert.equal((await f.call(B,COE,'POST',move)).status,403);
+ assert.equal((await f.call(B,ATL,'POST',move)).status,200);
+ f.setUnavailable(true);const b=await f.call(B,ATL);assert.equal(b.metrics.mappedWorkbooks,1);assert.equal(b.metrics.preparedRows,null);assert.equal(b.workbookUnavailable,true);
+ }finally{f.sql.close()}
+});
+test('uninstalled integrity migration blocks writes and database unique index rejects duplicate links',async()=>{
+ const f=fixture(false);try{
+ assert.equal((await f.call(A,ATL,'POST',f.map('QBO',101))).status,503);
+ f.sql.exec(migration);assert.equal((await f.call(A,ATL,'POST',f.map('QBO',101))).status,200);
+ assert.throws(()=>f.sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,status,payload_json,created_by_user_id) VALUES(?,?,?,'METRIC','duplicate','LINKED',?,1)").run('duplicate',B.campaign_id,2001,JSON.stringify({evidenceKind:'QBO',sourceId:101})));
+ assert.throws(()=>f.sql.prepare("UPDATE campaign_records SET payload_json=json_set(payload_json,'$.sourceId',102),status='UNLINKED' WHERE record_type='METRIC'").run());
+ }finally{f.sql.close()}
+});
+test('daily performance counts only explicit qualifying sources; source changes recompute and do not overwrite history',async()=>{
+ const f=fixture();try{
+ for(const id of [101,102,104])assert.equal((await f.call(A,ATL,'POST',f.map('QBO',id))).status,200);
+ const a=await f.call(A,ATL);assert.equal(a.metrics.mappedQbos,3);assert.equal(a.metrics.qualifyingQbos,2);assert.equal(a.metrics.rfqs,1);assert.deepEqual(a.metrics.daily,[{day:'2026-01-02',total:1,cumulative:1},{day:'2026-01-03',total:1,cumulative:2}]);
+ f.sql.exec("UPDATE qbo_records SET is_approved=0 WHERE id=101");assert.equal((await f.call(A,ATL)).metrics.qualifyingQbos,1);
+ f.sql.exec("UPDATE qbo_records SET client_id=2002 WHERE id=102");const changed=await f.call(A,ATL);assert.equal(changed.metrics.qualifyingQbos,null);assert.equal(changed.metrics.unresolvedQbos,1);
+ assert.equal(evidenceMetrics([],true,false).qualifyingQbos,null);
+ }finally{f.sql.close()}
+});
