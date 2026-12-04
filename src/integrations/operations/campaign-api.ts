@@ -3,7 +3,7 @@
  *  No R2 bucket is created here: CAMPAIGN_ARCHIVE_BUCKET is an OPTIONAL future binding.
  */
 import {currentLynxInsightsSession,currentLynxOrgRole,currentLynxCampaignSuperAdmin,type OtpEnv} from '../lynx-otp/gateway.ts';
-import {CAMPAIGN_TASKS,campaignBaseId,campaignCandidate,dateShift,numericId,storagePrefix,taskTransition,validDate,type TaskState} from './campaign-core.ts';
+import {CAMPAIGN_TASKS,campaignBaseId,campaignCandidate,dateShift,numericId,storagePrefix,taskTransition,validDate,istParts,campaignVisibility,campaignClientRegisterQuery,type TaskState} from './campaign-core.ts';
 
 import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,contentAuthorPermissions,type Brief,type ScriptKind} from './campaign-content.ts';
 
@@ -21,7 +21,7 @@ type BaseRow={
  owner_user_id:number|null;status:string;due_date:string|null;payload_json:string;
  record_version:number;created_by_user_id:number;updated_by_user_id:number|null;
  created_at_utc:string;updated_at_utc:string;owner_name?:string|null;client_name?:string|null;
- tasks_total?:number;tasks_completed?:number;
+ tasks_total?:number;tasks_completed?:number;tasks_pending?:number;tasks_overdue?:number;tasks_blocked?:number;tasks_unassigned?:number;
 };
 type TeamRow={responsibility:string;user_id:number};
 type ClientRow={client_id:number;client_name:string;coe_name?:string|null;atl_name?:string|null};
@@ -439,25 +439,41 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    ).bind(clientId).all<{campaign_id:string;title:string}>();
    return output({ok:true,campaigns:rows.results.slice(0,200),scan_truncated:rows.results.length>200});
   }
-  if(path==='/api/ops-campaigns'&&request.method==='GET'){
+  if(path==='/api/ops-campaigns/client-register'&&request.method==='GET'){
+   if(url.searchParams.size)return fail('Unexpected campaign register parameter',400);
    const ids=await readableClientIds(db,actor);
-   const scopeSql=ids.length?' OR c.client_id IN ('+ids.map(()=>'?').join(',')+')':'';
+   const {year,month,day}=istParts(new Date());
+   const today=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+   const query=campaignClientRegisterQuery(actor,ids,today);
+   const result=await db.prepare(query.sql).bind(...query.params).all();
+   if(!result.success)return fail('Client campaign register unavailable',503);
+   return output({ok:true,clients:result.results,today});
+  }
+  if(path==='/api/ops-campaigns'&&request.method==='GET'){
+   const raw=url.searchParams.get('clientId');
+   if(raw!==null&&(!/^[1-9]\d*$/.test(raw)||!numericId(Number(raw))))return fail('Invalid client ID',400);
+   const selected=raw===null?null:Number(raw);
+   const ids=await readableClientIds(db,actor),scope=campaignVisibility(actor,ids);
    const rows=await db.prepare(
     "SELECT c.*,u.display_name AS owner_name, "+
     "COALESCE(cr.display_name,cr.account_key) AS client_name, "+
-    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id "+
-    "AND t.record_type='TASK') AS tasks_total, "+
-    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id "+
-    "AND t.record_type='TASK' AND t.status='COMPLETED') AS tasks_completed "+
+    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id AND t.record_type='TASK') AS tasks_total, "+
+    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id AND t.record_type='TASK' AND t.status='COMPLETED') AS tasks_completed, "+
+    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id AND t.record_type='TASK' AND t.status<>'COMPLETED') AS tasks_pending, "+
+    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id AND t.record_type='TASK' AND t.status<>'COMPLETED' AND t.due_date<date('now','+5 hours','+30 minutes')) AS tasks_overdue, "+
+    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id AND t.record_type='TASK' AND t.status='BLOCKED') AS tasks_blocked, "+
+    "(SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=c.campaign_id AND t.record_type='TASK' AND t.status<>'COMPLETED' AND t.owner_user_id IS NULL) AS tasks_unassigned "+
     "FROM campaign_records c LEFT JOIN user_registry u ON u.user_id=c.owner_user_id "+
     "JOIN client_registry cr ON cr.client_id=c.client_id "+
-    "WHERE c.record_type='CAMPAIGN' AND "+(actor.role==='super_admin'?"1=1":"c.status<>'ARCHIVED' AND coalesce(json_extract(c.payload_json,'$.simulation'),0)=0")+" AND ("+(actor.role==='super_admin'?"1=1 OR ":"")+"c.owner_user_id=? "+
-    "OR EXISTS(SELECT 1 FROM campaign_records task WHERE task.campaign_id=c.campaign_id "+
-    "AND task.record_type='TASK' AND task.owner_user_id=?)"+scopeSql+") "+
-    "ORDER BY c.created_at_utc DESC,c.campaign_id DESC LIMIT 200"
-   ).bind(actor.user_id,actor.user_id,...ids).all<BaseRow>();
-   return output({ok:true,campaigns:rows.results.map(display),
-    scan_truncated:rows.results.length===200});
+    "WHERE c.record_type='CAMPAIGN' AND ("+scope.sql+") "+
+    (selected===null?'':'AND c.client_id=? ')+
+    "ORDER BY c.created_at_utc DESC,c.campaign_id DESC LIMIT 201"
+   ).bind(...scope.params,...(selected===null?[]:[selected])).all<BaseRow>();
+   if(!rows.success)return fail('Campaign register unavailable',503);
+   const visible=rows.results.slice(0,200);
+   const selectedClient=selected===null?null:visible.length?{client_id:selected,client_name:visible[0].client_name||String(selected)}:ids.includes(selected)?await activeClient(db,selected):null;
+   if(selected!==null&&!selectedClient)return fail('Campaign access not assigned',403);
+   return output({ok:true,campaigns:visible.map(display),client:selectedClient,scan_truncated:rows.results.length>200});
   }
   if(path==='/api/ops-campaigns'&&request.method==='POST')
    return createCampaign(db,actor,request,env);
