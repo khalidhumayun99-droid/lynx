@@ -1,9 +1,9 @@
-import {useState,type ReactNode} from 'react'
+import {useEffect,useId,useRef,useState,type ReactNode} from 'react'
 import type {LinkProps} from 'react-router-dom'
 import {Link as RouterLink,useLocation} from 'react-router-dom'
-import {ArrowRight,ArrowUpRight,BookOpen,ClipboardList,Users,Search} from 'lucide-react'
+import {ArrowRight,ArrowUpRight,BookOpen,ClipboardList,Users,Search,ChevronDown,CalendarDays,FolderKanban,Check} from 'lucide-react'
 import type {Destination,Identity} from '../lynx-og/navigation'
-import {storyDockPrimary,STORY_CHAPTERS,storySpaces,searchStory,isStoryPath,isStoryRolePath,toStoryHref,toRoleStoryHref,type Chapter,type Space} from './story-paths.ts'
+import {storyDockPrimary,canUseStoryCampaigns,PM_WORKSPACE_REGISTERS,pmWorkspaceRegister,pmWorkspaceHref,STORY_CHAPTERS,storySpaces,searchStory,isStoryPath,isStoryRolePath,toStoryHref,toRoleStoryHref,type Chapter,type Space} from './story-paths.ts'
 import './story-navigation.css'
 export function StoryLink(props:LinkProps){
  const {pathname}=useLocation()
@@ -20,11 +20,33 @@ const withPeriod=(path:string,search:string,currentPath='')=>{
  return path+'?days='+period
 }
 type Props={identity?:Identity;destinations:Destination[]}
-/** Always-visible OG Story dock; no launcher or extra menu click. */
+/** Desktop PM navigation uses a split disclosure, not a permanent rail.
+ * The menu has ordinary navigation links and never grants a new destination. */
+function PmWorkspaceMenu({active}:{active:boolean}){
+ const {pathname,search,key}=useLocation()
+ const [open,setOpen]=useState(false),root=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),menuId=useId()
+ const here=['/story/workspace','/story/work'].includes(pathname.toLowerCase().replace(/\/+$/,''))
+ const selected=here?pmWorkspaceRegister(search,true):null
+ const close=(focus=false)=>{setOpen(false);if(focus)trigger.current?.focus()}
+ useEffect(()=>{setOpen(false)},[key])
+ useEffect(()=>{
+  if(!open)return
+  const pointer=(e:PointerEvent)=>{if(e.target instanceof Node&&!root.current?.contains(e.target))setOpen(false)}
+  const keyboard=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setOpen(false);trigger.current?.focus()}}
+  document.addEventListener('pointerdown',pointer);document.addEventListener('keydown',keyboard)
+  return()=>{document.removeEventListener('pointerdown',pointer);document.removeEventListener('keydown',keyboard)}
+ },[open])
+ return <div ref={root} className="story-workspace-split" data-active={active?'true':'false'} onBlur={e=>{if(e.relatedTarget instanceof Node&&!e.currentTarget.contains(e.relatedTarget))close()}}>
+  <RouterLink to="/story/workspace" title="My Workspace" aria-label="My Workspace" aria-current={active?'page':undefined}><ClipboardList size={21} strokeWidth={1.8} aria-hidden="true"/><span className="story-header-label" aria-hidden="true">My Workspace</span></RouterLink>
+  <button type="button" className="story-workspace-chevron" ref={trigger} aria-label="Choose workspace register" aria-expanded={open} aria-controls={menuId} onClick={()=>setOpen(v=>!v)}><ChevronDown size={14} aria-hidden="true"/></button>
+  {open&&<div className="story-workspace-popover" id={menuId} role="group" aria-label="Workspace registers">{PM_WORKSPACE_REGISTERS.map(r=>{const Icon=r.id==='meetings'?CalendarDays:FolderKanban;return <RouterLink key={r.id} to={pmWorkspaceHref(r.id,here?search:'')} state={{pmRegisterNavigation:true}} onClick={()=>close()} aria-current={selected===r.id?'page':undefined}><Icon size={16} aria-hidden="true"/><span>{r.title}</span>{selected===r.id&&<Check size={14} aria-hidden="true"/>}</RouterLink>})}</div>}
+ </div>
+}
 export function StoryNavigator({identity,placement='mobile'}:Props&{placement?:'header'|'mobile'}){
  const {pathname}=useLocation(),path=pathname.replace(/\/+$/,'').toLowerCase()
  const active=path==='/story'||path==='/story/today'?'/story/':path==='/story/account-intelligence'||path==='/story/clients'||path.startsWith('/story/clients/')||path.startsWith('/story/client/')||path==='/story/targets'?'/story/clients':'/story/workspace'
- return <div className={placement==='header'?'story-header-navigation':'story-floating-launcher story-mobile-navigation'}><nav className="story-direct-dock" aria-label="Story navigation">{storyDockPrimary(identity).map((item,i)=>{const Icon=i===0?BookOpen:i===1?ClipboardList:Users;return <RouterLink key={item.href} to={item.href} title={item.title} aria-label={item.title} aria-current={active===item.href?'page':undefined}><Icon size={21} strokeWidth={1.8} aria-hidden="true"/><span className={placement==='header'?'story-header-label':'story-dock-tooltip'} aria-hidden="true">{item.title}</span></RouterLink>})}</nav></div>
+ const split=placement==='header'&&identity?.role==='pm'&&canUseStoryCampaigns(identity)
+ return <div className={placement==='header'?'story-header-navigation':'story-floating-launcher story-mobile-navigation'}><nav className="story-direct-dock" aria-label="Story navigation">{storyDockPrimary(identity).map((item,i)=>{if(split&&item.href==='/story/workspace')return <PmWorkspaceMenu key={item.href} active={active===item.href}/>;const Icon=i===0?BookOpen:i===1?ClipboardList:Users;return <RouterLink key={item.href} to={item.href} title={item.title} aria-label={item.title} aria-current={active===item.href?'page':undefined}><Icon size={21} strokeWidth={1.8} aria-hidden="true"/><span className={placement==='header'?'story-header-label':'story-dock-tooltip'} aria-hidden="true">{item.title}</span></RouterLink>})}</nav></div>
 }
 function Group({title,children}:{title:string;children:ReactNode}){return <section className="story-space-group"><h2>{title}</h2>{children}</section>}
 function SpaceRow({s,search}:{s:Space;search:string}){return <RouterLink className="story-space-row" to={withPeriod(s.href,search)}><div><strong>{s.title}</strong><small>{s.description}</small></div><span>{s.legacy?'Open LYNX':s.href==='/story/work/campaigns'?'Open Story workspace':'Read-only Story'} <ArrowUpRight size={13}/></span></RouterLink>}
