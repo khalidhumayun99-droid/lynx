@@ -366,7 +366,7 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
  ];
  if(kind!=='BRIEF'){
   const id=root.campaign_id+':DOCUMENT:CONTENT:'+kind+':'+revision;
-  const title=kind==='CALL_PLAYBOOK'?'Calling Playbook':'Email Sequence';
+  const title=kind==='CALL_PLAYBOOK'?'Calling Playbook':'Email Drafts';
   statements.push(db.prepare(insert+"SELECT ?,r.campaign_id,r.client_id,'DOCUMENT',?,?,?,?,?"+guard)
    .bind(id,title,actor.user_id,b.publish?'PUBLISHED':'DRAFT',JSON.stringify({kind,revision,briefVersion,content:value}),actor.user_id,root.record_id,root.record_version));
  }
