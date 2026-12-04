@@ -189,7 +189,13 @@ test('team and control refinement preserves legacy sources and privileged operat
   [paths[9],'export function RaceControlPage',' return <main']
  ]){
   const extract=s=>{const a=s.indexOf(begin),b=s.indexOf(end,a);assert.ok(a>=0&&b>a,p);return s.slice(a,b)}
-  assert.equal(extract(file(p)),extract(file('legacy-ui/'+p+'.snapshot')),p)
+  const frozen=extract(file('legacy-ui/'+p+'.snapshot'))
+  // 2026-12-04 approved wording-only change; preserve the original snapshot
+  // and exact permission/mutation/UI logic outside these two text changes.
+  const expected=p===paths[1]?frozen
+   .replace('Super Admin (verified CHUCK owner only)','Super Admin (approved verified identities only)')
+   .replace('Only the verified owner Super Admin','Only an approved verified Super Admin'):frozen
+  assert.equal(extract(file(p)),expected,p)
  }
  const admin=file(paths[0]),editor=file(paths[1]),qbo=file(paths[3]),sdrtl=file(paths[4])
  assert.match(admin,/!snapshot.viewerMode&&<>/)
