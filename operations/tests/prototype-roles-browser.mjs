@@ -556,6 +556,7 @@ try{
  await page.getByRole('combobox',{name:'Select campaign',exact:true}).selectOption('2001-01-12-2026')
  const atlCampaign=page.getByRole('region',{name:'Campaign control centre',exact:true})
  await page.waitForURL(url=>url.pathname==='/story/client/2001'&&url.searchParams.get('campaign')==='2001-01-12-2026')
+ await atlCampaign.getByRole('button',{name:'Overview, research & performance',exact:true}).click()
  await atlCampaign.getByRole('button',{name:'+ Map QBO',exact:true}).click()
  await atlCampaign.getByRole('button',{name:'Select',exact:true}).click()
  await atlCampaign.getByRole('button',{name:'Map to campaign',exact:true}).click()
