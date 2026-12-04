@@ -7,7 +7,9 @@ import {CAMPAIGN_TASKS,campaignBaseId,campaignCandidate,dateShift,numericId,stor
 
 import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,contentAuthorPermissions,type Brief,type ScriptKind} from './campaign-content.ts';
 
-export type CampaignEnv=OtpEnv&{
+import {handleCampaignEvidence} from './campaign-evidence.ts';
+import type {OperationsPilotEnv} from './private-gateway.ts';
+export type CampaignEnv=OtpEnv&OperationsPilotEnv&{
  LYNX_CAMPAIGNS_ENABLED?:string;
  LYNX_CAMPAIGNS_WRITES_ENABLED?:string;
  CAMPAIGN_ARCHIVE_BUCKET?:R2Bucket;
@@ -126,7 +128,7 @@ async function getActor(request:Request,env:CampaignEnv):Promise<Actor|null>{
  return row&&numericId(row.user_id)?{...row,role:ownerGrant?'super_admin':role}:null;
 }
 async function loadRoot(db:D1Database,id:string):Promise<BaseRow|null>{
- return db.prepare("SELECT * FROM campaign_records WHERE record_type='CAMPAIGN' AND record_id=? LIMIT 1").bind(id).first<BaseRow>();
+ return db.prepare("SELECT r.*,u.display_name owner_name,coalesce(c.display_name,c.account_key) client_name FROM campaign_records r JOIN client_registry c ON c.client_id=r.client_id LEFT JOIN user_registry u ON u.user_id=r.owner_user_id WHERE r.record_type='CAMPAIGN' AND r.record_id=? LIMIT 1").bind(id).first<BaseRow>();
 }
 async function activeClient(db:D1Database,id:number):Promise<ClientRow|null>{
  return db.prepare(
@@ -452,6 +454,13 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
   }
   if(path==='/api/ops-campaigns'&&request.method==='POST')
    return createCampaign(db,actor,request,env);
+  const evidenceMatch=/^\/api\/ops-campaigns\/([^/]+)\/evidence(\/choices)?$/.exec(path);
+  if(evidenceMatch&&pathPattern.test(evidenceMatch[1])){
+   const root=await loadRoot(db,evidenceMatch[1]);
+   if(!root)return fail('Campaign not found',404);
+   if(!await canReadCampaign(db,actor,root))return fail('Campaign access not assigned',403);
+   return await handleCampaignEvidence(request,env,db,actor,root,!!evidenceMatch[2]);
+  }
   const contentMatch=/^\/api\/ops-campaigns\/([^/]+)\/content(?:\/(BRIEF|CALL_PLAYBOOK|EMAIL_SEQUENCE))?$/.exec(path);
   if(contentMatch&&pathPattern.test(contentMatch[1])){
    const root=await loadRoot(db,contentMatch[1]);
