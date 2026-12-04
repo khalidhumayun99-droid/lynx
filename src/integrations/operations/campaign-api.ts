@@ -2,12 +2,13 @@
  *  Uses the existing revocable OTP session and injcoedb; no new Worker.
  *  No R2 bucket is created here: CAMPAIGN_ARCHIVE_BUCKET is an OPTIONAL future binding.
  */
-import {currentLynxInsightsSession,currentLynxOrgRole,currentLynxPreviewOwner,type OtpEnv} from '../lynx-otp/gateway.ts';
+import {currentLynxInsightsSession,currentLynxOrgRole,currentLynxCampaignSuperAdmin,type OtpEnv} from '../lynx-otp/gateway.ts';
 import {CAMPAIGN_TASKS,campaignBaseId,campaignCandidate,dateShift,numericId,storagePrefix,taskTransition,validDate,type TaskState} from './campaign-core.ts';
 
 import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,contentAuthorPermissions,type Brief,type ScriptKind} from './campaign-content.ts';
 
 import {handleCampaignEvidence} from './campaign-evidence.ts';
+import {handleCampaignAdmin,isSimulation} from './campaign-admin.ts';
 import type {OperationsPilotEnv} from './private-gateway.ts';
 export type CampaignEnv=OtpEnv&OperationsPilotEnv&{
  LYNX_CAMPAIGNS_ENABLED?:string;
@@ -76,6 +77,8 @@ async function isCampaignTeamManager(db:D1Database,actor:Actor,clientId:number):
  return (await readableClientIds(db,actor)).includes(clientId);
 }
 async function canReadCampaign(db:D1Database,actor:Actor,root:BaseRow):Promise<boolean>{
+ if(actor.role==='super_admin')return true;
+ if(root.status==='ARCHIVED'||isSimulation(root))return false;
  if(actor.user_id===root.owner_user_id||
   (await readableClientIds(db,actor)).includes(root.client_id))return true;
  const task=await db.prepare(
@@ -113,19 +116,19 @@ async function readBody(req:Request,maxLength=12000):Promise<Record<string,unkno
 }
 async function getActor(request:Request,env:CampaignEnv):Promise<Actor|null>{
  if(!env.injcoedb)return null;
- const [role,hash,ownerGrant]=await Promise.all([
+ const [role,hash,adminGrant]=await Promise.all([
   currentLynxOrgRole(request,env),
   currentLynxInsightsSession(request,env),
-  currentLynxPreviewOwner(request,env)
+  currentLynxCampaignSuperAdmin(request,env)
  ]);
- if(!hash||!role||(!roles.has(role)&&!ownerGrant))return null;
+ if(!hash||!role||(!roles.has(role)&&!adminGrant))return null;
  const row=await env.injcoedb.prepare(
   'SELECT u.user_id,u.display_name,u.slack_member_id FROM lynx_otp_sessions s '+
   'JOIN lynx_otp_identities i ON i.public_id=s.public_id AND i.active=1 '+
   'JOIN user_registry u ON u.slack_member_id=i.slack_member_id AND u.operational_active=1 '+
   'WHERE s.token_hash=? AND s.revoked_ms IS NULL LIMIT 1'
  ).bind(hash).first<{user_id:number;display_name:string;slack_member_id:string}>();
- return row&&numericId(row.user_id)?{...row,role:ownerGrant?'super_admin':role}:null;
+ return row&&numericId(row.user_id)?{...row,role:adminGrant?'super_admin':role}:null;
 }
 async function loadRoot(db:D1Database,id:string):Promise<BaseRow|null>{
  return db.prepare("SELECT r.*,u.display_name owner_name,coalesce(c.display_name,c.account_key) client_name FROM campaign_records r JOIN client_registry c ON c.client_id=r.client_id LEFT JOIN user_registry u ON u.user_id=r.owner_user_id WHERE r.record_type='CAMPAIGN' AND r.record_id=? LIMIT 1").bind(id).first<BaseRow>();
@@ -153,9 +156,12 @@ async function asJson(db:D1Database,root:BaseRow){
 }
 async function createCampaign(db:D1Database,actor:Actor,req:Request,env:CampaignEnv):Promise<Response>{
  const body=await readBody(req,40000);
- if(!body||Object.keys(body).some(k=>!['clientId','name','objective','hypothesis','industry','geography','launchDate','requestId','brief'].includes(k)))
+ if(!body||Object.keys(body).some(k=>!['clientId','name','objective','hypothesis','industry','geography','launchDate','requestId','brief','simulation'].includes(k)))
   return fail('Invalid campaign creation form',400);
  const {clientId,name,objective,hypothesis,industry,geography,launchDate,requestId}=body;
+ if(body.simulation!==undefined&&typeof body.simulation!=='boolean')return fail('Invalid simulation flag',400);
+ if(body.simulation===true&&actor.role!=='super_admin')return fail('Verified Super Admin required for simulation',403);
+ const simulation=body.simulation===true;
  if(!numericId(clientId)||!isText(name,160,3)||!isText(objective,2000)||
   !isText(hypothesis,6000)||!isText(industry,500)||!isText(geography,500)||
   !validDate(launchDate)||!isText(requestId,36,36)||
@@ -192,7 +198,7 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
  for(let sequence=1;sequence<=99;sequence++){
   const candidate=campaignCandidate(base,sequence);
   const prefix=storagePrefix(clientId,candidate);
-  const payload={requestId,objective:objective.trim(),hypothesis:hypothesis.trim(),
+  const payload={requestId,simulation,objective:objective.trim(),hypothesis:hypothesis.trim(),
    industry:industry.trim(),geography:geography.trim(),launchDate,
    storagePrefix:prefix,weekRule:'MONDAY_START_ASIA_KOLKATA',
    scheduleRule:'CALENDAR_DAYS_FROM_LAUNCH_V1',taskTemplateVersion:1,
@@ -219,7 +225,7 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
     "VALUES (?,?,?,'EVENT','CAMPAIGN_CREATED',?,'RECORDED',?,?)")
    .bind(candidate+':EVENT:'+crypto.randomUUID(),candidate,clientId,actor.user_id,
     JSON.stringify({action:'CAMPAIGN_CREATED',actorUserId:actor.user_id,
-     taskCount:CAMPAIGN_TASKS.length,at:stamp,...(brief?{briefVersion:1}: {})}),actor.user_id));
+     taskCount:CAMPAIGN_TASKS.length,at:stamp,simulation,...(brief?{briefVersion:1}: {})}),actor.user_id));
   try{
    // D1 batch is atomic; no partial campaign and task creation.
    await db.batch(statements);
@@ -269,12 +275,12 @@ async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,r
   db.prepare("INSERT INTO campaign_records"+
    "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
    "SELECT ?,campaign_id,client_id,'EVENT','TASK_STATUS_CHANGED',?,'RECORDED',?,? "+
-   "FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_version=? AND record_type='TASK'")
-   .bind(eventId,actor.user_id,payload,actor.user_id,taskId,root.campaign_id,row.record_version),
+   "FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_version=? AND record_type='TASK' AND EXISTS(SELECT 1 FROM campaign_records p WHERE p.record_id=? AND p.status<>'ARCHIVED')")
+   .bind(eventId,actor.user_id,payload,actor.user_id,taskId,root.campaign_id,row.record_version,root.campaign_id),
   db.prepare("UPDATE campaign_records SET status=?,record_version=record_version+1,"+
    "updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') "+
-   "WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=?")
-   .bind(newStatus,actor.user_id,taskId,root.campaign_id,row.record_version)
+   "WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records p WHERE p.record_id=? AND p.status<>'ARCHIVED')")
+   .bind(newStatus,actor.user_id,taskId,root.campaign_id,row.record_version,root.campaign_id)
  ];
  const results=await db.batch(statements);
  if(results[0].meta.changes!==1||results[1].meta.changes!==1)
@@ -291,23 +297,23 @@ async function addTaskNote(db:D1Database,actor:Actor,root:BaseRow,taskId:string,
  const b=await readBody(req);
  if(!b||Object.keys(b).some(k=>k!=='text')||!isText(b.text,5000,3))return fail('Invalid note',400);
  const noteId=root.campaign_id+':NOTE:'+crypto.randomUUID();
- await db.prepare("INSERT INTO campaign_records"+
+ const added=await db.prepare("INSERT INTO campaign_records"+
   "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
-  "VALUES (?,?,?,'NOTE','Task note',?,'RECORDED',?,?)"
- ).bind(noteId,root.campaign_id,root.client_id,actor.user_id,
-  JSON.stringify({taskId,text:b.text.trim()}),actor.user_id).run();
+  "SELECT ?,campaign_id,client_id,'NOTE','Task note',?,'RECORDED',?,? FROM campaign_records WHERE record_id=? AND record_type='CAMPAIGN' AND status<>'ARCHIVED'"
+ ).bind(noteId,actor.user_id,JSON.stringify({taskId,text:b.text.trim()}),actor.user_id,root.campaign_id).run();
+ if(added.meta.changes!==1)return fail('Campaign is archived; restore it before editing',409);
  return output({ok:true,note_id:noteId},201);
 }
 async function validPredecessor(db:D1Database,clientId:number,brief:Brief,self:string){
  if(!brief.previousCampaignId)return true;
  if(brief.previousCampaignId===self)return false;
  const row=await loadRoot(db,brief.previousCampaignId);
- return row?.client_id===clientId;
+ return row?.client_id===clientId&&row.status!=='ARCHIVED'&&!isSimulation(row);
 }
 async function contentPermissions(db:D1Database,actor:Actor,root:BaseRow){
  const active=await activeClient(db,root.client_id);
- const closed=root.status==='CLOSED';
- if(!active||closed)return {brief:false,call:false,email:false};
+ const closed=root.status==='ARCHIVED'||(root.status==='CLOSED'&&actor.role!=='super_admin')||isSimulation(root)&&actor.role!=='super_admin';
+ if((!active&&actor.role!=='super_admin')||closed)return {brief:false,call:false,email:false};
  const uniqueAssignedAtl=actor.role==='atl'&&(await db.prepare(
   "SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? THEN 1 ELSE 0 END AS allowed "+
   "FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 "+
@@ -361,7 +367,7 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
  const briefVersion=kind==='BRIEF'?Number(p.briefVersion||0)+1:Number(p.briefVersion||0);
  const event={action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
   actorUserId:actor.user_id,...(kind==='BRIEF'?{previous:currentBrief(root).brief,content:value}:{})};
- const guard=" FROM campaign_records r WHERE r.record_id=? AND r.record_type='CAMPAIGN' AND r.record_version=? AND r.status<>'CLOSED'";
+ const guard=" FROM campaign_records r WHERE r.record_id=? AND r.record_type='CAMPAIGN' AND r.record_version=? AND r.status<>'ARCHIVED'";
  const insert="INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) ";
  const statements=[
   db.prepare(insert+"SELECT ?,r.campaign_id,r.client_id,'EVENT',?,?,'RECORDED',?,?"+guard)
@@ -378,7 +384,7 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
   const brief=value as Brief;
   next={...p,brief,briefVersion,objective:brief.objective,hypothesis:brief.hypothesis,industry:brief.industries.join(', '),geography:brief.geographies.join(', ')};
  }
- statements.push(db.prepare("UPDATE campaign_records SET payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND status<>'CLOSED'")
+ statements.push(db.prepare("UPDATE campaign_records SET payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND status<>'ARCHIVED'")
   .bind(JSON.stringify(next),actor.user_id,root.record_id,root.record_version));
  const results=await db.batch(statements);
  if(results.some(r=>r.meta.changes!==1))return fail('Campaign changed; refresh before editing',409);
@@ -406,7 +412,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
   const db=env.injcoedb;
   if(path==='/api/ops-campaigns/clients'&&request.method==='GET'){
    const ids=await readableClientIds(db,actor);
-   if(ids.length===0)return output({ok:true,clients:[],canCreate:false});
+   if(ids.length===0)return output({ok:true,clients:[],canCreate:false,canAdmin:actor.role==='super_admin'});
    const keys=ids.map(()=>'?').join(',');
    const rows=await db.prepare(
     'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name, '+
@@ -419,7 +425,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
     'FROM client_registry c '+
     'WHERE c.operational_active=1 AND c.client_id IN ('+keys+') ORDER BY lower(c.account_key)'
    ).bind(...ids).all<ClientRow>();
-   return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role)});
+   return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role),canAdmin:actor.role==='super_admin'});
   }
   // Compact, explicitly requested predecessor/reuse choices; never scan the full portfolio.
   if(path==='/api/ops-campaigns/choices'&&request.method==='GET'){
@@ -428,7 +434,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    if(!/^\d+$/.test(raw)||!numericId(clientId))return fail('Invalid client ID',400);
    if(!(await readableClientIds(db,actor)).includes(clientId))return fail('Campaign access not assigned',403);
    const rows=await db.prepare(
-    "SELECT campaign_id,title FROM campaign_records WHERE client_id=? AND record_type='CAMPAIGN' "+
+    "SELECT campaign_id,title FROM campaign_records WHERE client_id=? AND record_type='CAMPAIGN' AND status<>'ARCHIVED' AND coalesce(json_extract(payload_json,'$.simulation'),0)=0 "+
     "ORDER BY created_at_utc DESC,campaign_id DESC LIMIT 201"
    ).bind(clientId).all<{campaign_id:string;title:string}>();
    return output({ok:true,campaigns:rows.results.slice(0,200),scan_truncated:rows.results.length>200});
@@ -445,7 +451,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
     "AND t.record_type='TASK' AND t.status='COMPLETED') AS tasks_completed "+
     "FROM campaign_records c LEFT JOIN user_registry u ON u.user_id=c.owner_user_id "+
     "JOIN client_registry cr ON cr.client_id=c.client_id "+
-    "WHERE c.record_type='CAMPAIGN' AND (c.owner_user_id=? "+
+    "WHERE c.record_type='CAMPAIGN' AND "+(actor.role==='super_admin'?"1=1":"c.status<>'ARCHIVED' AND coalesce(json_extract(c.payload_json,'$.simulation'),0)=0")+" AND ("+(actor.role==='super_admin'?"1=1 OR ":"")+"c.owner_user_id=? "+
     "OR EXISTS(SELECT 1 FROM campaign_records task WHERE task.campaign_id=c.campaign_id "+
     "AND task.record_type='TASK' AND task.owner_user_id=?)"+scopeSql+") "+
     "ORDER BY c.created_at_utc DESC,c.campaign_id DESC LIMIT 200"
@@ -455,6 +461,13 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
   }
   if(path==='/api/ops-campaigns'&&request.method==='POST')
    return createCampaign(db,actor,request,env);
+  const adminMatch=/^\/api\/ops-campaigns\/([^/]+)\/admin$/.exec(path);
+  if(adminMatch&&pathPattern.test(adminMatch[1])){
+   if(actor.role!=='super_admin')return fail('Verified Super Admin required',403);
+   const root=await loadRoot(db,adminMatch[1]);
+   if(!root)return fail('Campaign not found',404);
+   return await handleCampaignAdmin(request,db,actor,root);
+  }
   const evidenceMatch=/^\/api\/ops-campaigns\/([^/]+)\/evidence(\/choices)?$/.exec(path);
   if(evidenceMatch&&pathPattern.test(evidenceMatch[1])){
    const root=await loadRoot(db,evidenceMatch[1]);
@@ -477,6 +490,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
   const root=await loadRoot(db,match[1]);
   if(!root)return fail('Campaign not found',404);
   if(!await canReadCampaign(db,actor,root))return fail('Campaign access not assigned',403);
+  if(write&&root.status==='ARCHIVED')return fail('Restore the archived campaign before editing',409);
   if(match[4]){
    if(request.method!=='POST')return fail('Method not allowed',405);
    if(actor.user_id!==root.owner_user_id&&!await isCampaignTeamManager(db,actor,root.client_id))
@@ -490,7 +504,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    if(!match[3]&&request.method==='PATCH')return updateTask(db,actor,root,taskId,request);
    return fail('Method not allowed',405);
   }
-  if(request.method==='GET')return output({ok:true,...await asJson(db,root)});
+  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root)});
   return fail('Method not allowed',405);
  }catch{return fail('Campaign operation unavailable; refresh before retrying',503)}
 }
