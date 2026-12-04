@@ -36,7 +36,7 @@ export async function authorizeQboExportActor(request:Request,env:QboExportEnv):
    "AND u.operational_team='SDR' LIMIT 2"
   ).bind(hash,now,now).all<{user_id:number;role:string}>()
   const rows=result.results??[]
-  if(result.success!==false&&rows.length===1&&Number.isSafeInteger(rows[0].user_id)&&rows[0].user_id>0){
+  if(result.success&&rows.length===1&&Number.isSafeInteger(rows[0].user_id)&&rows[0].user_id>0){
    const role=rows[0].role
    if(role==='ATL')return {userId:rows[0].user_id,role:'atl'}
    if(role==='TL')managerActor={userId:rows[0].user_id,role:'tl'}

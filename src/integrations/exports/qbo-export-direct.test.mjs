@@ -94,7 +94,7 @@ test('authenticated SDR TL sees only approved checkbox fields; submit downloads 
     if(sql.startsWith('SELECT DISTINCT i.public_id'))return {success:true,results:[]}
     if(sql.startsWith('SELECT DISTINCT u.user_id')){
      assert.match(sql,/p\.role IN \('TL','ATL'\) AND p\.team='SDR'/)
-     return {results:allowTl?[{user_id:1,role:'TL'}]:[]}
+     return {success:true,results:allowTl?[{user_id:1,role:'TL'}]:[]}
     }
     assert.equal(sql,QBO_EXPORT_FIRST_PAGE_QUERY)
     assert.deepEqual(values,[1,250])
