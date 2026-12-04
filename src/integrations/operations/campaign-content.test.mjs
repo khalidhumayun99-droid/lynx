@@ -72,7 +72,9 @@ test('predecessors and content reuse request only compact, client-scoped choices
  assert.match(route,/SELECT campaign_id,title FROM campaign_records WHERE client_id=\? AND record_type='CAMPAIGN'/);
  assert.match(route,/\.bind\(clientId\)/);
  assert.match(route,/LIMIT 201/);
- assert.doesNotMatch(route,/payload_json|SELECT \*/);
+ assert.doesNotMatch(route,/SELECT[^\n]*payload_json[^\n]*FROM|SELECT \*/);
+ assert.match(route,/coalesce\(json_extract\(payload_json,'\$\.simulation'\),0\)=0/);
+ assert.match(route,/status<>'ARCHIVED'/);
 });
 
 test('creator owns brief and email independent of direct PM mapping; calling remains independently assigned',()=>{
