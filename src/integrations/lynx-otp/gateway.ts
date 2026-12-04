@@ -26,7 +26,7 @@ import {previewAdminChange} from './admin-control-plan.ts'
 import {issueQboIntent,readQboIntent} from './qbo-intent.ts'
 import {loadQboEditOptions} from './qbo-field-options.ts'
 import {issueFullAdminIntent,readFullAdminIntent,type FullInput} from './admin-full-intent.ts'
-import {SUPER_ADMIN_OWNER_SLACK_ID} from './superadmin-policy.ts'
+import {SUPER_ADMIN_OWNER_SLACK_ID,SUPER_ADMIN_SECOND_SLACK_ID} from './superadmin-policy.ts'
 import {listPmMeetings,listPmAtlOptions,getPmMeeting,submitPmAction,updatePmInviteAccepted,listPmAssignmentOptions,submitPmAssignment,isPmReassignmentActor} from './pm-workspace.ts'
 export {SUPER_ADMIN_OWNER_SLACK_ID,APPROVED_SUPER_ADMIN_SLACK_IDS} from './superadmin-policy.ts'
 export type OtpEnv={
@@ -185,7 +185,7 @@ async function refresh(found:{row:SessionRow;token:string;hash:string},env:OtpEn
  if(update.meta.changes!==1)return null
  return authCookie(found.token,(until-now)/1000)
 }
-async function grantedFullAdmin(db:D1Database,publicId:string,canonical=false):Promise<boolean>{
+async function grantedFullAdmin(db:D1Database,publicId:string,canonical=false,ownerOnly=false):Promise<boolean>{
  try{
   const personTable=canonical?'v_canonical_org_people_current':'org_people'
   const grant=await db.prepare(
@@ -194,10 +194,10 @@ async function grantedFullAdmin(db:D1Database,publicId:string,canonical=false):P
    'JOIN '+personTable+' p ON p.member_id=i.slack_member_id AND p.active=1 '+
    "JOIN lynx_otp_access_grants a ON a.public_id=g.public_id "+
    "AND a.permission='lynx.admin' AND a.revoked_at_utc IS NULL "+
-   'WHERE g.public_id=? AND i.slack_member_id=? AND i.verified_at_utc IS NOT NULL '+
+   'WHERE g.public_id=? AND i.slack_member_id IN (?,?) AND i.verified_at_utc IS NOT NULL '+
    'AND length(trim(i.verified_by))>0 '+
    'AND g.revoked_at_utc IS NULL LIMIT 1'
-  ).bind(publicId,SUPER_ADMIN_OWNER_SLACK_ID).first<{allowed:number}>()
+  ).bind(publicId,SUPER_ADMIN_OWNER_SLACK_ID,ownerOnly?SUPER_ADMIN_OWNER_SLACK_ID:SUPER_ADMIN_SECOND_SLACK_ID).first<{allowed:number}>()
   return grant?.allowed===1
  }catch{return false}
 }
@@ -226,7 +226,7 @@ async function adminBridge(env:OtpEnv,endpoint:'status'|'preview'|'apply'|'sdrtl
 async function grantedQboWrite(db:D1Database,publicId:string,permission:'qbo.records.edit'|'qbo.records.delete'):Promise<boolean>{
  // Admin grants never imply QBO deletion or editing. An explicit, revocable
  // QBO permission AND the independently verified owner full grant are required.
- if(!await grantedFullAdmin(db,publicId))return false
+ if(!await grantedFullAdmin(db,publicId,false,true))return false
  try{
   const row=await db.prepare(
    'SELECT 1 AS permitted FROM lynx_qbo_record_grants '+
@@ -305,6 +305,15 @@ export async function currentLynxPreviewOwner(request:Request,env:OtpEnv):Promis
    !await grantedFullAdmin(env.injcoedb,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true'))return null
   return {id:found.row.public_id,name:found.row.display_name}
  }catch{return null}
+}
+/** Campaign-only full-admin access. Uses the same revocable verified LYNX grant
+ * as the UI, without expanding private preview or QBO record permissions. */
+export async function currentLynxCampaignSuperAdmin(request:Request,env:OtpEnv):Promise<boolean>{
+ if(env.LYNX_SLACK_OTP_ENABLED!=='true'||!configReady(env)||!env.injcoedb)return false
+ try{
+  const found=await session(request,env,Date.now())
+  return !!found&&found.row.role!=='management'&&await grantedFullAdmin(env.injcoedb,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+ }catch{return false}
 }
 /** Private preview-only directory. Reuse the exact existing OTP eligibility conditions;
  * caller must already pass currentLynxPreviewOwner. Never returns Slack IDs, email or roles.
@@ -429,7 +438,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    // handler still checks the actor, step-up OTP, intent and write flags.
    const ownerOrgRoute=['/api/lynx-auth/sdrtl/org/options','/api/lynx-auth/sdrtl/org/capabilities',
     '/api/lynx-auth/sdrtl/org/preview','/api/lynx-auth/sdrtl/org/apply'].includes(path)&&
-    await grantedFullAdmin(db,visitor.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+    await grantedFullAdmin(db,visitor.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true',true)
    if(!ownerOrgRoute)return reply({ok:false,error:'This department is not authorized for the requested workspace'},403)
   }
  }
@@ -525,7 +534,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(ownerParam!==null){
     if(!ownerInviteMode||params.getAll('ownerManage').length!==1||!['/api/lynx-auth/pm/access','/api/lynx-auth/pm/meeting','/api/lynx-auth/pm/invite-accepted'].includes(path))
      return reply({ok:false,error:'Invalid owner invitation mode'},400)
-    const ownerGrant=await grantedFullAdmin(db,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+    const ownerGrant=await grantedFullAdmin(db,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true',true)
     const ownerActor=await authorizeSdrtl(db,found.row.public_id,found.row.slack_member_id,ownerGrant)
     if(!ownerActor?.isOwner)return reply({ok:false,error:'Verified Super Admin required'},403)
    }
@@ -901,7 +910,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false,error:'Sign in through Slack OTP'},401)
    const ownerGrant=await grantedFullAdmin(db,found.row.public_id,
-    env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+    env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true',true)
    const actor=await authorizeSdrtl(db,found.row.public_id,found.row.slack_member_id,ownerGrant)
    if(!actor)return reply({ok:false,error:'SDR TL permission required'},403)
    const url=new URL(request.url)
@@ -974,7 +983,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false,error:'Slack OTP sign-in required'},401)
    const ownerGrant=await grantedFullAdmin(db,found.row.public_id,
-    env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+    env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true',true)
    const actor=await authorizeSdrtl(db,found.row.public_id,found.row.slack_member_id,ownerGrant)
    if(!actor)return reply({ok:false,error:'SDR TL access required'},403)
    if(request.method==='POST'){
@@ -1008,7 +1017,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    const found=await session(request,env,now)
    if(!found)return reply({ok:false,error:'Slack OTP required'},401)
    const owner=await grantedFullAdmin(db,found.row.public_id,
-    env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+    env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true',true)
    const actor=await authorizeSdrtl(db,found.row.public_id,found.row.slack_member_id,owner)
    if(!actor)return reply({ok:false,error:'SDR TL authority required'},403)
    const fresh=Number.isSafeInteger(found.row.created_ms)&&now>=found.row.created_ms&&
@@ -1227,7 +1236,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
     return reply({...result.body,ticket,expiresInSeconds:180,enrollmentCodeSent,repairCodeSent,
      canApply:canWrite&&fresh,requiresConfirmation:true},200,{'Set-Cookie':cookie})
    }
-   if(!canManageGrants)return reply({ok:false,error:'Only the verified owner may apply administrative changes'},403)
+   if(!canManageGrants)return reply({ok:false,error:'Only an approved verified LYNX Super Admin may apply administrative changes'},403)
    if(!canWrite)return reply({ok:false,error:'Full-admin changes are disabled'},503)
    if(!fresh)return reply({ok:false,error:'Fresh CHUCK OTP login required within ten minutes'},403)
    if(Object.keys(obj).some(k=>!['ticket','confirmation','enrollmentCode'].includes(k))||obj.confirmation!=='APPLY'||typeof obj.ticket!=='string')
