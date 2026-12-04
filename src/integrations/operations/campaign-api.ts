@@ -8,7 +8,7 @@ import {CAMPAIGN_TASKS,campaignBaseId,campaignCandidate,dateShift,numericId,stor
 import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,contentAuthorPermissions,type Brief,type ScriptKind} from './campaign-content.ts';
 
 import {handleCampaignEvidence,verifiedWorkflowWorkbooks} from './campaign-evidence.ts';
-import {completionGate,workflowOverview,workflowFingerprint,DECISIONS,type WorkflowInput,type CompletionInput,type ReviewDecision} from './campaign-workflow.ts';
+import {completionGate,workflowOverview,workflowFingerprint,type WorkflowInput,type CompletionInput,type ReviewDecision} from './campaign-workflow.ts';
 import {handleCampaignAdmin,isSimulation} from './campaign-admin.ts';
 import type {OperationsPilotEnv} from './private-gateway.ts';
 export type CampaignEnv=OtpEnv&OperationsPilotEnv&{
@@ -324,6 +324,7 @@ async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,r
   const gate=completionGate(code,state,submitted);
   if(code==='LAUNCH-01'&&state.actualLaunchDate&&state.actualLaunchDate!==submitted.actualLaunchDate)gate.missing.push('Recorded actual launch date cannot be changed through task completion; use audited administration');
   if(code==='LAUNCH-01'&&root.status==='IN_REVIEW')gate.missing.push('Campaign is already in review; use audited administration for launch correction');
+  if((code==='REVIEW-01'||code==='REVIEW-02')&&!['LIVE','IN_REVIEW'].includes(root.status))gate.missing.push('Campaign must be live or in review');
   if(gate.missing.length)return fail('Cannot complete: '+gate.missing.join('; '),409);
   const completeState={...state,actualLaunchDate:code==='LAUNCH-01'?submitted.actualLaunchDate!:state.actualLaunchDate};
   const receipt={policyVersion:1,fingerprint:workflowFingerprint(code,completeState),completedVersion:row.record_version+1,actorUserId:actor.user_id,confirmedAt:new Date().toISOString(),confirmation:submitted.reason,briefVersion:state.briefVersion,...(submitted.actualLaunchDate?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(submitted.decision?{decision:submitted.decision}:{})};
