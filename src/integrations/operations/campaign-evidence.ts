@@ -24,7 +24,7 @@ const outcome="CASE WHEN coalesce(q.is_cancelled,0)=1 THEN 'Cancelled' WHEN "+cu
 const qboFields="q.id id,coalesce(nullif(q.company_name,''),'Company not recorded') label,q.achievement_date date,CASE WHEN q.workflow_sdr_member_id IS NOT NULL AND (w.user_id IS NULL OR (e.historically_recorded_sdr_user_id IS NOT NULL AND w.user_id<>e.historically_recorded_sdr_user_id)) THEN NULL ELSE coalesce(h.display_name,w.display_name) END owner,'QBO' kind,q.qbo qboType,CASE WHEN "+approved+" THEN 'Approved' WHEN a.approval_status='REJECTED' THEN 'Rejected' ELSE 'Pending / unverified' END approval,CASE WHEN q.qbo='Meeting' THEN "+outcome+" ELSE NULL END outcome,CASE WHEN "+eligible+" THEN 1 ELSE 0 END eligible";
 const qboFrom=" FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id LEFT JOIN v_canonical_qbo_evidence e ON e.response_id=q.id LEFT JOIN user_registry h ON h.user_id=e.historically_recorded_sdr_user_id LEFT JOIN user_registry w ON w.slack_member_id=q.workflow_sdr_member_id WHERE q.client_id=? AND "+qboSafe;
 const ctDay=()=>{const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>p.find(v=>v.type===k)?.value).join('-')};
-function canonicalQbo(row:EvidenceSource&{eligible?:boolean|number}):EvidenceSource{return {...row,eligible:Boolean(row.eligible)&&validDate(row.date)&&row.date<=ctDay()}}
+function canonicalQbo(row:Omit<EvidenceSource,'eligible'>&{eligible?:boolean|number}):EvidenceSource{return {...row,eligible:Boolean(row.eligible)&&typeof row.date==='string'&&validDate(row.date)&&row.date<=ctDay()}}
 const idOf=(v:unknown)=>{const n=typeof v==='string'&&/^[1-9]\d*$/.test(v)?Number(v):v;return numericId(n)?n as number:null};
 const stringOrNull=(v:unknown)=>typeof v==='string'?v:null;
 async function workbookSources(env:OperationsPilotEnv,clientId:number):Promise<EvidenceSource[]>{
@@ -73,7 +73,7 @@ async function activeLink(db:D1Database,kind:EvidenceKind,id:number){return db.p
 async function currentSources(db:D1Database,env:OperationsPilotEnv,root:EvidenceRoot,links:EvidenceLink[]){
  const qbos=new Map<number,EvidenceSource>(),books=new Map<number,EvidenceSource>();let workbookUnavailable=false;
  const ids=links.filter(l=>l.evidenceKind==='QBO').map(l=>l.sourceId);
- for(let i=0;i<ids.length;i+=80){const batch=ids.slice(i,i+80);const q=await db.prepare("SELECT "+qboFields+qboFrom+" AND q.id IN ("+batch.map(()=>'?').join(',')+")").bind(root.client_id,...batch).all<EvidenceSource&{eligible?:number}>();for(const row of q.results)qbos.set(row.id,canonicalQbo(row))}
+ for(let i=0;i<ids.length;i+=80){const batch=ids.slice(i,i+80);const q=await db.prepare("SELECT "+qboFields+qboFrom+" AND q.id IN ("+batch.map(()=>'?').join(',')+")").bind(root.client_id,...batch).all<Omit<EvidenceSource,'eligible'>&{eligible?:number}>();for(const row of q.results)qbos.set(row.id,canonicalQbo(row))}
  if(links.some(l=>l.evidenceKind==='WORKBOOK'))try{for(const row of await workbookSources(env,root.client_id))books.set(row.id,row)}catch{workbookUnavailable=true}
  return {entries:links.map(link=>({link,source:(link.evidenceKind==='QBO'?qbos:books).get(link.sourceId)||null})),workbookUnavailable};
 }
@@ -97,7 +97,7 @@ async function choices(db:D1Database,env:OperationsPilotEnv,root:EvidenceRoot,p:
  if(kind==='QBO'){
   const exact=/^[1-9]\d*$/.test(query)?idOf(query):null;
   const statement=db.prepare("SELECT "+qboFields+qboFrom+(exact?" AND q.id=?":query?" AND instr(lower(coalesce(q.company_name,'')),lower(?))>0":"")+" ORDER BY coalesce(q.achievement_date,q.booked_date,'') DESC,q.id DESC LIMIT 101");
-  const rows=(await statement.bind(root.client_id,...(exact?[exact]:query?[query]:[])).all<EvidenceSource&{eligible?:number}>()).results;
+  const rows=(await statement.bind(root.client_id,...(exact?[exact]:query?[query]:[])).all<Omit<EvidenceSource,'eligible'>&{eligible?:number}>()).results;
   truncated=rows.length>100;sources=rows.slice(0,100).map(canonicalQbo);
  }else{
   const rows=(await workbookSources(env,root.client_id)).filter(w=>!query||String(w.id)===query||w.label.toLowerCase().includes(query.toLowerCase())).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||b.id-a.id);
