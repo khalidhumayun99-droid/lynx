@@ -138,17 +138,18 @@ async function activeClient(db:D1Database,id:number):Promise<ClientRow|null>{
 }
 async function asJson(db:D1Database,root:BaseRow){
  const rows=(await db.prepare(
-  'SELECT r.*,u.display_name AS owner_name FROM campaign_records r '+
-  'LEFT JOIN user_registry u ON u.user_id=r.owner_user_id '+
-  "WHERE r.campaign_id=? AND NOT (r.record_type='DOCUMENT' AND r.record_id LIKE r.campaign_id||':DOCUMENT:CONTENT:%') ORDER BY r.created_at_utc,r.record_id LIMIT 500"
+  'SELECT r.*,u.display_name AS owner_name,creator.display_name AS created_by_name FROM campaign_records r '+
+  'LEFT JOIN user_registry u ON u.user_id=r.owner_user_id LEFT JOIN user_registry creator ON creator.user_id=r.created_by_user_id '+
+  "WHERE r.campaign_id=? AND r.record_type<>'CAMPAIGN' AND NOT (r.record_type='DOCUMENT' AND r.record_id LIKE r.campaign_id||':DOCUMENT:CONTENT:%') AND NOT (r.record_type='METRIC' AND coalesce(json_extract(r.payload_json,'$.evidenceKind'),'') IN ('QBO','WORKBOOK')) "+
+  "ORDER BY CASE WHEN r.record_type='TASK' THEN 0 ELSE 1 END,r.created_at_utc DESC,r.record_id DESC LIMIT 501"
  ).bind(root.campaign_id).all<BaseRow>()).results;
- return {campaign:display(root),tasks:rows.filter(r=>r.record_type==='TASK')
+ const first=await db.prepare("SELECT payload_json FROM campaign_records WHERE campaign_id=? AND record_type='EVENT' AND title='CAMPAIGN_BRIEF_REVISED' ORDER BY CAST(json_extract(payload_json,'$.briefVersion') AS INTEGER),created_at_utc,record_id LIMIT 1").bind(root.campaign_id).first<{payload_json:string}>();
+ const initialBrief=first?json(first.payload_json).previous:currentBrief(root).brief;
+ const selected=rows.slice(0,500);
+ const byType=(kind:string)=>selected.filter(r=>r.record_type===kind).sort((a,b)=>a.created_at_utc.localeCompare(b.created_at_utc)||a.record_id.localeCompare(b.record_id)).map(display);
+ return {campaign:display(root),initialBrief,tasks:selected.filter(r=>r.record_type==='TASK')
   .sort((a,b)=>(a.due_date||'').localeCompare(b.due_date||'')||a.record_id.localeCompare(b.record_id)).map(display),
-  notes:rows.filter(r=>r.record_type==='NOTE').map(display),
-  events:rows.filter(r=>r.record_type==='EVENT').map(display),
-  metrics:rows.filter(r=>r.record_type==='METRIC').map(display),
-  documents:rows.filter(r=>r.record_type==='DOCUMENT').map(display),
-  scan_truncated:rows.length===500};
+  notes:byType('NOTE'),events:byType('EVENT'),metrics:byType('METRIC'),documents:byType('DOCUMENT'),scan_truncated:rows.length>500};
 }
 async function createCampaign(db:D1Database,actor:Actor,req:Request,env:CampaignEnv):Promise<Response>{
  const body=await readBody(req,40000);
