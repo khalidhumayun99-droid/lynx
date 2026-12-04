@@ -61,6 +61,12 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            if [ "$GITHUB_HEAD_REF" = "feature/client-centric-campaign-workspace-20261204" ]; then
+              case "$file" in
+                src/integrations/operations/campaign-core.ts|src/integrations/operations/campaign-api.ts|src/features/operations/campaign-client.ts|src/integrations/operations/campaign-core.test.mjs|src/features/operations/campaign-launcher.tsx|src/features/prototype/story-campaign-register.tsx|src/features/prototype/page.tsx|src/features/prototype/story-client-workspace-model.ts|src/features/prototype/story-pm.tsx|src/features/prototype/story.tsx|src/integrations/operations/story-entry.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|docs/LYNX_CLIENT_WORKSPACE_20261204.md) continue ;;
+                *) echo "Unexpected client workspace change: $file"; exit 1 ;;
+              esac
+            fi
             if [ "$GITHUB_HEAD_REF" = "feature/story-default-workspace-20261204" ]; then
               case "$file" in
                 .github/workflows/lynx-shared-shell-validate.yml|.github/workflows/market-analytics-validate.yml|operations/tests/prototype-roles-browser.mjs|src/App.tsx|src/features/lynx-og/magnetic-login.tsx|src/features/lynx-og/reference-login.css|src/features/lynx-og/shell.tsx|src/features/lynx-otp/employee-home.tsx|src/features/lynx-otp/login.tsx|src/features/prototype/page.tsx|src/features/prototype/role-workspace.tsx|src/features/prototype/story-navigation.tsx|src/features/prototype/story-pm-model.ts|src/features/prototype/story-pm.tsx|src/features/prototype/story-sdr-management.tsx|src/features/prototype/story-simple.tsx|src/features/prototype/story-targets-page.tsx|src/features/prototype/story.tsx|src/features/story-g2/analytics-model.ts|src/features/story-g2/analytics.css|src/features/story-g2/analytics.tsx|src/features/story-g2/dock.tsx|src/features/story-g2/g2.css|src/features/story-g2/route-model.ts|src/features/story-g2/routing.tsx|src/integrations/operations/story-entry.test.mjs|src/integrations/operations/story-g2-analytics.test.mjs|src/integrations/operations/story-g2.test.mjs|src/integrations/operations/story-pm-model.test.mjs|tests/lynx-og-reference.test.mjs) continue ;;
