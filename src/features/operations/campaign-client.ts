@@ -1,5 +1,5 @@
 import type {Brief,ScriptKind,ScriptContent} from '../../integrations/operations/campaign-content.ts';
-export type CampaignStatus='DRAFT'|'PLANNING'|'PROSPECTING'|'LIVE'|'IN_REVIEW'|'CLOSED';
+export type CampaignStatus='DRAFT'|'PLANNING'|'PROSPECTING'|'LIVE'|'IN_REVIEW'|'CLOSED'|'ARCHIVED';
 export type TaskStatus='PENDING'|'IN_PROGRESS'|'BLOCKED'|'AWAITING_APPROVAL'|'COMPLETED';
 export type CampaignClient={client_id:number;client_name:string;coe_name?:string|null;atl_name?:string|null};
 export type CampaignRecord={
@@ -11,7 +11,7 @@ export type CampaignRecord={
  payload:Record<string,unknown>;
 };
 export type CampaignDetail={
- campaign:CampaignRecord;tasks:CampaignRecord[];notes:CampaignRecord[];events:CampaignRecord[];
+ campaign:CampaignRecord;tasks:CampaignRecord[];notes:CampaignRecord[];events:CampaignRecord[];canAdmin?:boolean;
  metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;initialBrief?:Brief;
 };
 async function campaignCall<T>(route:string,init?:RequestInit):Promise<T>{
@@ -24,9 +24,9 @@ async function campaignCall<T>(route:string,init?:RequestInit):Promise<T>{
  if(!r.ok||body.ok!==true)throw Error(typeof body.error==='string'?body.error:'Campaign API unavailable');
  return body as T;
 }
-export async function getCampaignClients():Promise<{clients:CampaignClient[];canCreate:boolean}>{
- const result=await campaignCall<{ok:true;clients:CampaignClient[];canCreate:boolean}>('/clients');
- return {clients:result.clients,canCreate:result.canCreate};
+export async function getCampaignClients():Promise<{clients:CampaignClient[];canCreate:boolean;canAdmin:boolean}>{
+ const result=await campaignCall<{ok:true;clients:CampaignClient[];canCreate:boolean;canAdmin?:boolean}>('/clients');
+ return {clients:result.clients,canCreate:result.canCreate,canAdmin:result.canAdmin===true};
 }
 export async function getCampaignRegister(signal?:AbortSignal):Promise<{campaigns:CampaignRecord[];scan_truncated:boolean}>{
  const result=await campaignCall<{ok:true;campaigns:CampaignRecord[];scan_truncated:boolean}>('',{signal});
@@ -41,7 +41,7 @@ export async function getCampaignDetail(id:string,signal?:AbortSignal):Promise<C
 }
 export type NewCampaign={
  clientId:number;name:string;objective:string;hypothesis:string;
- industry:string;geography:string;launchDate:string;requestId:string;brief?:Brief;
+ industry:string;geography:string;launchDate:string;requestId:string;brief?:Brief;simulation?:boolean;
 };
 export async function createCampaign(form:NewCampaign):Promise<{campaign_id:string;storage_status:string;storage_prefix:string}>{
  return campaignCall('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
@@ -81,3 +81,8 @@ export type EvidenceChoice={source:EvidenceSource;mapping:EvidenceLink|null;unav
 export async function getCampaignEvidence(id:string,signal?:AbortSignal):Promise<EvidenceSnapshot>{return campaignCall('/'+encodeURIComponent(id)+'/evidence',{signal})}
 export async function getEvidenceChoices(id:string,kind:EvidenceKind,q:string,signal?:AbortSignal):Promise<{choices:EvidenceChoice[];truncated:boolean}>{return campaignCall('/'+encodeURIComponent(id)+'/evidence/choices?'+new URLSearchParams({kind,q}),{signal})}
 export async function changeCampaignEvidence(id:string,value:EvidenceMutation):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/evidence',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
+
+export type CampaignAdminPerson={user_id:number;display_name:string;role:string|null};
+export type CampaignAdminInput={action:'UPDATE_CAMPAIGN'|'UPDATE_TASK'|'ARCHIVE'|'RESTORE';expectedVersion:number;requestId:string;reason:string;taskId?:string;title?:string;ownerUserId?:number|null;status?:string;launchDate?:string;dueDate?:string|null;decision?:string|null};
+export async function getCampaignAdminPeople(id:string):Promise<{people:CampaignAdminPerson[];truncated:boolean}>{return campaignCall('/'+encodeURIComponent(id)+'/admin')}
+export async function applyCampaignAdmin(id:string,value:CampaignAdminInput):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
