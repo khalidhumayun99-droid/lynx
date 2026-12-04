@@ -7,7 +7,8 @@ import {CAMPAIGN_TASKS,campaignBaseId,campaignCandidate,dateShift,numericId,stor
 
 import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,contentAuthorPermissions,type Brief,type ScriptKind} from './campaign-content.ts';
 
-import {handleCampaignEvidence} from './campaign-evidence.ts';
+import {handleCampaignEvidence,verifiedWorkflowWorkbooks} from './campaign-evidence.ts';
+import {completionGate,workflowOverview,workflowDigest,signWorkflow,type WorkflowInput,type CompletionInput,type ReviewDecision} from './campaign-workflow.ts';
 import {handleCampaignAdmin,isSimulation} from './campaign-admin.ts';
 import type {OperationsPilotEnv} from './private-gateway.ts';
 export type CampaignEnv=OtpEnv&OperationsPilotEnv&{
@@ -139,7 +140,43 @@ async function activeClient(db:D1Database,id:number):Promise<ClientRow|null>{
   'FROM client_registry c WHERE c.operational_active=1 AND c.client_id=? LIMIT 1'
  ).bind(id).first<ClientRow>();
 }
-async function asJson(db:D1Database,root:BaseRow){
+const istDay=()=>{const {year,month,day}=istParts(new Date());return [year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-')};
+const workflowRows="(record_type='TASK' OR (record_type='METRIC' AND status='LINKED' AND json_extract(payload_json,'$.evidenceKind')='WORKBOOK'))";
+/** All task and active workbook rows (not the truncated display/history register).
+ * All script writes increment the campaign root version. The root plus this
+ * exact D1 row snapshot is the compare-and-set boundary for a completion. */
+async function loadWorkflow(db:D1Database,root:BaseRow,env:CampaignEnv,verifyWorkbooks=false){
+ const p=json(root.payload_json),raw=currentBrief(root);
+ let brief:Record<string,unknown>={},briefVersion=0;
+ if(raw.briefVersion>0)try{brief=normalizeBrief(raw.brief) as unknown as Record<string,unknown>;briefVersion=raw.briefVersion}catch{/* incomplete or malformed legacy brief */}
+ const [rows,documents]=await Promise.all([
+  db.prepare("SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND "+workflowRows+" ORDER BY record_id LIMIT 2001").bind(root.campaign_id,root.client_id).all<BaseRow>(),
+  Promise.all(SCRIPT_KINDS.map(kind=>db.prepare("SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='DOCUMENT' AND status='PUBLISHED' AND record_id LIKE ? ORDER BY CAST(json_extract(payload_json,'$.revision') AS INTEGER) DESC,record_id DESC LIMIT 1").bind(root.campaign_id,root.client_id,root.campaign_id+':DOCUMENT:CONTENT:'+kind+':%').first<BaseRow>()))
+ ]);
+ if(!rows.success||rows.results.length>2000)throw Error('Workflow evidence scan incomplete');
+ const tasks=rows.results.filter(r=>r.record_type==='TASK').map(r=>{const p=json(r.payload_json);return {id:r.record_id,code:String(p.taskCode||''),status:r.status,version:r.record_version,receipt:p.workflowReceipt}});
+ const links=rows.results.filter(r=>r.record_type==='METRIC').map(r=>({record_id:r.record_id,record_version:r.record_version,sourceId:Number(json(r.payload_json).sourceId)})).filter(r=>numericId(r.sourceId));
+ const script=(kind:ScriptKind)=>{
+  const row=documents[SCRIPT_KINDS.indexOf(kind)];if(!row||!briefVersion)return null;
+  const data=json(row.payload_json);
+  if(data.kind!==kind||data.briefVersion!==briefVersion)return null;
+  try{normalizeScript(kind,data.content,true);return {id:row.record_id,version:row.record_version}}catch{return null}
+ };
+ const workbooks=verifyWorkbooks?await verifiedWorkflowWorkbooks(env,root,links):links.map(r=>({id:r.record_id,version:r.record_version}));
+ const state:WorkflowInput={brief,briefVersion,tasks,workbooks,email:script('EMAIL_SEQUENCE'),call:script('CALL_PLAYBOOK'),actualLaunchDate:validDate(p.actualLaunchDate)?p.actualLaunchDate:null,today:istDay()};
+ return {state:await signWorkflow(state),rows:rows.results};
+}
+/** A normal completion is a role-specific attestation, not a manager override.
+ * Super Admin exceptions remain available only through the existing audited admin endpoint. */
+function completionAuthority(actor:Actor,root:BaseRow,row:BaseRow,code:string){
+ const task=CAMPAIGN_TASKS.find(t=>t.code===code);
+ if(!task||actor.role==='super_admin')return null;
+ if(task.responsibility==='OWNER')return campaignCreatorRoles.has(actor.role)&&root.owner_user_id===actor.user_id?{sql:"1=1",args:[]}:null;
+ const role=task.responsibility;
+ if(row.owner_user_id!==actor.user_id||(role==='ATL'?actor.role!=='atl':!['coe','coe_atl','coe_tl'].includes(actor.role)))return null;
+ return {sql:"(SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? AND SUM(CASE WHEN a.evidence_status='CONFLICT_REVIEW' OR NOT ("+(role==='ATL'?"coalesce(u.primary_role_code,'')='ATL'":"coalesce(u.primary_role_code,'') IN ('COE','COE_ATL','COE_TL')")+") THEN 1 ELSE 0 END)=0 THEN 1 ELSE 0 END FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.client_id=? AND a.responsibility=? AND a.effective_to_utc IS NULL)=1",args:[actor.user_id,root.client_id,role]};
+}
+async function asJson(db:D1Database,root:BaseRow,env:CampaignEnv){
  const rows=(await db.prepare(
   'SELECT r.*,u.display_name AS owner_name,creator.display_name AS created_by_name FROM campaign_records r '+
   'LEFT JOIN user_registry u ON u.user_id=r.owner_user_id LEFT JOIN user_registry creator ON creator.user_id=r.created_by_user_id '+
@@ -149,10 +186,12 @@ async function asJson(db:D1Database,root:BaseRow){
  const first=await db.prepare("SELECT payload_json FROM campaign_records WHERE campaign_id=? AND record_type='EVENT' AND title='CAMPAIGN_BRIEF_REVISED' ORDER BY CAST(json_extract(payload_json,'$.briefVersion') AS INTEGER),created_at_utc,record_id LIMIT 1").bind(root.campaign_id).first<{payload_json:string}>();
  const initialBrief=first?json(first.payload_json).previous:currentBrief(root).brief;
  const selected=rows.slice(0,500);
+ let workflow:ReturnType<typeof workflowOverview>|null=null;
+ try{workflow=workflowOverview((await loadWorkflow(db,root,env)).state)}catch{/* UI must distinguish unavailable workflow evidence */}
  const byType=(kind:string)=>selected.filter(r=>r.record_type===kind).sort((a,b)=>a.created_at_utc.localeCompare(b.created_at_utc)||a.record_id.localeCompare(b.record_id)).map(display);
  return {campaign:display(root),initialBrief,tasks:selected.filter(r=>r.record_type==='TASK')
   .sort((a,b)=>(a.due_date||'').localeCompare(b.due_date||'')||a.record_id.localeCompare(b.record_id)).map(display),
-  notes:byType('NOTE'),events:byType('EVENT'),metrics:byType('METRIC'),documents:byType('DOCUMENT'),scan_truncated:rows.length>500};
+  notes:byType('NOTE'),events:byType('EVENT'),metrics:byType('METRIC'),documents:byType('DOCUMENT'),workflow,scan_truncated:rows.length>500};
 }
 async function createCampaign(db:D1Database,actor:Actor,req:Request,env:CampaignEnv):Promise<Response>{
  const body=await readBody(req,40000);
@@ -253,7 +292,8 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
  return output({ok:true,campaign_id:id,client_id:clientId,storage_prefix:prefix,
   storage_status:storage},201);
 }
-async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request):Promise<Response>{
+/** Internal task mutation called only after the route verifies the OTP actor and campaign scope. */
+export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request,env:CampaignEnv):Promise<Response>{
  const row=await db.prepare(
   "SELECT * FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='TASK' LIMIT 1"
  ).bind(taskId,root.campaign_id).first<BaseRow>();
@@ -262,12 +302,58 @@ async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,r
   !await isCampaignTeamManager(db,actor,root.client_id))
   return fail('Task owner or campaign manager required',403);
  const b=await readBody(req);
- if(!b||Object.keys(b).some(k=>!['status','reason','expectedVersion'].includes(k))||
+ if(!b||Object.keys(b).some(k=>!['status','reason','expectedVersion','actualLaunchDate','decision'].includes(k))||
   !isText(b.status,32,3)||!Number.isInteger(b.expectedVersion)||
   !isText(b.reason,1000))return fail('Invalid task change',400);
  const reason=b.reason as string,old=row.status as TaskState,newStatus=b.status as TaskState;
  if(!taskTransition(old,newStatus,reason))return fail('Invalid task transition; reopening requires a reason',409);
  if(b.expectedVersion!==row.record_version)return fail('Task changed; refresh before editing',409);
+ if(root.status==='CLOSED'||root.status==='ARCHIVED')return fail('Closed or archived campaigns cannot be edited through ordinary tasks',409);
+ if(newStatus!=='COMPLETED'&&(b.actualLaunchDate!==undefined||b.decision!==undefined))return fail('Launch date or decision is valid only on the corresponding completion',400);
+ if(newStatus==='COMPLETED'){
+  const code=String(json(row.payload_json).taskCode||'');
+  const authority=completionAuthority(actor,root,row,code);
+  if(!authority)return fail('The current responsible campaign owner, assigned ATL or COE must confirm this deliverable. Super Admin exceptions use the audited admin panel.',403);
+  if((b.actualLaunchDate!==undefined&&code!=='LAUNCH-01')||(b.decision!==undefined&&code!=='REVIEW-02'))return fail('Unexpected deliverable field',400);
+  if(!(await db.prepare("SELECT 1 AS ok WHERE "+authority.sql).bind(...authority.args).first()))return fail('Current verified task assignment required',403);
+  const verify=['LIST-01','LIST-02','PREP-01','LAUNCH-01'].includes(code);
+  let snapshot:Awaited<ReturnType<typeof loadWorkflow>>;
+  try{snapshot=await loadWorkflow(db,root,env,verify)}catch{return fail('Workflow evidence unavailable; refresh or restore the Cleaner source before completion',503)}
+  const {state,rows}=snapshot;
+  if(state.tasks.filter(t=>t.code===code).length!==1||!state.tasks.some(t=>t.id===row.record_id&&t.version===row.record_version))return fail('Task template or revision changed; refresh',409);
+  const submitted:CompletionInput={reason:reason.trim(),...(typeof b.actualLaunchDate==='string'?{actualLaunchDate:b.actualLaunchDate}:{}),...(typeof b.decision==='string'?{decision:b.decision as ReviewDecision}:{})};
+  const gate=completionGate(code,state,submitted);
+  if(code==='LAUNCH-01'&&state.actualLaunchDate&&state.actualLaunchDate!==submitted.actualLaunchDate)gate.missing.push('Recorded actual launch date cannot be changed through task completion; use audited administration');
+  if(code==='LAUNCH-01'&&root.status==='IN_REVIEW')gate.missing.push('Campaign is already in review; use audited administration for launch correction');
+  if((code==='REVIEW-01'||code==='REVIEW-02')&&!['LIVE','IN_REVIEW'].includes(root.status))gate.missing.push('Campaign must be live or in review');
+  if(gate.missing.length)return fail('Cannot complete: '+gate.missing.join('; '),409);
+  const completeState={...state,actualLaunchDate:code==='LAUNCH-01'?submitted.actualLaunchDate!:state.actualLaunchDate};
+  const reviewSchedule=code==='LAUNCH-01'?rows.filter(r=>r.record_type==='TASK'&&r.status!=='COMPLETED'&&['REVIEW-01','REVIEW-02'].includes(String(json(r.payload_json).taskCode))).map(r=>({id:r.record_id,version:r.record_version,previous:r.due_date,next:dateShift(submitted.actualLaunchDate!,json(r.payload_json).taskCode==='REVIEW-01'?14:21)})).filter(r=>r.previous!==r.next):[];
+  const receipt={policyVersion:1,fingerprint:await workflowDigest(code,completeState),completedVersion:row.record_version+1,actorUserId:actor.user_id,confirmedAt:new Date().toISOString(),confirmation:submitted.reason,briefVersion:state.briefVersion,...(submitted.actualLaunchDate?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(submitted.decision?{decision:submitted.decision}:{})};
+  const eventId=root.campaign_id+':EVENT:'+crypto.randomUUID();
+  const event=JSON.stringify({action:'TASK_DELIVERABLE_CONFIRMED',taskId,previousStatus:old,nextStatus:newStatus,reason:reason.trim(),actorUserId:actor.user_id,receipt,...(reviewSchedule.length?{reviewSchedule}: {})});
+  const expectedRows=JSON.stringify(rows.map(r=>[r.record_id,r.record_version]));
+  // The event is inserted only when the entire relevant D1 snapshot remains
+  // unchanged, including current assignment and root/content revision.
+  const guard="EXISTS(SELECT 1 FROM campaign_records c JOIN client_registry d ON d.client_id=c.client_id AND d.operational_active=1 JOIN user_registry u ON u.user_id=? AND u.operational_active=1 WHERE c.record_id=? AND c.record_type='CAMPAIGN' AND c.record_version=? AND c.status NOT IN ('CLOSED','ARCHIVED')) AND "+authority.sql+" AND (SELECT COUNT(*) FROM campaign_records WHERE campaign_id=? AND client_id=? AND "+workflowRows+")=? AND NOT EXISTS(SELECT 1 FROM json_each(?) j LEFT JOIN campaign_records x ON x.record_id=json_extract(j.value,'$[0]') AND x.record_version=json_extract(j.value,'$[1]') WHERE x.record_id IS NULL)";
+  const args=[actor.user_id,root.record_id,root.record_version,...authority.args,root.campaign_id,root.client_id,rows.length,expectedRows];
+  const nextTask={...json(row.payload_json),workflowReceipt:receipt};
+  const eventGuard="EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_type='EVENT')";
+  const statements=[
+   db.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) SELECT ?,campaign_id,client_id,'EVENT','TASK_DELIVERABLE_CONFIRMED',?,'RECORDED',?,? FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND "+guard).bind(eventId,actor.user_id,event,actor.user_id,taskId,root.campaign_id,row.record_version,...args),
+   db.prepare("UPDATE campaign_records SET status='COMPLETED',payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND "+eventGuard).bind(JSON.stringify(nextTask),actor.user_id,taskId,root.campaign_id,row.record_version,eventId)
+  ];
+  if(code==='LAUNCH-01'||code==='REVIEW-01'||code==='REVIEW-02'){
+   const next={...json(root.payload_json),...(code==='LAUNCH-01'?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(code==='REVIEW-02'?{decision:submitted.decision}:{} )};
+   const lifecycle=code==='LAUNCH-01'?'LIVE':'IN_REVIEW';
+   statements.push(db.prepare("UPDATE campaign_records SET status=?,payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND "+eventGuard).bind(lifecycle,JSON.stringify(next),actor.user_id,root.record_id,root.record_version,eventId));
+  }
+  for(const review of reviewSchedule)statements.push(db.prepare("UPDATE campaign_records SET due_date=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND "+eventGuard).bind(review.next,actor.user_id,review.id,root.campaign_id,review.version,eventId));
+  const results=await db.batch(statements);
+  if(results.some(r=>r.meta.changes!==1))return fail('Campaign, task, assignment or evidence changed; refresh before completing',409);
+  return output({ok:true,status:newStatus,record_version:row.record_version+1});
+ }
+
  const payload=JSON.stringify({action:'TASK_STATUS_CHANGED',taskId,previousStatus:old,
   nextStatus:newStatus,reason:reason.trim(),actorUserId:actor.user_id});
  const eventId=root.campaign_id+':EVENT:'+crypto.randomUUID();
@@ -275,11 +361,11 @@ async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,r
   db.prepare("INSERT INTO campaign_records"+
    "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
    "SELECT ?,campaign_id,client_id,'EVENT','TASK_STATUS_CHANGED',?,'RECORDED',?,? "+
-   "FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_version=? AND record_type='TASK' AND EXISTS(SELECT 1 FROM campaign_records p WHERE p.record_id=? AND p.status<>'ARCHIVED')")
+   "FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_version=? AND record_type='TASK' AND EXISTS(SELECT 1 FROM campaign_records p WHERE p.record_id=? AND p.status NOT IN ('ARCHIVED','CLOSED'))")
    .bind(eventId,actor.user_id,payload,actor.user_id,taskId,root.campaign_id,row.record_version,root.campaign_id),
   db.prepare("UPDATE campaign_records SET status=?,record_version=record_version+1,"+
    "updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') "+
-   "WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records p WHERE p.record_id=? AND p.status<>'ARCHIVED')")
+   "WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records p WHERE p.record_id=? AND p.status NOT IN ('ARCHIVED','CLOSED'))")
    .bind(newStatus,actor.user_id,taskId,root.campaign_id,row.record_version,root.campaign_id)
  ];
  const results=await db.batch(statements);
@@ -517,10 +603,10 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    const taskId=decodeURIComponent(match[2]);
    if(!taskId.startsWith(root.campaign_id+':TASK:'))return fail('Task ID mismatch',404);
    if(match[3]&&request.method==='POST')return addTaskNote(db,actor,root,taskId,request);
-   if(!match[3]&&request.method==='PATCH')return updateTask(db,actor,root,taskId,request);
+   if(!match[3]&&request.method==='PATCH')return updateTask(db,actor,root,taskId,request,env);
    return fail('Method not allowed',405);
   }
-  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root)});
+  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env)});
   return fail('Method not allowed',405);
  }catch{return fail('Campaign operation unavailable; refresh before retrying',503)}
 }

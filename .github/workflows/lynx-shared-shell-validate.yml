@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Phase 2: exact campaign workflow and regression files, no infrastructure/permission expansion.
+            if [ "$GITHUB_HEAD_REF" = "karan/lynx-campaign-execution-20261204" ]; then
+              case "$file" in
+                src/integrations/operations/campaign-api.ts|src/integrations/operations/campaign-workflow.ts|src/integrations/operations/campaign-evidence.ts|src/integrations/operations/campaign-evidence.test.mjs|src/integrations/operations/campaign-admin.ts|src/features/operations/campaign-client.ts|src/features/operations/campaign-launcher.tsx|src/features/operations/campaign-admin-panel.tsx|operations/tests/prototype-roles-browser.mjs|docs/LYNX_CAMPAIGN_EXECUTION_20261204.md|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved Phase 2 campaign execution boundary"; exit 1 ;;
+              esac
+            fi
             # Progressive Clients pilot: presentation, existing creation contract and exact regression files only.
             if [ "$GITHUB_HEAD_REF" = "karan/lynx-progressive-clients-20261204" ]; then
               case "$file" in

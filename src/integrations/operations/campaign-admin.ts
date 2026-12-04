@@ -1,7 +1,7 @@
 /** Super Admin campaign controls. Every mutation is scoped, revision checked and audited.
  * Archive is reversible; it never deletes a QBO, workbook, campaign record or R2 object.
  */
-import {numericId,validDate,TASK_STATES} from './campaign-core.ts';
+import {numericId,validDate,TASK_STATES,istParts} from './campaign-core.ts';
 export const CAMPAIGN_LIFECYCLE=['DRAFT','PLANNING','PROSPECTING','LIVE','IN_REVIEW','CLOSED'] as const;
 type AdminActor={user_id:number;role:string};
 type Row={record_id:string;campaign_id:string;client_id:number;record_type:string;title:string;owner_user_id:number|null;status:string;due_date:string|null;record_version:number;payload_json:string};
@@ -27,7 +27,7 @@ export async function handleCampaignAdmin(req:Request,db:D1Database,actor:AdminA
  let b:Record<string,unknown>;try{const value=JSON.parse(raw);if(!value||typeof value!=='object'||Array.isArray(value))throw Error();b=value}catch{return fail('Invalid administrative request',400)}
  const {action,expectedVersion,requestId,reason}=b;
  const common=['action','expectedVersion','requestId','reason'];
- const fields=action==='UPDATE_CAMPAIGN'?['title','ownerUserId','status','launchDate','decision']:action==='UPDATE_TASK'?['taskId','title','ownerUserId','status','dueDate']:action==='ARCHIVE'||action==='RESTORE'?[]:null;
+ const fields=action==='UPDATE_CAMPAIGN'?['title','ownerUserId','status','launchDate','decision','actualLaunchDate']:action==='UPDATE_TASK'?['taskId','title','ownerUserId','status','dueDate']:action==='ARCHIVE'||action==='RESTORE'?[]:null;
  if(!fields||Object.keys(b).some(k=>!common.includes(k)&&!fields.includes(k))||!uuid(requestId)||!Number.isSafeInteger(expectedVersion)||Number(expectedVersion)<0||!shortText(reason,1000,3))return fail('Administrative changes require a valid revision and reason',400);
  const eventId=root.campaign_id+':EVENT:ADMIN:'+requestId;
  const fingerprint=JSON.stringify(Object.keys(b).sort().map(k=>[k,b[k]]));
@@ -51,12 +51,14 @@ export async function handleCampaignAdmin(req:Request,db:D1Database,actor:AdminA
  }else{
   if(root.record_version!==expected)return fail('Campaign changed; refresh before editing',409);
   const payload=parse(root.payload_json);
-  const previous={title:root.title,ownerUserId:root.owner_user_id,status:root.status,launchDate:root.due_date,decision:payload.decision??null};
+  const previous={title:root.title,ownerUserId:root.owner_user_id,status:root.status,launchDate:root.due_date,decision:payload.decision??null,actualLaunchDate:payload.actualLaunchDate??null};
   let next={...previous},nextPayload={...payload};
   if(action==='UPDATE_CAMPAIGN'){
    if(!shortText(b.title,160,3)||!lifecycle(b.status)||!validDate(b.launchDate)||!await activeOwner(db,b.ownerUserId,false)||!(b.decision===null||['RETAIN','REFINE','REPLACE','STOP'].includes(String(b.decision))))return fail('Invalid campaign fields or employee',400);
-   next={title:b.title.trim(),ownerUserId:b.ownerUserId as number,status:b.status as string,launchDate:b.launchDate,decision:b.decision as string|null};
-   nextPayload={...payload,launchDate:b.launchDate,decision:b.decision};
+   const {year,month,day}=istParts(new Date()),today=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+   if(b.actualLaunchDate!==undefined&&b.actualLaunchDate!==null&&(!validDate(b.actualLaunchDate)||b.actualLaunchDate>today))return fail('Actual launch date cannot be in the future',400);
+   next={title:b.title.trim(),ownerUserId:b.ownerUserId as number,status:b.status as string,launchDate:b.launchDate,decision:b.decision as string|null,actualLaunchDate:b.actualLaunchDate===undefined?previous.actualLaunchDate:b.actualLaunchDate};
+   nextPayload={...payload,launchDate:b.launchDate,decision:b.decision,...(b.actualLaunchDate!==undefined?{actualLaunchDate:b.actualLaunchDate}:{})};
    // A changed month is also an audited brief revision; do not erase the starting strategy.
    if(payload.brief&&typeof payload.brief==='object'&&!Array.isArray(payload.brief)){
     const brief=payload.brief as Record<string,unknown>;

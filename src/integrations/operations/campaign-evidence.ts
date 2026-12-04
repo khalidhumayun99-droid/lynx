@@ -172,3 +172,13 @@ export async function handleCampaignEvidence(req:Request,env:OperationsPilotEnv,
  const {entries,workbookUnavailable}=await currentSources(db,env,root,links.slice(0,1000));
  return reply({ok:true,permissions:p,integrityReady:await indexReady(db),entries,metrics:evidenceMetrics(entries,truncated,workbookUnavailable),truncated,workbookUnavailable});
 }
+
+/** Reverify prospect sources at completion, not merely because a link exists.
+ * Return mapping revisions for the atomic D1 snapshot guard. Cleaner is a
+ * point-in-time external check and is not written by this workflow. */
+export async function verifiedWorkflowWorkbooks(env:OperationsPilotEnv,root:EvidenceRoot,links:readonly {record_id:string;record_version:number;sourceId:number}[]){
+ if(!links.length)return [];
+ const sources=await workbookSources(env,root.client_id);
+ const eligible=new Set(sources.filter(s=>typeof s.preparedRows==='number'&&s.preparedRows>0).map(s=>s.id));
+ return links.filter(l=>eligible.has(l.sourceId)).map(l=>({id:l.record_id,version:l.record_version}));
+}

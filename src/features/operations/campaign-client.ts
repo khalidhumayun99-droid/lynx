@@ -1,3 +1,4 @@
+import type {CompletionGate,ReviewDecision} from '../../integrations/operations/campaign-workflow.ts';
 import type {Brief,ScriptKind,ScriptContent} from '../../integrations/operations/campaign-content.ts';
 export type CampaignStatus='DRAFT'|'PLANNING'|'PROSPECTING'|'LIVE'|'IN_REVIEW'|'CLOSED'|'ARCHIVED';
 export type TaskStatus='PENDING'|'IN_PROGRESS'|'BLOCKED'|'AWAITING_APPROVAL'|'COMPLETED';
@@ -13,6 +14,7 @@ export type CampaignRecord={
 export type CampaignDetail={
  campaign:CampaignRecord;tasks:CampaignRecord[];notes:CampaignRecord[];events:CampaignRecord[];canAdmin?:boolean;
  metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;initialBrief?:Brief;
+ workflow?:Record<string,CompletionGate&{validated:boolean;historicalGap:boolean}>|null;
 };
 async function campaignCall<T>(route:string,init?:RequestInit):Promise<T>{
  const r=await fetch('/api/ops-campaigns'+route,{
@@ -50,10 +52,10 @@ export type NewCampaign={
 export async function createCampaign(form:NewCampaign):Promise<{campaign_id:string;storage_status:string;storage_prefix:string}>{
  return campaignCall('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
 }
-export async function updateCampaignTask(campaignId:string,task:CampaignRecord,status:TaskStatus,reason:string):Promise<void>{
+export async function updateCampaignTask(campaignId:string,task:CampaignRecord,status:TaskStatus,reason:string,completion?:{actualLaunchDate?:string;decision?:ReviewDecision}):Promise<void>{
  await campaignCall('/'+encodeURIComponent(campaignId)+'/tasks/'+encodeURIComponent(task.record_id),{
   method:'PATCH',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({status,reason,expectedVersion:task.record_version})
+  body:JSON.stringify({status,reason,expectedVersion:task.record_version,...completion})
  });
 }
 export async function addCampaignNote(campaignId:string,taskId:string,text:string):Promise<void>{
@@ -87,6 +89,6 @@ export async function getEvidenceChoices(id:string,kind:EvidenceKind,q:string,si
 export async function changeCampaignEvidence(id:string,value:EvidenceMutation):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/evidence',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
 
 export type CampaignAdminPerson={user_id:number;display_name:string;role:string|null};
-export type CampaignAdminInput={action:'UPDATE_CAMPAIGN'|'UPDATE_TASK'|'ARCHIVE'|'RESTORE';expectedVersion:number;requestId:string;reason:string;taskId?:string;title?:string;ownerUserId?:number|null;status?:string;launchDate?:string;dueDate?:string|null;decision?:string|null};
+export type CampaignAdminInput={action:'UPDATE_CAMPAIGN'|'UPDATE_TASK'|'ARCHIVE'|'RESTORE';expectedVersion:number;requestId:string;reason:string;taskId?:string;title?:string;ownerUserId?:number|null;status?:string;launchDate?:string;dueDate?:string|null;decision?:string|null;actualLaunchDate?:string|null};
 export async function getCampaignAdminPeople(id:string):Promise<{people:CampaignAdminPerson[];truncated:boolean}>{return campaignCall('/'+encodeURIComponent(id)+'/admin')}
 export async function applyCampaignAdmin(id:string,value:CampaignAdminInput):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
