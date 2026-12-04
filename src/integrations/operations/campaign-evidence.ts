@@ -69,7 +69,7 @@ export async function evidencePermissions(db:D1Database,actor:EvidenceActor,root
  return denied;
 }
 const allowed=(p:EvidencePermissions,kind:EvidenceKind)=>kind==='QBO'?p.qbo:p.workbook;
-async function indexReady(db:D1Database){return !!await db.prepare("SELECT count(*) ok FROM sqlite_master WHERE name IN ('campaign_evidence_one_active_source','campaign_evidence_current','campaign_evidence_validate_insert','campaign_evidence_preserve_source') HAVING count(*)=4").first()}
+async function indexReady(db:D1Database){return !!await db.prepare("SELECT count(*) ok FROM sqlite_master WHERE name IN ('campaign_evidence_one_active_source','campaign_evidence_current','campaign_evidence_validate_insert','campaign_evidence_preserve_source','campaign_simulation_immutable') HAVING count(*)=5").first()}
 async function activeLink(db:D1Database,kind:EvidenceKind,id:number,simulation:number){return db.prepare("SELECT "+linkFields+linkFrom+" AND json_extract(r.payload_json,'$.evidenceKind')=? AND json_extract(r.payload_json,'$.sourceId')=? AND coalesce(json_extract(r.payload_json,'$.simulation'),0)=? LIMIT 1").bind(kind,id,simulation).first<EvidenceLink>()}
 async function currentSources(db:D1Database,env:OperationsPilotEnv,root:EvidenceRoot,links:EvidenceLink[]){
  const qbos=new Map<number,EvidenceSource>(),books=new Map<number,EvidenceSource>();let workbookUnavailable=false;
