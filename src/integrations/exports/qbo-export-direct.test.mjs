@@ -236,7 +236,7 @@ test('verified Admin and Super Admin share the TL-union export; deny absent/revo
 })
 
 
-test('verified SDR ATL can open selector and export only ATL-scoped rows; role change during export denies attachment',async()=>{
+test('verified SDR ATL can export organization-wide rows; role change during export denies attachment',async()=>{
  const expires=Date.now()+600000
  let role='ATL',orgRole='ATL',team='SDR',verified=true,active=true,revokeDuringRead=false,reads=0
  const data=Array.from({length:251},(_,i)=>({response_id:'Q-'+String(i).padStart(4,'0'),qbo_type:'NDA'}))
@@ -276,4 +276,11 @@ test('verified SDR ATL can open selector and export only ATL-scoped rows; role c
  active=true;revokeDuringRead=true
  const changed=await handleQboExport(req('?download=1'),env)
  assert.equal(changed.status,403);assert.equal(changed.headers.get('Content-Disposition'),null)
+})
+
+test('organization-wide export labels unresolved SDR attribution without claiming a recorded TL',()=>{
+ const row=normalizeQboExportRow({response_id:'HIST-1',qbo_type:'NDA',attribution_basis:'UNRESOLVED_OR_CONFLICTING'},'2026-12-04')
+ assert.equal(row.sdr_name,'Unresolved')
+ assert.equal(row.attribution_quality,'Unresolved')
+ assert.equal(row.attribution_basis,'SDR attribution unresolved or conflicting')
 })
