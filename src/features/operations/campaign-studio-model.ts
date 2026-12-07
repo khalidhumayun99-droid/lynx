@@ -27,8 +27,8 @@ export function studioFilterRows(d:CampaignDetail,today:string,query:string,owne
 }
 export function studioEdges(d:CampaignDetail,visible:readonly CampaignRecord[]){
  const codes=new Map<string,CampaignRecord[]>();
- for(const t of visible){const code=studioText(t.payload.taskCode);if(code)codes.set(code,[...(codes.get(code)||[]),t])}
+ for(const t of d.tasks){const code=studioText(t.payload.taskCode);if(code)codes.set(code,[...(codes.get(code)||[]),t])}
  // Only the authenticated workflow supplies dependency truth; duplicate codes are ambiguous.
- return visible.flatMap(t=>(d.workflow?.[t.record_id]?.dependencies||[]).flatMap(code=>{const from=codes.get(code);return from?.length===1&&from[0].record_id!==t.record_id?[{from:from[0].record_id,to:t.record_id}]:[]}));
+ return visible.flatMap(t=>(d.workflow?.[t.record_id]?.dependencies||[]).flatMap(code=>{const from=codes.get(code);return from?.length===1&&from[0].record_id!==t.record_id&&visible.some(v=>v.record_id===from[0].record_id)?[{from:from[0].record_id,to:t.record_id}]:[]}));
 }
 export const studioActivity=(d:CampaignDetail)=>[...d.notes,...d.events].sort((a,b)=>b.created_at_utc.localeCompare(a.created_at_utc)||a.record_id.localeCompare(b.record_id));
