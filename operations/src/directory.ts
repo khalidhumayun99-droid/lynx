@@ -10,9 +10,9 @@ export async function loadCanonicalOpsDirectory(directory:DB,cleaner:DB){
  SELECT c.client_id,coalesce(nullif(trim(c.display_name),''),c.account_key) client_name,
         sir.display_name sir_name,sir.employee_email sir_email,atl.display_name atl_name,atl.employee_email atl_email
  FROM client_registry c
- JOIN client_team_assignments ca ON ca.client_id=c.client_id AND ca.responsibility='COE' AND ca.effective_to_utc IS NULL
+ JOIN v_client_team_assignment_rows ca ON ca.client_id=c.client_id AND ca.responsibility='COE' AND ca.effective_to_utc IS NULL
  JOIN user_registry sir ON sir.user_id=ca.user_id AND sir.operational_active=1
- LEFT JOIN (SELECT a.client_id,u.display_name,u.employee_email FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.responsibility='ATL' AND a.effective_to_utc IS NULL) atl ON atl.client_id=c.client_id
+ LEFT JOIN (SELECT a.client_id,u.display_name,u.employee_email FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.responsibility='ATL' AND a.effective_to_utc IS NULL) atl ON atl.client_id=c.client_id
  WHERE c.operational_active=1 ORDER BY c.client_id
  `).all<DirectoryRow>(),
  cleaner.prepare("SELECT client_id,next_delivery_due_date,delivery_schedule_note,record_version FROM ops_account_delivery_schedule").all<Schedule>(),
