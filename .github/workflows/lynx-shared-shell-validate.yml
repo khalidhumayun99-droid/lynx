@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Client-team physical table migration: exact SQL readers and regression tests.
+            if [ "$GITHUB_HEAD_REF" = "karan/client-team-wide-integration-20261207" ]; then
+              case "$file" in
+                .github/workflows/client-team-schema-audit.yml|.github/workflows/lynx-shared-shell-validate.yml|operations/src/directory.ts|src/integrations/lynx-otp/sdrtl-v2.ts|src/integrations/operations/campaign-api.ts|src/integrations/operations/campaign-evidence.ts|src/integrations/operations/prototype.ts|src/integrations/operations/story-sdr-workbench.ts|src/integrations/operations/campaign-evidence.test.mjs|src/integrations/operations/prototype.test.mjs|src/integrations/operations/client-registry-direct.test.mjs) continue ;;
+                *) echo "::error file=$file::Outside client-team migration SQL and regression boundary"; exit 1 ;;
+              esac
+            fi
             # Client intelligence canvas: presentation and existing authenticated reads only.
             if [ "$GITHUB_HEAD_REF" = "karan/lynx-client-intelligence-canvas-20261207" ]; then
               case "$file" in
