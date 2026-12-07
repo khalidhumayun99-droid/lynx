@@ -52,7 +52,7 @@ async function workbookSources(env:OperationsPilotEnv,clientId:number):Promise<E
 export async function evidencePermissions(db:D1Database,actor:EvidenceActor,root:EvidenceRoot):Promise<EvidencePermissions>{
  const denied={qbo:false,workbook:false,correct:false};
  if(root.status==='ARCHIVED'||root.status==='CLOSED'&&actor.role!=='super_admin'||isSimulation(root)&&actor.role!=='super_admin'||!(await db.prepare("SELECT 1 ok FROM client_registry WHERE client_id=? AND operational_active=1").bind(root.client_id).first()))return denied;
- if(actor.role==='super_admin')return {qbo:true,workbook:true,correct:true};
+ if(actor.role==='super_admin'||actor.role==='pm')return {qbo:true,workbook:true,correct:true};
  // Conflicting current assignments never authorize an attribution write.
  const atl=(await db.prepare("SELECT DISTINCT a.user_id,a.evidence_status,u.primary_role_code role FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.client_id=? AND a.responsibility='ATL' AND a.effective_to_utc IS NULL").bind(root.client_id).all<{user_id:number;evidence_status:string;role:string}>()).results;
  const unique=atl.length===1&&atl[0].evidence_status!=='CONFLICT_REVIEW'&&atl[0].role==='ATL'?atl[0].user_id:null;
@@ -133,7 +133,7 @@ async function change(db:D1Database,env:OperationsPilotEnv,actor:EvidenceActor,r
  if(old&&old.client_id!==root.client_id)return fail('Source has an attribution conflict requiring Super Admin review',409);
  if(x.action==='UNLINK'&&(!old||old.campaign_id!==root.campaign_id))return fail('No active mapping in this campaign',409);
  if(x.action==='MAP'&&old?.campaign_id===root.campaign_id)return reply({ok:true,already:true});
- if(old&&(!p.correct||x.reason.length<3))return fail('ATL/TL correction permission and a reason are required',403);
+ if(old&&(!p.correct||x.reason.length<3))return fail('Campaign correction permission and a reason are required',403);
  if(old&&old.campaign_id!==root.campaign_id){
   const previous=await db.prepare("SELECT campaign_id,client_id,status,payload_json FROM campaign_records WHERE record_id=? AND record_type='CAMPAIGN'").bind(old.campaign_id).first<EvidenceRoot>();
   if(!previous||!(await evidencePermissions(db,actor,previous)).correct)return fail('Correction is not permitted in the previous campaign',403);
