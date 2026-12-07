@@ -1,5 +1,5 @@
-/* Native bounded whiteboard. No body-level scroll, full-screen overlay, iframe,
- * mock business records or changes to the surrounding account layout. */
+/* Native whiteboard, with opt-in canvas sizing and focus mode.
+ * Presentation changes never modify business records. */
 .ic-section{min-width:0;--ic-surface:var(--og-paper);--ic-grid:color-mix(in srgb,var(--og-muted) 22%,transparent);--ic-wire:color-mix(in srgb,var(--og-muted) 58%,transparent)}
 .ic-section h2{margin:5px 0 12px}
 .ic-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 7px;min-width:0}
@@ -55,3 +55,22 @@
 .ic-section .ic-foot{font-size:11px;color:var(--og-muted);margin:6px 0 0;line-height:1.45}
 .ic-section button:focus-visible,.ic-section a:focus-visible,.ic-viewport:focus-visible{outline:2px solid var(--og-accent-read);outline-offset:-2px}
 @media(max-width:760px){.ic-toolbar{gap:5px}.ic-filters{width:100%}.ic-filters button{font-size:11px;padding:5px 6px}.ic-search{max-width:none}.ic-board{height:315px}.ic-minimap{width:82px;height:48px}.ic-branch-actions{max-width:calc(100% - 105px)}.ic-inspector{bottom:65px}.ic-foot{overflow-wrap:anywhere}}
+
+/* Shared client and campaign canvas size controls. */
+.ic-resizable{min-width:0;position:relative}
+.ic-size-toolbar{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin-bottom:7px;min-width:0}
+.ic-size-toolbar>.ic-toolbar,.ic-size-toolbar>.cs-explorer-tools{flex:1 1 520px;min-width:0;margin:0}
+.ic-size-controls{display:flex;align-items:center;gap:7px;margin-left:auto;max-width:100%;padding:3px 5px 3px 9px;border:1px solid var(--og-line);border-radius:10px;background:var(--og-paper);color:var(--og-muted);font-size:12px}
+.ic-size-controls select{font:inherit;font-weight:600;max-width:125px;cursor:pointer;color:var(--og-text);background:var(--og-paper);border:0;padding:5px 3px;border-radius:6px}
+.ic-size-controls button{display:grid;place-items:center;width:30px;height:29px;border:0;border-radius:7px;background:var(--og-paper);color:var(--og-text);cursor:pointer}
+.ic-size-controls button:hover,.ic-resize-handle:hover,.ic-resize-handle[data-dragging=true]{background:var(--og-soft);color:var(--og-accent-read)}
+.ic-resizable .ic-board{border-radius:14px 14px 0 0}
+.ic-resize-handle{position:relative;display:flex;align-items:center;justify-content:center;gap:8px;height:29px;box-sizing:border-box;border:1px solid var(--og-line);border-top:0;border-radius:0 0 14px 14px;background:var(--og-paper);color:var(--og-muted);font-size:11px;cursor:ns-resize;touch-action:none;user-select:none;outline-offset:-2px}
+.ic-resize-handle:focus-visible,.ic-size-controls select:focus-visible{outline:2px solid var(--og-accent-read)}
+.ic-resize-grip{display:grid;gap:3px}.ic-resize-grip i{display:block;width:22px;height:2px;border-radius:4px;background:currentColor;opacity:.7}
+.ic-height-value{position:absolute;right:12px;font-variant-numeric:tabular-nums}
+.ic-resizable:fullscreen,.ic-resizable[data-focus=true]{box-sizing:border-box;display:flex;flex-direction:column;padding:14px;background:var(--og-paper);color:var(--og-text);min-width:0;overflow:auto}
+.ic-resizable[data-focus=true]{position:fixed;inset:8px;z-index:10000;border-radius:14px;box-shadow:0 0 0 100vmax #11182780}
+.ic-resizable:fullscreen>.ic-board,.ic-resizable[data-focus=true]>.ic-board{flex:1 1 auto;height:auto!important;min-height:160px;border-radius:14px}
+.ic-resizable:fullscreen>.ic-resize-handle,.ic-resizable[data-focus=true]>.ic-resize-handle{display:none}
+@media(max-width:760px){.ic-size-toolbar>.ic-toolbar,.ic-size-toolbar>.cs-explorer-tools{flex-basis:100%}.ic-resize-handle{height:38px}.ic-height-value{right:8px;font-size:10px}}
