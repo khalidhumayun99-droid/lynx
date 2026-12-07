@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Client intelligence canvas: presentation and existing authenticated reads only.
+            if [ "$GITHUB_HEAD_REF" = "karan/lynx-client-intelligence-canvas-20261207" ]; then
+              case "$file" in
+                src/features/prototype/story-client-canvas.tsx|src/features/prototype/story-client-canvas-model.ts|src/features/prototype/story-client-canvas.css|src/features/prototype/story-pm.tsx|src/integrations/operations/story-client-canvas.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside embedded client canvas boundary"; exit 1 ;;
+              esac
+            fi
             # PM register navigation polish: presentation and tests only.
             if [ "$GITHUB_HEAD_REF" = "karan/lynx-fullwidth-pm-registers-20261205" ]; then
               case "$file" in

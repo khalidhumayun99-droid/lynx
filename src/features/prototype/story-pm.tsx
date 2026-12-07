@@ -11,6 +11,7 @@ import {canUseStoryCampaigns,PM_WORKSPACE_REGISTERS,pmWorkspaceRegister,pmWorksp
 import {ClientWorkspaceTabs,StoryCampaignRegister} from './story-campaign-register'
 import {clientWorkspaceView,storyClientHref} from './story-client-workspace-model'
 import {ProgressiveFrame,ClientRailDirectory,ClientRailLink} from './story-progressive'
+import {ClientIntelligenceCanvas} from './story-client-canvas'
 const NativeMeetingActions=lazy(()=>import('../pm-workspace/page').then(m=>({default:m.PmWorkspacePage})))
 
 type View='overview'|'performance'|'meetings'|'campaigns'|'team'|'research'|'intelligence'
@@ -123,7 +124,7 @@ function CompactClientOverview({d,s,id,search,allowCampaigns}:{d:Portfolio;s:Sta
  return <><div className="ss-stats"><Metric label="Qualifying QBOs" value={s.current.qbos} detail={s.prior.qbos+' prior period'}/><Metric label="Pace / weekday" value={fmt(s.pace)} detail={fmt(s.priorPace)+' prior pace'}/><Metric label="Live campaigns" value={s.live} detail={s.overdue+' overdue tasks'}/><Metric label="Monthly target" value={s.target===null?'—':fmt(s.targetActual)+' / '+fmt(s.target)} detail={s.targetSourceAvailable?(s.target===null?'Not configured':pct(s.achievement)+' achieved'):'Not assessed for period'}/></div>
  <section className="pi-signals"><h2>Requires attention</h2>{actions.length?<div className="pi-detail-actions">{[...new Set(actions)].slice(0,6).map(a=><p className="text-sm" key={a}>{a}</p>)}</div>:<p className="pi-compact-empty">No priority rule triggered. Review evidence and target coverage before concluding that the account is healthy.</p>}<small>Recorded operational signals, not inferred causes.</small></section>
  <div className="pi-client-summary-grid"><section className="pi-signals"><h2>Current assignments</h2>{['APM','ATL','COE'].map(role=><div className="pi-summary-row" key={role}><span>{role}</span><b>{assigned.filter(a=>a.responsibility===role).map(a=>a.display_name).join(', ')||'Not recorded'}</b></div>)}<Link className="pi-more" to={storyClientHref(id,'activity',search)}>Team & operations ↗</Link></section><section className="pi-signals"><h2>Campaigns</h2>{campaigns.length?campaigns.slice(0,5).map(c=><div className="pi-summary-row" key={c.campaign_id}>{allowCampaigns?<Link to={storyClientHref(id,'campaigns',search,c.campaign_id)}>{c.title}</Link>:<span>{c.title}</span>}<b>{c.status}</b></div>):<p className="pi-compact-empty">No recorded campaigns in this snapshot.</p>}{allowCampaigns&&<Link className="pi-more" to={storyClientHref(id,'campaigns',search)}>Manage campaigns ↗</Link>}</section></div>
- <Timeline d={d} id={id}/>
+ <ClientIntelligenceCanvas d={d} id={id} search={search} allowCampaigns={allowCampaigns}/>
  </>
 }
 /** A dedicated snapshot, period and scope for the moved Performance Table.
