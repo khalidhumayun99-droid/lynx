@@ -16,6 +16,7 @@ function fixture(install=true){
  const sql=new DatabaseSync(':memory:');
  sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE client_registry(client_id INTEGER PRIMARY KEY,operational_active INTEGER); CREATE TABLE user_registry(user_id INTEGER PRIMARY KEY,display_name TEXT,primary_role_code TEXT,operational_active INTEGER,slack_member_id TEXT); CREATE TABLE client_team_assignments(client_id INTEGER,user_id INTEGER,responsibility TEXT,effective_to_utc TEXT,evidence_status TEXT); CREATE TABLE user_reporting_lines(user_id INTEGER,manager_user_id INTEGER,relation_scope TEXT,effective_to_utc TEXT,evidence_status TEXT); CREATE TABLE qbo_records(id INTEGER PRIMARY KEY,client_id INTEGER,qbo TEXT,record_type TEXT,account TEXT,company_name TEXT,refresh_run_id TEXT,workflow_source_channel_id TEXT,achievement_date TEXT,booked_date TEXT,workflow_sdr_member_id TEXT,is_approved INTEGER,is_cancelled INTEGER,is_rescheduled INTEGER,actual_date TEXT,meeting_time TEXT,time_zone TEXT,verdict TEXT,canonical_status TEXT); CREATE TABLE qbo_activity(response_id INTEGER PRIMARY KEY,approval_status TEXT,pm_prospect_showed INTEGER,pm_client_showed INTEGER,pm_attempt_key TEXT); CREATE TABLE v_canonical_qbo_evidence(response_id INTEGER PRIMARY KEY,historically_recorded_sdr_user_id INTEGER);");
  sql.exec("INSERT INTO client_registry VALUES (2001,1),(2002,1); INSERT INTO user_registry VALUES (1,'ATL','ATL',1,'U1'),(2,'TL','TL',1,'U2'),(3,'COE','COE',1,'U3'),(4,'PM','PM',1,'U4'),(5,'SDR','SDR',1,'U5'); INSERT INTO client_team_assignments VALUES (2001,1,'ATL',NULL,'CURRENT_SOURCE_ONLY'),(2001,3,'COE',NULL,'VERIFIED_EFFECTIVE_DATE'); INSERT INTO user_reporting_lines VALUES (1,2,'ATL_TL',NULL,'VERIFIED_EFFECTIVE_DATE');");
+ sql.exec("CREATE VIEW v_client_team_assignment_rows AS SELECT * FROM client_team_assignments");
  sql.exec(foundation);if(install)sql.exec(migration);
  for(const root of [A,B,C])sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,created_by_user_id) VALUES(?,?,?,'CAMPAIGN','Fixture campaign',4,'DRAFT',4)").run(root.campaign_id,root.campaign_id,root.client_id);
  sql.exec("INSERT INTO qbo_records(id,client_id,qbo,record_type,account,company_name,achievement_date,booked_date,workflow_sdr_member_id,is_approved,is_cancelled,verdict) VALUES(101,2001,'Meeting','Meeting','Fixture','OEM','2026-01-02','2026-01-01','U5',1,0,'Show'),(102,2001,'RFQ','NonMeeting','Fixture','Supplier','2026-01-03','2026-01-03','U5',NULL,0,NULL),(103,2002,'NDA','NonMeeting','Other','Other','2026-01-03','2026-01-03','U5',NULL,0,NULL),(104,2001,'Meeting','Meeting','Fixture','Pending','2026-01-04','2026-01-04','U5',0,0,NULL),(105,2001,'Meeting','Meeting','Fixture','test','2026-01-04','2026-01-04','U5',1,0,'Show'); INSERT INTO qbo_activity VALUES(101,'APPROVED',NULL,NULL,NULL); INSERT INTO v_canonical_qbo_evidence VALUES(101,5);");
@@ -191,4 +192,24 @@ test('historical task state is retained but does not masquerade as validated evi
  const recent={...base,actualLaunchDate:'2026-12-03'};
  assert.ok(completionGate('REVIEW-01',recent).missing.includes('Review is available 2026-12-17'));
  assert.ok(completionGate('REVIEW-02',recent).missing.includes('Review is available 2026-12-24'));
+});
+
+test('physical wide assignment projection preserves campaign evidence scope and never grants historical owners',async()=>{
+ const f=fixture();
+ try{
+  const before=await f.call(A,ATL,'GET',null,'QBO');
+  assert.equal(before.status,200);
+  f.sql.exec("DROP VIEW v_client_team_assignment_rows; DROP TABLE client_team_assignments; CREATE TABLE client_team_assignments(client_id INTEGER PRIMARY KEY,sdr_id INTEGER,atl_id INTEGER,apm_id INTEGER,pm_id INTEGER,coe_id INTEGER,current_assignment TEXT NOT NULL,previous_assignment_1 TEXT,previous_assignment_2 TEXT,previous_assignment_3 TEXT,previous_assignment_4 TEXT,previous_assignment_5 TEXT)");
+  const current={ATL:{user_id:1,effective_to_utc:null,evidence_status:'CURRENT_SOURCE_ONLY'},COE:{user_id:3,effective_to_utc:null,evidence_status:'VERIFIED_EFFECTIVE_DATE'}};
+  const past={ATL:{user_id:2,effective_to_utc:'2026-01-01T00:00:00Z',evidence_status:'VERIFIED_EFFECTIVE_DATE'}};
+  f.sql.prepare("INSERT INTO client_team_assignments(client_id,atl_id,coe_id,current_assignment,previous_assignment_1) VALUES(2001,1,3,?,?)").run(JSON.stringify(current),JSON.stringify(past));
+  f.sql.exec("INSERT INTO client_team_assignments(client_id,current_assignment) VALUES(2002,'{}')");
+  const slots=['current_assignment',...Array.from({length:5},(_,i)=>'previous_assignment_'+(i+1))];
+  f.sql.exec('CREATE VIEW v_client_team_assignment_rows AS '+slots.map(slot=>"SELECT json_extract(j.value,'$.client_assignment_id') AS client_assignment_id,t.client_id,json_extract(j.value,'$.user_id') user_id,j.key responsibility,json_extract(j.value,'$.effective_to_utc') effective_to_utc,json_extract(j.value,'$.evidence_status') evidence_status FROM client_team_assignments t,json_each(t."+slot+") j").join(' UNION ALL '));
+  assert.deepEqual((await f.call(A,ATL,'GET',null,'QBO')).choices,before.choices);
+  assert.equal((await f.call(A,{role:'atl',user_id:2},'POST',f.map('QBO',101))).status,403);
+  assert.equal((await f.call(A,ATL,'POST',f.map('QBO',101))).status,200);
+  assert.equal((await f.call(A,COE,'POST',f.map('WORKBOOK',2001260101001))).status,200);
+  assert.equal((await f.call(C,ATL,'POST',f.map('QBO',103))).status,403);
+ }finally{f.sql.close()}
 });

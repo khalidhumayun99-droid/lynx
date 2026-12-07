@@ -30,7 +30,7 @@ const roles=new Set(['coe','coe_atl','coe_tl','atl','tl','pm','apm']);
 const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm','super_admin']);
 // Do not equate a management role with visibility into unrelated clients.
 // The only eligibility source is active client_registry; employee authorization
-// still follows verified client_team_assignments and reporting relationships.
+// still follows verified v_client_team_assignment_rows and reporting relationships.
 async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
  if(actor.role==='super_admin'){
   const rows=await db.prepare(
@@ -55,7 +55,7 @@ async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
   )`;
  const query=db.prepare(
   "SELECT DISTINCT c.client_id FROM client_registry c "+
-  "JOIN client_team_assignments a ON a.client_id=c.client_id AND a.effective_to_utc IS NULL "+
+  "JOIN v_client_team_assignment_rows a ON a.client_id=c.client_id AND a.effective_to_utc IS NULL "+
   "JOIN user_registry assignee ON assignee.user_id=a.user_id AND assignee.operational_active=1 "+
   "WHERE c.operational_active=1 AND a.responsibility=? AND "+managerCondition+" ORDER BY c.client_id"
  );
@@ -65,7 +65,7 @@ async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
  // PMs can own email content for a directly assigned client without an APM.
  if(actor.role==='pm'){
   const direct=await db.prepare(
-   "SELECT DISTINCT c.client_id FROM client_registry c JOIN client_team_assignments a ON a.client_id=c.client_id "+
+   "SELECT DISTINCT c.client_id FROM client_registry c JOIN v_client_team_assignment_rows a ON a.client_id=c.client_id "+
    "JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 AND u.primary_role_code='PM' "+
    "WHERE c.operational_active=1 AND a.responsibility='PM' AND a.effective_to_utc IS NULL AND a.user_id=?"
   ).bind(actor.user_id).all<{client_id:number}>();
@@ -174,7 +174,7 @@ function completionAuthority(actor:Actor,root:BaseRow,row:BaseRow,code:string){
  if(task.responsibility==='OWNER')return campaignCreatorRoles.has(actor.role)&&root.owner_user_id===actor.user_id?{sql:"1=1",args:[]}:null;
  const role=task.responsibility;
  if(row.owner_user_id!==actor.user_id||(role==='ATL'?actor.role!=='atl':!['coe','coe_atl','coe_tl'].includes(actor.role)))return null;
- return {sql:"(SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? AND SUM(CASE WHEN a.evidence_status='CONFLICT_REVIEW' OR NOT ("+(role==='ATL'?"coalesce(u.primary_role_code,'')='ATL'":"coalesce(u.primary_role_code,'') IN ('COE','COE_ATL','COE_TL')")+") THEN 1 ELSE 0 END)=0 THEN 1 ELSE 0 END FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.client_id=? AND a.responsibility=? AND a.effective_to_utc IS NULL)=1",args:[actor.user_id,root.client_id,role]};
+ return {sql:"(SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? AND SUM(CASE WHEN a.evidence_status='CONFLICT_REVIEW' OR NOT ("+(role==='ATL'?"coalesce(u.primary_role_code,'')='ATL'":"coalesce(u.primary_role_code,'') IN ('COE','COE_ATL','COE_TL')")+") THEN 1 ELSE 0 END)=0 THEN 1 ELSE 0 END FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.client_id=? AND a.responsibility=? AND a.effective_to_utc IS NULL)=1",args:[actor.user_id,root.client_id,role]};
 }
 async function asJson(db:D1Database,root:BaseRow,env:CampaignEnv){
  const rows=(await db.prepare(
@@ -222,7 +222,7 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
   if(brief.executionMonth!==String(launchDate).slice(0,7))return fail('Planned launch must be in the selected execution month',400);
  }
  const team=(await db.prepare(
-  "SELECT a.responsibility,a.user_id FROM client_team_assignments a "+
+  "SELECT a.responsibility,a.user_id FROM v_client_team_assignment_rows a "+
   "JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 "+
   "WHERE a.client_id=? AND a.effective_to_utc IS NULL "+
   "AND a.responsibility IN ('COE','ATL','PM')"
@@ -402,7 +402,7 @@ async function contentPermissions(db:D1Database,actor:Actor,root:BaseRow){
  if((!active&&actor.role!=='super_admin')||closed)return {brief:false,call:false,email:false};
  const uniqueAssignedAtl=actor.role==='atl'&&(await db.prepare(
   "SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? THEN 1 ELSE 0 END AS allowed "+
-  "FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 "+
+  "FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 "+
   "WHERE a.client_id=? AND a.responsibility='ATL' AND a.effective_to_utc IS NULL AND u.primary_role_code='ATL'"
  ).bind(actor.user_id,root.client_id).first<{allowed:number}>())?.allowed===1;
  return contentAuthorPermissions({activeClient:true,closed,role:actor.role,actorId:actor.user_id,ownerId:root.owner_user_id,
@@ -502,10 +502,10 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    const keys=ids.map(()=>'?').join(',');
    const rows=await db.prepare(
     'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name, '+
-    "(SELECT u.display_name FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id "+
+    "(SELECT u.display_name FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id "+
     "AND u.operational_active=1 WHERE a.client_id=c.client_id AND a.responsibility='COE' "+
     'AND a.effective_to_utc IS NULL ORDER BY a.client_assignment_id DESC LIMIT 1) AS coe_name, '+
-    "(SELECT u.display_name FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id "+
+    "(SELECT u.display_name FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id "+
     "AND u.operational_active=1 WHERE a.client_id=c.client_id AND a.responsibility='ATL' "+
     'AND a.effective_to_utc IS NULL ORDER BY a.client_assignment_id DESC LIMIT 1) AS atl_name '+
     'FROM client_registry c '+

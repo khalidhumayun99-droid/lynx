@@ -54,7 +54,7 @@ export async function evidencePermissions(db:D1Database,actor:EvidenceActor,root
  if(root.status==='ARCHIVED'||root.status==='CLOSED'&&actor.role!=='super_admin'||isSimulation(root)&&actor.role!=='super_admin'||!(await db.prepare("SELECT 1 ok FROM client_registry WHERE client_id=? AND operational_active=1").bind(root.client_id).first()))return denied;
  if(actor.role==='super_admin')return {qbo:true,workbook:true,correct:true};
  // Conflicting current assignments never authorize an attribution write.
- const atl=(await db.prepare("SELECT DISTINCT a.user_id,a.evidence_status,u.primary_role_code role FROM client_team_assignments a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.client_id=? AND a.responsibility='ATL' AND a.effective_to_utc IS NULL").bind(root.client_id).all<{user_id:number;evidence_status:string;role:string}>()).results;
+ const atl=(await db.prepare("SELECT DISTINCT a.user_id,a.evidence_status,u.primary_role_code role FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.client_id=? AND a.responsibility='ATL' AND a.effective_to_utc IS NULL").bind(root.client_id).all<{user_id:number;evidence_status:string;role:string}>()).results;
  const unique=atl.length===1&&atl[0].evidence_status!=='CONFLICT_REVIEW'&&atl[0].role==='ATL'?atl[0].user_id:null;
  let manager=actor.role==='atl'&&unique===actor.user_id;
  if(actor.role==='tl'&&unique){
@@ -63,7 +63,7 @@ export async function evidencePermissions(db:D1Database,actor:EvidenceActor,root
  }
  if(manager)return {qbo:true,workbook:true,correct:true};
  if(actor.role==='coe'){
-  const coe=(await db.prepare("SELECT DISTINCT evidence_status FROM client_team_assignments WHERE client_id=? AND responsibility='COE' AND user_id=? AND effective_to_utc IS NULL").bind(root.client_id,actor.user_id).all<{evidence_status:string}>()).results;
+  const coe=(await db.prepare("SELECT DISTINCT evidence_status FROM v_client_team_assignment_rows WHERE client_id=? AND responsibility='COE' AND user_id=? AND effective_to_utc IS NULL").bind(root.client_id,actor.user_id).all<{evidence_status:string}>()).results;
   return {qbo:false,workbook:coe.length>0&&coe.every(x=>x.evidence_status!=='CONFLICT_REVIEW'),correct:false};
  }
  return denied;

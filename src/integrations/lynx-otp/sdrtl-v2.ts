@@ -98,7 +98,7 @@ export async function readSdrtlDashboardV2(db:D1Database,month:string){
     "SUM(is_cancelled) AS cancelled,SUM(is_rescheduled) AS rescheduled "+
     "FROM qbo_records WHERE COALESCE(NULLIF(month_key,''),substr(booked_date,1,7))=?")
     .bind(month).first<Row>(),
-   db.prepare("SELECT COUNT(*) AS count FROM client_team_assignments "+
+   db.prepare("SELECT COUNT(*) AS count FROM v_client_team_assignment_rows "+
     "WHERE responsibility='SDR' AND effective_to_utc IS NULL").first<{count:number}>()
   ])
   const clientMonth=new Map((byClient.results||[]).map(x=>[Number(x.client_id),x]))
