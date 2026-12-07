@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Campaign Studio: exact presentation components and regression tests only.
+            if [ "$GITHUB_HEAD_REF" = "karan/lynx-campaign-studio-20261207" ]; then
+              case "$file" in
+                src/features/operations/campaign-studio-model.ts|src/features/operations/campaign-studio.tsx|src/features/operations/campaign-studio.css|src/features/operations/campaign-launcher.tsx|src/features/operations/campaign-content-forms.tsx|src/features/operations/campaign-evidence-panel.tsx|src/features/prototype/story-campaign-register.tsx|src/integrations/operations/campaign-studio.test.mjs|src/integrations/operations/story-entry.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside Campaign Studio presentation boundary"; exit 1 ;;
+              esac
+            fi
             # Client-team physical table migration: exact SQL readers and regression tests.
             if [ "$GITHUB_HEAD_REF" = "karan/client-team-wide-integration-20261207" ]; then
               case "$file" in
