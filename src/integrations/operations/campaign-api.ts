@@ -116,12 +116,13 @@ async function getActor(request:Request,env:CampaignEnv):Promise<Actor|null>{
  ]);
  if(!hash||!role||(!roles.has(role)&&!adminGrant))return null;
  const row=await env.injcoedb.prepare(
-  'SELECT u.user_id,u.display_name,u.slack_member_id FROM lynx_otp_sessions s '+
+  'SELECT u.user_id,u.display_name,u.slack_member_id,u.primary_role_code FROM lynx_otp_sessions s '+
   'JOIN lynx_otp_identities i ON i.public_id=s.public_id AND i.active=1 '+
   'JOIN user_registry u ON u.slack_member_id=i.slack_member_id AND u.operational_active=1 '+
   'WHERE s.token_hash=? AND s.revoked_ms IS NULL LIMIT 1'
- ).bind(hash).first<{user_id:number;display_name:string;slack_member_id:string}>();
- return row&&numericId(row.user_id)?{...row,role:adminGrant?'super_admin':role}:null;
+ ).bind(hash).first<{user_id:number;display_name:string;slack_member_id:string;primary_role_code:string|null}>();
+ if(!row||!numericId(row.user_id)||(!adminGrant&&role==='pm'&&row.primary_role_code!=='PM'))return null;
+ return {user_id:row.user_id,display_name:row.display_name,slack_member_id:row.slack_member_id,role:adminGrant?'super_admin':role};
 }
 async function loadRoot(db:D1Database,id:string):Promise<BaseRow|null>{
  return db.prepare("SELECT r.*,u.display_name owner_name,coalesce(c.display_name,c.account_key) client_name FROM campaign_records r JOIN client_registry c ON c.client_id=r.client_id LEFT JOIN user_registry u ON u.user_id=r.owner_user_id WHERE r.record_type='CAMPAIGN' AND r.record_id=? LIMIT 1").bind(id).first<BaseRow>();
