@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {handlePrototype,ctToday} from './prototype.ts'
 import {readFileSync} from 'node:fs'
+import {projectMeetingRegisterUpdates} from '../lynx-otp/viktor-meeting-intelligence.ts'
+import {extendRegisterLayout} from '../../features/prototype/story-register-model.ts'
 test('prototype fails closed for unauthenticated users and all writes',async()=>{
  assert.equal((await handlePrototype(new Request('https://lynx.example/api/prototype/data'),{})).status,401)
  for(const method of ['POST','PATCH','DELETE','PUT'])assert.equal((await handlePrototype(new Request('https://lynx.example/api/prototype/data',{method}),{})).status,405)
@@ -31,9 +33,11 @@ test('all active OTP roles can read real projections; source data and existing p
   const meetings=await (await handlePrototype(req('meetings'),env)).json();assert.deepEqual(meetings.meetings.map(m=>m.response_id),[3,1]);assert.equal(meetings.meetings[1].outcome_source,'PM recorded')
   const degraded=await (await handlePrototype(req('operations'),{...env,OPERATIONS_API:undefined})).json();assert.equal(degraded.workbooks,null)
   // Add production PM projection columns to the older prototype fixture.
-  db.exec("ALTER TABLE org_people ADD COLUMN team TEXT; ALTER TABLE qbo_records ADD COLUMN phone_number TEXT; UPDATE qbo_records SET phone_number='+1 202-555-0101' WHERE id=1; ALTER TABLE qbo_records ADD COLUMN invite_accepted TEXT; ALTER TABLE qbo_records ADD COLUMN is_confirmed INTEGER; ALTER TABLE qbo_activity ADD COLUMN sdr_followup_count INTEGER; ALTER TABLE qbo_activity ADD COLUMN reschedule_count INTEGER; ALTER TABLE qbo_activity ADD COLUMN next_sdr_followup_status TEXT; ALTER TABLE qbo_activity ADD COLUMN next_sdr_followup_due_at_utc TEXT; ALTER TABLE campaign_records ADD COLUMN updated_at_utc TEXT; CREATE TABLE story_client_qbo_target_versions(client_id INTEGER,month TEXT,version INTEGER,target_qbos INTEGER,changed_at_utc TEXT); INSERT INTO story_client_qbo_target_versions VALUES(2001,'2026-12',1,8,'2026-12-01T00:00:00Z'); UPDATE qbo_records SET is_cancelled=1,invite_accepted='true',is_confirmed=1 WHERE id=1")
+  db.exec("ALTER TABLE org_people ADD COLUMN team TEXT; ALTER TABLE qbo_records ADD COLUMN meeting_datetime_ist TEXT; ALTER TABLE qbo_activity ADD COLUMN journey_events_json TEXT; ALTER TABLE qbo_records ADD COLUMN phone_number TEXT; UPDATE qbo_records SET phone_number='+1 202-555-0101' WHERE id=1; ALTER TABLE qbo_records ADD COLUMN invite_accepted TEXT; ALTER TABLE qbo_records ADD COLUMN is_confirmed INTEGER; ALTER TABLE qbo_activity ADD COLUMN sdr_followup_count INTEGER; ALTER TABLE qbo_activity ADD COLUMN reschedule_count INTEGER; ALTER TABLE qbo_activity ADD COLUMN next_sdr_followup_status TEXT; ALTER TABLE qbo_activity ADD COLUMN next_sdr_followup_due_at_utc TEXT; ALTER TABLE campaign_records ADD COLUMN updated_at_utc TEXT; CREATE TABLE story_client_qbo_target_versions(client_id INTEGER,month TEXT,version INTEGER,target_qbos INTEGER,changed_at_utc TEXT); INSERT INTO story_client_qbo_target_versions VALUES(2001,'2026-12',1,8,'2026-12-01T00:00:00Z'); UPDATE qbo_records SET is_cancelled=1,invite_accepted='true',is_confirmed=1 WHERE id=1")
   // Existing canonical employee and reporting-line columns used by the PM account scope.
   db.exec("ALTER TABLE user_registry ADD COLUMN primary_role_code TEXT; ALTER TABLE user_registry ADD COLUMN operational_team TEXT; UPDATE user_registry SET primary_role_code='COE',operational_team='COE'; CREATE TABLE user_reporting_lines(user_id INTEGER,manager_user_id INTEGER,relation_scope TEXT,effective_to_utc TEXT,evidence_status TEXT); INSERT INTO user_registry(user_id,slack_member_id,display_name,operational_active,primary_role_code,operational_team) VALUES(10,'U0000000010','Fixture ATL',1,'ATL','SDR'),(20,'U0000000020','Fixture TL',1,'TL','SDR'); INSERT INTO client_team_assignments VALUES(2001,10,'ATL',null,'VERIFIED'); INSERT INTO user_reporting_lines VALUES(10,20,'ATL_TL',null,'VERIFIED')")
+  db.exec("UPDATE qbo_records SET meeting_datetime_ist='2026-12-01T20:30:00' WHERE id=1")
+  db.prepare('UPDATE qbo_activity SET journey_events_json=? WHERE response_id=1').run(JSON.stringify([{data:{event_type:'SDR_FOLLOWUP_UPDATE',schedule_key:'2026-12-01T15:00:00.000Z',happened_at_utc:'2026-12-01T13:00:00Z',status:'CONFIRMED',notes:'private journey note'}},{data:{event_type:'VIKTOR_RSVP_SNAPSHOT',schedule_key:'2026-12-01T15:00:00.000Z',happened_at_utc:'2026-12-01T13:30:00Z',source_system:'VIKTOR',actor_member_id:'U0C0FJBDRGC',observation_basis:'SLACK_REPORTED',client_rsvp:{status:'ACCEPTED'},prospect_rsvp:{status:'ACCEPTED'}}}]))
   const pmEnv={...env,LYNX_PM_WORKSPACE_ENABLED:'true'}
   const pmReq=(suffix='')=>new Request('https://lynx.example/api/prototype/data?view=pm-story&from=2026-12-01&to=2026-12-01&meetingFrom=2026-12-01&meetingTo=2026-12-02'+suffix,{headers:{Cookie:'__Host-lynx-otp='+token}})
   for(const role of ['SDR','ATL','TL','COE','COE_ATL','COE_TL','APM']){db.prepare("UPDATE org_people SET role=?,team='APM'").run(role);assert.equal((await handlePrototype(pmReq(),pmEnv)).status,403,role)}
@@ -48,6 +52,11 @@ test('all active OTP roles can read real projections; source data and existing p
   assert.equal(pm.outcomes[0].outcome,'Cancelled');assert.equal(pm.outcomes[0].n,1)
   assert.equal(pm.meetings.find(m=>m.response_id===1).outcome,'Cancelled')
   assert.equal(pm.meetings.find(m=>m.response_id===1).invite_confirmation,'Accepted')
+  assert.equal(pm.meetings.find(m=>m.response_id===1).sdr_update,'Confirmed')
+  assert.equal(pm.meetings.find(m=>m.response_id===1).viktor_update,'Both accepted')
+  assert.equal(pm.meetings.find(m=>m.response_id===3).sdr_update,'Not recorded')
+  assert.equal(JSON.stringify(pm).includes('private journey note'),false)
+  assert.equal(pm.meetings.some(m=>Object.hasOwn(m,'journey_events_json')),false)
   assert.equal(pm.meetings.find(m=>m.response_id===1).contact_number,'+1 202-555-0101')
   assert.equal(pm.meetings.find(m=>m.response_id===3).contact_number,null)
   const general=await (await handlePrototype(req('meetings'),env)).json();assert.equal(general.meetings.some(m=>Object.hasOwn(m,'contact_number')),false)
@@ -70,4 +79,26 @@ test('prototype UI is isolated and all child routes are protected by OTP',()=>{
  assert.match(app,/<SlackOtpGate><OgRouteBoundary path=\{pathname\}><Suspense fallback=\{<OgRouteLoading\/>\}><PrototypePage\/>/)
  assert.ok(worker.includes("pathname.startsWith('/api/prototype/')"))
  assert.equal(ctToday(new Date('2026-12-01T02:00:00Z')),'2026-11-30')
+})
+
+test('source columns select current attempt and newest observed RSVP, not arrival order',()=>{
+ const slot='2026-12-07T15:00:00.000Z',row={meeting_datetime_ist:'2026-12-07T20:30:00'}
+ const data=(event_type,status,at,extra={})=>({data:{event_type,status,schedule_key:slot,happened_at_utc:at,...extra}})
+ const trusted={source_system:'VIKTOR',actor_member_id:'U0C0FJBDRGC'}
+ const snap=data('VIKTOR_RSVP_SNAPSHOT',null,'2026-12-07T13:17:39Z',{...trusted,observation_basis:'SLACK_REPORTED',client_rsvp:{status:'CONFLICT'},prospect_rsvp:{status:'NO_RSVP'}})
+ const decline=data('VIKTOR_MEETING_UPDATE','DECLINED','2026-12-07T14:03:00Z',{...trusted,category:'INVITATION',party:'PROSPECT',external_event_id:'decline'})
+ const sdr=data('SDR_FOLLOWUP_UPDATE','DECLINED','2026-12-07T14:31:16Z')
+ const previous=data('SDR_FOLLOWUP_UPDATE','CONFIRMED','2026-12-07T14:35:00Z',{schedule_key:'2026-12-08T15:00:00.000Z'})
+ const wrong=data('VIKTOR_MEETING_UPDATE','ACCEPTED','2026-12-07T14:45:00Z',{...trusted,actor_member_id:'OTHER',category:'INVITATION',party:'PROSPECT'})
+ const events=[decline,snap,sdr,previous,wrong]
+ assert.deepEqual(projectMeetingRegisterUpdates({...row,journey_events_json:JSON.stringify(events)}),{sdr_update:'Declined',viktor_update:'Client: Conflicting responses · Prospect update: Declined'})
+ assert.deepEqual(projectMeetingRegisterUpdates({...row,meeting_datetime_ist:'2026-12-09T01:30:00',journey_events_json:JSON.stringify(events)}),{sdr_update:'Not recorded',viktor_update:'Not recorded'})
+ const corrected=data('VIKTOR_MEETING_UPDATE','CORRECTED','2026-12-07T14:50:00Z',{...trusted,category:'VERIFICATION',correction_event_id:'decline'})
+ assert.match(projectMeetingRegisterUpdates({...row,journey_events_json:JSON.stringify([...events,corrected])}).viktor_update,/Prospect: No response/)
+ assert.deepEqual(projectMeetingRegisterUpdates({...row,journey_events_json:'{broken'}),{sdr_update:'Not recorded',viktor_update:'Not recorded'})
+})
+test('two source columns are visible after Outcome without losing saved preferences',()=>{
+ const layout=extendRegisterLayout(['id','client','outcome','sdr_update','viktor_update','call','invite'],['call'],{order:['id','outcome','client','invite','call'],hidden:['call'],widths:{client:220}},['sdr_update','viktor_update'],'outcome')
+ assert.deepEqual(layout.order,['id','outcome','sdr_update','viktor_update','client','invite','call'])
+ assert.deepEqual(layout.hidden,['call']);assert.equal(layout.widths.client,220)
 })

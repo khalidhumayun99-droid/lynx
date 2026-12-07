@@ -44,3 +44,54 @@ export function isViktorTimelineEvent(x:EventData){return isViktor(x)}
 export function viktorTimelineNotes(x:EventData){
  return [clean(x.summary),clean(x.reason)&&'Reason: '+clean(x.reason),clean(x.proposed_availability)&&'Proposed: '+clean(x.proposed_availability),clean(x.new_meeting_at_utc)&&'New time (UTC): '+clean(x.new_meeting_at_utc),clean(x.next_action)&&'Next action: '+clean(x.next_action)].filter(Boolean).join('\n').slice(0,800)
 }
+
+// Compact register summaries: read-only, current-attempt evidence; never infer
+// attendance, approval or SDR confirmation from calendar RSVP. Daily snapshots
+// remain distinct from the original prospect's identity.
+const updateLabels:Record<string,string>={
+ CONFIRMED:'Confirmed',DECLINED:'Declined',CANCELLED:'Cancelled',NO_ANSWER:'No Answer',DNP:'No Answer',
+ CALLBACK_REQUESTED:'Callback requested',CALL_BACK:'Callback requested',RESCHEDULE_REQUESTED:'Reschedule requested',
+ RESCHEDULED:'Rescheduled',INFORMATION_SHARED:'Information shared',NOT_INTERESTED:'Not interested',
+ ACCEPTED:'Accepted',NO_RSVP:'No response',TENTATIVE:'Tentative',UNKNOWN:'Unknown',INVITED:'Invited',
+ MIXED:'Mixed responses',CONFLICT:'Conflicting responses',CANNOT_ATTEND:'Cannot attend',
+ CANCEL_REQUESTED:'Cancellation requested',SENT:'Sent',REPLY_RECEIVED:'Reply received',SKIPPED:'Skipped',
+ FAILED:'Failed',CONFLICT_REVIEW:'Review required',UNVERIFIED:'Unverified',RESOLVED:'Resolved',CORRECTED:'Corrected'
+}
+const updateLabel=(v:unknown)=>updateLabels[clean(v).toUpperCase()]||''
+const obj=(v:unknown):EventData=>v&&typeof v==='object'&&!Array.isArray(v)?v as EventData:{}
+export function projectMeetingRegisterUpdates(row:Record<string,unknown>){
+ const empty={sdr_update:'Not recorded',viktor_update:'Not recorded'}
+ const key=scheduleUtc(row.meeting_datetime_ist)
+ if(!key)return empty
+ let journey:unknown
+ try{journey=typeof row.journey_events_json==='string'?JSON.parse(row.journey_events_json):row.journey_events_json}catch{return empty}
+ if(!Array.isArray(journey))return empty
+ const all=journey.map(eventData).filter((e):e is EventData=>!!e&&Number.isFinite(dateMs(e.happened_at_utc)))
+ const lastMove=latest(all.filter(e=>e.event_type==='RESCHEDULED'))
+ const since=lastMove?dateMs(lastMove.happened_at_utc):0
+ const current=all.filter(e=>e.schedule_key===key&&e.history_only!==true&&dateMs(e.happened_at_utc)>=since)
+ const sdr=latest(current.filter(e=>e.event_type==='SDR_FOLLOWUP_UPDATE'&&!!updateLabel(e.status)))
+ const vk=current.filter(isViktor)
+ const corrected=new Set(vk.filter(e=>e.category==='VERIFICATION'&&['CORRECTED','RESOLVED'].includes(clean(e.status))).map(e=>clean(e.correction_event_id)).filter(Boolean))
+ const live=vk.filter(e=>!corrected.has(clean(e.external_event_id)))
+ const snap=latest(current.filter(e=>e.event_type==='VIKTOR_RSVP_SNAPSHOT'&&e.source_system==='VIKTOR'&&e.actor_member_id==='U0C0FJBDRGC'&&e.observation_basis==='SLACK_REPORTED'))
+ const parties=['CLIENT','PROSPECT'].map(p=>{
+  const s=updateLabel(obj(snap?.[p==='CLIENT'?'client_rsvp':'prospect_rsvp']).status)
+  const e=latest(live.filter(e=>e.category==='INVITATION'&&(e.party===p||e.party==='BOTH')&&!!updateLabel(e.status)))
+  // Compare observation time, not insertion order. An older replay cannot hide
+  // a newer direct update. Keep conflict/mixed evidence explicit.
+  const direct=!!e&&(!s||!snap||dateMs(e.happened_at_utc)>=dateMs(snap.happened_at_utc))
+  const value=direct?updateLabel(e?.status):s
+  return {p,value,direct}
+ })
+ const labels:string[]=[]
+ if(parties.every(p=>p.value==='Accepted')&&parties.every(p=>!p.direct))labels.push('Both accepted')
+ else for(const p of parties)if(p.value)labels.push((p.p==='CLIENT'?'Client':'Prospect')+(p.direct?' update: ':': ')+p.value)
+ const action=latest(live.filter(e=>['MEETING','COMMUNICATION','VERIFICATION'].includes(clean(e.category))&&e.status!=='LINK_UPDATED'&&!!updateLabel(e.status)))
+ if(action){
+  const scope=['CLIENT','PROSPECT'].includes(clean(action.party))?(action.party==='CLIENT'?'Client ':'Prospect '):''
+  const kind=action.category==='COMMUNICATION'?'message':action.category==='VERIFICATION'?'verification':'meeting'
+  labels.push(scope+kind+': '+updateLabel(action.status))
+ }
+ return {sdr_update:sdr?updateLabel(sdr.status):empty.sdr_update,viktor_update:labels.join(' · ')||empty.viktor_update}
+}
