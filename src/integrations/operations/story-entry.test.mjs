@@ -161,7 +161,8 @@ test('every authorized Story campaign opens a permanent individual page and reta
  assert.match(page,/if\(id\)return <Navigate replace to=\{storyCampaignHref\(id\)\}/)
  assert.match(drawer,/return pageMode\?workspace:createPortal/)
  assert.match(drawer,/Original campaign brief · starting point/)
- assert.match(drawer,/Team responsibilities/)
+ assert.match(drawer,/<StudioTeam/)
+ assert.match(read('operations/campaign-studio.tsx'),/Team responsibilities/)
  assert.match(drawer,/<CampaignEvidencePanel/)
  assert.match(evidence,/changeCampaignEvidence\(campaign\.campaign_id/)
  assert.match(evidence,/Correction reason \*/)
@@ -196,7 +197,11 @@ test('Progressive Clients keeps old routes, role scopes and the native campaign 
  assert.match(rail,/identity\.id.*identity\.role/)
  assert.match(campaign,/brief:!createOnly\|\|fullBrief\?cleanBrief\(form\.brief!\):undefined/)
  assert.match(campaign,/Campaign direction \/ objective/)
- assert.match(campaign,/pageMode\?'execution':'overview'/)
+ assert.match(campaign,/useState<StudioTab>\('overview'\)/)
+ assert.match(campaign,/<StudioOverview/)
+ assert.match(campaign,/<StudioTaskExplorer/)
+ assert.match(campaign,/<StudioResultsIntro/)
+ assert.match(campaign,/<StudioActivity/)
 })
 
 test('Unified workspace geometry is presentation-only and role navigation retains its existing scopes',()=>{

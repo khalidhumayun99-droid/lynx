@@ -11,6 +11,8 @@ import {DECISIONS,type ReviewDecision} from '../../integrations/operations/campa
 import {BriefFields,cleanBrief,CampaignContentPanel,BriefRead} from './campaign-content-forms';
 import {CampaignEvidencePanel} from './campaign-evidence-panel';
 import {CampaignAdminPanel} from './campaign-admin-panel';
+import {StudioOverview,StudioTeam,StudioMetrics,StudioTaskExplorer,StudioResultsIntro,StudioActivity,type StudioTab} from './campaign-studio';
+import {studioDate,studioSummary} from './campaign-studio-model';
 
 const input='w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-foreground/40';
 const button='inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground transition hover:bg-muted disabled:opacity-40';
@@ -159,7 +161,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  const [reason,setReason]=useState(''),[note,setNote]=useState('');
  const [actualLaunch,setActualLaunch]=useState(''),[decision,setDecision]=useState<ReviewDecision|''>('');
  const [contentDirty,setContentDirty]=useState(false),[contentBusy,setContentBusy]=useState(false);
- const [evidenceDirty,setEvidenceDirty]=useState(false),[evidenceBusy,setEvidenceBusy]=useState(false),[pageTab,setPageTab]=useState<'overview'|'content'|'execution'|'activity'|'admin'>(pageMode?'execution':'overview');
+ const [evidenceDirty,setEvidenceDirty]=useState(false),[evidenceBusy,setEvidenceBusy]=useState(false),[pageTab,setPageTab]=useState<StudioTab>('overview');
  const loadController=useRef<AbortController|null>(null);
  const selectedTask=detail?.tasks.find(t=>t.record_id===selectedTaskId)||null;
  const gate=selectedTask?detail?.workflow?.[selectedTask.record_id]:undefined;
@@ -195,8 +197,9 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  useEffect(()=>{if(!dirty&&!busy&&!contentBusy&&!evidenceBusy)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty,busy,contentBusy,evidenceBusy]);
  const selectPageTab=(tab:typeof pageTab)=>{if(tab===pageTab||busy||contentBusy||evidenceBusy)return;if(dirty&&!window.confirm('Discard unsaved campaign edits?'))return;setSelectedTaskId(null);setReason('');setNote('');setContentDirty(false);setEvidenceDirty(false);setPageTab(tab)};
  const pickTask=(t:CampaignRecord)=>{
-  if(contentDirty&&!window.confirm('Discard unsaved content edits?'))return;
-  setContentDirty(false);setSelectedTaskId(t.record_id);setTaskStatus(t.status as TaskStatus);
+  if(busy||contentBusy||evidenceBusy||detailLoading)return;
+  if(dirty&&!window.confirm('Discard unsaved campaign edits?'))return;
+  setContentDirty(false);setEvidenceDirty(false);if(pageMode)setPageTab('execution');setSelectedTaskId(t.record_id);setTaskStatus(t.status as TaskStatus);
   setReason('');setNote('');setActualLaunch(text(detail?.campaign.payload.actualLaunchDate));setDecision('');setNotice('');
  };
  const changeTask=async(e:FormEvent)=>{
@@ -220,25 +223,24 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
   finally{setBusy(false)}
  };
  const todayIST=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
- const taskOpen=(t:CampaignRecord)=>!['COMPLETED','CANCELLED','CANCELED'].includes(t.status);
- const overdueTasks=detail?.tasks.filter(t=>taskOpen(t)&&t.due_date!==null&&t.due_date<todayIST)??[];
- const orderedTasks=detail?.tasks.slice().sort((a,b)=>Number(taskOpen(b))-Number(taskOpen(a))||Number(!!detail?.workflow?.[a.record_id]?.missing.length)-Number(!!detail?.workflow?.[b.record_id]?.missing.length)||String(a.due_date||'9999-12-31').localeCompare(String(b.due_date||'9999-12-31')))??[];
- const workspace=<section role={pageMode?undefined:'dialog'} aria-modal={pageMode?undefined:true} aria-label={pageMode?'Campaign control centre':'Campaign task workspace'} className={pageMode?'space-y-5 text-foreground':'flex h-full w-full max-w-[940px] flex-col overflow-y-auto bg-background text-foreground shadow-2xl'}>
-    <header className={pageMode?'ss-header':'sticky top-0 z-10 flex flex-wrap items-start justify-between gap-3 border-b border-border bg-card px-5 py-4'}>
+ const studioDisabled=busy||contentBusy||evidenceBusy||detailLoading;
+ const workspace=<section role={pageMode?undefined:'dialog'} aria-modal={pageMode?undefined:true} aria-label={pageMode?'Campaign control centre':'Campaign task workspace'} className={pageMode?'cs-studio space-y-4 text-foreground':'flex h-full w-full max-w-[940px] flex-col overflow-y-auto bg-background text-foreground shadow-2xl'}>
+    <header className={pageMode?'cs-header':'sticky top-0 z-10 flex flex-wrap items-start justify-between gap-3 border-b border-border bg-card px-5 py-4'}>
      <div><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Campaign · {campaignId}{detail?.campaign.payload.simulation===true?' · PRIVATE SIMULATION':''}{detail?.campaign.status==='ARCHIVED'?' · ARCHIVED':''}</p>
       {pageMode?<h1>{detail?.campaign.title||'Loading campaign…'}</h1>:<h3 className="mt-1 text-xl font-semibold">{detail?.campaign.title||'Loading campaign…'}</h3>}
-      <p className="mt-1 text-xs text-muted-foreground">{detail?.campaign.client_name||'Client '+(detail?.campaign.client_id||'—')} · Planned launch {fmtDate(detail?.campaign.due_date||null)}{detail?.campaign.payload.actualLaunchDate?' · Actual launch '+fmtDate(text(detail.campaign.payload.actualLaunchDate)):''} · Owner {detail?.campaign.owner_name||'Not recorded'}</p></div>
+      <p className={pageMode?"cs-header-meta":"mt-1 text-xs text-muted-foreground"}>{detail?.campaign.client_name||'Client '+(detail?.campaign.client_id||'—')} · Planned launch {fmtDate(detail?.campaign.due_date||null)}{detail?.campaign.payload.actualLaunchDate?' · Actual launch '+fmtDate(text(detail.campaign.payload.actualLaunchDate)):''} · Owner {detail?.campaign.owner_name||'Not recorded'}{pageMode&&detail&&<> · {shortStatus(detail.campaign.status)}</>}</p></div>
      <button type="button" className={pageMode?'ss-primary':button} autoFocus={!pageMode} disabled={busy||contentBusy||evidenceBusy} onClick={requestClose}>{pageMode?(expectedClientId===undefined?'Back to Campaign Register':'Back to client campaigns'):<><X className="size-4"/>Close</>}</button>
     </header>
     <div className={pageMode?'space-y-5':'space-y-4 p-4 sm:p-5'}>
      {error&&<p role="alert" className="rounded-xl border border-border p-3 text-xs">{error} <button type="button" className={button} disabled={busy||contentBusy} onClick={()=>{if(!dirty||window.confirm('Discard unsaved edits and refresh?')){setContentDirty(false);setSelectedTaskId(null);setDetail(null);void loadDetail()}}}>Retry</button></p>}
      {detailLoading&&!detail&&<p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading details…</p>}
      {detail&&!error&&<>
-      {pageMode&&<><div className="ss-stats" aria-label="Campaign delivery status">{([
-       ['Lifecycle',statusText(detail.campaign.status)],['Tasks completed',detail.tasks.filter(t=>t.status==='COMPLETED').length+' / '+detail.tasks.length],['Overdue tasks',String(overdueTasks.length)],['Blocked tasks',String(detail.tasks.filter(t=>t.status==='BLOCKED').length)]
-      ]).map(([label,value])=><div className="p-4" key={label}><p className="text-xs text-muted-foreground">{label}</p><strong className="text-2xl font-semibold tracking-tight">{value}</strong></div>)}</div><nav className="ss-period" aria-label="Individual campaign sections">{([['execution','Team & execution'],['content','Strategy & content'],['overview','Overview, research & performance'],['activity','Feedback & activity'],['admin','Super Admin controls']] as const).filter(([tab])=>tab!=='admin'||detail.canAdmin===true).map(([tab,label])=><button type="button" key={tab} aria-pressed={pageTab===tab} disabled={busy||contentBusy||evidenceBusy} onClick={()=>selectPageTab(tab)}>{label}</button>)}</nav></>}
+      {pageMode&&<nav className="cs-tabbar" aria-label="Individual campaign sections">{([['overview','Overview'],['content','Strategy'],['execution','Execution'],['results','Results'],['activity','Activity'],['admin','Super Admin controls']] as const).filter(([tab])=>tab!=='admin'||detail.canAdmin===true).map(([tab,label])=><button type="button" className={tab==='admin'?'cs-admin-tab':''} key={tab} aria-pressed={pageTab===tab} disabled={studioDisabled} onClick={()=>selectPageTab(tab)}>{label}</button>)}</nav>}
+      {pageMode&&pageTab==='overview'&&<StudioOverview detail={detail} today={todayIST} onOpenTask={pickTask} disabled={studioDisabled} onNavigate={selectPageTab}/>}
+      {pageMode&&pageTab==='results'&&<><StudioResultsIntro detail={detail} today={todayIST} onExecution={()=>selectPageTab('execution')} disabled={studioDisabled}/><CampaignEvidencePanel key={detail.campaign.campaign_id} campaign={detail.campaign} compactBeforeLaunch={!studioDate(detail.campaign.payload.actualLaunchDate)&&!studioSummary(detail,todayIST).historical} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onChanged={()=>{void loadDetail();onChanged()}}/></>}
+      {pageMode&&pageTab==='activity'&&<StudioActivity detail={detail} onOpenTask={pickTask} disabled={studioDisabled}/>}
       {pageMode&&pageTab==='admin'&&detail.canAdmin===true&&<CampaignAdminPanel key={detail.campaign.campaign_id} detail={detail} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onSaved={()=>{void loadDetail();onChanged()}}/>}
-      {(!pageMode||pageTab==='overview')&&<section className={panel+' space-y-3'}>
+      {!pageMode&&<section className={panel+' space-y-3'}>
        <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">Campaign overview</h4>{shortStatus(detail.campaign.status)}</div>
        <p className="text-xs"><strong>Objective:</strong> {text(detail.campaign.payload.objective)||'Not yet recorded'}</p>
        <p className="text-xs leading-5"><strong>Hypothesis:</strong> {text(detail.campaign.payload.hypothesis)||'Not yet recorded'}</p>
@@ -248,11 +250,10 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
        {pageMode&&<p className="text-xs"><strong>Launch confirmation:</strong> {shortStatus(detail.tasks.find(t=>t.payload.taskCode==='LAUNCH-01')?.status||'NOT_RECORDED')}</p>}
        <details><summary className="cursor-pointer text-xs text-muted-foreground">Storage details</summary><p className="flex items-start gap-2 break-all text-xs text-muted-foreground"><FolderOpen className="mt-0.5 size-4 shrink-0"/>R2 key prefix: {text(detail.campaign.payload.storagePrefix)}</p></details>
       </section>}
-      {pageMode&&pageTab==='overview'&&<CampaignEvidencePanel key={detail.campaign.campaign_id} campaign={detail.campaign} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onChanged={()=>{void loadDetail();onChanged()}}/>}
-      {pageMode&&pageTab==='content'&&detail.initialBrief&&<details className={panel}><summary className="cursor-pointer font-semibold">Original campaign brief · starting point</summary><p className="my-2 text-xs text-muted-foreground">Captured at creation or preserved as the previous brief before its first recorded revision.</p><BriefRead b={detail.initialBrief}/></details>}
-      {(!pageMode||pageTab==='content')&&!selectedTask&&<CampaignContentPanel key={detail.campaign.campaign_id} campaign={detail.campaign} onDirtyChange={setContentDirty} onBusyChange={setContentBusy} onSaved={()=>{void loadDetail();onChanged()}}/>}
-      {pageMode&&pageTab==='execution'&&<section className={panel+' space-y-3'}><h3 className="text-lg font-semibold">Team responsibilities</h3><div className="grid gap-2 sm:grid-cols-3">{['OWNER','ATL','COE'].map(role=>{const tasks=detail.tasks.filter(t=>t.payload.responsibility===role);const owners=[...new Set(tasks.map(t=>t.owner_name||'Unassigned'))];return <article key={role} className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">{role==='OWNER'?'Campaign creator':role}</p><strong className="text-sm">{owners.join(' · ')||'Not recorded'}</strong><p className="text-xs">{tasks.filter(t=>t.status==='COMPLETED').length} / {tasks.length} tasks complete</p></article>})}</div></section>}
-      {(!pageMode||pageTab==='execution')&&!selectedTask&&<section className="overflow-hidden rounded-2xl border border-border bg-card">
+      {pageMode&&pageTab==='content'&&<div className="cs-strategy"><CampaignContentPanel key={detail.campaign.campaign_id} campaign={detail.campaign} studio onDirtyChange={setContentDirty} onBusyChange={setContentBusy} onSaved={()=>{void loadDetail();onChanged()}}/>{detail.initialBrief&&<details className="cs-history"><summary>Version history · Original campaign brief · starting point</summary><p>Captured at creation or preserved as the previous brief before its first recorded revision.</p><BriefRead b={detail.initialBrief} studio/></details>}</div>}
+      {!pageMode&&!selectedTask&&<CampaignContentPanel key={detail.campaign.campaign_id} campaign={detail.campaign} onDirtyChange={setContentDirty} onBusyChange={setContentBusy} onSaved={()=>{void loadDetail();onChanged()}}/>}
+      {pageMode&&pageTab==='execution'&&!selectedTask&&<div className="cs-stack"><StudioMetrics detail={detail} today={todayIST}/><StudioTeam detail={detail} disabled={studioDisabled} onManage={()=>selectPageTab('admin')}/><div className="cs-section-head"><div><span className="cs-kicker">Execution journey</span><h2>Campaign tasks</h2><p>Choose a task to review requirements or open its original workspace.</p></div></div><StudioTaskExplorer detail={detail} today={todayIST} onOpenTask={pickTask} disabled={studioDisabled}/></div>}
+      {!pageMode&&!selectedTask&&<section className="overflow-hidden rounded-2xl border border-border bg-card">
        <div className="flex items-center justify-between border-b border-border px-4 py-3"><h4 className="text-sm font-semibold">Campaign tasks</h4>
         <span className="text-xs text-muted-foreground">{detail.tasks.filter(t=>t.status==='COMPLETED').length} / {detail.tasks.length} completed</span></div>
        {detail.workflow===null&&<p role="alert" className="p-3 text-xs text-muted-foreground">Workflow evidence is unavailable. Refresh before attempting completion.</p>}{detail.workflow&&<p className="px-4 py-2 text-xs text-muted-foreground">Ready tasks first. Completed tasks with missing or changed evidence retain their recorded status. Mapped research is reverified by the server on completion.</p>}
@@ -260,17 +261,17 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
         <thead className="bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"><tr>
          {['Task name','Responsible person','Due date','Status',''].map(x=><th key={x} className="px-3 py-3">{x}</th>)}
         </tr></thead>
-        <tbody className="divide-y divide-border">{(pageMode?orderedTasks:detail.tasks).map(t=><tr key={t.record_id} className="hover:bg-muted/40">
+        <tbody className="divide-y divide-border">{detail.tasks.map(t=><tr key={t.record_id} className="hover:bg-muted/40">
          <td className="px-3 py-3"><p className="text-xs font-semibold">{t.title}</p>
           <p className="mt-1 text-[10px] text-muted-foreground">{text(t.payload.stage)}</p></td>
          <td className="px-3 py-3 text-xs">{t.owner_name||'Unassigned'}</td>
-         <td className="px-3 py-3 text-xs">{fmtDate(t.due_date)}{pageMode&&overdueTasks.some(x=>x.record_id===t.record_id)&&<span className="block text-[11px] font-medium text-muted-foreground">Overdue</span>}</td>
-         <td className="px-3 py-3">{shortStatus(t.status)}{detail.workflow?.[t.record_id]?.historicalGap&&<span className="block mt-1 text-[11px] text-muted-foreground">Evidence gap / review</span>}{taskOpen(t)&&detail.workflow?.[t.record_id]&&<span className="block mt-1 text-[11px] text-muted-foreground">{detail.workflow[t.record_id].missing.length?'Prerequisites pending':'Ready for confirmation'}</span>}</td>
+         <td className="px-3 py-3 text-xs">{fmtDate(t.due_date)}</td>
+         <td className="px-3 py-3">{shortStatus(t.status)}{detail.workflow?.[t.record_id]?.historicalGap&&<span className="block mt-1 text-[11px] text-muted-foreground">Evidence gap / review</span>}{t.status!=='COMPLETED'&&detail.workflow?.[t.record_id]&&<span className="block mt-1 text-[11px] text-muted-foreground">{detail.workflow[t.record_id].missing.length?'Prerequisites pending':'Ready for confirmation'}</span>}</td>
          <td className="px-3 py-3 text-right"><button type="button" className={button} disabled={busy||contentBusy} onClick={()=>pickTask(t)}>Open <ArrowRight className="size-3.5"/></button></td>
         </tr>)}</tbody>
        </table></div>
       </section>}
-      {(!pageMode||pageTab==='execution')&&selectedTask&&<section className={panel+' space-y-4'}>
+      {(!pageMode||pageTab==='execution')&&selectedTask&&<section className={panel+' space-y-4'+(pageMode?' cs-task-form':'')}>
        <div className="flex flex-wrap justify-between gap-2">
         <div><button type="button" className="mb-2 text-xs font-semibold underline underline-offset-4" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Discard unsaved task edits?')){setSelectedTaskId(null);setReason('');setNote('')}}}>Back to tasks</button>
          <h4 className="text-base font-semibold">{selectedTask.title}</h4>
@@ -280,7 +281,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
        <div className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
         Responsible role: {text(selectedTask.payload.responsibility)} · {selectedTask.payload.requiresApproval?'Reviewer confirmation required':'Task completion tracked'}
        </div>
-       {gate&&<section className="rounded-xl border border-border p-3 space-y-2"><h5 className="text-sm font-semibold">Required deliverable</h5>{gate.requirements.map(r=><p key={r} className="text-xs">• {r}</p>)}{gate.historicalGap&&<p className="text-xs font-semibold">Recorded completion retained; evidence is missing or has changed. Reopen with a reason to revalidate, or use audited administration.</p>}{gate.missing.length>0&&<div className="rounded-lg bg-muted/40 p-2 text-xs"><strong>Before completion</strong>{gate.missing.map(m=><p key={m} className="mt-1">• {m}</p>)}</div>}{pageMode&&['PLAN-01','PLAN-02','CONTENT-01','CONTENT-02','LAUNCH-01'].includes(code)&&<button type="button" className={button} onClick={()=>selectPageTab('content')}>Open strategy & content</button>}{pageMode&&['LIST-01','LIST-02','PREP-01','REVIEW-01','REVIEW-02'].includes(code)&&<button type="button" className={button} onClick={()=>selectPageTab('overview')}>Open research & performance</button>}</section>}
+       {gate&&<section className="rounded-xl border border-border p-3 space-y-2"><h5 className="text-sm font-semibold">Required deliverable</h5>{gate.requirements.map(r=><p key={r} className="text-xs">• {r}</p>)}{gate.historicalGap&&<p className="text-xs font-semibold">Recorded completion retained; evidence is missing or has changed. Reopen with a reason to revalidate, or use audited administration.</p>}{gate.missing.length>0&&<div className="rounded-lg bg-muted/40 p-2 text-xs"><strong>Before completion</strong>{gate.missing.map(m=><p key={m} className="mt-1">• {m}</p>)}</div>}{pageMode&&['PLAN-01','PLAN-02','CONTENT-01','CONTENT-02','LAUNCH-01'].includes(code)&&<button type="button" className={button} onClick={()=>selectPageTab('content')}>Open strategy & content</button>}{pageMode&&['LIST-01','LIST-02','PREP-01','REVIEW-01','REVIEW-02'].includes(code)&&<button type="button" className={button} onClick={()=>selectPageTab('results')}>Open research & performance</button>}</section>}
        <form onSubmit={e=>void changeTask(e)} className="space-y-3 rounded-xl border border-border p-3">
         <h5 className="text-sm font-semibold">Update status</h5>
         <label className="block text-xs font-semibold">Task status
@@ -293,7 +294,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
         </label>
         {completing&&code==='LAUNCH-01'&&<label className="block text-xs font-semibold">Actual launch date<input required type="date" className={input+' mt-1'} value={actualLaunch} max={todayIST} onChange={e=>setActualLaunch(e.target.value)}/><span className="block mt-1 text-muted-foreground">Confirm a launch that actually occurred. Outstanding review deadlines will be scheduled 14 and 21 days from this date. This does not send email or initiate outreach.</span></label>}
         {completing&&code==='REVIEW-02'&&<label className="block text-xs font-semibold">Review decision<select required className={input+' mt-1'} value={decision} onChange={e=>setDecision(e.target.value as ReviewDecision|'')}><option value="">Choose decision</option>{DECISIONS.map(d=><option key={d} value={d}>{statusText(d)}</option>)}</select></label>}
-        <button type="submit" className={primary} disabled={busy||detailLoading||['CLOSED','ARCHIVED'].includes(detail.campaign.status)||taskStatus===selectedTask.status||(completing&&(detail.workflow===null||!!gate?.missing.length||!!gate?.needsNote&&reason.trim().length<10||code==='LAUNCH-01'&&!actualLaunch||code==='REVIEW-02'&&!decision))}><Save className="size-4"/>{completing?'Confirm deliverable':'Save status'}</button>
+        <button type="submit" className={primary} disabled={busy||detailLoading||['CLOSED','ARCHIVED'].includes(detail.campaign.status)||taskStatus===selectedTask.status||(completing&&(!gate||!!gate.missing.length||!!gate?.needsNote&&reason.trim().length<10||code==='LAUNCH-01'&&!actualLaunch||code==='REVIEW-02'&&!decision))}><Save className="size-4"/>{completing?'Confirm deliverable':'Save status'}</button>
        </form>
        <form onSubmit={e=>void saveNote(e)} className="space-y-3 rounded-xl border border-border p-3">
         <h5 className="flex items-center gap-2 text-sm font-semibold"><FileText className="size-4"/>Add task note</h5>
@@ -311,7 +312,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
          </div>)}
        </div>
       </section>}
-      {(!pageMode||pageTab==='activity')&&!selectedTask&&<section className={panel}>
+      {!pageMode&&!selectedTask&&<section className={panel}>
        <h4 className="flex items-center gap-2 text-sm font-semibold"><ClipboardList className="size-4"/>Feedback & activity history</h4>
        {pageMode&&<div className="mt-3 space-y-2"><p className="text-xs text-muted-foreground">Feedback is recorded against individual execution and review tasks. Open Team & execution to submit a note or record a task decision.</p>{detail.notes.slice().reverse().slice(0,30).map(n=><article key={n.record_id} className="rounded-lg bg-muted/40 p-3"><p className="text-xs font-semibold">{detail.tasks.find(t=>t.record_id===n.payload.taskId)?.title||n.title}</p><p className="whitespace-pre-wrap break-words text-sm">{text(n.payload.text)}</p><p className="text-xs text-muted-foreground">{n.created_by_name||'Employee #'+n.created_by_user_id} · {new Date(n.created_at_utc).toLocaleString('en-IN')}</p></article>)}</div>}
        <div className="mt-3 space-y-2">{detail.events.slice().reverse().slice(0,20).map(e=><div key={e.record_id} className="rounded-lg bg-muted/40 p-3">

@@ -75,7 +75,19 @@ export function BriefFields({value:b,onChange,clientId,excludeId,scheduleChanged
  <NumberField label="Minimum run days" value={b.minimumRunDays} min={1} max={366} required onChange={v=>set('minimumRunDays',v??21)}/>
  </Section></div>
 }
-export function BriefRead({b}:{b:Brief}){
+function StudioBriefRead({b}:{b:Brief}){
+ const groups:{title:string;open?:boolean;fields:{label:string;value:string|string[];wide?:boolean}[]}[]=[
+  {title:'Strategic intent',open:true,fields:[{label:'Objective',value:b.objective,wide:true},{label:'Hypothesis',value:b.hypothesis,wide:true}]},
+  {title:'Target market & capability',fields:[{label:'Product / capability',value:b.products},{label:'Industry',value:b.industries},{label:'Sub-industry',value:b.subIndustries},{label:'Geography',value:b.geographies}]},
+  {title:'Ideal customer & buyer',fields:[{label:'Company type',value:b.companyTypes},{label:'Company size',value:b.companySize},{label:'Application',value:b.applications},{label:'Buyer function',value:b.buyerFunctions},{label:'Designation',value:b.designations}]},
+  {title:'Qualification & guidance',fields:[{label:'Qualification',value:b.qualification,wide:true},{label:'Exclusions',value:b.exclusions,wide:true},{label:'Client instructions',value:b.clientInstructions,wide:true},{label:'Reference companies',value:b.references.map(r=>r.name+' ('+human(r.purpose)+')'),wide:true}]},
+  {title:'Campaign planning',fields:[{label:'Classification',value:[b.type,b.angle].filter(Boolean).map(human)},{label:'Execution cycle',value:[b.executionMonth,b.slot?'Campaign '+b.slot:''].filter(Boolean).join(' · ')},{label:'Previous campaign',value:b.previousCampaignId},{label:'Minimum duration',value:b.minimumRunDays+' days'},{label:'Companies target',value:b.targetCompanies==null?'':String(b.targetCompanies)},{label:'Contacts target',value:b.targetContacts==null?'':String(b.targetContacts)},{label:'QBO target',value:b.targetQbos==null?'':String(b.targetQbos)}]}
+ ];
+ const present=(v:string|string[])=>Array.isArray(v)?v.some(x=>x.trim()):!!v.trim();
+ return <div className="cs-document">{groups.map(g=><details className="cs-doc-group" key={g.title} open={g.open||undefined}><summary>{g.title}<small>{g.fields.filter(f=>present(f.value)).length} / {g.fields.length} recorded</small></summary><dl>{g.fields.map(f=><div key={f.label} className={f.wide?'wide':undefined}><dt>{f.label}</dt><dd className={!present(f.value)?'empty':undefined}>{!present(f.value)?'Not recorded':Array.isArray(f.value)?<span className="cs-doc-tags">{f.value.filter(x=>x.trim()).map((v,i)=><span key={i}>{v}</span>)}</span>:f.value}</dd></div>)}</dl></details>)}</div>;
+}
+export function BriefRead({b,studio=false}:{b:Brief;studio?:boolean}){
+ if(studio)return <StudioBriefRead b={b}/>;
  return <dl className="grid gap-3 sm:grid-cols-2 text-sm">
  {([['Classification',[b.type,b.angle].filter(Boolean).map(human).join(' · ')],['Execution cycle',[b.executionMonth,b.slot?'Campaign '+b.slot:''].filter(Boolean).join(' · ')],['Previous campaign',b.previousCampaignId],['Objective',b.objective],['Hypothesis',b.hypothesis],...briefLists.map(k=>[labels[k],b[k].join(' · ')]),['Company size',b.companySize],['Qualification',b.qualification],['Exclusions',b.exclusions],['Client instructions',b.clientInstructions],['Reference companies',b.references.map(r=>r.name+' ('+human(r.purpose)+')').join('\n')],['Targets','Companies: '+(b.targetCompanies??'Not set')+' · Contacts: '+(b.targetContacts??'Not set')+' · QBOs: '+(b.targetQbos??'Not set')],['Minimum duration',b.minimumRunDays+' days']] as [string,string][]).map(([label,value])=><div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 whitespace-pre-wrap break-words">{value||'Not recorded'}</dd></div>)}
  </dl>
@@ -108,7 +120,7 @@ function cleanedScript(kind:ScriptKind,v:ScriptContent,publish:boolean){
  if(kind==='CALL_PLAYBOOK'){const c=v as CallPlaybook;return normalizeScript(kind,{...c,discoveryQuestions:c.discoveryQuestions.filter(q=>q.trim()),objections:c.objections.filter(o=>o.objection.trim()||o.response.trim())},publish)}
  return normalizeScript(kind,v,publish)
 }
-export function CampaignContentPanel({campaign,onSaved,onDirtyChange,onBusyChange}:{campaign:CampaignRecord;onSaved?:()=>void;onDirtyChange?:(dirty:boolean)=>void;onBusyChange?:(busy:boolean)=>void}){
+export function CampaignContentPanel({campaign,onSaved,onDirtyChange,onBusyChange,studio=false}:{campaign:CampaignRecord;studio?:boolean;onSaved?:()=>void;onDirtyChange?:(dirty:boolean)=>void;onBusyChange?:(busy:boolean)=>void}){
  const [data,setData]=useState<CampaignContent|null>(null),[tab,setTab]=useState<'BRIEF'|ScriptKind>('BRIEF');
  const [brief,setBrief]=useState<Brief|null>(null),[call,setCall]=useState(emptyCall),[email,setEmail]=useState(emptyEmailDrafts);
  const [reuseOpen,setReuseOpen]=useState(false),[source,setSource]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[edit,setEdit]=useState(false),[view,setView]=useState<ContentVersion|null>(null);
@@ -155,7 +167,7 @@ export function CampaignContentPanel({campaign,onSaved,onDirtyChange,onBusyChang
  {error&&<p role="alert" className="rounded-lg border border-red-300 p-2 text-xs">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-muted p-2 text-xs">{notice}</p>}
  {!data&&!error&&<p className="text-sm">Loading campaign content…</p>}
  {data&&brief&&<><nav aria-label="Campaign content" className="flex flex-wrap gap-2">{(['BRIEF','CALL_PLAYBOOK','EMAIL_SEQUENCE'] as const).map(k=><button key={k} type="button" className={tab===k?primary:btn} aria-pressed={tab===k} disabled={busy} onClick={()=>{if(k!==tab&&(!edit||window.confirm('Discard unsaved changes?'))){apply(data);setTab(k);setNotice('');setError('');setSource('');setReuseOpen(false)}}}>{k==='BRIEF'?'Campaign Brief':k==='CALL_PLAYBOOK'?'Calling Playbook':'Email Drafts'}</button>)}</nav>
- {tab==='BRIEF'?<><p className="text-xs text-muted-foreground">{data.briefVersion?'Brief v'+data.briefVersion:'Structured brief not yet saved · complete before publishing content'} · Planned launch: {campaign.due_date||'Not set'}</p>{edit?<BriefFields value={brief} onChange={setBrief} clientId={campaign.client_id} excludeId={campaign.campaign_id}/>:<BriefRead b={data.brief}/>}</>:<>
+ {tab==='BRIEF'?<><p className="text-xs text-muted-foreground">{data.briefVersion?'Brief v'+data.briefVersion:'Structured brief not yet saved · complete before publishing content'} · Planned launch: {campaign.due_date||'Not set'}</p>{edit?<BriefFields value={brief} onChange={setBrief} clientId={campaign.client_id} excludeId={campaign.campaign_id}/>:<BriefRead b={data.brief} studio={studio}/>}</>:<>
  <div className="rounded-lg bg-muted/40 p-3 text-xs space-y-1"><p><strong>Inherited from Campaign Brief v{data.briefVersion||0}</strong></p><p>Products: {brief.products.join(' · ')||'Not recorded'}</p><p>Audience: {[...brief.buyerFunctions,...brief.designations].join(' · ')||'Not recorded'}</p><p>Qualification: {brief.qualification||'Not recorded'}</p><p>Exclusions: {brief.exclusions||'Not recorded'}</p><p>Client instructions: {brief.clientInstructions||'Not recorded'}</p></div>
  {active&&<p className="text-xs">Published revision {active.payload.revision} · Brief v{active.payload.briefVersion}{active.payload.briefVersion!==data.briefVersion?' · Review against updated brief':''}</p>}
  {script?.editable&&script.latest?.status==='DRAFT'&&<p className="text-xs text-muted-foreground">Unpublished draft revision {script.latest.payload.revision} is available to edit.</p>}
