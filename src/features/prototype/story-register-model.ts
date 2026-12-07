@@ -14,7 +14,7 @@ const fields:Record<string,Partial<Record<StatusTone,readonly string[]>>>={
 }
 const normalized=(value:unknown)=>typeof value==='string'?value.trim().toLowerCase().replaceAll('_',' ').replace(/\s+/g,' '):''
 export function meetingStatusTone(field:string,value:unknown):StatusTone|null{
- const map=fields[field],v=normalized(value)
+ const map=fields[field==='sdr_update'?'last_followup':field],v=normalized(value)
  if(!map||!v)return null
  for(const [tone,labels] of Object.entries(map))if(labels.includes(v))return tone as StatusTone
  return 'neutral'
@@ -51,4 +51,14 @@ export function moveRegisterColumn(order:readonly string[],from:string,to:string
  if(i<0||j<0||i===j)return next
  next.splice(i,1);next.splice(j,0,from)
  return next
+}
+
+// Preserve the saved order, widths and visibility of existing columns when
+// a register adds default-visible fields. Apply only on first migration.
+export function extendRegisterLayout(keys:readonly string[],initialHidden:readonly string[],raw:unknown,added:readonly string[],after:string):RegisterLayout{
+ const prior=normalizeRegisterLayout(keys.filter(k=>!added.includes(k)),initialHidden,raw)
+ const order=[...prior.order]
+ const index=order.indexOf(after)
+ order.splice(index<0?order.length:index+1,0,...added.filter(k=>keys.includes(k)))
+ return normalizeRegisterLayout(keys,initialHidden,{...prior,order})
 }

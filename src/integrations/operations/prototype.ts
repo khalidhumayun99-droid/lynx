@@ -2,6 +2,7 @@
 import {currentLynxOrgRole,currentLynxInsightsSession,currentLynxPreviewOwner,type OtpEnv} from '../lynx-otp/gateway.ts'
 import type {OperationsPilotEnv} from './private-gateway.ts'
 import {readStoryTargets} from './story-targets.ts'
+import {projectMeetingRegisterUpdates} from '../lynx-otp/viktor-meeting-intelligence.ts'
 import {organizationLeaderboard} from '../../features/prototype/story-simple-model.ts'
 import {managementScope,type Person,type Line,type ManagementRole} from '../../features/prototype/story-sdr-management-model.ts'
 import {readStoryManagementMeetings,readStoryAtlMeetings} from './story-sdr-workbench.ts'
@@ -180,7 +181,7 @@ export async function readOrganizationStory(env:Env,db:D1Database,from:string,to
  */
 const pmOutcome="CASE WHEN coalesce(q.is_cancelled,0)=1 OR lower(trim(coalesce(q.canonical_status,''))) IN ('cancelled','canceled') OR lower(trim(coalesce(q.verdict,''))) IN ('cancelled','canceled') THEN 'Cancelled' ELSE "+outcome+" END"
 const pmOutcomesSql=outcomeSql.replace(outcome,pmOutcome)
-const pmMeetingsSql=meetingsSql.replace(outcome,pmOutcome).replace("SELECT q.id response_id","SELECT q.phone_number contact_number,CASE WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('true','yes','1') THEN 'Accepted' WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('false','no','0') THEN 'Not accepted' ELSE 'Not recorded' END invite_confirmation,CASE WHEN coalesce(q.is_confirmed,0)=1 THEN 'Confirmed' ELSE 'Not recorded / unconfirmed' END call_confirmation,coalesce(a.sdr_followup_count,0) followup_count,coalesce(a.reschedule_count,0) reschedule_count,CASE WHEN a.next_sdr_followup_status='PENDING' THEN a.next_sdr_followup_due_at_utc ELSE NULL END next_followup,q.id response_id").replace("WHERE "+qboSafe,"WHERE "+active+" AND "+qboSafe)
+const pmMeetingsSql=meetingsSql.replace(outcome,pmOutcome).replace("SELECT q.id response_id","SELECT q.meeting_datetime_ist,a.journey_events_json,q.phone_number contact_number,CASE WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('true','yes','1') THEN 'Accepted' WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('false','no','0') THEN 'Not accepted' ELSE 'Not recorded' END invite_confirmation,CASE WHEN coalesce(q.is_confirmed,0)=1 THEN 'Confirmed' ELSE 'Not recorded / unconfirmed' END call_confirmation,coalesce(a.sdr_followup_count,0) followup_count,coalesce(a.reschedule_count,0) reschedule_count,CASE WHEN a.next_sdr_followup_status='PENDING' THEN a.next_sdr_followup_due_at_utc ELSE NULL END next_followup,q.id response_id").replace("WHERE "+qboSafe,"WHERE "+active+" AND "+qboSafe)
 const pmCampaignSql=campaignsSql.replace("SELECT r.client_id","SELECT r.created_at_utc created_at,r.updated_at_utc updated_at,r.client_id")
 const pmEvidenceSql="SELECT q.id response_id,q.client_id,q.company_name company,q.qbo,q.booked_date,q.achievement_date,"+approval+" approval,CASE WHEN ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) THEN 1 ELSE 0 END eligible FROM qbo_records q JOIN client_registry c USING(client_id) LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+active+" AND "+qboSafe+" AND q.client_id=? AND (q.achievement_date BETWEEN ? AND ? OR q.booked_date BETWEEN ? AND ?) ORDER BY coalesce(q.achievement_date,q.booked_date) DESC,q.id DESC LIMIT 4001"
 export async function readPmStory(db:D1Database,from:string,to:string,today:string,meetingFrom:string,meetingTo:string,clientId:number|null,env?:Env){
@@ -200,7 +201,7 @@ export async function readPmStory(db:D1Database,from:string,to:string,today:stri
  ])
  const targetBody:Row|undefined=targets?.body
  const targetRows=targets?.status===200&&Array.isArray(targetBody?.clients)?targetBody.clients.filter((t:unknown):t is Row=>!!t&&typeof t==='object'&&!Array.isArray(t)).map(t=>({client_id:t.client_id,target_qbos:t.target_qbos,actual:t.actual,version:t.version})):null
- return {clients,assignments,people,lines,campaigns,tasks,qbos,prior_qbos:priorQbos,bookings,prior_bookings:priorBookings,outcomes,prior_outcomes:priorOutcomes,trend,trend_from:trendFrom,prior_from:priorFrom,prior_to:priorTo,meetings:meetings.slice(0,2000),meeting_truncated:meetings.length>2000,meeting_from:meetingFrom,meeting_to:meetingTo,targets:targetRows,target_month:month,evidence:evidence.slice(0,4000),evidence_truncated:evidence.length>4000,excluded_qbos:Number(coverage[0]?.n??0),workbooks:research}
+ return {clients,assignments,people,lines,campaigns,tasks,qbos,prior_qbos:priorQbos,bookings,prior_bookings:priorBookings,outcomes,prior_outcomes:priorOutcomes,trend,trend_from:trendFrom,prior_from:priorFrom,prior_to:priorTo,meetings:meetings.slice(0,2000).map(({meeting_datetime_ist,journey_events_json,...r})=>({...r,...projectMeetingRegisterUpdates({meeting_datetime_ist,journey_events_json})})),meeting_truncated:meetings.length>2000,meeting_from:meetingFrom,meeting_to:meetingTo,targets:targetRows,target_month:month,evidence:evidence.slice(0,4000),evidence_truncated:evidence.length>4000,excluded_qbos:Number(coverage[0]?.n??0),workbooks:research}
 }
 
 

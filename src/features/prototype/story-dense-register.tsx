@@ -5,22 +5,24 @@ import {useOgShell} from '../lynx-og/shell'
 import {useOgLogoAppearance} from '../lynx-og/appearance'
 import {ogStoragePrefix} from '../lynx-og/preview-client'
 import {appearancePalette} from '../lynx-og/theme'
-import {meetingStatusTone,semanticPalette,normalizeRegisterLayout,moveRegisterColumn} from './story-register-model'
+import {meetingStatusTone,semanticPalette,normalizeRegisterLayout,moveRegisterColumn,extendRegisterLayout} from './story-register-model'
 import './story-workbench.css'
 export type RegisterRow={id:string;[key:string]:string|number|null}
 export type Column={key:string;label:string;width?:number;editable?:boolean}
 type MeetingSchedule={dateKey:string;timeKey:string;clockKeys?:string[];wallDateTimeKeys?:string[];instantKeys?:Record<string,string>}
 const meetingValue=(r:RegisterRow,key:string,s?:MeetingSchedule)=>!s?r[key]:key===s.timeKey||s.clockKeys?.includes(key)?formatMeetingClock(r[key]):s.wallDateTimeKeys?.includes(key)?formatMeetingWallDateTime(r[key]):s.instantKeys?.[key]?formatMeetingInstant(r[key],s.instantKeys[key]):r[key]
-type Props={meetingSchedule?:MeetingSchedule;title:string;description?:string;rows:RegisterRow[];columns:Column[];filterKey?:string;filterLabel?:string;action?:(r:RegisterRow)=>ReactNode;truncated?:boolean;initialHidden?:string[];renderCell?:(r:RegisterRow,c:Column)=>ReactNode|undefined}
+type Props={layoutAdditions?:{keys:string[];after:string};meetingSchedule?:MeetingSchedule;title:string;description?:string;rows:RegisterRow[];columns:Column[];filterKey?:string;filterLabel?:string;action?:(r:RegisterRow)=>ReactNode;truncated?:boolean;initialHidden?:string[];renderCell?:(r:RegisterRow,c:Column)=>ReactNode|undefined}
 export function DenseRegister(props:Props){
  const identity=useOgShell()?.identity
  // No row contents, filters, contact information or auth tokens enter presentation storage.
- const scope=identity?.id?ogStoragePrefix+':register-layout-v1:'+JSON.stringify([identity.id,identity.role,props.title,props.columns.map(c=>c.key).sort()]):null
- return <DenseRegisterView key={scope??'anonymous:'+props.title+':'+props.columns.map(c=>c.key).join(',')} {...props} storageKey={scope}/>
+ const scopeFor=(keys:string[])=>identity?.id?ogStoragePrefix+':register-layout-v1:'+JSON.stringify([identity.id,identity.role,props.title,keys.sort()]):null
+ const scope=scopeFor(props.columns.map(c=>c.key))
+ const previous=props.layoutAdditions?scopeFor(props.columns.map(c=>c.key).filter(k=>!props.layoutAdditions?.keys.includes(k))):null
+ return <DenseRegisterView key={scope??'anonymous:'+props.title+':'+props.columns.map(c=>c.key).join(',')} {...props} storageKey={scope} previousStorageKey={previous}/>
 }
-function DenseRegisterView({title,description,rows,columns,filterKey,filterLabel='Filter',action,truncated=false,initialHidden=[],renderCell,meetingSchedule,storageKey}:Props&{storageKey:string|null}){
+function DenseRegisterView({title,description,rows,columns,filterKey,filterLabel='Filter',action,truncated=false,initialHidden=[],renderCell,meetingSchedule,layoutAdditions,storageKey,previousStorageKey}:Props&{storageKey:string|null;previousStorageKey:string|null}){
  const keys=columns.map(c=>c.key)
- const [layout,setLayout]=useState(()=>{let raw:unknown=null;try{if(storageKey)raw=JSON.parse(localStorage.getItem(storageKey)||'null')}catch{/* optional browser storage */}return normalizeRegisterLayout(keys,initialHidden,raw)})
+ const [layout,setLayout]=useState(()=>{let raw:unknown=null;try{if(storageKey)raw=JSON.parse(localStorage.getItem(storageKey)||'null');if(raw===null&&previousStorageKey&&layoutAdditions){const old=JSON.parse(localStorage.getItem(previousStorageKey)||'null');if(old)return extendRegisterLayout(keys,initialHidden,old,layoutAdditions.keys,layoutAdditions.after)}}catch{/* optional browser storage */}return normalizeRegisterLayout(keys,initialHidden,raw)})
  const {hidden,widths,order}=layout
  const setHidden=(fn:(v:string[])=>string[])=>setLayout(v=>({...v,hidden:fn(v.hidden)}))
  const setWidths=(fn:(v:Record<string,number>)=>Record<string,number>)=>setLayout(v=>({...v,widths:fn(v.widths)}))

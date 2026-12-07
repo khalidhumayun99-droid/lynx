@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Default-visible meeting source columns: exact read projection and register presentation.
+            if [ "$GITHUB_HEAD_REF" = "karan/pm-register-source-updates-20261207" ]; then
+              case "$file" in
+                src/integrations/lynx-otp/viktor-meeting-intelligence.ts|src/integrations/operations/prototype.ts|src/features/prototype/story-pm-model.ts|src/features/prototype/story-pm.tsx|src/features/prototype/story-dense-register.tsx|src/features/prototype/story-register-model.ts|src/integrations/operations/prototype.test.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved meeting source columns boundary"; exit 1 ;;
+              esac
+            fi
             # Client-team physical table migration: exact SQL readers and regression tests.
             if [ "$GITHUB_HEAD_REF" = "karan/client-team-wide-integration-20261207" ]; then
               case "$file" in
