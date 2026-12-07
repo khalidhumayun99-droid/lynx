@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Owner-approved PM portfolio permission scope, campaign only.
+            if [ "$GITHUB_HEAD_REF" = "karan/campaign-pm-portfolio-access-20261207" ]; then
+              case "$file" in
+                src/integrations/operations/campaign-core.ts|src/integrations/operations/campaign-api.ts|src/integrations/operations/campaign-content.ts|src/integrations/operations/campaign-evidence.ts|src/integrations/operations/campaign-core.test.mjs|src/integrations/operations/campaign-content.test.mjs|src/integrations/operations/campaign-evidence.test.mjs|src/features/operations/campaign-content-forms.tsx|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside campaign-only PM portfolio access boundary"; exit 1 ;;
+              esac
+            fi
             # Campaign Studio: exact presentation components and regression tests only.
             if [ "$GITHUB_HEAD_REF" = "karan/lynx-campaign-studio-20261207" ]; then
               case "$file" in

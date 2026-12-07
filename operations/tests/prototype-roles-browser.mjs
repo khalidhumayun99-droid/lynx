@@ -26,7 +26,7 @@ const briefVersion=c=>c===newCampaign&&!campaignBriefs.has(c.campaign_id)?0:1
 const currentBrief=c=>campaignBriefs.get(c.campaign_id)||(briefVersion(c)?fixtureBrief(c):{...fixtureBrief(c),type:'',angle:'',slot:null})
 const campaignRecord=c=>({record_id:c.campaign_id,campaign_id:c.campaign_id,client_id:c.client_id,client_name:'Example Client',record_type:'CAMPAIGN',title:c.title,status:c.status,owner_user_id:7,owner_name:c.owner,due_date:c.due_date,record_version:campaignRevision.get(c.campaign_id)||0,created_by_user_id:7,updated_by_user_id:null,created_at_utc:today+'T00:00:00Z',updated_at_utc:today+'T00:00:00Z',tasks_total:1,tasks_completed:campaignTaskState.get(c.campaign_id)==='COMPLETED'?1:0,payload:{objective:c.objective,hypothesis:c.hypothesis,industry:c.industry,geography:c.geography,brief:currentBrief(c),briefVersion:briefVersion(c),storagePrefix:'clients/2001/'+c.campaign_id+'/'}})
 const campaignTask=c=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:PLAN-01',record_type:'TASK',title:'Example task',status:campaignTaskState.get(c.campaign_id)||'PENDING',record_version:campaignTaskState.has(c.campaign_id)?1:0,payload:{stage:'Planning',taskCode:'PLAN-01',responsibility:'OWNER',requiresApproval:false}})
-const campaignPermissions=()=>({brief:sessionRole==='pm',email:sessionRole==='pm',call:sessionRole==='atl'})
+const campaignPermissions=()=>({brief:sessionRole==='pm',email:sessionRole==='pm',call:sessionRole==='atl'||sessionRole==='pm'})
 const contentSnapshot=c=>({ok:true,campaignId:c.campaign_id,expectedVersion:campaignRevision.get(c.campaign_id)||0,brief:currentBrief(c),briefVersion:briefVersion(c),permissions:campaignPermissions(),scripts:['CALL_PLAYBOOK','EMAIL_SEQUENCE'].map(kind=>{const editable=kind==='CALL_PLAYBOOK'?campaignPermissions().call:campaignPermissions().email;const history=(campaignVersions.get(c.campaign_id)||[]).filter(v=>v.payload.kind===kind&&(editable||v.status==='PUBLISHED'));return {kind,editable,history,published:history.find(v=>v.status==='PUBLISHED')||null,latest:history[0]||null,historyTruncated:false}})})
 const sdrRow=()=>({id:'101',is_own:1,sdr:'Example SDR',sdr_user_id:1,contact_number:'555-0123',prospect_email:'buyer@example.test',job_title:'Buyer',client:'Example Client',client_id:2001,company:'Example Prospect',prospect:'Example Buyer',type:'Meeting',booked:today,achievement:today,qualifying:1,meeting_date:today,meeting_time:storyReschedules?'10:00':'09:30',approval:'Approved',outcome:'Pending / other',pm:'Example PM',invite:'Yes',confirmation:'Confirmed',next_followup:null,followups:1,last_followup:'NO_ANSWER',followup_state:storyFollowups?'No pending task':'Due today',due_today:storyFollowups?0:1,overdue:0,upcoming_callback:0,awaiting_confirmation:1,call_confirmed:0,followup_exhausted:0,followup_unknown:0,reschedulable:1})
 const payload=url=>{const view=url.searchParams.get('view');if(view==='portfolio')return {...data,qbos:[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],outcomes:[{client_id:2001,outcome:'Show',n:1}]};return data}
@@ -80,7 +80,7 @@ await page.route(base+'/**',async route=>{
   const [, , , id,...rest]=url.pathname.split('/'),c=allCampaigns().find(c=>c.campaign_id===id);assert.ok(c,'Must open a canonical fixture campaign');
   if(!rest.length)return respond({ok:true,campaign:campaignRecord(c),initialBrief:fixtureBrief(c),tasks:[campaignTask(c)],notes:[],events:[],metrics:[],documents:[],workflow:{[campaignTask(c).record_id]:{code:'PLAN-01',requirements:['Saved structured brief','Objective','Hypothesis'],missing:['Record hypothesis'],dependencies:[],needsNote:false,needsLaunchDate:false,needsDecision:false,validated:false,historicalGap:false}},scan_truncated:false});
    if(rest[0]==='evidence'){
-    const manager=['atl','tl'].includes(sessionRole),permissions={qbo:manager,workbook:manager||sessionRole==='coe',correct:manager},source={id:101,kind:'QBO',label:'Example Prospect',date:today,owner:'Example SDR',qboType:'Meeting',approval:'Approved',outcome:'Show',eligible:true};
+    const manager=['pm','atl','tl'].includes(sessionRole),permissions={qbo:manager,workbook:manager||sessionRole==='coe',correct:manager},source={id:101,kind:'QBO',label:'Example Prospect',date:today,owner:'Example SDR',qboType:'Meeting',approval:'Approved',outcome:'Show',eligible:true};
     if(rest[1]==='choices'){assert.ok(manager);return respond({ok:true,choices:[{source,mapping:campaignEvidence.get(101)?.link||null,unavailable:false}],truncated:false})}
     if(route.request().method()==='POST'){
      assert.ok(manager);const x=route.request().postDataJSON();assert.equal(x.sourceId,101);assert.equal(x.kind,'QBO');
@@ -414,8 +414,9 @@ try{
  await clientCampaigns.getByRole('combobox',{name:'Select campaign',exact:true}).selectOption('2001-01-12-2026')
  await campaignDrawer.getByRole('button',{name:'Strategy',exact:true}).click()
  await campaignDrawer.getByRole('button',{name:'Calling Playbook',exact:true}).click()
- await campaignDrawer.getByText('The uniquely assigned ATL authors the calling playbook.',{exact:false}).waitFor()
- assert.equal(await campaignDrawer.getByRole('button',{name:'Write content',exact:true}).count(),0)
+ await campaignDrawer.getByRole('button',{name:'Write content',exact:true}).waitFor()
+ await campaignDrawer.getByRole('button',{name:'Results',exact:true}).click()
+ await campaignDrawer.getByRole('button',{name:'+ Map QBO',exact:true}).waitFor()
  await campaignDrawer.getByRole('button',{name:'Execution',exact:true}).click()
  const studio=campaignDrawer.getByRole('region',{name:'Campaign task explorer',exact:true})
  await studio.getByRole('region',{name:'Campaign task whiteboard',exact:true}).waitFor()
@@ -692,7 +693,7 @@ try{
  await atlCampaign.getByText('Fixture opening',{exact:true}).waitFor()
  await atlCampaign.getByText('Published. Previous versions preserved.',{exact:true}).waitFor()
  await atlCampaign.getByRole('button',{name:'Email Drafts',exact:true}).click()
- await atlCampaign.getByText('The authorized campaign owner submits the email drafts.',{exact:true}).waitFor()
+ await atlCampaign.getByText('An authorized PM or campaign owner can submit email drafts for open campaigns.',{exact:true}).waitFor()
  assert.equal(await atlCampaign.getByRole('button',{name:'Write content',exact:true}).count(),0)
  await atlCampaign.getByRole('button',{name:'Back to client campaigns',exact:true}).click()
  await atlCampaign.waitFor({state:'hidden'})

@@ -54,6 +54,13 @@ test('client campaign register aggregates beyond 200, preserves scope, and exclu
   assert.deepEqual(ordinary.map(r=>r.client_id),[1,2,3]);
   assert.deepEqual({...ordinary[0]},{client_id:1,client_name:'Alpha',open_campaigns:205,live_campaigns:1,draft_campaigns:204,other_campaigns:0,closed_campaigns:1,archived_campaigns:0,simulations:0,total_tasks:205,completed_tasks:1,pending_tasks:204,blocked_tasks:0,overdue_tasks:204,unassigned_tasks:1,my_open_tasks:203});
   assert.equal(ordinary[1].blocked_tasks,1);assert.equal(ordinary[1].overdue_tasks,0);assert.equal(ordinary[2].total_tasks,0);
+  const pm=query('pm',99,[1,2,3,4]);
+  assert.equal(pm.length,4);
+  assert.equal(pm.find(r=>r.client_id===4).open_campaigns,1);
+  assert.equal(pm.find(r=>r.client_id===3).open_campaigns,0);
+  assert.equal(pm.find(r=>r.client_id===1).simulations,0);
+  assert.equal(pm.find(r=>r.client_id===1).archived_campaigns,0);
+  assert.equal(pm.find(r=>r.client_id===1).closed_campaigns,1);
   const admin=query('super_admin',9,[1,2,3,4]);
   assert.equal(admin.length,4);assert.equal(admin[0].simulations,1);assert.equal(admin[0].archived_campaigns,1);assert.equal(admin[0].pending_tasks,204);
   assert.deepEqual(query('coe',99,[]),[]);

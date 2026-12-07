@@ -67,6 +67,8 @@ export function taskTransition(previous:TaskState,next:TaskState,reason:string):
 
 /** Reuse the authenticated campaign scope; no role or actor from the URL. */
 export function campaignVisibility(actor:{role:string;user_id:number},clientIds:number[]){
+ // PM portfolio access is campaign-only; archived records and private simulations remain restricted.
+ if(actor.role==='pm')return {sql:"c.status<>'ARCHIVED' AND coalesce(json_extract(c.payload_json,'$.simulation'),0)=0 AND c.client_id IN (SELECT value FROM json_each(?))",params:[JSON.stringify(clientIds)]};
  return {
   sql:actor.role==='super_admin'?'1=1':"c.status<>'ARCHIVED' AND coalesce(json_extract(c.payload_json,'$.simulation'),0)=0 AND (c.owner_user_id=? OR EXISTS(SELECT 1 FROM campaign_records task WHERE task.campaign_id=c.campaign_id AND task.record_type='TASK' AND task.owner_user_id=?) OR c.client_id IN (SELECT value FROM json_each(?)))",
   params:actor.role==='super_admin'?[]:[actor.user_id,actor.user_id,JSON.stringify(clientIds)]

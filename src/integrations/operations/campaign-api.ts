@@ -28,11 +28,10 @@ type TeamRow={responsibility:string;user_id:number};
 type ClientRow={client_id:number;client_name:string;coe_name?:string|null;atl_name?:string|null};
 const roles=new Set(['coe','coe_atl','coe_tl','atl','tl','pm','apm']);
 const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm','super_admin']);
-// Do not equate a management role with visibility into unrelated clients.
-// The only eligibility source is active client_registry; employee authorization
-// still follows verified v_client_team_assignment_rows and reporting relationships.
-async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
- if(actor.role==='super_admin'){
+// Owner-approved campaign-only PM portfolio access. Other roles retain verified
+// assignment/reporting scope. Active client_registry is the eligibility source.
+export async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
+ if(actor.role==='super_admin'||actor.role==='pm'){
   const rows=await db.prepare(
    'SELECT c.client_id FROM client_registry c WHERE c.operational_active=1 ORDER BY c.client_id'
   ).all<{client_id:number}>();
@@ -62,24 +61,17 @@ async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
  const result=await (directOnly?query.bind(responsibility,actor.user_id):
   query.bind(responsibility,actor.user_id,actor.user_id,actor.user_id)).all<{client_id:number}>();
  const ids=(result.results||[]).map(c=>c.client_id);
- // PMs can own email content for a directly assigned client without an APM.
- if(actor.role==='pm'){
-  const direct=await db.prepare(
-   "SELECT DISTINCT c.client_id FROM client_registry c JOIN v_client_team_assignment_rows a ON a.client_id=c.client_id "+
-   "JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 AND u.primary_role_code='PM' "+
-   "WHERE c.operational_active=1 AND a.responsibility='PM' AND a.effective_to_utc IS NULL AND a.user_id=?"
-  ).bind(actor.user_id).all<{client_id:number}>();
-  return [...new Set([...ids,...(direct.results||[]).map(c=>c.client_id)])];
- }
+
  return ids;
 }
 async function isCampaignTeamManager(db:D1Database,actor:Actor,clientId:number):Promise<boolean>{
  if(!campaignCreatorRoles.has(actor.role))return false;
  return (await readableClientIds(db,actor)).includes(clientId);
 }
-async function canReadCampaign(db:D1Database,actor:Actor,root:BaseRow):Promise<boolean>{
+export async function canReadCampaign(db:D1Database,actor:Actor,root:BaseRow):Promise<boolean>{
  if(actor.role==='super_admin')return true;
  if(root.status==='ARCHIVED'||isSimulation(root))return false;
+ if(actor.role==='pm')return (await readableClientIds(db,actor)).includes(root.client_id);
  if(actor.user_id===root.owner_user_id||
   (await readableClientIds(db,actor)).includes(root.client_id))return true;
  const task=await db.prepare(
@@ -124,12 +116,13 @@ async function getActor(request:Request,env:CampaignEnv):Promise<Actor|null>{
  ]);
  if(!hash||!role||(!roles.has(role)&&!adminGrant))return null;
  const row=await env.injcoedb.prepare(
-  'SELECT u.user_id,u.display_name,u.slack_member_id FROM lynx_otp_sessions s '+
+  'SELECT u.user_id,u.display_name,u.slack_member_id,u.primary_role_code FROM lynx_otp_sessions s '+
   'JOIN lynx_otp_identities i ON i.public_id=s.public_id AND i.active=1 '+
   'JOIN user_registry u ON u.slack_member_id=i.slack_member_id AND u.operational_active=1 '+
   'WHERE s.token_hash=? AND s.revoked_ms IS NULL LIMIT 1'
- ).bind(hash).first<{user_id:number;display_name:string;slack_member_id:string}>();
- return row&&numericId(row.user_id)?{...row,role:adminGrant?'super_admin':role}:null;
+ ).bind(hash).first<{user_id:number;display_name:string;slack_member_id:string;primary_role_code:string|null}>();
+ if(!row||!numericId(row.user_id)||(!adminGrant&&role==='pm'&&row.primary_role_code!=='PM'))return null;
+ return {user_id:row.user_id,display_name:row.display_name,slack_member_id:row.slack_member_id,role:adminGrant?'super_admin':role};
 }
 async function loadRoot(db:D1Database,id:string):Promise<BaseRow|null>{
  return db.prepare("SELECT r.*,u.display_name owner_name,coalesce(c.display_name,c.account_key) client_name FROM campaign_records r JOIN client_registry c ON c.client_id=r.client_id LEFT JOIN user_registry u ON u.user_id=r.owner_user_id WHERE r.record_type='CAMPAIGN' AND r.record_id=? LIMIT 1").bind(id).first<BaseRow>();
@@ -166,11 +159,12 @@ async function loadWorkflow(db:D1Database,root:BaseRow,env:CampaignEnv,verifyWor
  const state:WorkflowInput={brief,briefVersion,tasks,workbooks,email:script('EMAIL_SEQUENCE'),call:script('CALL_PLAYBOOK'),actualLaunchDate:validDate(p.actualLaunchDate)?p.actualLaunchDate:null,today:istDay()};
  return {state:await signWorkflow(state),rows:rows.results};
 }
-/** A normal completion is a role-specific attestation, not a manager override.
- * Super Admin exceptions remain available only through the existing audited admin endpoint. */
+/** PMs may attest to any operational campaign deliverable without a client or task assignment.
+ * Evidence, prerequisites, actor audit, concurrency and Super Admin exception controls remain mandatory. */
 function completionAuthority(actor:Actor,root:BaseRow,row:BaseRow,code:string){
  const task=CAMPAIGN_TASKS.find(t=>t.code===code);
  if(!task||actor.role==='super_admin')return null;
+ if(actor.role==='pm')return {sql:"EXISTS(SELECT 1 FROM user_registry WHERE user_id=? AND operational_active=1 AND primary_role_code='PM')",args:[actor.user_id]};
  if(task.responsibility==='OWNER')return campaignCreatorRoles.has(actor.role)&&root.owner_user_id===actor.user_id?{sql:"1=1",args:[]}:null;
  const role=task.responsibility;
  if(row.owner_user_id!==actor.user_id||(role==='ATL'?actor.role!=='atl':!['coe','coe_atl','coe_tl'].includes(actor.role)))return null;
@@ -209,7 +203,7 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
  const client=await activeClient(db,clientId);
  if(!client)return fail('Select an active client from the central registry',403);
  if(!await isCampaignTeamManager(db,actor,clientId))
-  return fail('An authorized campaign manager assigned to this client must create the campaign',403);
+  return fail('An authorized campaign manager with access to this client must create the campaign',403);
  const previous=await db.prepare(
   "SELECT campaign_id FROM campaign_records WHERE record_type='CAMPAIGN' "+
   "AND created_by_user_id=? AND json_extract(payload_json,'$.requestId')=? LIMIT 1"
@@ -313,9 +307,9 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
  if(newStatus==='COMPLETED'){
   const code=String(json(row.payload_json).taskCode||'');
   const authority=completionAuthority(actor,root,row,code);
-  if(!authority)return fail('The current responsible campaign owner, assigned ATL or COE must confirm this deliverable. Super Admin exceptions use the audited admin panel.',403);
+  if(!authority)return fail('An authorized PM or the current responsible campaign owner, ATL or COE must confirm this deliverable. Super Admin exceptions use the audited admin panel.',403);
   if((b.actualLaunchDate!==undefined&&code!=='LAUNCH-01')||(b.decision!==undefined&&code!=='REVIEW-02'))return fail('Unexpected deliverable field',400);
-  if(!(await db.prepare("SELECT 1 AS ok WHERE "+authority.sql).bind(...authority.args).first()))return fail('Current verified task assignment required',403);
+  if(!(await db.prepare("SELECT 1 AS ok WHERE "+authority.sql).bind(...authority.args).first()))return fail('Current verified PM identity or task assignment required',403);
   const verify=['LIST-01','LIST-02','PREP-01','LAUNCH-01'].includes(code);
   let snapshot:Awaited<ReturnType<typeof loadWorkflow>>;
   try{snapshot=await loadWorkflow(db,root,env,verify)}catch{return fail('Workflow evidence unavailable; refresh or restore the Cleaner source before completion',503)}

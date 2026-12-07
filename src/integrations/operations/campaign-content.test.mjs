@@ -77,11 +77,11 @@ test('predecessors and content reuse request only compact, client-scoped choices
  assert.match(route,/status<>'ARCHIVED'/);
 });
 
-test('creator owns brief and email independent of direct PM mapping; calling remains independently assigned',()=>{
+test('PM portfolio authoring is independent of ownership; other roles retain assignment restrictions',()=>{
  const base={activeClient:true,closed:false,role:'pm',actorId:1005,ownerId:1005,eligibleCreator:true,uniqueAssignedAtl:false};
- assert.deepEqual(contentAuthorPermissions(base),{brief:true,email:true,call:false});
+ assert.deepEqual(contentAuthorPermissions(base),{brief:true,email:true,call:true});
  assert.deepEqual(contentAuthorPermissions({...base,role:'tl'}),{brief:true,email:true,call:false});
- assert.deepEqual(contentAuthorPermissions({...base,actorId:1006}),{brief:false,email:false,call:false});
+ assert.deepEqual(contentAuthorPermissions({...base,actorId:1006}),{brief:true,email:true,call:true});
  assert.deepEqual(contentAuthorPermissions({...base,role:'atl',actorId:1007,uniqueAssignedAtl:true}),{brief:false,email:false,call:true});
  assert.deepEqual(contentAuthorPermissions({...base,role:'atl',actorId:1007}),{brief:false,email:false,call:false});
  assert.deepEqual(contentAuthorPermissions({...base,role:'atl',uniqueAssignedAtl:true}),{brief:true,email:true,call:true});

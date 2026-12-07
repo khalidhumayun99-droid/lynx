@@ -133,7 +133,7 @@ export function contentAuthorPermissions(input:{activeClient:boolean;closed:bool
  if(!input.activeClient||input.closed)return {brief:false,call:false,email:false};
  const admin=input.role==='super_admin';
  const owner=input.eligibleCreator&&input.actorId===input.ownerId;
- return {brief:admin||owner,email:admin||owner,call:admin||(input.role==='atl'&&input.uniqueAssignedAtl)};
+ return {brief:admin||input.role==='pm'||owner,email:admin||input.role==='pm'||owner,call:admin||input.role==='pm'||(input.role==='atl'&&input.uniqueAssignedAtl)};
 }
 
 export const emptyEmailDraft=():EmailDraft=>({type:'',subject:'',body:'',instructions:''});
