@@ -14,7 +14,7 @@ export function buildClientCanvas(d:Portfolio,id:number){
   const day=validDay(e.achievement_date);
   if(e.eligible!==1||!inside(day,d.from,d.to))continue;
   const meeting=e.qbo.toLowerCase()==='meeting';
-  events.push({id:'qbo:'+e.response_id,kind:meeting?'meeting':'qbo',date:day,dateLabel:'Achievement date (CT)',title:label(e.company,'Prospect not recorded'),label:e.qbo+' achieved',status:e.approval,description:'Response '+e.response_id+(e.booked_date?' · Booked '+e.booked_date:''),responseId:e.response_id,...(meeting&&meetings.has(e.response_id)?{owner:meetings.get(e.response_id)!.pm}:{})});
+  events.push({id:'qbo:'+e.response_id,kind:meeting?'meeting':'qbo',date:day,dateLabel:'Recorded achievement date',title:label(e.company,'Prospect not recorded'),label:e.qbo+' achieved',status:e.approval,description:'Response '+e.response_id+(e.booked_date?' · Booked '+e.booked_date:''),responseId:e.response_id,...(meeting&&meetings.has(e.response_id)?{owner:meetings.get(e.response_id)!.pm}:{})});
  }
  for(const m of meetings.values()){
   const day=validDay(m.date_ct);if(!inside(day,d.meeting_from,d.meeting_to))continue;
