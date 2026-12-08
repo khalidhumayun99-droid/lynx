@@ -32,7 +32,7 @@ const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm','su
 // Owner-approved campaign-only PM portfolio access. Other roles retain verified
 // assignment/reporting scope. Active client_registry is the eligibility source.
 export async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
- if(isResearchRole(actor.role)){const scope=researchClientScope(actor);const r=await db.prepare(scope.sql+' ORDER BY client_id').bind(...scope.params).all<{client_id:number}>();if(!r.success)throw Error('COE scope unavailable');return r.results.map(x=>x.client_id)}
+ if(isResearchRole(actor.role)){const scope=researchClientScope(actor);const r=await db.prepare(scope.sql+' ORDER BY 1').bind(...scope.params).all<{client_id:number}>();if(!r.success)throw Error('COE scope unavailable');return r.results.map(x=>x.client_id)}
  if(actor.role==='super_admin'||actor.role==='pm'){
   const rows=await db.prepare(
    'SELECT c.client_id FROM client_registry c WHERE c.operational_active=1 ORDER BY c.client_id'
