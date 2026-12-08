@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {projectPmMeetingRegister} from './pm-meeting-register.ts'
+import {projectPmMeetingRegister,projectUniversalMeetingRegister} from './pm-meeting-register.ts'
 const slot='2026-12-08T15:00:00.000Z',id=261204019
 const base={response_id:id,approval:'Approved',outcome:'Pending / other',reschedule_count:0,_source_date:'2026-12-08',_schedule_ist:'2026-12-08T20:30:00',_legacy_confirmation:0,_prospect_showed:null,_client_showed:null}
 const wrap=data=>({origin:'CHUCK_RUNTIME',data})
@@ -49,4 +49,15 @@ test('newer direct authenticated Viktor RSVP overrides older daily snapshot; his
  const update=wrap({response_id:id,event_id:'viktor:direct',external_event_id:'direct',event_type:'VIKTOR_MEETING_UPDATE',source_system:'VIKTOR',actor_member_id:'U0C0FJBDRGC',schedule_key:slot,happened_at_utc:'2026-12-08T14:00:00Z',category:'INVITATION',party:'PROSPECT',status:'DECLINED'})
  assert.equal(project([rsvp(),update]).prospect_rsvp,'Declined')
  assert.equal(project([rsvp(),wrap({...update.data,history_only:true})]).prospect_rsvp,'Accepted')
+})
+
+test('universal projection combines current-attempt RSVP with actionable task schedule and removes raw fields',()=>{
+ const now=Date.parse('2026-12-08T10:00:00Z'),task={assigned_member_id:'owner',schedule_key:slot,task_status:'PLANNED',contact_target:'PROSPECT',contact_method:'CALL',followup_stage:'D1',due_at_utc:'2026-12-08T09:00:00Z'}
+ const r=projectUniversalMeetingRegister({...base,_journey:JSON.stringify([rsvp('ACCEPTED','NO_RSVP')]),_owner_member_id:'owner',_scheduled_actions_json:JSON.stringify([wrap(task)]),followup_count:0,date_ct:'2026-12-08',time_ct:'09:00'},now)
+ assert.equal(r.prospect_rsvp,'Accepted');assert.equal(r.client_rsvp,'No response');assert.equal(r.followup_state,'Overdue');assert.equal(r.next_followup,task.due_at_utc)
+ assert.equal(r.meeting_date,r.date_ct);assert.equal(r.meeting_time,r.time_ct)
+ assert.ok(!Object.keys(r).some(k=>k.startsWith('_')))
+ assert.ok(!JSON.stringify(r).includes('never-expose'))
+ const unknown=projectUniversalMeetingRegister({...base,_owner_member_id:null,_scheduled_actions_json:JSON.stringify([wrap(task)])},now)
+ assert.equal(unknown.next_followup,null);assert.equal(unknown.followup_unknown,1)
 })
