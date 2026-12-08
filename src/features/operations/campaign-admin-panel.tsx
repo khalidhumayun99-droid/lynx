@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {useStoryColumnFilters,useStoryFiltersEnabled,storyTextColumns} from '../prototype/story-column-filters';
 import {getCampaignAdminPeople,applyCampaignAdmin,type CampaignDetail,type CampaignAdminPerson,type CampaignAdminInput,type CampaignRecord} from './campaign-client';
 import {CAMPAIGN_LIFECYCLE} from '../../integrations/operations/campaign-admin.ts';
 import {TASK_STATES} from '../../integrations/operations/campaign-core.ts';
@@ -8,6 +9,8 @@ const label='grid gap-1 text-xs font-semibold';
 const title=(s:string)=>s.replaceAll('_',' ').toLowerCase().replace(/^\w/,v=>v.toUpperCase());
 export function CampaignAdminPanel({detail,onSaved,onBusyChange,onDirtyChange}:{detail:CampaignDetail;onSaved:()=>void;onBusyChange:(v:boolean)=>void;onDirtyChange:(v:boolean)=>void}){
  const root=detail.campaign;
+ const taskHeaders=['Task','Assigned employee','Due date','Status',''];
+ const columnFilters=useStoryColumnFilters(detail.tasks,storyTextColumns(taskHeaders),(t,k)=>[t.title,t.owner_name||'Unassigned',t.due_date,title(t.status)][Number(k)],useStoryFiltersEnabled());
  const [people,setPeople]=useState<CampaignAdminPerson[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [edit,setEdit]=useState(false),[taskId,setTaskId]=useState(''),[busy,setBusy]=useState(false),[reason,setReason]=useState('');
  const [name,setName]=useState(root.title),[owner,setOwner]=useState(root.owner_user_id==null?'':String(root.owner_user_id)),[status,setStatus]=useState(root.status),[date,setDate]=useState(root.due_date||''),[decision,setDecision]=useState(typeof root.payload.decision==='string'?root.payload.decision:'');
@@ -40,7 +43,7 @@ export function CampaignAdminPanel({detail,onSaved,onBusyChange,onDirtyChange}:{
  {error&&<p role="alert" className="ss-error">{error}</p>}{notice&&<p role="status" className="ss-status">{notice}</p>}
  {archived?<p className="text-sm text-muted-foreground">This campaign is archived. It is excluded from normal Story reporting. Restore before editing.</p>:<div className="flex flex-wrap gap-2"><button className={button} type="button" disabled={busy||loading} onClick={()=>start(null)}>Edit campaign details</button><button className={button} type="button" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Discard unsaved admin changes?')){cancel();setArchiveAction('ARCHIVE')}}}>Archive / remove campaign</button></div>}
  {archived&&<button className={button} type="button" disabled={busy} onClick={()=>{cancel();setArchiveAction('RESTORE')}}>Restore campaign</button>}
- {!archived&&!edit&&!archiveAction&&<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{['Task','Assigned employee','Due date','Status',''].map((v,i)=><th key={i} className="border-b border-border px-2 py-2 text-xs">{v}</th>)}</tr></thead><tbody>{detail.tasks.map(t=><tr key={t.record_id} className="border-b border-border"><td className="px-2 py-2">{t.title}</td><td className="px-2 py-2">{t.owner_name||'Unassigned'}</td><td className="px-2 py-2">{t.due_date||'—'}</td><td className="px-2 py-2">{title(t.status)}</td><td><button type="button" className={button} disabled={loading||busy} onClick={()=>start(t)}>Edit task</button></td></tr>)}</tbody></table></div>}
+ {!archived&&!edit&&!archiveAction&&<>{columnFilters.controls}<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{taskHeaders.map((v,i)=><th key={i} className="border-b border-border px-2 py-2 text-xs">{v}{columnFilters.button(String(i))}</th>)}</tr></thead><tbody>{columnFilters.rows.map(t=><tr key={t.record_id} className="border-b border-border"><td className="px-2 py-2">{t.title}</td><td className="px-2 py-2">{t.owner_name||'Unassigned'}</td><td className="px-2 py-2">{t.due_date||'—'}</td><td className="px-2 py-2">{title(t.status)}</td><td><button type="button" className={button} disabled={loading||busy} onClick={()=>start(t)}>Edit task</button></td></tr>)}</tbody></table></div></>
  {(edit||archiveAction)&&<form className="space-y-4 rounded-xl border border-border p-4" onSubmit={e=>void save(e)}>
  <h3 className="font-semibold">{archiveAction==='ARCHIVE'?'Archive campaign':archiveAction==='RESTORE'?'Restore campaign':selected?'Edit task':'Edit campaign'}</h3>
  {archiveAction?<p className="text-sm text-muted-foreground">{archiveAction==='ARCHIVE'?'All campaign records and immutable submissions remain in storage. Active campaign links are released; original QBOs and workbooks are untouched.':'The previous campaign lifecycle is restored. Released evidence is not automatically linked again.'}</p>:<div className="grid gap-3 sm:grid-cols-2">
