@@ -43,7 +43,8 @@ export function researchRegisterQuery(actor:ResearchActor,q:ResearchQuery){
  if(q.clientId!==null){filter.push('c.client_id=?');params.push(q.clientId)}
  if(q.search){filter.push("instr(lower(c.title||' '||coalesce(cr.display_name,cr.account_key)||' '||c.campaign_id),lower(?))>0");params.push(q.search)}
  const ordinary="coalesce(json_extract(c.payload_json,'$.simulation'),0)=0";
- if(q.status==='work')filter.push("cr.operational_active=1 AND c.status NOT IN ('CLOSED','ARCHIVED') AND "+ordinary+" AND (coalesce(t.status,'MISSING')<>'COMPLETED' OR coalesce(r.status,'MISSING')<>'COMPLETED')");
+ const v2="coalesce(json_extract(c.payload_json,'$.scheduleV2.version'),0)=2";
+ if(q.status==='work')filter.push("cr.operational_active=1 AND c.status NOT IN ('CLOSED','ARCHIVED') AND "+ordinary+" AND (coalesce(t.status,'MISSING')<>'COMPLETED' OR coalesce(r.status,'MISSING')<>'COMPLETED' OR ("+v2+" AND EXISTS(SELECT 1 FROM campaign_records s,json_each(s.payload_json,'$.scheduleV2.deliveries') w WHERE s.campaign_id=c.campaign_id AND (s.record_type='CAMPAIGN' OR (s.record_type='DOCUMENT' AND json_extract(s.payload_json,'$.kind')='SCHEDULE_CYCLE')) AND json_extract(s.payload_json,'$.scheduleV2.state')='ACTIVE' AND json_extract(w.value,'$.status') NOT IN ('COMPLETED','CANCELLED'))))");
  if(q.status==='open')filter.push("c.status NOT IN ('CLOSED','ARCHIVED') AND "+ordinary);
  if(q.status==='closed')filter.push("c.status='CLOSED' AND "+ordinary);
  if(q.status==='archived')filter.push("c.status='ARCHIVED' AND "+ordinary);
@@ -58,6 +59,7 @@ export function researchRegisterQuery(actor:ResearchActor,q:ResearchQuery){
  return {sql:`SELECT c.campaign_id,c.client_id,c.title,c.status,c.due_date AS launch_date,c.created_at_utc,
  cr.operational_active AS client_active,coalesce(cr.display_name,cr.account_key) AS client_name,u.display_name AS campaign_owner,
  coalesce(json_extract(c.payload_json,'$.simulation'),0) AS simulation,
+ coalesce(json_extract(c.payload_json,'$.scheduleV2.version'),0) AS schedule_version,
  t.record_id AS research_id,t.status AS research_status,t.owner_user_id AS research_owner_id,coe.display_name AS research_owner,t.due_date AS research_due,
  r.record_id AS review_id,r.status AS review_status,atl.display_name AS review_owner,r.due_date AS review_due,
  (SELECT count(*) FROM campaign_records e WHERE e.campaign_id=c.campaign_id AND e.record_type='METRIC' AND e.status='LINKED' AND json_extract(e.payload_json,'$.evidenceKind')='WORKBOOK') AS mapped_workbooks

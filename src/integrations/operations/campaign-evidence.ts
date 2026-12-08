@@ -50,6 +50,19 @@ async function workbookSources(env:OperationsPilotEnv,clientId:number):Promise<E
  }
  throw Error('Cleaner pagination incomplete');
 }
+/** Only trusted canonical Cleaner sources; processed time is evidence of
+ * processing, not proof of first discovery or globally unique contacts. */
+export async function verifiedScheduleWorkbooks(env:OperationsPilotEnv,clientId:number){
+ const sources=await workbookSources(env,clientId),result=new Map<number,{processedAtUtc:string;preparedRows:number;label:string}>();
+ for(const source of sources){
+  const raw=source.date;
+  if(typeof raw!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(raw)||!Number.isFinite(Date.parse(raw))||Date.parse(raw)>Date.now()||typeof source.preparedRows!=='number'||source.preparedRows<=0)continue;
+  result.set(source.id,{processedAtUtc:new Date(raw).toISOString(),preparedRows:source.preparedRows,label:source.label});
+ }
+ return result;
+}
+export async function verifiedScheduleWorkbook(env:OperationsPilotEnv,clientId:number,id:number){return (await verifiedScheduleWorkbooks(env,clientId)).get(id)||null}
+const scheduled=(root:EvidenceRoot)=>{try{return JSON.parse(root.payload_json||'{}').scheduleV2?.version===2}catch{return false}};
 export async function evidencePermissions(db:D1Database,actor:EvidenceActor,root:EvidenceRoot):Promise<EvidencePermissions>{
  const denied={qbo:false,workbook:false,correct:false};
  if(root.status==='ARCHIVED'||root.status==='CLOSED'&&actor.role!=='super_admin'||isSimulation(root)&&actor.role!=='super_admin'||!(await db.prepare("SELECT 1 ok FROM client_registry WHERE client_id=? AND operational_active=1").bind(root.client_id).first()))return denied;
@@ -67,7 +80,7 @@ export async function evidencePermissions(db:D1Database,actor:EvidenceActor,root
  return denied;
 }
 const allowed=(p:EvidencePermissions,kind:EvidenceKind)=>kind==='QBO'?p.qbo:p.workbook;
-async function indexReady(db:D1Database){return !!await db.prepare("SELECT count(*) ok FROM sqlite_master WHERE name IN ('campaign_evidence_one_active_source','campaign_evidence_current','campaign_evidence_validate_insert','campaign_evidence_preserve_source','campaign_simulation_immutable') HAVING count(*)=5").first()}
+export async function indexReady(db:D1Database){return !!await db.prepare("SELECT count(*) ok FROM sqlite_master WHERE name IN ('campaign_evidence_one_active_source','campaign_evidence_current','campaign_evidence_validate_insert','campaign_evidence_preserve_source','campaign_simulation_immutable') HAVING count(*)=5").first()}
 async function activeLink(db:D1Database,kind:EvidenceKind,id:number,simulation:number){return db.prepare("SELECT "+linkFields+linkFrom+" AND json_extract(r.payload_json,'$.evidenceKind')=? AND json_extract(r.payload_json,'$.sourceId')=? AND coalesce(json_extract(r.payload_json,'$.simulation'),0)=? LIMIT 1").bind(kind,id,simulation).first<EvidenceLink>()}
 async function currentSources(db:D1Database,env:OperationsPilotEnv,root:EvidenceRoot,links:EvidenceLink[]){
  const qbos=new Map<number,EvidenceSource>(),books=new Map<number,EvidenceSource>();let workbookUnavailable=false;
@@ -122,6 +135,7 @@ async function change(db:D1Database,env:OperationsPilotEnv,actor:EvidenceActor,r
  let x:EvidenceMutation|null;try{x=mutation(JSON.parse(raw))}catch{x=null}
  if(!x)return fail('Invalid mapping request',400);
  if(!allowed(p,x.kind))return fail('Mapping permission required',403);
+ if(x.kind==='WORKBOOK'&&scheduled(root))return fail('Select a weekly delivery in the campaign schedule to submit a workbook',409);
  const eventId=root.campaign_id+':EVENT:EVIDENCE:'+x.requestId;
  const fingerprint=JSON.stringify([root.campaign_id,x.kind,x.sourceId,x.action,x.previousMappingId,x.previousVersion,x.reason]);
  const existing=await db.prepare("SELECT created_by_user_id,json_extract(payload_json,'$.fingerprint') fingerprint FROM campaign_records WHERE record_id=? AND record_type='EVENT'").bind(eventId).first<{created_by_user_id:number;fingerprint:string}>();
@@ -135,6 +149,7 @@ async function change(db:D1Database,env:OperationsPilotEnv,actor:EvidenceActor,r
  if(old&&old.campaign_id!==root.campaign_id){
   const previous=await db.prepare("SELECT campaign_id,client_id,status,payload_json FROM campaign_records WHERE record_id=? AND record_type='CAMPAIGN'").bind(old.campaign_id).first<EvidenceRoot>();
   if(!previous||!(await evidencePermissions(db,actor,previous)).correct)return fail('Correction is not permitted in the previous campaign',403);
+  if(x.kind==='WORKBOOK'&&scheduled(previous))return fail('Scheduled workbook history requires an audited schedule correction',409);
  }
  if(x.action==='MAP'){
   const valid=x.kind==='QBO'?!!await db.prepare("SELECT q.id FROM qbo_records q WHERE q.client_id=? AND q.id=? AND "+qboSafe).bind(root.client_id,x.sourceId).first():(await workbookSources(env,root.client_id)).some(w=>w.id===x.sourceId);

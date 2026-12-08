@@ -9,6 +9,7 @@ export type WorkflowInput={
  email:WorkflowEvidence|null;call:WorkflowEvidence|null;workbooks:WorkflowEvidence[];
  tasks:WorkflowTask[];actualLaunchDate:string|null;today:string;
  signatures?:Record<string,string>;
+ reviewDates?:Record<string,string>;
 };
 export type CompletionInput={reason:string;actualLaunchDate?:string;decision?:ReviewDecision};
 export type CompletionGate={code:string;requirements:string[];missing:string[];dependencies:string[];needsNote:boolean;needsLaunchDate:boolean;needsDecision:boolean};
@@ -70,7 +71,7 @@ function deliverableGaps(code:string,s:WorkflowInput):string[]{
  if(code==='CONTENT-02')need(!!s.call,'Publish calling playbook for the current brief');
  if(code==='PREP-01'){need(s.workbooks.length>0,'Current prospect workbook evidence required');need(!!s.email&&!!s.call,'Current submitted email and published calling content required')}
  if(code==='LAUNCH-01'){need(s.briefVersion>0,'Save the structured brief');need(s.workbooks.length>0,'Current prospect workbook evidence required');need(!!s.email&&!!s.call,'Current submitted email and published calling content required');need(typeof b.targetQbos==='number'&&Number.isSafeInteger(b.targetQbos)&&b.targetQbos>0,'Set a positive campaign QBO target')}
- if(code==='REVIEW-01'||code==='REVIEW-02'){const days=code==='REVIEW-01'?14:21;need(validDate(s.actualLaunchDate),'Record confirmed actual launch');if(validDate(s.actualLaunchDate))need(s.today>=dateShift(s.actualLaunchDate,days),'Review is available '+dateShift(s.actualLaunchDate,days))}
+ if(code==='REVIEW-01'||code==='REVIEW-02'){const days=code==='REVIEW-01'?14:21;need(validDate(s.actualLaunchDate),'Record confirmed actual launch');if(validDate(s.actualLaunchDate)){const due=s.reviewDates?.[code]??dateShift(s.actualLaunchDate,days);need(validDate(due)&&s.today>=due,'Review is available '+due)}}
  return m;
 }
 export function validatedCompletion(code:string,s:WorkflowInput,seen=new Set<string>()):boolean{

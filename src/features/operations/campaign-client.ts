@@ -1,5 +1,10 @@
 import type {CompletionGate,ReviewDecision} from '../../integrations/operations/campaign-workflow.ts';
 import type {Brief,ScriptKind,ScriptContent} from '../../integrations/operations/campaign-content.ts';
+import type {Cycle,CapacityAlert} from '../../integrations/operations/campaign-schedule-v2.ts';
+import type {ScheduleConfig,ScheduleMutation} from '../../integrations/operations/campaign-scheduling-api-v2.ts';
+export type {ScheduleConfig,ScheduleMutation};
+export type ScheduleDetail={cycles:{cycle:Cycle;recordVersion:number}[];permissions:{manage:boolean;submit:boolean};today:string;rootVersion:number};
+export type CoeScheduleRegister={rows:{cycle:Cycle;recordVersion:number;title:string;clientName:string;coeName:string|null}[];today:string;viewerUserId:number;canAdmin:boolean;capacityAlerts:CapacityAlert[]};
 export type CampaignStatus='DRAFT'|'PLANNING'|'PROSPECTING'|'LIVE'|'IN_REVIEW'|'CLOSED'|'ARCHIVED';
 export type TaskStatus='PENDING'|'IN_PROGRESS'|'BLOCKED'|'AWAITING_APPROVAL'|'COMPLETED';
 export type CampaignClient={client_id:number;client_name:string;coe_name?:string|null;atl_name?:string|null};
@@ -13,7 +18,7 @@ export type CampaignRecord={
 };
 export type CampaignDetail={
  campaign:CampaignRecord;tasks:CampaignRecord[];notes:CampaignRecord[];events:CampaignRecord[];canAdmin?:boolean;
- metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;initialBrief?:Brief;
+ metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;initialBrief?:Brief;schedule?:ScheduleDetail;
  workflow?:Record<string,CompletionGate&{validated:boolean;historicalGap:boolean}>|null;
 };
 async function campaignCall<T>(route:string,init?:RequestInit):Promise<T>{
@@ -26,9 +31,9 @@ async function campaignCall<T>(route:string,init?:RequestInit):Promise<T>{
  if(!r.ok||body.ok!==true)throw Error(typeof body.error==='string'?body.error:'Campaign API unavailable');
  return body as T;
 }
-export async function getCampaignClients():Promise<{clients:CampaignClient[];canCreate:boolean;canAdmin:boolean}>{
- const result=await campaignCall<{ok:true;clients:CampaignClient[];canCreate:boolean;canAdmin?:boolean}>('/clients');
- return {clients:result.clients,canCreate:result.canCreate,canAdmin:result.canAdmin===true};
+export async function getCampaignClients():Promise<{clients:CampaignClient[];canCreate:boolean;canAdmin:boolean;schedulingV2:boolean}>{
+ const result=await campaignCall<{ok:true;clients:CampaignClient[];canCreate:boolean;canAdmin?:boolean;schedulingV2?:boolean}>('/clients');
+ return {clients:result.clients,canCreate:result.canCreate,canAdmin:result.canAdmin===true,schedulingV2:result.schedulingV2===true};
 }
 export type ClientCampaignSummary={client_id:number;client_name:string;open_campaigns:number;live_campaigns:number;draft_campaigns:number;other_campaigns:number;closed_campaigns:number;archived_campaigns:number;simulations:number;total_tasks:number;completed_tasks:number;pending_tasks:number;blocked_tasks:number;overdue_tasks:number;unassigned_tasks:number;my_open_tasks:number};
 export async function getClientCampaignRegister(signal?:AbortSignal):Promise<{clients:ClientCampaignSummary[];today:string}>{
@@ -47,7 +52,7 @@ export async function getCampaignDetail(id:string,signal?:AbortSignal):Promise<C
 }
 export type NewCampaign={
  clientId:number;name:string;objective:string;hypothesis:string;
- industry:string;geography:string;launchDate:string;requestId:string;brief?:Brief;simulation?:boolean;
+ industry:string;geography:string;launchDate:string;requestId:string;brief?:Brief;simulation?:boolean;schedule?:ScheduleConfig;
 };
 export async function createCampaign(form:NewCampaign):Promise<{campaign_id:string;storage_status:string;storage_prefix:string}>{
  return campaignCall('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form)});
@@ -97,11 +102,15 @@ export async function applyCampaignAdmin(id:string,value:CampaignAdminInput):Pro
 export type ResearchRow={
  campaign_id:string;client_id:number;title:string;status:CampaignStatus;launch_date:string|null;created_at_utc:string;client_active:number;client_name:string;campaign_owner:string|null;simulation:number;
  research_id:string|null;research_status:TaskStatus|null;research_owner_id:number|null;research_owner:string|null;research_due:string|null;
- review_id:string|null;review_status:TaskStatus|null;review_owner:string|null;review_due:string|null;mapped_workbooks:number;
+ review_id:string|null;review_status:TaskStatus|null;review_owner:string|null;review_due:string|null;mapped_workbooks:number;schedule_version?:number;
 };
-export type ResearchRegister={rows:ResearchRow[];total:number;next:string|null;today:string;viewerUserId:number;canAdmin:boolean};
+export type ResearchRegister={rows:ResearchRow[];total:number;next:string|null;today:string;viewerUserId:number;canAdmin:boolean;schedulingV2?:boolean};
 export async function getResearchRegister(filters:{after?:string;clientId?:number;q?:string;status?:string},signal?:AbortSignal):Promise<ResearchRegister>{
  const p=new URLSearchParams();
  if(filters.after)p.set('after',filters.after);if(filters.clientId)p.set('clientId',String(filters.clientId));if(filters.q)p.set('q',filters.q);if(filters.status)p.set('status',filters.status);
  return campaignCall('/research-register?'+p.toString(),{signal});
 }
+
+export async function getCoeScheduleRegister(signal?:AbortSignal):Promise<CoeScheduleRegister>{return campaignCall('/schedule-register',{signal})}
+export async function getCampaignSchedule(id:string,signal?:AbortSignal):Promise<ScheduleDetail>{return campaignCall('/'+encodeURIComponent(id)+'/schedule',{signal})}
+export async function changeCampaignSchedule(id:string,value:ScheduleMutation):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}

@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {prepareScheduledCreation,parseScheduleConfig,mutateSchedule,getScheduleDetail,readCoeScheduleRegister} from './campaign-scheduling-api-v2.ts';
+import {localDate,businessDate,shiftBusiness} from './campaign-schedule-v2.ts';
+const foundation=readFileSync(new URL('../../../migrations/lynx-campaign-records-20261127.sql',import.meta.url),'utf8');
+const evidence=readFileSync(new URL('../../../migrations/lynx-campaign-evidence-20261204.sql',import.meta.url),'utf8');
+const PM={role:'pm',user_id:301},COE={role:'coe',user_id:101},OTHER={role:'coe',user_id:102};
+const now=new Date().toISOString(),today=localDate(now),createdAt=new Date(Date.now()-86400000).toISOString(),processedAt=new Date(Date.now()-30000).toISOString();
+const config={durationWeeks:2,researchStartDate:businessDate(today),priority:'NORMAL'};
+function fixture(){
+ const sql=new DatabaseSync(':memory:');
+ sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE client_registry(client_id INTEGER PRIMARY KEY,operational_active INTEGER,display_name TEXT,account_key TEXT); CREATE TABLE user_registry(user_id INTEGER PRIMARY KEY,primary_role_code TEXT,operational_active INTEGER,display_name TEXT); CREATE TABLE v_client_team_assignment_rows(client_id INTEGER,user_id INTEGER,responsibility TEXT,effective_to_utc TEXT,evidence_status TEXT); CREATE TABLE user_reporting_lines(user_id INTEGER,manager_user_id INTEGER,relation_scope TEXT,effective_to_utc TEXT,evidence_status TEXT); INSERT INTO client_registry VALUES(2001,1,'Alpha','alpha'),(2002,1,'Beta','beta'),(2003,1,'Other','other'); INSERT INTO user_registry VALUES(101,'COE',1,'Researcher'),(102,'COE',1,'Other researcher'),(201,'ATL',1,'ATL'),(301,'PM',1,'PM'); INSERT INTO v_client_team_assignment_rows VALUES(2001,101,'COE',NULL,'CURRENT_SOURCE_ONLY'),(2002,101,'COE',NULL,'CURRENT_SOURCE_ONLY'),(2003,102,'COE',NULL,'CURRENT_SOURCE_ONLY'),(2001,201,'ATL',NULL,'CURRENT_SOURCE_ONLY'),(2002,201,'ATL',NULL,'CURRENT_SOURCE_ONLY'),(2003,201,'ATL',NULL,'CURRENT_SOURCE_ONLY');");
+ sql.exec(foundation);sql.exec(evidence);
+ const statement=(query,args=[])=>({bind:(...next)=>statement(query,next),first:async()=>sql.prepare(query).get(...args)||null,all:async()=>({success:true,results:sql.prepare(query).all(...args)}),_run:()=>({meta:{changes:Number(sql.prepare(query).run(...args).changes)}})});
+ let hook=null;
+ const db={prepare:q=>statement(q),batch:async statements=>{if(hook){const f=hook;hook=null;f()}sql.exec('BEGIN');try{const r=statements.map(s=>s._run());sql.exec('COMMIT');return r}catch(e){sql.exec('ROLLBACK');throw e}}};
+ const objects=new Map();
+ const bucket={async put(k,b){if(objects.has(k))return null;objects.set(k,new TextEncoder().encode(b));return {key:k}},async get(k){const a=objects.get(k);return a?{size:a.length,arrayBuffer:async()=>a.slice().buffer}:null}};
+ const book=(id,client,rows,at=processedAt)=>({canonical_workbook_id:id,client_id:client,processed_at:at,total_leads:rows,workbook_name:'Fixture '+id});
+ let books=[book(1045,2001,180),book(1046,2001,170),book(1047,2001,20),book(1048,2002,350),book(1049,2001,350,'2020-01-01T00:00:00Z')];
+ const env={CAMPAIGN_ARCHIVE_BUCKET:bucket,OPS_PILOT_SHARED_SECRET:'fixture-secret-0000000000000000000000',OPERATIONS_API:{fetch:async()=>Response.json({ok:true,sheets:books,total:books.length,scan_truncated:false})}};
+ const root=id=>sql.prepare("SELECT * FROM campaign_records WHERE record_id=?").get(id);
+ async function create(clientId,overrides={}){
+  const campaignId=clientId+'-01-12-2026',requestId=crypto.randomUUID();
+  const input={clientId,campaignId,launchDate:shiftBusiness(today,10),requestId,createdAtUtc:createdAt,simulation:false,config,payload:{requestId,simulation:false,objective:'Fixture strategy',hypothesis:'Test',industry:'Power',geography:'US'},...overrides};
+  const plan=await prepareScheduledCreation(db,env,PM,input);
+  const insert=db.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id,created_at_utc) SELECT ?,?,?,'CAMPAIGN','Fixture',301,'DRAFT',?,?,301,? WHERE "+plan.guard.sql).bind(campaignId,campaignId,clientId,input.launchDate,plan.payload,createdAt,...plan.guard.params);
+  const task=db.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id) VALUES(?,?,?,'TASK','Research',101,'PENDING',?, ?,301)").bind(campaignId+':TASK:LIST-01',campaignId,clientId,plan.cycle.deliveries[0].forecastDue?.date??null,JSON.stringify({taskCode:'LIST-01',responsibility:'COE'}));
+  await db.batch([insert,task,...plan.statements]);return campaignId;
+ }
+ const detail=async(id,actor=PM)=>getScheduleDetail(db,actor,root(id));
+ const gate=async(r,a,d,newLinkId)=>({guard:{sql:'1=1',params:[]},writes:g=>[db.prepare("UPDATE campaign_records SET status='COMPLETED',record_version=record_version+1 WHERE record_id=? AND status<>'COMPLETED' AND "+g.sql).bind(r.campaign_id+':TASK:LIST-01',...g.params)]});
+ const change=async(id,actor,patch,verify=gate)=>{
+  const d=await detail(id,actor),cycle=d.cycles.find(x=>x.cycle.cycleNumber===(patch.cycleNumber??1));
+  const input={expectedVersion:cycle.recordVersion,cycleNumber:cycle.cycle.cycleNumber,requestId:crypto.randomUUID(),reason:'Fixture operation',...patch};
+  const req=new Request('https://lynx.test/api/ops-campaigns/'+id+'/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
+  const r=await mutateSchedule(db,env,actor,root(id),req,verify);
+  return {status:r.status,...await r.json()};
+ };
+ return {sql,db,root,create,detail,change,env,objects,gate,beforeBatch:f=>hook=f};
+}
+test('new campaign creation stores one primary cycle, private strategy and same-owner FCFS allocation',async()=>{
+ const f=fixture();try{
+  const a=await f.create(2001),b=await f.create(2002),c=await f.create(2003);
+  const aa=(await f.detail(a)).cycles[0].cycle,bb=(await f.detail(b)).cycles[0].cycle,cc=(await f.detail(c)).cycles[0].cycle;
+  assert.equal(aa.coeId,101);assert.equal(bb.coeId,101);assert.equal(cc.coeId,102);
+  assert.equal(aa.deliveries[0].forecastDue.date,businessDate(today));
+  assert.equal(bb.deliveries[0].forecastDue.date,shiftBusiness(today,1));
+  assert.equal(cc.deliveries[0].forecastDue.date,aa.deliveries[0].forecastDue.date);
+  assert.equal(f.objects.size,3);
+  assert.equal(JSON.parse(f.root(a).payload_json).documentRefs.strategy.kind,'DIRECTION');
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE record_type='CAMPAIGN'").get().n,3);
+  assert.equal(f.sql.prepare("PRAGMA table_info(campaign_records)").all().length,14);
+  const work=await (await readCoeScheduleRegister(f.db,COE)).json();
+  assert.deepEqual(work.rows.map(x=>x.cycle.campaignId).sort(),[a,b]);
+  assert.equal((await readCoeScheduleRegister(f.db,PM)).status,403);
+ }finally{f.sql.close()}
+});
+test('partial receipt, first-handoff gate, final receipt and additional workbook commit atomically',async()=>{
+ const f=fixture();try{
+  const id=await f.create(2001),d=(await f.detail(id)).cycles[0].cycle.deliveries[0];
+  assert.equal((await f.change(id,OTHER,{action:'SUBMIT',deliveryId:d.id,workbookId:1045,complete:false})).status,403);
+  assert.equal((await f.change(id,COE,{action:'SUBMIT',deliveryId:d.id,workbookId:1049,complete:false})).status,409);
+  assert.equal((await f.change(id,COE,{action:'SUBMIT',deliveryId:d.id,workbookId:1048,complete:false})).status,409);
+  assert.equal((await f.change(id,COE,{action:'SUBMIT',deliveryId:d.id,workbookId:1045,complete:false})).status,200);
+  const reject=async()=>{throw Error('Approval prerequisite missing')};
+  assert.equal((await f.change(id,COE,{action:'SUBMIT',deliveryId:d.id,workbookId:1046,complete:true},reject)).status,409);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE record_type='METRIC'").get().n,1);
+  assert.equal((await f.change(id,COE,{action:'SUBMIT',deliveryId:d.id,workbookId:1046,complete:true})).status,200);
+  const finished=(await f.detail(id)).cycles[0].cycle.deliveries[0];
+  assert.equal(finished.status,'COMPLETED');assert.equal(finished.submissions.length,2);
+  assert.equal(f.root(id+':TASK:LIST-01').status,'COMPLETED');
+  assert.equal((await f.change(id,COE,{action:'SUBMIT',deliveryId:d.id,workbookId:1047,complete:false})).status,200);
+  const updated=(await f.detail(id)).cycles[0].cycle.deliveries[0];
+  assert.equal(updated.actualCompletedAtUtc,finished.actualCompletedAtUtc);
+  assert.equal(updated.submissions.length,3);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE record_type='METRIC' AND json_extract(payload_json,'$.initialHandoff')=1").get().n,2);
+  const next=(await f.detail(id)).cycles[0].cycle.deliveries[1];
+  assert.equal((await f.change(id,COE,{action:'SUBMIT',deliveryId:next.id,workbookId:1045,complete:true})).status,409);
+ }finally{f.sql.close()}
+});
+test('extension preserves campaign identity; stale schedule guard rejects concurrent mutation',async()=>{
+ const f=fixture();try{
+  const id=await f.create(2001),d=(await f.detail(id)).cycles[0].cycle.deliveries[0];
+  assert.equal((await f.change(id,COE,{action:'SUBMIT',deliveryId:d.id,workbookId:1045,complete:true})).status,200);
+  f.sql.prepare("UPDATE campaign_records SET payload_json=json_set(payload_json,'$.actualLaunchDate',?),record_version=record_version+1,status='LIVE' WHERE record_id=?").run(today,id);
+  const c=(await f.detail(id)).cycles[0].cycle;
+  assert.equal((await f.change(id,PM,{action:'EXTEND',durationWeeks:2,startDate:shiftBusiness(c.startDate,10)})).status,200);
+  const full=await f.detail(id);
+  assert.equal(full.cycles.length,2);assert.equal(full.cycles[1].cycle.campaignId,id);
+  assert.equal(full.cycles[1].cycle.coeId,101);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE record_type='CAMPAIGN'").get().n,1);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE record_type='DOCUMENT' AND json_extract(payload_json,'$.kind')='SCHEDULE_CYCLE'").get().n,1);
+  const count=f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE record_type='EVENT'").get().n;
+  f.beforeBatch(()=>f.sql.prepare("UPDATE campaign_records SET record_version=record_version+1 WHERE record_id=?").run(id));
+  assert.equal((await f.change(id,PM,{action:'PRIORITY',cycleNumber:2,priority:'URGENT'})).status,409);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE record_type='EVENT'").get().n,count);
+ }finally{f.sql.close()}
+});
+test('schedule config rejects unknown fields, excessive duration and invalid dates',()=>{
+ assert.equal(parseScheduleConfig({...config,durationWeeks:0}),null);
+ assert.equal(parseScheduleConfig({...config,durationWeeks:27}),null);
+ assert.equal(parseScheduleConfig({...config,coeId:101}),null);
+ assert.equal(parseScheduleConfig({...config,researchStartDate:'2026-02-30'}),null);
+ assert.deepEqual(parseScheduleConfig(config),config);
+});
+
+test('pilot creation fails closed for missing or conflicting COE and ATL assignments',async()=>{
+ const f=fixture();try{
+  f.sql.prepare("DELETE FROM v_client_team_assignment_rows WHERE client_id=2001 AND responsibility='COE'").run();
+  await assert.rejects(f.create(2001),/verified active COE/);
+  f.sql.prepare("INSERT INTO v_client_team_assignment_rows VALUES(2001,101,'COE',NULL,'CURRENT_SOURCE_ONLY')").run();
+  f.sql.prepare("DELETE FROM v_client_team_assignment_rows WHERE client_id=2001 AND responsibility='ATL'").run();
+  await assert.rejects(f.create(2001),/verified active ATL/);
+  assert.equal(f.objects.size,0);assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records").get().n,0);
+ }finally{f.sql.close()}
+});
