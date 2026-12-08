@@ -89,3 +89,50 @@ export async function commitOwnerForecast(db:D1Database,snapshot:ScheduleSnapsho
  // recoverable partial-success response. Never claim the forecast is current.
  throw Error('Unexpected schedule transaction result');
 }
+
+
+export type ScheduleRow=Row;
+export const MAX_CAMPAIGN_CYCLES=200;
+/** Reads all cycles for one already-authorized campaign, including history. */
+export async function readCampaignCycles(db:D1Database,campaignId:string,clientId:number):Promise<{rows:Row[];cycles:Cycle[]}>{
+ const result=await db.prepare("SELECT r.record_id,r.campaign_id,r.client_id,r.record_version,p.record_version parent_version,json_extract(r.payload_json,'$.scheduleV2') schedule_json,length(r.payload_json) payload_length,length(json_extract(r.payload_json,'$.scheduleV2')) schedule_length FROM campaign_records r JOIN campaign_records p ON p.record_id=r.campaign_id AND p.record_type='CAMPAIGN' AND p.client_id=r.client_id WHERE r.campaign_id=? AND r.client_id=? AND (r.record_type='CAMPAIGN' OR (r.record_type='DOCUMENT' AND json_extract(r.payload_json,'$.kind')='SCHEDULE_CYCLE')) AND json_extract(r.payload_json,'$.scheduleV2.version')=2 ORDER BY CAST(json_extract(r.payload_json,'$.scheduleV2.cycleNumber') AS INTEGER),r.record_id LIMIT "+(MAX_CAMPAIGN_CYCLES+1)).bind(campaignId,clientId).all<Row>();
+ requireRule(result.success&&result.results.length<=MAX_CAMPAIGN_CYCLES,'Incomplete campaign schedule');
+ const rows=result.results,cycles=rows.map(r=>JSON.parse(r.schedule_json) as Cycle);
+ requireRule(cycles.every((c,i)=>c.version===2&&c.campaignId===campaignId&&c.clientId===clientId&&c.cycleNumber===i+1&&cycleRecordId(c)===rows[i].record_id),'Invalid or incomplete cycle sequence');
+ return {rows,cycles};
+}
+export type ScheduleGate={sql:string;params:(string|number|null)[]};
+export type ScheduleOperation={actorId:number;requestId:string;reason:string;today:string;action:string};
+/** Prepare updates to existing cycle rows after a caller inserts a uniquely
+ * guarded transaction sentinel (creation root or immutable event).
+ * Include the caller's other writes in the SAME atomic batch. No public use.
+ * The caller must compare the exact owner snapshot BEFORE inserting sentinel.
+ */
+export function preparePortfolioWrites(db:D1Database,snapshot:ScheduleSnapshot,after:readonly Cycle[],input:ScheduleOperation,gate:ScheduleGate){
+ const byId=new Map(after.map(c=>[cycleRecordId(c),c]));
+ requireRule(numericId(input.actorId)&&validDate(input.today)&&byId.size===after.length,'Invalid portfolio operation');
+ const changed=snapshot.rows.flatMap((r,i)=>{
+  const before=snapshot.cycles[i],next=byId.get(r.record_id);
+  if(!next)throw Error('Existing cycle cannot disappear from a forecast');
+  requireRule(next.campaignId===before.campaignId&&next.clientId===before.clientId&&next.cycleNumber===before.cycleNumber&&next.coeId===before.coeId,'Frozen cycle identity changed');
+  if(JSON.stringify(before)===JSON.stringify(next))return [];
+  const value=JSON.stringify(next);
+  requireRule(r.payload_length-r.schedule_length+value.length<=65536,'Campaign cycle exceeds existing JSON limit');
+  return [{r,before,next,value}];
+ });
+ requireRule(changed.length<=MAX_TRANSACTION_CHANGES,'Forecast touches too many cycles; no partial changes permitted');
+ const insert="INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) SELECT ?,?,?,'EVENT','CAMPAIGN_SCHEDULE_REPLANNED',?,'RECORDED',?,? WHERE "+gate.sql;
+ const statements:D1PreparedStatement[]=[];
+ for(const {r,before,next,value} of changed){
+  const eventId=r.campaign_id+':EVENT:SCHEDULE:'+input.requestId+':'+next.cycleNumber;
+  const changes=auditChanges(before,next);
+  const deliveryChanges=next.deliveries.flatMap((d,i)=>{
+   const old=before.deliveries[i];
+   if(!old||JSON.stringify([old.status,old.reason,old.actualCompletedAtUtc,old.submissions])===JSON.stringify([d.status,d.reason,d.actualCompletedAtUtc,d.submissions]))return [];
+   return [{id:d.id,previousStatus:old.status,status:d.status,reason:d.reason,actualCompletedAtUtc:d.actualCompletedAtUtc,newSubmissions:d.submissions.slice(old.submissions.length)}];
+  });
+  statements.push(db.prepare(insert).bind(eventId,r.campaign_id,r.client_id,input.actorId,JSON.stringify({action:input.action,requestId:input.requestId,reason:input.reason,actorId:input.actorId,today:input.today,cycleNumber:next.cycleNumber,previousVersion:r.record_version,changes,deliveryChanges,previousPriority:before.priority,priority:next.priority,previousState:before.state,state:next.state}),input.actorId,...gate.params));
+  statements.push(db.prepare("UPDATE campaign_records SET payload_json=json_set(payload_json,'$.scheduleV2',json(?)),record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_version=? AND "+gate.sql).bind(value,input.actorId,r.record_id,r.record_version,...gate.params));
+ }
+ return {statements,changed:changed.length};
+}
