@@ -5,16 +5,19 @@ export const statusSeeds:Record<StatusTone,string>={positive:'#668e73',negative:
 const fields:Record<string,Partial<Record<StatusTone,readonly string[]>>>={
  approval:{positive:['approved'],negative:['rejected'],waiting:['pending','pending / unverified','pending approval','awaiting approval'],decision:['pm will decide']},
  outcome:{positive:['show','attended','completed'],negative:['no show','no-show','cancelled','canceled'],waiting:['pending','pending / other','awaiting outcome'],progress:['rescheduled']},
+ rsvp:{positive:['accepted'],negative:['declined','conflicting responses','mixed responses'],waiting:['no response','tentative','invited','unknown']},
  invite:{positive:['accepted','yes'],negative:['declined','rejected'],waiting:['not accepted','pending','awaiting acceptance']},
  confirmation:{positive:['confirmed','accepted','yes'],negative:['declined','rejected'],waiting:['not confirmed','not accepted','pending','awaiting confirmation']},
- call:{positive:['confirmed','yes'],negative:['declined','cannot attend'],waiting:['not confirmed','no','pending','awaiting confirmation']},
+ call:{positive:['confirmed','yes'],negative:['declined','cannot attend','cancelled'],waiting:['not confirmed','no','pending','awaiting confirmation','no answer','callback requested'],progress:['reschedule requested']},
+ readiness:{positive:['ready'],negative:['at risk','conflicting evidence'],waiting:['needs attention','awaiting approval','unverified'],neutral:['outcome recorded']},
+ conflict:{negative:['conflicting evidence']},
  invited:{positive:['yes','invited'],decision:['pm will decide'],neutral:['no','not invited']},
  last_followup:{positive:['confirmed'],negative:['declined','declined / cannot attend','cannot attend'],waiting:['dnp / no answer','no answer','dnp','callback requested'],progress:['reschedule requested','rescheduled']},
  followup_state:{positive:['confirmed','completed'],negative:['cancelled','canceled','declined','exhausted','overdue'],waiting:['pending','due today','awaiting confirmation','callback requested'],progress:['upcoming callback','scheduled','in progress','rescheduled'],decision:['escalated','review required']}
 }
 const normalized=(value:unknown)=>typeof value==='string'?value.trim().toLowerCase().replaceAll('_',' ').replace(/\s+/g,' '):''
 export function meetingStatusTone(field:string,value:unknown):StatusTone|null{
- const map=fields[field],v=normalized(value)
+ const map=fields[field==='sdr_update'?'last_followup':field==='prospect_rsvp'||field==='client_rsvp'?'rsvp':field],v=normalized(value)
  if(!map||!v)return null
  for(const [tone,labels] of Object.entries(map))if(labels.includes(v))return tone as StatusTone
  return 'neutral'
@@ -34,7 +37,7 @@ export function semanticPalette(paper:string,text:string,dark:boolean){
  }
  return colors
 }
-export type RegisterLayout={order:string[];hidden:string[];widths:Record<string,number>}
+export type RegisterLayout={order:string[];hidden:string[];widths:Record<string,number>;pinned?:string[]}
 export function normalizeRegisterLayout(keys:readonly string[],initialHidden:readonly string[],raw:unknown):RegisterLayout{
  const p=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw as Partial<RegisterLayout>:{}
  const allowed=new Set(keys)
@@ -44,11 +47,27 @@ export function normalizeRegisterLayout(keys:readonly string[],initialHidden:rea
  const hidden=[...new Set((Array.isArray(p.hidden)?p.hidden:initialHidden).filter(k=>valid(k)&&k!==keys[0]))]
  const widths:Record<string,number>={}
  for(const key of keys){const n=p.widths?.[key];if(typeof n==='number'&&Number.isFinite(n))widths[key]=Math.max(80,Math.min(460,n))}
- return {order,hidden,widths}
+ const pinned=Array.isArray(p.pinned)?[...new Set(p.pinned.filter(k=>valid(k)&&!hidden.includes(k)))].slice(0,3):undefined
+ return {order,hidden,widths,...(pinned?{pinned}:{})}
 }
 export function moveRegisterColumn(order:readonly string[],from:string,to:string):string[]{
  const next=[...order],i=next.indexOf(from),j=next.indexOf(to)
  if(i<0||j<0||i===j)return next
  next.splice(i,1);next.splice(j,0,from)
  return next
+}
+
+/** A maximum of three visible pinned columns; preserve relative order within each group. */
+export function pinRegisterColumns(order:readonly string[],pinned:readonly string[]):string[]{
+ const keys=new Set(pinned)
+ return [...order.filter(k=>keys.has(k)),...order.filter(k=>!keys.has(k))]
+}
+/** Escape formula-leading cells, including spreadsheet parsers that ignore whitespace. */
+export function registerCsv(columns:readonly {key:string;label:string}[],rows:readonly Record<string,string|number|null>[]):string{
+ const cell=(value:unknown)=>{
+  let s=value==null?'':String(value)
+  if(typeof value==='string'&&(/^[\s\uFEFF]*[=+\-@]/.test(s)||/^[\t\r\n]/.test(s)))s="'"+s
+  return '"'+s.replace(/"/g,'""')+'"'
+ }
+ return [columns.map(c=>cell(c.label)).join(','),...rows.map(row=>columns.map(c=>cell(row[c.key])).join(','))].join('\r\n')
 }
