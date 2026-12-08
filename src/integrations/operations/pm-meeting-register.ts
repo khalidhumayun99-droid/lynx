@@ -19,7 +19,7 @@ const validSlot=(v:unknown)=>{
 const negative=(v:unknown)=>['DECLINED','CANCELLED','RESCHEDULE_REQUESTED','CANNOT_ATTEND','CANCEL_REQUESTED'].includes(clean(v))
 const decisive=(v:unknown)=>clean(v)==='CONFIRMED'||negative(v)
 const attendance=(v:unknown)=>v===1?'Attended':v===0?'Did not attend':null
-export function projectPmMeetingRegister(row:Row){
+export function projectPmMeetingRegister(row:Row):Row{
  const {_journey,_schedule_ist,_source_date,_last_reschedule,_legacy_confirmation,_prospect_showed,_client_showed,...visible}=row
  const raw=parse(_journey),key=validSlot(_schedule_ist)
  const all=(Array.isArray(raw)?raw:[]).map(x=>({origin:clean(obj(x).origin),data:obj(obj(x).data)}))
@@ -67,7 +67,7 @@ export function projectPmMeetingRegister(row:Row){
 /** Compose current-attempt meeting evidence and the same deterministic pending-call
  * calculation used by SDR. Internal evidence JSON and task-owner identifiers are
  * never returned. Legacy aliases keep manager scope filters and analytics stable. */
-export function projectUniversalMeetingRegister(row:Row,now=Date.now()){
+export function projectUniversalMeetingRegister(row:Row,now=Date.now()):Row{
  const {_owner_member_id,_scheduled_actions_json,...raw}=row
  const evidence=projectPmMeetingRegister(raw)
  const owner=clean(_owner_member_id)
