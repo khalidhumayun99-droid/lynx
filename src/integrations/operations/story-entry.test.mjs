@@ -226,7 +226,7 @@ test('PM registers are URL-backed, full width and respect the existing campaign 
  assert.equal(pmWorkspaceRegister('?register=invalid',true),'meetings')
  assert.equal(pmWorkspaceHref('campaigns','?meetingFrom=2026-12-04&register=meetings'),'/story/workspace?meetingFrom=2026-12-04&register=campaigns')
  const read=path=>readFileSync(new URL('../../features/'+path,import.meta.url),'utf8')
- assert.match(read('prototype/story-pm.tsx'),/<ProgressiveFrame enabled=\{!registersOnly\} rail=\{rail\}/)
+ assert.match(read('prototype/story-pm.tsx'),/<ProgressiveFrame enabled=\{!registersOnly\|\|clientMeetings\} rail=\{rail\}/)
  assert.match(read('prototype/story-pm.tsx'),/pmWorkspaceRegister\(location.search,canManageCampaigns\)/)
  assert.match(read('prototype/story-navigation.tsx'),/placement==='header'&&identity\?\.role==='pm'&&canUseStoryCampaigns\(identity\)/)
  assert.match(read('prototype/story-navigation.tsx'),/aria-label="Choose workspace register"/)
