@@ -58,9 +58,10 @@ export async function updateCampaignTask(campaignId:string,task:CampaignRecord,s
   body:JSON.stringify({status,reason,expectedVersion:task.record_version,...completion})
  });
 }
-export async function addCampaignNote(campaignId:string,taskId:string,text:string):Promise<void>{
+export type ResearchNoteCategory='CLARIFICATION_REQUEST'|'MAPPING_CORRECTION_REQUEST'|'RESEARCH_UPDATE'|'REVIEW_FEEDBACK';
+export async function addCampaignNote(campaignId:string,taskId:string,text:string,category?:ResearchNoteCategory):Promise<void>{
  await campaignCall('/'+encodeURIComponent(campaignId)+'/tasks/'+encodeURIComponent(taskId)+'/notes',{
-  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})
+  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,...(category?{category}:{})})
  });
 }
 
@@ -92,3 +93,15 @@ export type CampaignAdminPerson={user_id:number;display_name:string;role:string|
 export type CampaignAdminInput={action:'UPDATE_CAMPAIGN'|'UPDATE_TASK'|'ARCHIVE'|'RESTORE';expectedVersion:number;requestId:string;reason:string;taskId?:string;title?:string;ownerUserId?:number|null;status?:string;launchDate?:string;dueDate?:string|null;decision?:string|null;actualLaunchDate?:string|null};
 export async function getCampaignAdminPeople(id:string):Promise<{people:CampaignAdminPerson[];truncated:boolean}>{return campaignCall('/'+encodeURIComponent(id)+'/admin')}
 export async function applyCampaignAdmin(id:string,value:CampaignAdminInput):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
+
+export type ResearchRow={
+ campaign_id:string;client_id:number;title:string;status:CampaignStatus;launch_date:string|null;created_at_utc:string;client_active:number;client_name:string;campaign_owner:string|null;simulation:number;
+ research_id:string|null;research_status:TaskStatus|null;research_owner_id:number|null;research_owner:string|null;research_due:string|null;
+ review_id:string|null;review_status:TaskStatus|null;review_owner:string|null;review_due:string|null;mapped_workbooks:number;
+};
+export type ResearchRegister={rows:ResearchRow[];total:number;next:string|null;today:string;viewerUserId:number;canAdmin:boolean};
+export async function getResearchRegister(filters:{after?:string;clientId?:number;q?:string;status?:string},signal?:AbortSignal):Promise<ResearchRegister>{
+ const p=new URLSearchParams();
+ if(filters.after)p.set('after',filters.after);if(filters.clientId)p.set('clientId',String(filters.clientId));if(filters.q)p.set('q',filters.q);if(filters.status)p.set('status',filters.status);
+ return campaignCall('/research-register?'+p.toString(),{signal});
+}
