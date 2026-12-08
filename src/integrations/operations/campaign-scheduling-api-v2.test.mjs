@@ -22,10 +22,10 @@ function fixture(){
  let books=[book(1045,2001,180),book(1046,2001,170),book(1047,2001,20),book(1048,2002,350),book(1049,2001,350,'2020-01-01T00:00:00Z')];
  const env={CAMPAIGN_ARCHIVE_BUCKET:bucket,OPS_PILOT_SHARED_SECRET:'fixture-secret-0000000000000000000000',OPERATIONS_API:{fetch:async()=>Response.json({ok:true,sheets:books,total:books.length,scan_truncated:false})}};
  const root=id=>sql.prepare("SELECT * FROM campaign_records WHERE record_id=?").get(id);
- async function create(clientId,overrides={}){
+ async function create(clientId,overrides={},actor=PM){
   const campaignId=clientId+'-01-12-2026',requestId=crypto.randomUUID();
   const input={clientId,campaignId,launchDate:shiftBusiness(today,10),requestId,createdAtUtc:createdAt,simulation:false,config,payload:{requestId,simulation:false,objective:'Fixture strategy',hypothesis:'Test',industry:'Power',geography:'US'},...overrides};
-  const plan=await prepareScheduledCreation(db,env,PM,input);
+  const plan=await prepareScheduledCreation(db,env,actor,input);
   const insert=db.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id,created_at_utc) SELECT ?,?,?,'CAMPAIGN','Fixture',301,'DRAFT',?,?,301,? WHERE "+plan.guard.sql).bind(campaignId,campaignId,clientId,input.launchDate,plan.payload,createdAt,...plan.guard.params);
   const task=db.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id) VALUES(?,?,?,'TASK','Research',101,'PENDING',?, ?,301)").bind(campaignId+':TASK:LIST-01',campaignId,clientId,plan.cycle.deliveries[0].forecastDue?.date??null,JSON.stringify({taskCode:'LIST-01',responsibility:'COE'}));
   await db.batch([insert,task,...plan.statements]);return campaignId;
@@ -115,5 +115,18 @@ test('pilot creation fails closed for missing or conflicting COE and ATL assignm
   f.sql.prepare("DELETE FROM v_client_team_assignment_rows WHERE client_id=2001 AND responsibility='ATL'").run();
   await assert.rejects(f.create(2001),/verified active ATL/);
   assert.equal(f.objects.size,0);assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records").get().n,0);
+ }finally{f.sql.close()}
+});
+
+test('SDR ATL and TL share scheduled campaign management without taking COE identity',async()=>{
+ const f=fixture();try{
+  f.sql.exec("INSERT INTO user_registry VALUES(202,'ATL',1,'Another ATL'),(203,'TL',1,'TL')");
+  const atl={role:'atl',user_id:202},tl={role:'tl',user_id:203};
+  const id=await f.create(2001,{},atl);
+  for(const actor of [atl,tl]){
+   const d=await f.detail(id,actor);assert.equal(d.permissions.manage,true);assert.equal(d.permissions.submit,false);assert.equal(d.cycles[0].cycle.coeId,101);assert.equal(d.cycles[0].cycle.atlId,201);
+   assert.equal((await f.change(id,actor,{action:'PRIORITY',priority:'URGENT'})).status,200);
+  }
+  const d=(await f.detail(id)).cycles[0].cycle.deliveries[0];assert.equal((await f.change(id,tl,{action:'SUBMIT',deliveryId:d.id,workbookId:1045,complete:true})).status,403);
  }finally{f.sql.close()}
 });

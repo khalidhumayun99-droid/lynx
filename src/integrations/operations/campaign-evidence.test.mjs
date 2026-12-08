@@ -143,7 +143,7 @@ test('real campaign completion writes enforce deliverables, authority, concurren
  assert.match((await change('PLAN-02',ATL)).error,/PLAN-01/);
  assert.equal((await change('PLAN-01',PM)).status,200);
  f.sql.exec("INSERT INTO client_team_assignments VALUES (2001,2,'ATL',NULL,'CURRENT_SOURCE_ONLY')");
- assert.equal((await change('PLAN-02',ATL)).status,403);
+ assert.equal((await change('PLAN-02',ATL,{reason:''})).status,409);
  f.sql.exec("DELETE FROM client_team_assignments WHERE user_id=2 AND responsibility='ATL'");
  assert.equal((await change('PLAN-02',ATL,{reason:''})).status,409);
  assert.equal((await change('PLAN-02',ATL)).status,200);
@@ -211,7 +211,7 @@ test('physical wide assignment projection preserves campaign evidence scope and 
   assert.equal((await f.call(A,{role:'atl',user_id:2},'POST',f.map('QBO',101))).status,403);
   assert.equal((await f.call(A,ATL,'POST',f.map('QBO',101))).status,200);
   assert.equal((await f.call(A,COE,'POST',f.map('WORKBOOK',2001260101001))).status,200);
-  assert.equal((await f.call(C,ATL,'POST',f.map('QBO',103))).status,403);
+  assert.equal((await f.call(C,ATL,'POST',f.map('QBO',103))).status,200);
  }finally{f.sql.close()}
 });
 
@@ -226,6 +226,13 @@ test('PM portfolio access across all active clients needs no assignment or owner
   assert.equal(await canReadCampaign(f.db,pm,{...root(C.campaign_id),status:'ARCHIVED'}),false);
   assert.equal(await canReadCampaign(f.db,pm,{...root(C.campaign_id),payload_json:'{"simulation":true}'}),false);
   assert.equal(await canReadCampaign(f.db,pm,{...root(C.campaign_id),client_id:2003}),false);
+  for(const manager of [ATL,TL]){
+   assert.deepEqual(await readableClientIds(f.db,manager),[2001,2002,2004]);
+   assert.equal(await canReadCampaign(f.db,manager,root(C.campaign_id)),true);
+   assert.equal(await canReadCampaign(f.db,manager,{...root(C.campaign_id),status:'ARCHIVED'}),false);
+   assert.equal(await canReadCampaign(f.db,manager,{...root(C.campaign_id),payload_json:'{"simulation":true}'}),false);
+   assert.equal((await handleCampaignAdmin(new Request('https://lynx.test/admin'),f.db,manager,root(C.campaign_id))).status,403);
+  }
   assert.equal(await canReadCampaign(f.db,{role:'apm',user_id:6},root(C.campaign_id)),false);
   assert.equal((await f.call(C,pm,'POST',f.map('QBO',101))).status,400);
   assert.equal((await f.call(C,pm,'POST',f.map('QBO',103))).status,200);

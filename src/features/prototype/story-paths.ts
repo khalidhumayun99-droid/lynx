@@ -3,6 +3,8 @@ import type {Destination,Identity} from '../lynx-og/navigation.ts'
 /** Two shared destinations; Account Intelligence is a verified PM destination. */
 export const STORY_PRIMARY=[{title:'Today’s Story',href:'/story/'},{title:'My Workspace',href:'/story/workspace'}] as const
 export const STORY_ACCOUNT={title:'Clients',href:'/story/clients'} as const
+export const STORY_CLIENT_MANAGEMENT={title:'Client Management',href:'/story/clients?workspace=management'} as const
+export function canUseClientManagement(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&['pm','atl','tl'].includes(identity.role)}
 export function canUseStoryCampaigns(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role))}
 export const STORY_COE={title:'COE Workspace',href:'/story/work/coe'} as const
 /** Employee workspace navigation follows the real role, not the admin grant. */
@@ -20,7 +22,7 @@ export function pmWorkspaceHref(register:PmWorkspaceRegister,search=''){
 }
 export function storyPrimary(identity:Identity|undefined){return identity?.role==='pm'?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
 /** Native Story only. G2 keeps its existing destinations. */
-export function storyDockPrimary(identity:Identity|undefined){return identity&&['pm','sdr','atl','tl'].includes(identity.role)?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
+export function storyDockPrimary(identity:Identity|undefined){return identity&&['pm','sdr','atl','tl'].includes(identity.role)?[...STORY_PRIMARY,STORY_ACCOUNT,...(identity.role==='tl'&&canUseClientManagement(identity)?[STORY_CLIENT_MANAGEMENT]:[])]:[...STORY_PRIMARY]}
 export function workspaceRegisterLinks(identity:Identity|undefined,search=''){
  const pm=identity?.role==='pm'&&canUseStoryCampaigns(identity),coe=isCoeWorkspaceRole(identity);
  if(!pm&&!coe)return [];

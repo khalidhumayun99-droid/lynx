@@ -45,8 +45,10 @@ function WorkspaceMenu({active,identity,placement}:{active:boolean;identity:Iden
  </div>
 }
 export function StoryNavigator({identity,placement='mobile'}:Props&{placement?:'header'|'mobile'}){
- const {pathname}=useLocation(),path=pathname.replace(/\/+$/,'').toLowerCase()
- const active=path==='/story'||path==='/story/today'?'/story/':path==='/story/account-intelligence'||path==='/story/clients'||path.startsWith('/story/clients/')||path.startsWith('/story/client/')||path==='/story/targets'?'/story/clients':'/story/workspace'
+ const {pathname,search}=useLocation(),path=pathname.replace(/\/+$/,'').toLowerCase()
+ const clients=path==='/story/account-intelligence'||path==='/story/clients'||path.startsWith('/story/clients/')||path.startsWith('/story/client/')||path==='/story/targets';
+ const management=identity?.role==='tl'&&clients&&(new URLSearchParams(search).get('workspace')==='management'||/^\/story\/clients?\/[1-9]\d*$/.test(path));
+ const active=path==='/story'||path==='/story/today'?'/story/':management?'/story/clients?workspace=management':clients?'/story/clients':'/story/workspace'
  const split=(placement==='header'&&identity?.role==='pm'&&canUseStoryCampaigns(identity))||isCoeWorkspaceRole(identity)
  return <div className={placement==='header'?'story-header-navigation':'story-floating-launcher story-mobile-navigation'}><nav className="story-direct-dock" aria-label="Story navigation">{storyDockPrimary(identity).map((item,i)=>{if(split&&item.href==='/story/workspace')return <WorkspaceMenu key={item.href} active={active===item.href} identity={identity} placement={placement}/>;const Icon=i===0?BookOpen:i===1?ClipboardList:Users;return <RouterLink key={item.href} to={item.href} title={item.title} aria-label={item.title} aria-current={active===item.href?'page':undefined}><Icon size={21} strokeWidth={1.8} aria-hidden="true"/><span className={placement==='header'?'story-header-label':'story-dock-tooltip'} aria-hidden="true">{item.title}</span></RouterLink>})}</nav></div>
 }

@@ -27,7 +27,7 @@ const briefVersion=c=>c===newCampaign&&!campaignBriefs.has(c.campaign_id)?0:1
 const currentBrief=c=>campaignBriefs.get(c.campaign_id)||(briefVersion(c)?fixtureBrief(c):{...fixtureBrief(c),type:'',angle:'',slot:null})
 const campaignRecord=c=>({record_id:c.campaign_id,campaign_id:c.campaign_id,client_id:c.client_id,client_name:'Example Client',record_type:'CAMPAIGN',title:c.title,status:c.status,owner_user_id:7,owner_name:c.owner,due_date:c.due_date,record_version:campaignRevision.get(c.campaign_id)||0,created_by_user_id:7,updated_by_user_id:null,created_at_utc:today+'T00:00:00Z',updated_at_utc:today+'T00:00:00Z',tasks_total:1,tasks_completed:campaignTaskState.get(c.campaign_id)==='COMPLETED'?1:0,payload:{objective:c.objective,hypothesis:c.hypothesis,industry:c.industry,geography:c.geography,brief:currentBrief(c),briefVersion:briefVersion(c),storagePrefix:'clients/2001/'+c.campaign_id+'/'}})
 const campaignTask=c=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:PLAN-01',record_type:'TASK',title:'Example task',status:campaignTaskState.get(c.campaign_id)||'PENDING',record_version:campaignTaskState.has(c.campaign_id)?1:0,payload:{stage:'Planning',taskCode:'PLAN-01',responsibility:'OWNER',requiresApproval:false}})
-const campaignPermissions=()=>({brief:sessionRole==='pm',email:sessionRole==='pm',call:sessionRole==='atl'||sessionRole==='pm'})
+const campaignPermissions=()=>{const manage=['pm','atl','tl'].includes(sessionRole);return {brief:manage,email:manage,call:manage}}
 const researchRole=()=>['coe','coe_atl','coe_tl'].includes(sessionRole)||mockSuperAdmin;
 const researchTask=(c,review=false)=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:'+(review?'LIST-02':'LIST-01'),record_type:'TASK',title:review?'Review and approve prospect list':'Prepare prospect list',status:review?'PENDING':researchStatus,owner_user_id:review?2:researchOwner,owner_name:people.find(p=>p.user_id===(review?2:researchOwner))?.display_name,record_version:review?0:researchVersion,payload:{stage:'Prospect List',taskCode:review?'LIST-02':'LIST-01',responsibility:review?'ATL':'COE',requiresApproval:review}});
 const researchGate=c=>({[researchTask(c).record_id]:{code:'LIST-01',requirements:['Verified workbook'],missing:researchBook?[]:['Map verified prospect workbook evidence'],dependencies:['PLAN-02'],needsNote:false,needsLaunchDate:false,needsDecision:false,validated:researchStatus==='COMPLETED',historicalGap:false},[researchTask(c,true).record_id]:{code:'LIST-02',requirements:['ATL review'],missing:researchStatus==='COMPLETED'?[]:['Complete LIST-01'],dependencies:['LIST-01'],needsNote:true,needsLaunchDate:false,needsDecision:false,validated:false,historicalGap:false}});
@@ -141,7 +141,7 @@ await page.route(base+'/**',async route=>{
   return respond({...data,role,preview:false,owner_management:false,root,managers:[root],people:people.slice(0,3),scope:{atls:[2],sdrs:[1],ids:[1,2,3],sdrAtl:{'1':2}},from,to,prior_from:p.from,prior_to:p.to,prior:[{...q,achievement_date:p.from,booked_date:p.from}],meetingFrom:url.searchParams.get('meetingFrom'),meetingTo:url.searchParams.get('meetingTo'),meetings:[sdrRow()],performance_meetings:[sdrRow()],meeting_truncated:false,performance_meeting_truncated:false,target_month:today.slice(0,7),targets:[{client_id:2001,target_qbos:8,actual:1,version:1}],staff_plans:null,client_plans:null,controls:null})
  }
  if(url.pathname==='/api/prototype/data'&&url.searchParams.get('view')==='pm-story'){
-  assert.equal(sessionRole,'pm');assert.equal(route.request().method(),'GET')
+  assert.ok(['pm','atl','tl'].includes(sessionRole));assert.equal(route.request().method(),'GET')
   const from=url.searchParams.get('from'),to=url.searchParams.get('to'),clientId=url.searchParams.get('clientId');pmQueries.push(Object.fromEntries(url.searchParams))
   const clients=[...data.clients,{client_id:2002,client_name:'Zero Client'}],prod=[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}]
   return respond({...data,from,to,prior_from:'2026-11-01',prior_to:'2026-11-30',meeting_from:url.searchParams.get('meetingFrom'),meeting_to:url.searchParams.get('meetingTo'),clients,qbos:prod,prior_qbos:[],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],prior_bookings:[],outcomes:[{client_id:2001,outcome:'Show',n:1}],prior_outcomes:[],trend:prod,trend_from:today.slice(0,7)+'-01',targets:[{client_id:2001,target_qbos:8,actual:1,version:1},{client_id:2002,target_qbos:null,actual:0,version:0}],target_month:today.slice(0,7),evidence:clientId==='2001'?[q]:[],evidence_truncated:false,excluded_qbos:1,campaigns:newCampaign?[...data.campaigns,newCampaign]:data.campaigns,meetings:clientId==='2002'?[]:data.meetings.map(m=>({...m,contact_number:'555-0123',time_ct:pmReschedules?'10:00':'09:30',pm:pmAssigned?'Example PM':'Unassigned',outcome:pmOutcome?'Show':'Pending / other'}))})
@@ -683,16 +683,26 @@ try{
   await page.goto('about:blank',{waitUntil:'load'})
   sessionRole=role
   await page.goto(base+'/story/account-intelligence',{waitUntil:'domcontentloaded'})
-  const section=page.locator('main[data-story-section="'+(role==='sdr'?'sdr-account-intelligence':'management-account-intelligence')+'"]')
+  if(role==='atl'){
+   const shared=page.locator('main[data-story-section="account-intelligence"]');await shared.getByRole('heading',{name:'Clients',exact:true}).waitFor();await shared.getByRole('region',{name:'Client portfolio',exact:true}).waitFor();await shared.getByText('Zero Client',{exact:true}).first().waitFor();
+  }
+  const section=page.locator('main[data-story-section="'+(role==='sdr'?'sdr-account-intelligence':role==='atl'?'account-intelligence':'management-account-intelligence')+'"]')
   await section.getByRole('heading',{name:'Clients',exact:true}).waitFor()
+  if(role!=='atl'){
   await section.getByRole('region',{name:'Client contribution',exact:true}).waitFor()
   await section.getByRole('combobox',{name:'Account Intelligence client'}).selectOption('2001')
   await assertPlot(section.getByRole('region',{name:'Selected client production',exact:true}),'line')
   await assertPlot(section.getByRole('region',{name:'Client contribution',exact:true}),'column')
-  assert.equal(await page.getByRole('navigation',{name:'Story navigation'}).getByRole('link').count(),3)
   assert.equal(await section.locator('table:visible').count(),0)
+  }
+  assert.equal(await page.getByRole('navigation',{name:'Story navigation'}).getByRole('link').count(),role==='tl'?4:3)
   assert.equal(await section.locator('.g2-panel').count(),0)
   await page.screenshot({path:'operations/tests/prototype-previews/story-'+role+'-accounts.png',fullPage:true})
+  if(role==='tl'){
+   await page.getByRole('navigation',{name:'Story navigation'}).getByRole('link',{name:'Client Management',exact:true}).click()
+   const shared=page.locator('main[data-story-section="account-intelligence"]');await shared.getByRole('region',{name:'Client portfolio',exact:true}).waitFor();await shared.getByText('Zero Client',{exact:true}).first().waitFor()
+   await shared.getByRole('link',{name:'Meeting operations',exact:true}).click();await page.getByRole('heading',{name:'Meeting operations',exact:true}).waitFor();await page.getByRole('region',{name:'Meeting Register',exact:true}).waitFor()
+  }
   if(role!=='sdr'){
    await page.getByRole('navigation',{name:'Story navigation'}).getByRole('link',{name:'My Workspace',exact:true}).click()
    await page.getByRole('complementary',{name:'Management navigation'}).waitFor()
@@ -708,7 +718,7 @@ try{
  await page.waitForURL('**/story/workspace')
  await page.locator('main[data-story-section="sdr-workspace"]').waitFor()
  }
- // Actual ATL receives the same native campaign drawer; PM email editing stays denied.
+ // Actual ATL receives the same native campaign drawer with shared portfolio authoring.
  // Tear down the old document before changing the mock authenticated session.
  await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='atl'
@@ -740,8 +750,8 @@ try{
  await atlCampaign.getByText('Fixture opening',{exact:true}).waitFor()
  await atlCampaign.getByText('Published. Previous versions preserved.',{exact:true}).waitFor()
  await atlCampaign.getByRole('button',{name:'Email Drafts',exact:true}).click()
- await atlCampaign.getByText('An authorized PM or campaign owner can submit email drafts for open campaigns.',{exact:true}).waitFor()
- assert.equal(await atlCampaign.getByRole('button',{name:'Write content',exact:true}).count(),0)
+ await atlCampaign.getByRole('button',{name:'Write content',exact:true}).waitFor()
+ assert.equal(await atlCampaign.getByRole('button',{name:'Super Admin controls',exact:true}).count(),0)
  await atlCampaign.getByRole('button',{name:'Back to client campaigns',exact:true}).click()
  await atlCampaign.waitFor({state:'hidden'})
  // Tear down the old document before changing the mock authenticated session.

@@ -109,14 +109,13 @@ export async function handlePrototype(request:Request,env:Env){
  try{
   if(view==='sdr-management')return await managementProjection(request,env,db,verifiedRole,from,to,today,base)
   if(view==='pm-story'){
-   // The native PM register already permits company-wide meeting reads to active PMs.
-   // This additive read-only view uses the same active PM role; it grants no write privileges.
-   if(verifiedRole!=='pm')return fail('Active PM portfolio access required',403)
+   // Shared client-management portfolio pilot. This grants no identity or admin role change.
+   if(!['pm','atl','tl'].includes(verifiedRole))return fail('Active client management role required',403)
    if(env.LYNX_PM_WORKSPACE_ENABLED!=='true')return fail('PM workspace unavailable',404)
    const hash=await currentLynxInsightsSession(request,env)
    if(!hash)return fail('Verified LYNX login required',401)
-   const actor=await db.prepare("SELECT 1 AS active FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN org_people p ON p.member_id=i.slack_member_id WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND p.active=1 AND p.role='PM' AND p.team='APM' LIMIT 1").bind(hash).first<{active:number}>()
-   if(actor?.active!==1)return fail('Active PM portfolio access required',403)
+   const actor=await db.prepare("SELECT 1 AS active FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN org_people p ON p.member_id=i.slack_member_id JOIN user_registry u ON u.slack_member_id=i.slack_member_id AND u.operational_active=1 AND u.primary_role_code=p.role WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND p.active=1 AND p.role=? AND p.team=? LIMIT 1").bind(hash,verifiedRole.toUpperCase(),verifiedRole==='pm'?'APM':'SDR').first<{active:number}>()
+   if(actor?.active!==1)return fail('Active client management role required',403)
    if(env.LYNX_OTP_RATE_LIMITER&&!(await env.LYNX_OTP_RATE_LIMITER.limit({key:'lynx-pm-story-read:'+hash.slice(0,24)})).success)return fail('Too many requests',429)
    const params=url.searchParams
    if([...params.keys()].some(k=>!['view','from','to','meetingFrom','meetingTo','clientId'].includes(k)||params.getAll(k).length!==1)||to>today)return fail('Invalid portfolio parameters',400)

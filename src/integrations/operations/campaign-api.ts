@@ -3,7 +3,7 @@
  *  No R2 bucket is created here: CAMPAIGN_ARCHIVE_BUCKET is an OPTIONAL future binding.
  */
 import {currentLynxInsightsSession,currentLynxOrgRole,currentLynxCampaignSuperAdmin,type OtpEnv} from '../lynx-otp/gateway.ts';
-import {CAMPAIGN_TASKS,campaignBaseId,campaignCandidate,dateShift,numericId,storagePrefix,taskTransition,validDate,istParts,campaignVisibility,campaignClientRegisterQuery,type TaskState} from './campaign-core.ts';
+import {CAMPAIGN_TASKS,isPortfolioManager,campaignBaseId,campaignCandidate,dateShift,numericId,storagePrefix,taskTransition,validDate,istParts,campaignVisibility,campaignClientRegisterQuery,type TaskState} from './campaign-core.ts';
 
 import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,contentAuthorPermissions,type Brief,type ScriptKind} from './campaign-content.ts';
 
@@ -39,7 +39,7 @@ const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm','su
 // assignment/reporting scope. Active client_registry is the eligibility source.
 export async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
  if(isResearchRole(actor.role)){const scope=researchClientScope(actor);const r=await db.prepare(scope.sql+' ORDER BY 1').bind(...scope.params).all<{client_id:number}>();if(!r.success)throw Error('COE scope unavailable');return r.results.map(x=>x.client_id)}
- if(actor.role==='super_admin'||actor.role==='pm'){
+ if(actor.role==='super_admin'||isPortfolioManager(actor.role)){
   const rows=await db.prepare(
    'SELECT c.client_id FROM client_registry c WHERE c.operational_active=1 ORDER BY c.client_id'
   ).all<{client_id:number}>();
@@ -79,7 +79,7 @@ async function isCampaignTeamManager(db:D1Database,actor:Actor,clientId:number):
 export async function canReadCampaign(db:D1Database,actor:Actor,root:BaseRow):Promise<boolean>{
  if(actor.role==='super_admin')return true;
  if(root.status==='ARCHIVED'||isSimulation(root))return false;
- if(actor.role==='pm')return (await readableClientIds(db,actor)).includes(root.client_id);
+ if(isPortfolioManager(actor.role))return (await readableClientIds(db,actor)).includes(root.client_id);
  if(isResearchRole(actor.role))return researchScopeIncludes(db,actor,root.client_id);
  if(actor.user_id===root.owner_user_id||
   (await readableClientIds(db,actor)).includes(root.client_id))return true;
@@ -130,7 +130,7 @@ async function getActor(request:Request,env:CampaignEnv):Promise<Actor|null>{
   'JOIN user_registry u ON u.slack_member_id=i.slack_member_id AND u.operational_active=1 '+
   'WHERE s.token_hash=? AND s.revoked_ms IS NULL LIMIT 1'
  ).bind(hash).first<{user_id:number;display_name:string;slack_member_id:string;primary_role_code:string|null}>();
- if(!row||!numericId(row.user_id)||(!adminGrant&&(role==='pm'||isResearchRole(role))&&row.primary_role_code!==role.toUpperCase()))return null;
+ if(!row||!numericId(row.user_id)||(!adminGrant&&(isPortfolioManager(role)||isResearchRole(role))&&row.primary_role_code!==role.toUpperCase()))return null;
  return {user_id:row.user_id,display_name:row.display_name,slack_member_id:row.slack_member_id,role:adminGrant?'super_admin':role};
 }
 async function loadRoot(db:D1Database,id:string):Promise<BaseRow|null>{
@@ -173,7 +173,7 @@ async function loadWorkflow(db:D1Database,root:BaseRow,env:CampaignEnv,verifyWor
 function completionAuthority(actor:Actor,root:BaseRow,row:BaseRow,code:string){
  const task=CAMPAIGN_TASKS.find(t=>t.code===code);
  if(!task||actor.role==='super_admin')return null;
- if(actor.role==='pm')return {sql:"EXISTS(SELECT 1 FROM user_registry WHERE user_id=? AND operational_active=1 AND primary_role_code='PM')",args:[actor.user_id]};
+ if(isPortfolioManager(actor.role))return {sql:"EXISTS(SELECT 1 FROM user_registry WHERE user_id=? AND operational_active=1 AND primary_role_code=?)",args:[actor.user_id,actor.role.toUpperCase()]};
  if(task.responsibility==='OWNER')return campaignCreatorRoles.has(actor.role)&&root.owner_user_id===actor.user_id?{sql:"1=1",args:[]}:null;
  const role=task.responsibility;
  if(row.owner_user_id!==actor.user_id||(role==='ATL'?actor.role!=='atl':!['coe','coe_atl','coe_tl'].includes(actor.role)))return null;
@@ -204,7 +204,7 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
  if(body.simulation!==undefined&&typeof body.simulation!=='boolean')return fail('Invalid simulation flag',400);
  if(body.simulation===true&&actor.role!=='super_admin')return fail('Verified Super Admin required for simulation',403);
  const simulation=body.simulation===true;
- const schedulingEnabled=env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'&&['pm','atl','super_admin'].includes(actor.role);
+ const schedulingEnabled=env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'&&(isPortfolioManager(actor.role)||actor.role==='super_admin');
  const schedule=body.schedule===undefined?null:parseScheduleConfig(body.schedule);
  if(body.schedule!==undefined&&(!schedulingEnabled||!schedule))return fail('Invalid or unavailable V2 scheduling configuration',400);
  if(!numericId(clientId)||!isText(name,160,3)||!isText(objective,2000)||
@@ -571,7 +571,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
     'FROM client_registry c '+
     'WHERE c.operational_active=1 AND c.client_id IN ('+keys+') ORDER BY lower(c.account_key)'
    ).bind(...ids).all<ClientRow>();
-   return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role),canAdmin:actor.role==='super_admin',schedulingV2:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'&&['pm','atl','super_admin'].includes(actor.role)});
+   return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role),canAdmin:actor.role==='super_admin',schedulingV2:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'&&(isPortfolioManager(actor.role)||actor.role==='super_admin')});
   }
   // Compact, explicitly requested predecessor/reuse choices; never scan the full portfolio.
   if(path==='/api/ops-campaigns/choices'&&request.method==='GET'){

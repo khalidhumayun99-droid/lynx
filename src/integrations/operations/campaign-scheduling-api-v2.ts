@@ -1,7 +1,7 @@
 /** V2 campaign schedule integration. All routes are called through the existing
  * OTP campaign gateway. No client-supplied owner IDs, row counts or due dates.
  */
-import {numericId,validDate} from './campaign-core.ts';
+import {numericId,validDate,isPortfolioManager} from './campaign-core.ts';
 import {businessDate,shiftBusiness,localDate,createCycle,extendCycle,cycleRecordId,planCycles,submitWorkbook,preparedRows,MAX_CYCLE_WEEKS,type Cycle,type Delivery,type WorkbookReceipt} from './campaign-schedule-v2.ts';
 import {cyclePayload,readOwnerSchedule,readCampaignCycles,ownerSnapshotGuard,preparePortfolioWrites,type ScheduleSnapshot,type ScheduleGate} from './campaign-schedule-store-v2.ts';
 import {storeCampaignDocument} from './campaign-documents-v2.ts';
@@ -52,10 +52,9 @@ const creationKey=(campaignId:string,requestId:string)=>({sql:"EXISTS(SELECT 1 F
 const todayIst=()=>localDate(new Date().toISOString());
 
 export async function prepareScheduledCreation(db:D1Database,env:ScheduleEnv,actor:ScheduleActor,input:{clientId:number;campaignId:string;launchDate:string;requestId:string;createdAtUtc:string;simulation:boolean;config:ScheduleConfig;payload:Record<string,unknown>}){
- if(!['pm','atl','super_admin'].includes(actor.role))throw Error('PM, ATL or Super Admin required to create a scheduled campaign');
+ if(!isPortfolioManager(actor.role)&&actor.role!=='super_admin')throw Error('Verified portfolio manager or Super Admin required to create a scheduled campaign');
  const team=await assignmentSnapshot(db,input.clientId);
  const coeId=assigned(team.rows,'COE'),atlId=assigned(team.rows,'ATL'),pmId=actor.role==='pm'?actor.user_id:assigned(team.rows,'PM');
- if(actor.role==='atl'&&atlId!==actor.user_id)throw Error('Current verified assigned ATL required');
  if(coeId===null)throw Error('Scheduled pilot requires a verified active COE assignment');
  if(atlId===null)throw Error('Scheduled pilot requires a verified active ATL assignment');
  const today=localDate(input.createdAtUtc),start=businessDate(input.config.researchStartDate);
@@ -77,9 +76,7 @@ export async function prepareScheduledCreation(db:D1Database,env:ScheduleEnv,act
 export async function schedulePermissions(db:D1Database,actor:ScheduleActor,root:ScheduleRoot,cycles:Cycle[]){
  const active=!!await db.prepare('SELECT 1 ok FROM client_registry WHERE client_id=? AND operational_active=1').bind(root.client_id).first();
  if(!active||!open(root)||isSimulation(root)&&actor.role!=='super_admin')return {manage:false,submit:false};
- const team=await assignmentSnapshot(db,root.client_id);
- const atl=assigned(team.rows,'ATL');
- const manage=actor.role==='super_admin'||actor.role==='pm'||actor.role==='atl'&&atl===actor.user_id;
+ const manage=actor.role==='super_admin'||isPortfolioManager(actor.role);
  const submit=actor.role==='super_admin'||isResearchRole(actor.role)&&cycles.some(c=>c.coeId===actor.user_id)&&await researchScopeIncludes(db,actor,root.client_id);
  return {manage,submit};
 }
@@ -143,7 +140,6 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
  if(manage?!p.manage:!p.submit||actor.role!=='super_admin'&&cycle.coeId!==actor.user_id)return fail('Current authorized schedule owner required',403);
  if((manage||b.action==='STATUS'&&b.status==='BLOCKED'||actor.role==='super_admin')&&b.reason.trim().length<3)return fail('Record a specific reason',400);
  const team=await assignmentSnapshot(db,root.client_id);
- if(manage&&actor.role==='atl'&&assigned(team.rows,'ATL')!==actor.user_id)return fail('Current verified assigned ATL required',403);
  const scope=isResearchRole(actor.role)?researchClientScope(actor,true):null;
  const authority=and(actorGuard(actor),team.guard,...(scope?[{sql:'? IN ('+scope.sql+')',params:[root.client_id,...scope.params]}]:[]));
  // An unassigned cycle is visible but cannot reserve capacity or accept work.
