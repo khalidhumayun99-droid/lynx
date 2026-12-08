@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {columnFilterOptions,emptyColumnFilter,filterTableRows,inferFilterKind,matchesColumnFilter,validColumnFilter} from '../../features/prototype/story-column-filter-model.ts'
+import {columnFilterOptions,emptyColumnFilter,filterTableRows,inferFilterKind,matchesColumnFilter,validColumnFilter,relevantColumnValues} from '../../features/prototype/story-column-filter-model.ts'
 
 const filter=(operator,from='',to='',kind='text',values=[])=>({operator,from,to,kind,values})
 test('multi-select and stacked filters operate on the full authorized snapshot before pagination',()=>{
@@ -53,4 +53,14 @@ test('incomplete or reversed conditions cannot be applied',()=>{
 })
 test('distinct value options preserve blank and count exact values',()=>{
  assert.deepEqual(columnFilterOptions(['Pending','Pending',null,'—',0]).map(x=>[x.key,x.count]),[['',2],['0',1],['Pending',2]])
+})
+
+test('dropdowns list only values compatible with other active columns, not their own selection',()=>{
+ const rows=[{client:'A',rsvp:'Accepted',time:'1:00 PM'},{client:'A',rsvp:'Declined',time:'9:30 AM'},{client:'A',rsvp:'Declined',time:'10:00 AM'},{client:'B',rsvp:'Not recorded',time:'2:00 PM'}]
+ const get=(r,k)=>r[k],active={client:filter('values','','','text',['A']),rsvp:filter('values','','','text',['Accepted'])}
+ assert.deepEqual(columnFilterOptions(relevantColumnValues(rows,active,get,'rsvp')).map(x=>[x.key,x.count]),[['Accepted',1],['Declined',2]])
+ assert.deepEqual(relevantColumnValues(rows,active,get,'client'),['A'])
+ assert.deepEqual(columnFilterOptions(relevantColumnValues(rows,{client:active.client},get,'time'),'time').map(x=>x.key),['9:30 AM','10:00 AM','1:00 PM'])
+ assert.deepEqual(relevantColumnValues(rows,{client:filter('values','','','text',['Missing'])},get,'rsvp'),[])
+ assert.equal(relevantColumnValues(rows,{},get,'rsvp').length,4)
 })
