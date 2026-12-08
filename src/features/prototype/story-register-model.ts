@@ -72,3 +72,13 @@ export function registerCsv(columns:readonly {key:string;label:string}[],rows:re
  }
  return [columns.map(c=>cell(c.label)).join(','),...rows.map(row=>columns.map(c=>cell(row[c.key])).join(','))].join('\r\n')
 }
+
+
+/** Export a caller-supplied authorized, filtered snapshot in its current column and row order. */
+export function registerSnapshotCsv<T>(columns:readonly {key:string;label:string}[],rows:readonly T[],get:(row:T,key:string)=>string|number|null|undefined):string{
+ return registerCsv(columns,rows.map(row=>Object.fromEntries(columns.map(c=>[c.key,get(row,c.key)??null]))))
+}
+export function registerExportFilename(title:string,day:string,truncated=false):string{
+ const slug=title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80).replace(/-+$/,'')||'table'
+ return 'lynx-'+slug+'-'+day+(truncated?'-partial':'')+'.csv'
+}
