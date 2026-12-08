@@ -4,7 +4,7 @@
  * IDs or plans through a public route. No legacy campaign is implicitly adopted.
  */
 import {numericId,validDate} from './campaign-core.ts';
-import {cycleRecordId,MAX_OWNER_CYCLES,planCycles,shiftBusiness,type Cycle,type PlanningResult} from './campaign-schedule-v2.ts';
+import {cycleRecordId,MAX_OWNER_CYCLES,planCycles,projectedTaskDates,type Cycle,type PlanningResult} from './campaign-schedule-v2.ts';
 
 type Row={
  record_id:string;campaign_id:string;client_id:number;record_version:number;parent_version:number;
@@ -134,12 +134,12 @@ export function preparePortfolioWrites(db:D1Database,snapshot:ScheduleSnapshot,a
   statements.push(db.prepare(insert).bind(eventId,r.campaign_id,r.client_id,input.actorId,JSON.stringify({action:input.action,requestId:input.requestId,reason:input.reason,actorId:input.actorId,today:input.today,cycleNumber:next.cycleNumber,previousVersion:r.record_version,changes,deliveryChanges,previousPriority:before.priority,priority:next.priority,previousState:before.state,state:next.state}),input.actorId,...gate.params));
   statements.push(db.prepare("UPDATE campaign_records SET payload_json=json_set(payload_json,'$.scheduleV2',json(?)),record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_version=? AND "+gate.sql).bind(value,input.actorId,r.record_id,r.record_version,...gate.params));
   if(next.cycleNumber===1){
-   const first=next.deliveries[0]?.forecastDue?.date;
-   const dates:Record<string,string|null>={'LIST-01':first??null,'LIST-02':first?shiftBusiness(first,2):null};
-   for(const review of next.reviews){const code=review.id.endsWith(':REVIEW:REVIEW-01')?'REVIEW-01':'REVIEW-02';dates[code]=review.forecastDue}
+   const dates=projectedTaskDates(next);
    // Pending legacy handoff/review tasks are a projection of the cycle, not a
    // second date authority. Never update a completed task or its receipt.
-   projections.push(db.prepare("UPDATE campaign_records SET due_date=json_extract(?, '$.'||json_extract(payload_json,'$.taskCode')),record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE campaign_id=? AND record_type='TASK' AND status<>'COMPLETED' AND json_extract(payload_json,'$.taskCode') IN ('LIST-01','LIST-02','REVIEW-01','REVIEW-02') AND due_date IS NOT json_extract(?, '$.'||json_extract(payload_json,'$.taskCode')) AND "+gate.sql).bind(JSON.stringify(dates),input.actorId,next.campaignId,JSON.stringify(dates),...gate.params));
+   projections.push(db.prepare("UPDATE campaign_records SET due_date=json_extract(?, '$.'||json_extract(payload_json,'$.taskCode')),record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE campaign_id=? AND record_type='TASK' AND status<>'COMPLETED' AND json_extract(payload_json,'$.taskCode') IN (SELECT key FROM json_each(?)) AND due_date IS NOT json_extract(?, '$.'||json_extract(payload_json,'$.taskCode')) AND "+gate.sql).bind(JSON.stringify(dates),input.actorId,next.campaignId,JSON.stringify(dates),JSON.stringify(dates),...gate.params));
+   const status=next.deliveries[0]?.status;
+   if(status&&['PENDING','IN_PROGRESS','BLOCKED'].includes(status))projections.push(db.prepare("UPDATE campaign_records SET status=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND status<>'COMPLETED' AND status<>? AND "+gate.sql).bind(status,input.actorId,next.campaignId+':TASK:LIST-01',status,...gate.params));
   }
  }
  return {statements,projections,changed:changed.length};
