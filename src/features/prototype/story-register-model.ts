@@ -44,7 +44,8 @@ export function normalizeRegisterLayout(keys:readonly string[],initialHidden:rea
  const valid=(x:unknown)=>typeof x==='string'&&allowed.has(x)
  const order=[...new Set((Array.isArray(p.order)?p.order:[]).filter(valid))]
  for(const key of keys)if(!order.includes(key))order.push(key)
- const hidden=[...new Set((Array.isArray(p.hidden)?p.hidden:initialHidden).filter(k=>valid(k)&&k!==keys[0]))]
+ const previouslyKnown=new Set(Array.isArray(p.order)?p.order.filter(valid):keys)
+ const hidden=[...new Set((Array.isArray(p.hidden)?[...p.hidden,...initialHidden.filter(k=>!previouslyKnown.has(k))]:initialHidden).filter(k=>valid(k)&&k!==keys[0]))]
  const widths:Record<string,number>={}
  for(const key of keys){const n=p.widths?.[key];if(typeof n==='number'&&Number.isFinite(n))widths[key]=Math.max(80,Math.min(460,n))}
  const pinned=Array.isArray(p.pinned)?[...new Set(p.pinned.filter(k=>valid(k)&&!hidden.includes(k)))].slice(0,3):undefined
