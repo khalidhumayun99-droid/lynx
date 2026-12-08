@@ -59,7 +59,7 @@ export function shiftBusiness(date:string,days:number){
  for(let left=Math.abs(days);left>0;){d=dateShift(d,dir);if(isBusinessDay(d))left--}
  return d;
 }
-export function businessDifference(from:string,to:string){
+export function businessDifference(from:string,to:string):number{
  requireRule(validDate(from)&&validDate(to),'Invalid date difference');
  if(from===to)return 0;
  if(from>to)return -businessDifference(to,from);
