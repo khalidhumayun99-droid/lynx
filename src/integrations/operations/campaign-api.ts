@@ -20,6 +20,7 @@ export type CampaignEnv=OtpEnv&OperationsPilotEnv&{
  LYNX_CAMPAIGNS_ENABLED?:string;
  LYNX_CAMPAIGNS_WRITES_ENABLED?:string;
  CAMPAIGN_ARCHIVE_BUCKET?:R2Bucket;
+ // Campaign-by-campaign opt-in pilot; explicit false is the emergency stop.
  LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED?:string;
 };
 type Actor={user_id:number;display_name:string;role:string;slack_member_id:string};
@@ -203,7 +204,7 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
  if(body.simulation!==undefined&&typeof body.simulation!=='boolean')return fail('Invalid simulation flag',400);
  if(body.simulation===true&&actor.role!=='super_admin')return fail('Verified Super Admin required for simulation',403);
  const simulation=body.simulation===true;
- const schedulingEnabled=env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED==='true'&&['pm','atl','super_admin'].includes(actor.role);
+ const schedulingEnabled=env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'&&['pm','atl','super_admin'].includes(actor.role);
  const schedule=body.schedule===undefined?null:parseScheduleConfig(body.schedule);
  if(body.schedule!==undefined&&(!schedulingEnabled||!schedule))return fail('Invalid or unavailable V2 scheduling configuration',400);
  if(!numericId(clientId)||!isText(name,160,3)||!isText(objective,2000)||
@@ -553,7 +554,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    const [page,count]=await Promise.all([db.prepare(sql.sql).bind(...sql.params).all<Record<string,unknown>>(),db.prepare(sql.countSql).bind(...sql.countParams).first<{total:number}>()]);
    if(!page.success||!count)return fail('Research register unavailable',503);
    const rows=page.results.slice(0,RESEARCH_PAGE_SIZE);
-   return output({ok:true,rows,total:count.total,next:page.results.length>RESEARCH_PAGE_SIZE?rows[rows.length-1].campaign_id:null,today:istDay(),viewerUserId:actor.user_id,canAdmin:actor.role==='super_admin',schedulingV2:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED==='true'||rows.some(r=>r.schedule_version===2)});
+   return output({ok:true,rows,total:count.total,next:page.results.length>RESEARCH_PAGE_SIZE?rows[rows.length-1].campaign_id:null,today:istDay(),viewerUserId:actor.user_id,canAdmin:actor.role==='super_admin',schedulingV2:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'||rows.some(r=>r.schedule_version===2)});
   }
   if(path==='/api/ops-campaigns/clients'&&request.method==='GET'){
    const ids=await readableClientIds(db,actor);
@@ -570,7 +571,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
     'FROM client_registry c '+
     'WHERE c.operational_active=1 AND c.client_id IN ('+keys+') ORDER BY lower(c.account_key)'
    ).bind(...ids).all<ClientRow>();
-   return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role),canAdmin:actor.role==='super_admin',schedulingV2:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED==='true'&&['pm','atl','super_admin'].includes(actor.role)});
+   return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role),canAdmin:actor.role==='super_admin',schedulingV2:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'&&['pm','atl','super_admin'].includes(actor.role)});
   }
   // Compact, explicitly requested predecessor/reuse choices; never scan the full portfolio.
   if(path==='/api/ops-campaigns/choices'&&request.method==='GET'){
@@ -627,8 +628,8 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    const root=await loadRoot(db,scheduleMatch[1]);
    if(!root)return fail('Campaign not found',404);
    if(!await canReadCampaign(db,actor,root))return fail('Campaign access not assigned',403);
-   if(request.method==='GET'){const detail=await getScheduleDetail(db,actor,root);return output({ok:true,...detail,permissions:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED==='true'?detail.permissions:{manage:false,submit:false}})}
-   if(request.method==='POST'&&env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED==='true')return mutateSchedule(db,env,actor,root,request,(_root,_actor,delivery,newLinkId,reason)=>verifyInitialScheduledDelivery(db,env,root,actor,delivery,newLinkId,reason));
+   if(request.method==='GET'){const detail=await getScheduleDetail(db,actor,root);return output({ok:true,...detail,permissions:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?detail.permissions:{manage:false,submit:false}})}
+   if(request.method==='POST'&&env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false')return mutateSchedule(db,env,actor,root,request,(_root,_actor,delivery,newLinkId,reason)=>verifyInitialScheduledDelivery(db,env,root,actor,delivery,newLinkId,reason));
    return fail('Schedule writes unavailable',403);
   }
   const adminMatch=/^\/api\/ops-campaigns\/([^/]+)\/admin$/.exec(path);
@@ -674,7 +675,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    if(!match[3]&&request.method==='PATCH')return updateTask(db,actor,root,taskId,request,env);
    return fail('Method not allowed',405);
   }
-  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env),...(hasScheduleV2(root)?{schedule:await getScheduleDetail(db,actor,root).then(s=>env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED==='true'?s:{...s,permissions:{manage:false,submit:false}})}:{})});
+  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env),...(hasScheduleV2(root)?{schedule:await getScheduleDetail(db,actor,root).then(s=>env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?s:{...s,permissions:{manage:false,submit:false}})}:{})});
   return fail('Method not allowed',405);
  }catch{return fail('Campaign operation unavailable; refresh before retrying',503)}
 }
