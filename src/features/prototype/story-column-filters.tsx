@@ -43,12 +43,12 @@ export function useStoryColumnFilters<T>(rows:readonly T[],columns:readonly Filt
 }
 /** Every header uses the same compact, contextual list of actual distinct values. */
 function FilterMenu({column,values,previous,anchor,onClose,onApply,onClear}:{column:FilterColumn;values:FilterValue[];previous?:ColumnFilter;anchor:DOMRect;onClose:()=>void;onApply:(f:ColumnFilter)=>void;onClear:()=>void}){
- const kind=inferFilterKind(column,values),options=columnFilterOptions(values,kind)
- const [selected,setSelected]=useState<string[]>(()=>previous?.operator==='values'?previous.values.filter(key=>options.some(x=>x.key===key)):[]),[search,setSearch]=useState('')
+ const kind=inferFilterKind(column,values),options=columnFilterOptions(values,kind),availableKeys=new Set(options.map(x=>x.key))
+ const [selected,setSelected]=useState<string[]>(()=>previous?.operator==='values'?previous.values.filter(key=>availableKeys.has(key)):[]),[search,setSearch]=useState('')
  const ref=useRef<HTMLDialogElement>(null)
  useEffect(()=>{const el=ref.current;if(!el)return;el.showModal();const r=el.getBoundingClientRect();el.style.left=Math.max(8,Math.min(anchor.left,window.innerWidth-r.width-8))+'px';el.style.top=Math.max(8,Math.min(anchor.bottom+6,window.innerHeight-r.height-8))+'px';return()=>{if(el.open)el.close()}},[anchor])
  const term=search.trim().toLowerCase(),matching=options.filter(x=>x.label.toLowerCase().includes(term)),shown=matching.slice(0,200)
- const available=selected.filter(key=>options.some(x=>x.key===key)),chosen=new Set(available),allShown=shown.length>0&&shown.every(x=>chosen.has(x.key))
+ const available=selected.filter(key=>availableKeys.has(key)),chosen=new Set(available),allShown=shown.length>0&&shown.every(x=>chosen.has(x.key))
  const changeSelection=(keys:readonly string[],checked:boolean)=>setSelected(old=>{const next=new Set(old);for(const k of keys)if(checked)next.add(k);else next.delete(k);return [...next]})
  const style={left:8,top:8} as CSSProperties
  return <dialog ref={ref} className="story-col-filter-menu" style={style} aria-label={'Filter '+column.label} onCancel={e=>{e.preventDefault();onClose()}} onClick={e=>{if(e.target===e.currentTarget){const b=e.currentTarget.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)onClose()}}}>
@@ -57,7 +57,7 @@ function FilterMenu({column,values,previous,anchor,onClose,onApply,onClear}:{col
   {shown.length>1&&<label className="story-col-filter-choice story-col-filter-all"><input type="checkbox" checked={allShown} onChange={e=>changeSelection(shown.map(x=>x.key),e.target.checked)}/><span>Select all shown</span></label>}
   <div className="story-col-filter-values">{shown.map(x=><label className="story-col-filter-choice" key={x.key}><input type="checkbox" aria-label={x.label} checked={chosen.has(x.key)} onChange={e=>changeSelection([x.key],e.target.checked)}/><span>{x.label}</span><small aria-hidden="true">{x.count}</small></label>)}{!shown.length&&<p>{options.length?'No matching values.':'No values match the other filters.'}</p>}</div>
   {matching.length>shown.length&&<small>Showing {shown.length} of {matching.length} values. Search to narrow the list.</small>}
-  {previous?.operator==='values'&&previous.values.some(key=>!options.some(x=>x.key===key))&&<small>Some previous selections are unavailable under the current filters. Clear or apply a new selection.</small>}
-  <div className="story-col-filter-actions"><button type="button" onClick={onClear}>Clear filter</button><button className="story-col-filter-apply" type="button" disabled={!available.length} onClick={()=>onApply({...emptyColumnFilter(kind),values:available})}>Apply filter{available.length?' ('+available.length+')':''}</button></div>
+  {previous?.operator==='values'&&previous.values.some(key=>!availableKeys.has(key))&&<small>Some previous selections are unavailable under the current filters. Clear or apply a new selection.</small>}
+  <div className="story-col-filter-actions"><button type="button" onClick={onClear}>Clear filter</button><button className="story-col-filter-apply" type="button" disabled={!available.length} onClick={()=>onApply({...emptyColumnFilter(kind),values:available})}>Apply filter</button></div>
  </dialog>
 }
