@@ -206,7 +206,6 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
  const schedulingEnabled=env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED==='true'&&['pm','atl','super_admin'].includes(actor.role);
  const schedule=body.schedule===undefined?null:parseScheduleConfig(body.schedule);
  if(body.schedule!==undefined&&(!schedulingEnabled||!schedule))return fail('Invalid or unavailable V2 scheduling configuration',400);
- if(schedulingEnabled&&!schedule)return fail('Choose the campaign duration and research start',400);
  if(!numericId(clientId)||!isText(name,160,3)||!isText(objective,2000)||
   !isText(hypothesis,6000)||!isText(industry,500)||!isText(geography,500)||
   !validDate(launchDate)||!isText(requestId,36,36)||
