@@ -13,7 +13,7 @@ import {handleCampaignAdmin,isSimulation} from './campaign-admin.ts';
 import {isResearchRole,canUseResearchRegister,researchClientScope,researchScopeIncludes,parseResearchQuery,researchRegisterQuery,RESEARCH_PAGE_SIZE} from './campaign-research.ts';
 import type {OperationsPilotEnv} from './private-gateway.ts';
 import {parseScheduleConfig,prepareScheduledCreation,hasScheduleV2,getScheduleDetail,mutateSchedule,readCoeScheduleRegister,type FirstDeliveryGate} from './campaign-scheduling-api-v2.ts';
-import {businessDate,shiftBusiness,type Cycle,type Delivery} from './campaign-schedule-v2.ts';
+import {businessDate,shiftBusiness,projectedTaskDates,type Cycle,type Delivery} from './campaign-schedule-v2.ts';
 import {storeCampaignDocument} from './campaign-documents-v2.ts';
 import type {ScheduleGate} from './campaign-schedule-store-v2.ts';
 export type CampaignEnv=OtpEnv&OperationsPilotEnv&{
@@ -258,9 +258,8 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
   ];
   for(const task of CAMPAIGN_TASKS){
    const user=task.responsibility==='OWNER'?actor.user_id:scheduled?(task.responsibility==='COE'?scheduled.cycle.coeId:scheduled.cycle.atlId):assigned(task.responsibility);
-   const first=scheduled?.cycle.deliveries[0]?.forecastDue?.date;
-   const review=scheduled?.cycle.reviews.find(r=>r.id.endsWith(':REVIEW:'+task.code));
-   const due=scheduled?(task.code==='LIST-01'?first??null:task.code==='LIST-02'&&first?shiftBusiness(first,2):review?.forecastDue??shiftBusiness(businessDate(launchDate),task.daysFromLaunch)):dateShift(launchDate,task.daysFromLaunch);
+   const projected=scheduled?projectedTaskDates(scheduled.cycle):{};
+   const due=scheduled?(Object.hasOwn(projected,task.code)?projected[task.code]:shiftBusiness(businessDate(launchDate),task.daysFromLaunch)):dateShift(launchDate,task.daysFromLaunch);
    statements.push(db.prepare("INSERT INTO campaign_records"+
      "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id) "+
      "VALUES (?,?,?,'TASK',?,?,'PENDING',?,?,?)")
@@ -345,7 +344,7 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
   if(gate.missing.length)return fail('Cannot complete: '+gate.missing.join('; '),409);
   const completeState={...state,actualLaunchDate:code==='LAUNCH-01'?submitted.actualLaunchDate!:state.actualLaunchDate};
   const v2=hasScheduleV2(root)?structuredClone(json(root.payload_json).scheduleV2 as Cycle):null;
-  if(v2&&code==='LAUNCH-01')for(const r of v2.reviews){if(r.status==='PENDING'){r.actualLaunchDue=shiftBusiness(submitted.actualLaunchDate!,r.id.endsWith(':REVIEW:REVIEW-01')?14:21);r.forecastDue=r.actualLaunchDue}}
+  if(v2&&code==='LAUNCH-01'){v2.actualLaunchDate=submitted.actualLaunchDate!;for(const r of v2.reviews){if(r.status==='PENDING'){r.actualLaunchDue=shiftBusiness(submitted.actualLaunchDate!,r.id.endsWith(':REVIEW:REVIEW-01')?14:21);r.forecastDue=r.actualLaunchDue}}}
   if(v2&&['REVIEW-01','REVIEW-02'].includes(code)){const r=v2.reviews.find(r=>r.id.endsWith(':REVIEW:'+code));if(r&&r.status==='PENDING'){r.status='COMPLETED';r.actualCompletedAtUtc=new Date().toISOString();r.reason=submitted.reason;r.decision=submitted.decision;if(v2.deliveries.every(d=>d.status==='COMPLETED')&&v2.reviews.every(r=>r.status==='COMPLETED'))v2.state='COMPLETED'}}
   const reviewSchedule=code==='LAUNCH-01'?rows.filter(r=>r.record_type==='TASK'&&r.status!=='COMPLETED'&&['REVIEW-01','REVIEW-02'].includes(String(json(r.payload_json).taskCode))).map(r=>({id:r.record_id,version:r.record_version,previous:r.due_date,next:v2?.reviews.find(x=>x.id.endsWith(':REVIEW:'+String(json(r.payload_json).taskCode)))?.forecastDue??dateShift(submitted.actualLaunchDate!,json(r.payload_json).taskCode==='REVIEW-01'?14:21)})).filter(r=>r.previous!==r.next):[];
   const receipt={policyVersion:1,fingerprint:await workflowDigest(code,completeState),completedVersion:row.record_version+1,actorUserId:actor.user_id,confirmedAt:new Date().toISOString(),confirmation:submitted.reason,briefVersion:state.briefVersion,...(submitted.actualLaunchDate?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(submitted.decision?{decision:submitted.decision}:{})};
