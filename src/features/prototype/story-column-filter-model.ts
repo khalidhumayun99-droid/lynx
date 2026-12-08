@@ -54,8 +54,15 @@ export function filterTableRows<T>(rows:readonly T[],filters:Readonly<Record<str
  const tests=active.map(([key,f])=>({key,f,selected:f.operator==='values'?new Set(f.values):null}))
  return rows.filter(row=>tests.every(({key,f,selected})=>selected?selected.has(filterKey(get(row,key))):matchesColumnFilter(get(row,key),f)))
 }
-export function columnFilterOptions(values:readonly FilterValue[]){
+export function columnFilterOptions(values:readonly FilterValue[],kind:FilterKind='text'){
  const counts=new Map<string,number>()
  for(const value of values){const key=filterKey(value);counts.set(key,(counts.get(key)||0)+1)}
- return [...counts].map(([key,count])=>({key,label:filterLabel(key),count})).sort((a,b)=>a.key.localeCompare(b.key,undefined,{numeric:true,sensitivity:'base'}))
+ return [...counts].map(([key,count])=>({key,label:filterLabel(key),count})).sort((a,b)=>{if(kind!=='text'&&a.key&&b.key){const av=comparable(kind,a.key),bv=comparable(kind,b.key);if(av!==null&&bv!==null)return compare(av,bv)||a.key.localeCompare(b.key)}return a.key.localeCompare(b.key,undefined,{numeric:true,sensitivity:'base'})})
+}
+
+/** Available dropdown values respect every other active column filter, but never the
+ * current column's own selection. Users can therefore change or expand a selection. */
+export function relevantColumnValues<T>(rows:readonly T[],filters:Readonly<Record<string,ColumnFilter>>,get:(row:T,key:string)=>FilterValue,key:string):FilterValue[]{
+ const other=Object.fromEntries(Object.entries(filters).filter(([k])=>k!==key))
+ return filterTableRows(rows,other,get).map(row=>get(row,key))
 }
