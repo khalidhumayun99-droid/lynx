@@ -122,7 +122,7 @@ export function StoryCoeWorkspace(){
  const select=(campaign:string|null)=>setParams(p=>{const q=new URLSearchParams(p);if(campaign)q.set('campaign',campaign);else q.delete('campaign');return q});
  if(!allowed)return <main className="ss-page"><p role="alert">Verified COE or Super Admin access required.</p></main>;
  const rows=[...(data?.rows||[])].sort((a,b)=>Number(historical(a))-Number(historical(b))||(a.research_due||'9999').localeCompare(b.research_due||'9999')||a.campaign_id.localeCompare(b.campaign_id));
- return <main className="ss-page" data-story-section="coe-workspace">
+ return <main className="ss-page cs-studio space-y-4" data-story-section="coe-workspace">
   {params.has('campaign')&&!id?<p role="alert">Invalid campaign identifier. <button className={btn} onClick={()=>select(null)}>Return to work queue</button></p>:id&&data?<CampaignResearchDetail key={id} id={id} viewer={data} onBack={()=>select(null)} onChanged={refresh}/>:<>
   <header className="ss-header"><div><span className="ss-kicker">LYNX / Research execution</span><h1>COE Workspace</h1><p>From campaign strategy to verified prospect delivery and feedback.</p></div><div className="flex flex-wrap gap-2"><Link to="/story/work/coe-delivery" className={btn}>Delivery & accounts</Link><Link to="/COE/Dashboard" className={btn}>COE performance</Link><button className={btn} disabled={loading} onClick={refresh}><RefreshCw size={14}/>Refresh</button></div></header>
   {data?.canAdmin&&<p className="ss-foot">Verified Super Admin · All clients, including inactive-client history, archived campaigns and private simulations. Use the Super Admin tab to edit any selected campaign.</p>}
