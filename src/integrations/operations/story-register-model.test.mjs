@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {appearancePalette,DEFAULT_APPEARANCE,contrast} from '../../features/lynx-og/theme.ts'
-import {meetingStatusTone,semanticPalette,normalizeRegisterLayout,moveRegisterColumn} from '../../features/prototype/story-register-model.ts'
+import {meetingStatusTone,semanticPalette,normalizeRegisterLayout,moveRegisterColumn,pinRegisterColumns,registerCsv} from '../../features/prototype/story-register-model.ts'
 
 test('semantic status is scoped to the actual field and leaves unknown values neutral',()=>{
  assert.equal(meetingStatusTone('approval','Approved'),'positive')
@@ -26,4 +26,23 @@ test('layout only accepts existing columns, preserves required identifier and cl
  assert.deepEqual(moveRegisterColumn(keys,'contact','id'),['contact','id','client'])
  assert.deepEqual(moveRegisterColumn(keys,'id','missing'),keys)
  assert.deepEqual(normalizeRegisterLayout(keys,['contact'],null),{order:keys,hidden:['contact'],widths:{}})
+})
+
+test('PM pin selection excludes hidden or unknown columns, limits pins and preserves order',()=>{
+ const keys=['id','client','company','call','notes']
+ const x=normalizeRegisterLayout(keys,['notes'],{order:keys,hidden:['notes'],widths:{client:160},pinned:['client','notes','invalid','id','company','call']})
+ assert.deepEqual(x.pinned,['client','id','company'])
+ assert.deepEqual(pinRegisterColumns(keys,['company','client']),['client','company','id','call','notes'])
+ assert.deepEqual(normalizeRegisterLayout([...keys,'extra'],['notes','extra'],x).hidden,['notes','extra'])
+ assert.equal(meetingStatusTone('client_rsvp','Accepted'),'positive')
+ assert.equal(meetingStatusTone('prospect_rsvp','No response'),'waiting')
+ assert.equal(meetingStatusTone('readiness','Conflicting evidence'),'negative')
+})
+test('CSV exports only chosen columns in order and neutralizes spreadsheet formulas',()=>{
+ const csv=registerCsv([{key:'id',label:'Response ID'},{key:'note',label:'Note'}],[{id:'123',note:' =HYPERLINK("bad")',hidden:'never export'},{id:'124',note:'a,b\nquoted "text"'},{id:'125',note:null}])
+ assert.equal(csv.split('\r\n')[0],'"Response ID","Note"')
+ assert.ok(csv.includes("' =HYPERLINK("))
+ assert.ok(csv.includes('a,b\nquoted ""text""'))
+ assert.ok(!csv.includes('never export'))
+ assert.ok(csv.endsWith('"125",""'))
 })
