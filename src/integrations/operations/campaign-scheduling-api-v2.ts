@@ -56,6 +56,8 @@ export async function prepareScheduledCreation(db:D1Database,env:ScheduleEnv,act
  const team=await assignmentSnapshot(db,input.clientId);
  const coeId=assigned(team.rows,'COE'),atlId=assigned(team.rows,'ATL'),pmId=actor.role==='pm'?actor.user_id:assigned(team.rows,'PM');
  if(actor.role==='atl'&&atlId!==actor.user_id)throw Error('Current verified assigned ATL required');
+ if(coeId===null)throw Error('Scheduled pilot requires a verified active COE assignment');
+ if(atlId===null)throw Error('Scheduled pilot requires a verified active ATL assignment');
  const today=localDate(input.createdAtUtc),start=businessDate(input.config.researchStartDate);
  if(start<today)throw Error('Research start cannot precede campaign creation');
  if(!env.CAMPAIGN_ARCHIVE_BUCKET)throw Error('Private campaign archive unavailable');
