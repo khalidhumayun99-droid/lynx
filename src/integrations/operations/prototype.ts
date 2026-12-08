@@ -2,7 +2,8 @@
 import {currentLynxOrgRole,currentLynxInsightsSession,currentLynxPreviewOwner,type OtpEnv} from '../lynx-otp/gateway.ts'
 import type {OperationsPilotEnv} from './private-gateway.ts'
 import {readStoryTargets} from './story-targets.ts'
-import {projectPmMeetingRegister} from './pm-meeting-register.ts'
+import {projectUniversalMeetingRegister} from './pm-meeting-register.ts'
+import {meetingIntelligenceFields} from './meeting-intelligence-sql.ts'
 import {organizationLeaderboard} from '../../features/prototype/story-simple-model.ts'
 import {managementScope,type Person,type Line,type ManagementRole} from '../../features/prototype/story-sdr-management-model.ts'
 import {readStoryManagementMeetings,readStoryAtlMeetings} from './story-sdr-workbench.ts'
@@ -124,7 +125,7 @@ export async function handlePrototype(request:Request,env:Env){
    if(!validDate(meetingFrom)||!validDate(meetingTo)||meetingFrom>meetingTo||Date.parse(meetingTo)-Date.parse(meetingFrom)>365*86400000)return fail('Invalid meeting period',400)
    const rawId=params.get('clientId'),id=rawId===null?null:positiveId(rawId)
    if(rawId!==null&&id===null)return fail('Invalid canonical client ID',400)
-   const result=await readPmStory(db,from,to,today,meetingFrom,meetingTo,id,env,verifiedRole==='pm')
+   const result=await readPmStory(db,from,to,today,meetingFrom,meetingTo,id,env)
    if(id!==null&&!result.clients.some(c=>Number(c.client_id)===id))return fail('Active client not found',404)
    return reply({...base,...result})
   }
@@ -180,15 +181,14 @@ export async function readOrganizationStory(env:Env,db:D1Database,from:string,to
  */
 const pmOutcome="CASE WHEN coalesce(q.is_cancelled,0)=1 OR lower(trim(coalesce(q.canonical_status,''))) IN ('cancelled','canceled') OR lower(trim(coalesce(q.verdict,''))) IN ('cancelled','canceled') THEN 'Cancelled' ELSE "+outcome+" END"
 const pmOutcomesSql=outcomeSql.replace(outcome,pmOutcome)
-const pmMeetingsSql=meetingsSql.replace(outcome,pmOutcome).replace("SELECT q.id response_id","SELECT q.phone_number contact_number,CASE WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('true','yes','1') THEN 'Accepted' WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('false','no','0') THEN 'Not accepted' ELSE 'Not recorded' END invite_confirmation,CASE WHEN coalesce(q.is_confirmed,0)=1 THEN 'Confirmed' ELSE 'Not recorded / unconfirmed' END call_confirmation,coalesce(a.sdr_followup_count,0) followup_count,coalesce(a.reschedule_count,0) reschedule_count,CASE WHEN a.next_sdr_followup_status='PENDING' THEN a.next_sdr_followup_due_at_utc ELSE NULL END next_followup,q.id response_id").replace("WHERE "+qboSafe,"WHERE "+active+" AND "+qboSafe)
-const amMeetingsSql=meetingsSql.replace(outcome,pmOutcome).replace("SELECT q.id response_id","SELECT q.meeting_datetime_ist _schedule_ist,a.journey_events_json _journey,q.actual_date _source_date,q.workflow_last_reschedule_json _last_reschedule,q.is_confirmed _legacy_confirmation,q.prospect_name,q.job_title prospect_title,q.prospect_email,q.atl recorded_atl,q.team_lead recorded_tl,q.email recorded_sdr_email,(SELECT CASE WHEN count(*)=1 THEN min(s.display_name) END FROM user_registry s WHERE (q.workflow_sdr_member_id IS NOT NULL AND s.slack_member_id=q.workflow_sdr_member_id) OR (q.workflow_sdr_member_id IS NULL AND nullif(trim(q.email),'') IS NOT NULL AND lower(trim(s.employee_email))=lower(trim(q.email)) AND s.operational_active=1 AND s.primary_role_code='SDR')) sdr_name,q.sdr_rating,q.tl_rating,q.material,q.commodity_offered,q.specific_part,q.volume,q.urgency,CASE WHEN "+currentOutcome+" THEN a.pm_prospect_showed ELSE NULL END _prospect_showed,CASE WHEN "+currentOutcome+" THEN a.pm_client_showed ELSE NULL END _client_showed,CASE WHEN "+currentOutcome+" THEN substr(a.pm_notes,1,2000) ELSE NULL END pm_notes,q.phone_number contact_number,CASE WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('true','yes','1') THEN 'Accepted' WHEN lower(trim(coalesce(q.invite_accepted,''))) IN ('false','no','0') THEN 'Not accepted' ELSE 'Not recorded' END invite_confirmation,CASE WHEN coalesce(q.is_confirmed,0)=1 THEN 'Confirmed' ELSE 'Not recorded / unconfirmed' END call_confirmation,coalesce(a.sdr_followup_count,0) followup_count,coalesce(a.reschedule_count,0) reschedule_count,CASE WHEN a.next_sdr_followup_status='PENDING' THEN a.next_sdr_followup_due_at_utc ELSE NULL END next_followup,q.id response_id").replace("WHERE "+qboSafe,"WHERE "+active+" AND "+qboSafe)
+const universalMeetingsSql=meetingsSql.replace(/^SELECT .*? FROM qbo_records/,"SELECT "+meetingIntelligenceFields+" FROM qbo_records").replace("LEFT JOIN qbo_activity a ON a.response_id=q.id LEFT JOIN user_registry p ON p.slack_member_id=a.assigned_pm_member_id","LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type='Meeting'").replace("WHERE "+qboSafe,"WHERE "+active+" AND "+qboSafe)
 const pmCampaignSql=campaignsSql.replace("SELECT r.client_id","SELECT r.created_at_utc created_at,r.updated_at_utc updated_at,r.client_id")
 const pmEvidenceSql="SELECT q.id response_id,q.client_id,q.company_name company,q.qbo,q.booked_date,q.achievement_date,"+approval+" approval,CASE WHEN ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ')) OR (q.record_type='Meeting' AND q.qbo='Meeting' AND q.is_approved=1)) THEN 1 ELSE 0 END eligible FROM qbo_records q JOIN client_registry c USING(client_id) LEFT JOIN qbo_activity a ON a.response_id=q.id WHERE "+active+" AND "+qboSafe+" AND q.client_id=? AND (q.achievement_date BETWEEN ? AND ? OR q.booked_date BETWEEN ? AND ?) ORDER BY coalesce(q.achievement_date,q.booked_date) DESC,q.id DESC LIMIT 4001"
-export async function readPmStory(db:D1Database,from:string,to:string,today:string,meetingFrom:string,meetingTo:string,clientId:number|null,env?:Env,includeAmEvidence=false){
+export async function readPmStory(db:D1Database,from:string,to:string,today:string,meetingFrom:string,meetingTo:string,clientId:number|null,env?:Env){
  const length=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1,priorTo=shift(from,-1),priorFrom=shift(priorTo,1-length)
  const trendFrom=new Date(Date.UTC(Number(to.slice(0,4)),Number(to.slice(5,7))-6,1)).toISOString().slice(0,10)
  const month=from.slice(0,7)===to.slice(0,7)?to.slice(0,7):null
- const registerSql=includeAmEvidence?amMeetingsSql:pmMeetingsSql
+ const registerSql=universalMeetingsSql
  const [clients,assignments,campaigns,tasks,qbos,priorQbos,bookings,priorBookings,outcomes,priorOutcomes,trend,meetings,targets,evidence,coverage,research,people,lines]=await Promise.all([
   rows(db,clientsSql),rows(db,roleAssignmentsSql),rows(db,pmCampaignSql),rows(db,tasksSql),
   rows(db,qboSql,from,to),rows(db,qboSql,priorFrom,priorTo),rows(db,bookingSql,from,to),rows(db,bookingSql,priorFrom,priorTo),
@@ -202,7 +202,7 @@ export async function readPmStory(db:D1Database,from:string,to:string,today:stri
  ])
  const targetBody:Row|undefined=targets?.body
  const targetRows=targets?.status===200&&Array.isArray(targetBody?.clients)?targetBody.clients.filter((t:unknown):t is Row=>!!t&&typeof t==='object'&&!Array.isArray(t)).map(t=>({client_id:t.client_id,target_qbos:t.target_qbos,actual:t.actual,version:t.version})):null
- return {clients,assignments,people,lines,campaigns,tasks,qbos,prior_qbos:priorQbos,bookings,prior_bookings:priorBookings,outcomes,prior_outcomes:priorOutcomes,trend,trend_from:trendFrom,prior_from:priorFrom,prior_to:priorTo,meetings:includeAmEvidence?meetings.slice(0,2000).map(projectPmMeetingRegister):meetings.slice(0,2000),meeting_truncated:meetings.length>2000,meeting_from:meetingFrom,meeting_to:meetingTo,targets:targetRows,target_month:month,evidence:evidence.slice(0,4000),evidence_truncated:evidence.length>4000,excluded_qbos:Number(coverage[0]?.n??0),workbooks:research}
+ return {clients,assignments,people,lines,campaigns,tasks,qbos,prior_qbos:priorQbos,bookings,prior_bookings:priorBookings,outcomes,prior_outcomes:priorOutcomes,trend,trend_from:trendFrom,prior_from:priorFrom,prior_to:priorTo,meetings:meetings.slice(0,2000).map(r=>projectUniversalMeetingRegister(r)),meeting_truncated:meetings.length>2000,meeting_from:meetingFrom,meeting_to:meetingTo,targets:targetRows,target_month:month,evidence:evidence.slice(0,4000),evidence_truncated:evidence.length>4000,excluded_qbos:Number(coverage[0]?.n??0),workbooks:research}
 }
 
 
