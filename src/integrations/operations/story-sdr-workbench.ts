@@ -1,6 +1,9 @@
 /** Story-only SDR register. Exact current verified SDR identity; never trusts
  * a role explorer selection or accepts an actor from the browser. */
 import {getPmMeeting} from '../lynx-otp/pm-workspace.ts'
+import {storyFollowupIndicator} from './meeting-followup-indicator.ts'
+import {meetingIntelligenceFields} from './meeting-intelligence-sql.ts'
+import {projectUniversalMeetingRegister} from './pm-meeting-register.ts'
 import {chicagoDay,dayOffset} from '../../features/prototype/story-simple-model.ts'
 import type {OtpEnv} from '../lynx-otp/gateway.ts'
 type Row=Record<string,unknown>
@@ -20,29 +23,8 @@ const fields="CASE WHEN ((q.record_type='NonMeeting' AND q.qbo IN ('NDA','RFQ'))
 const ownContactFields=",p.name sdr,u.user_id sdr_user_id,1 is_own,q.phone_number contact_number,q.prospect_email prospect_email,q.job_title job_title,q.actual_date local_date,q.meeting_time local_time,q.time_zone meeting_zone,q.meeting_datetime_ist meeting_ist"
 /** Read-only task indicators. CHUCK rechecks the actual pending task at submit.
  * IST timestamps in qbo_records are local wall time, with no stored offset. */
-export function storyFollowupIndicator(row:Row,actor:string,now=Date.now()){
- const {_schedule_ist,_scheduled_actions_json,...visible}=row
- const unknown={...visible,last_followup:null,followup_state:'Not recorded',next_followup:null,due_today:0,overdue:0,upcoming_callback:0,call_confirmed:0,awaiting_confirmation:0,followup_exhausted:0,followup_unknown:1}
- if(row.approval!=='Approved'||!['Pending / other','Rescheduled'].includes(clean(row.outcome)))return {...unknown,followup_state:'Closed / unapproved',followup_unknown:0}
- const wall=clean(_schedule_ist)
- if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(wall))return unknown
- const epoch=Date.parse(wall+'+05:30')
- if(!Number.isFinite(epoch))return unknown
- if(epoch<=now)return {...unknown,followup_state:'Meeting date passed',followup_unknown:0}
- const key=new Date(epoch).toISOString()
- let raw:unknown;try{raw=JSON.parse(clean(_scheduled_actions_json)||'[]')}catch{return unknown}
- if(!Array.isArray(raw))return unknown
- const tasks=raw.flatMap(v=>v&&typeof v==='object'&&v.data&&typeof v.data==='object'?[v.data as Row]:[])
- const recent=tasks.filter(t=>t.schedule_key===key&&t.task_status==='COMPLETED'&&t.call_result&&t.completed_at_utc).sort((a,b)=>clean(b.completed_at_utc).localeCompare(clean(a.completed_at_utc)))[0]
- const result=clean(recent?.call_result)
- const callConfirmed=result==='CONFIRMED',exhausted=Number(row.followups||0)>=5
- const candidates=tasks.filter(t=>t.schedule_key===key&&t.assigned_member_id===actor&&t.contact_target==='PROSPECT'&&t.contact_method==='CALL'&&t.task_status==='PLANNED'&&Number.isFinite(Date.parse(clean(t.due_at_utc)))&&(t.followup_stage==='CALLBACK'?result==='CALLBACK_REQUESTED':['D1','D2','H1','H2','ATL_APPROVAL'].includes(clean(t.followup_stage))&&(!result||result==='NO_ANSWER'))).sort((a,b)=>clean(a.due_at_utc).localeCompare(clean(b.due_at_utc))||clean(a.task_id).localeCompare(clean(b.task_id)))
- const selected=!exhausted?(candidates.filter(t=>Date.parse(clean(t.due_at_utc))<=now).at(-1)||candidates[0]):null
- const due=selected?Date.parse(clean(selected.due_at_utc)):null
- const istDay=(ms:number)=>new Date(ms+19800000).toISOString().slice(0,10)
- const state=callConfirmed?'Call confirmed':exhausted?'Escalate to ATL/TL':selected?(due!==null&&due<now?'Overdue':istDay(due!)===istDay(now)?'Due today':'Upcoming'):result==='CANCELLED'?'Cancelled':result==='DECLINED'?'Declined':result==='RESCHEDULE_REQUESTED'?'Reschedule requested':'No pending task'
- return {...visible,last_followup:result||null,followup_state:state,next_followup:selected?clean(selected.due_at_utc):null,due_today:due!==null&&istDay(due)===istDay(now)?1:0,overdue:due!==null&&due<now?1:0,upcoming_callback:selected?.followup_stage==='CALLBACK'&&due!==null&&due>=now?1:0,call_confirmed:callConfirmed?1:0,awaiting_confirmation:!callConfirmed&&!['DECLINED','RESCHEDULE_REQUESTED','CANCELLED'].includes(result)?1:0,followup_exhausted:exhausted&&!callConfirmed?1:0,followup_unknown:0}
-}
+export {storyFollowupIndicator} from './meeting-followup-indicator.ts'
+
 const binds=(env:OtpEnv,actor:string)=>[actor,env.LYNX_PM_TEST_CHANNEL_ID||'',env.LYNX_PM_TEST_CHANNEL_ID||'']
 export async function readStorySdrRegister(db:D1Database,env:OtpEnv,actor:string,from:string,to:string,meetingTo:string,meetingFrom=from,analytics=false){
  if(!date(from)||!date(to)||!date(meetingFrom)||!date(meetingTo)||from>to||meetingFrom>meetingTo||Date.parse(to)-Date.parse(from)>365*86400000||Date.parse(meetingTo)-Date.parse(meetingFrom)>365*86400000)return fail(400,'Invalid register dates; choose a bounded period.')
@@ -141,14 +123,14 @@ export async function submitStorySdrFollowup(db:D1Database,env:OtpEnv,actor:stri
 export async function readStoryManagementMeetings(db:D1Database,env:OtpEnv,memberIds:string[],from:string,to:string):Promise<{meetings:Row[];meeting_truncated:boolean}>{
  if(!memberIds.length)return {meetings:[],meeting_truncated:false}
  const teamScope=scope.replace('p.member_id=?','p.member_id IN (SELECT value FROM json_each(?))')
- const result=await db.prepare('SELECT '+fields+',q.phone_number contact_number,u.user_id sdr_user_id,p.member_id _owner_member_id,q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json'+teamScope+" AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(JSON.stringify(memberIds),env.LYNX_PM_TEST_CHANNEL_ID||'',env.LYNX_PM_TEST_CHANNEL_ID||'',from,to).all<Row>()
+ const result=await db.prepare('SELECT '+(meetingIntelligenceFields+",q.qbo type,CASE WHEN q.is_approved=1 THEN 1 ELSE 0 END qualifying,q.client_invited invited,q.invite_accepted invite,u.user_id sdr_user_id")+teamScope+" AND q.qbo='Meeting' AND q.record_type='Meeting' AND "+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(JSON.stringify(memberIds),env.LYNX_PM_TEST_CHANNEL_ID||'',env.LYNX_PM_TEST_CHANNEL_ID||'',from,to).all<Row>()
  const raw=result.results||[],unique=new Map<string,Row>(),conflicts=new Set<string>()
  for(const r of raw.slice(0,4000)){
-  const id=clean(r.id),old=unique.get(id)
+  const id=clean(r.response_id),old=unique.get(id)
   if(old&&old.sdr_user_id!==r.sdr_user_id)conflicts.add(id)
   else unique.set(id,r)
  }
- const meetings=[...unique.values()].filter(r=>!conflicts.has(clean(r.id))).map(r=>{const {_owner_member_id,...safe}=r;return storyFollowupIndicator(safe,clean(_owner_member_id))})
+ const meetings=[...unique.values()].filter(r=>!conflicts.has(clean(r.response_id))).map(r=>projectUniversalMeetingRegister(r))
  return {meetings,meeting_truncated:raw.length>4000}
 }
 
@@ -159,16 +141,16 @@ export async function readStoryManagementMeetings(db:D1Database,env:OtpEnv,membe
  */
 export async function readStoryAtlMeetings(db:D1Database,env:OtpEnv,from:string,to:string):Promise<{meetings:Row[];meeting_truncated:boolean}>{
  const test=env.LYNX_PM_TEST_CHANNEL_ID||''
- const select=fields.replace("CASE WHEN q.workflow_sdr_member_id=p.member_id THEN 'Recorded owner' ELSE 'Verified email mapping' END owner_evidence","CASE WHEN u.user_id IS NULL THEN 'Unresolved' WHEN q.workflow_sdr_member_id=p.member_id OR e.historically_recorded_sdr_user_id=u.user_id THEN 'Recorded owner' ELSE 'Current email candidate' END owner_evidence")
+ const select=meetingIntelligenceFields+",q.qbo type,CASE WHEN q.is_approved=1 THEN 1 ELSE 0 END qualifying,q.client_invited invited,q.invite_accepted invite,u.user_id sdr_user_id"
  const shared=" FROM qbo_records q LEFT JOIN qbo_activity a ON a.response_id=q.id AND a.qbo_type='Meeting' LEFT JOIN client_registry c ON c.client_id=q.client_id LEFT JOIN org_people pm ON pm.member_id=a.assigned_pm_member_id LEFT JOIN v_canonical_qbo_evidence e ON e.response_id=q.id "+
   "LEFT JOIN user_registry w ON w.slack_member_id=q.workflow_sdr_member_id "+
   "LEFT JOIN user_registry u ON u.user_id=CASE WHEN e.sdr_evidence='DUPLICATE_INTAKE_REFERENCE' OR (e.historically_recorded_sdr_user_id IS NOT NULL AND trim(coalesce(q.workflow_sdr_member_id,''))<>'' AND (w.user_id IS NULL OR w.user_id<>e.historically_recorded_sdr_user_id)) THEN NULL WHEN e.historically_recorded_sdr_user_id IS NOT NULL THEN e.historically_recorded_sdr_user_id WHEN trim(coalesce(q.workflow_sdr_member_id,''))<>'' THEN w.user_id ELSE e.current_email_candidate_user_id END "+
   "LEFT JOIN org_people p ON p.member_id=u.slack_member_id LEFT JOIN user_registry recorded_atl ON recorded_atl.slack_member_id=q.workflow_atl_member_id "+
   "WHERE q.qbo='Meeting' AND q.record_type='Meeting' AND lower(trim(coalesce(q.account,'')))<>'test manufacturing' AND lower(trim(coalesce(q.company_name,'')))<>'test' "+
   "AND NOT (coalesce(q.refresh_run_id,'')='CHUCK_SLACK' AND (trim(coalesce(q.workflow_source_channel_id,''))='' OR q.workflow_source_channel_id=? OR ?=''))"
- const result=await db.prepare('SELECT '+select+",q.phone_number contact_number,u.user_id sdr_user_id,coalesce(nullif(p.name,''),nullif(q.email,''),'Unresolved') sdr,recorded_atl.user_id atl_user_id,coalesce(nullif(q.atl,''),'Unresolved') atl,p.member_id _owner_member_id,q.meeting_datetime_ist _schedule_ist,a.scheduled_actions_json _scheduled_actions_json"+shared+' AND '+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(test,test,from,to).all<Row>()
+ const result=await db.prepare('SELECT '+select+",coalesce(nullif(p.name,''),nullif(q.email,''),'Unresolved') sdr,recorded_atl.user_id atl_user_id,coalesce(nullif(q.atl,''),'Unresolved') atl"+shared+' AND '+meetingDate+' BETWEEN ? AND ? ORDER BY '+meetingDate+',q.meeting_datetime_ct,q.id LIMIT 4001').bind(test,test,from,to).all<Row>()
  const raw=result.results||[]
- const meetings=[...new Map(raw.slice(0,4000).map(r=>[clean(r.id),r])).values()].map(r=>{const {_owner_member_id,...safe}=r;return storyFollowupIndicator(safe,clean(_owner_member_id))})
+ const meetings=[...new Map(raw.slice(0,4000).map(r=>[clean(r.response_id),r])).values()].map(r=>projectUniversalMeetingRegister(r))
  return {meetings,meeting_truncated:raw.length>4000}
 }
 
