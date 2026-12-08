@@ -68,6 +68,13 @@ jobs:
                 *) echo "::error file=$file::Outside AM register boundary"; exit 1 ;;
               esac
             fi
+            # Owner-approved ATL reschedule only; no cancellation, outcome or role grant changes.
+            if [ "$GITHUB_HEAD_REF" = "karan/atl-meeting-reschedule-20261208" ]; then
+              case "$file" in
+                src/integrations/lynx-otp/gateway.ts|src/integrations/lynx-otp/gateway.test.mjs|src/integrations/lynx-otp/pm-workspace.test.mjs|operations/tests/atl-followup-drawer-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved ATL reschedule boundary"; exit 1 ;;
+              esac
+            fi
             # Owner-approved shared client management scope, no changes to meeting, organization or admin grants.
             if [ "$GITHUB_HEAD_REF" = "karan/shared-client-management-20261208" ]; then
               case "$file" in
