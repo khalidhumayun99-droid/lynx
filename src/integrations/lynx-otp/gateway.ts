@@ -556,12 +556,15 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    }
    const canPmWrite=['pm','apm'].includes(role)&&!ownerInviteMode&&
     env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
+   const canReschedule=canPmWrite||role==='atl'&&!ownerInviteMode&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
    const canInviteWrite=['atl','tl'].includes(role)&&
     env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'||ownerInviteMode&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'
    const canAssignPm=role==='pm'&&env.LYNX_PM_WORKSPACE_WRITES_ENABLED==='true'&&!ownerInviteMode
    const canReassignPm=canAssignPm&&isPmReassignmentActor(found.row.slack_member_id)
-   if((path.endsWith('/outcome')||path.endsWith('/reschedule')||path.endsWith('/cancel'))&&!canPmWrite)
-    return reply({ok:false,error:'PM/APM-only meeting outcome or rescheduling permission'},403)
+   if((path.endsWith('/outcome')||path.endsWith('/cancel'))&&!canPmWrite)
+    return reply({ok:false,error:'PM/APM-only meeting outcome or cancellation permission'},403)
+   if(path.endsWith('/reschedule')&&!canReschedule)
+    return reply({ok:false,error:'PM/APM or SDR ATL rescheduling permission required'},403)
    if(path.endsWith('/invite-accepted')&&!canInviteWrite)
     return reply({ok:false,error:'ATL/TL-only invitation acceptance permission'},403)
    if((path.endsWith('/assign')||path.endsWith('/pms'))&&!canAssignPm)
@@ -581,7 +584,7 @@ export async function handleLynxOtp(request:Request,env:OtpEnv,{
    if(path.endsWith('/access')){
     result={status:200,body:{ok:true,allowed:true,
      readOnly:!canPmWrite&&!canInviteWrite,canWrite:canPmWrite||canInviteWrite,
-     canOutcome:canPmWrite,canReschedule:canPmWrite,canUpdateInvite:canInviteWrite,
+     canOutcome:canPmWrite,canReschedule,canUpdateInvite:canInviteWrite,
      canAssignPm,canReassignPm,
      role:ownerInviteMode?'super_admin':role,timezone:'America/Chicago',source:'qbo_records+qbo_activity'}}
    }else if(path.endsWith('/atls')){
