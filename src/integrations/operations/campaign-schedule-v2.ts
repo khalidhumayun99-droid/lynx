@@ -24,7 +24,7 @@ export type Delivery={
 };
 export type Review={
  id:string;dependsOn:string;originalDue:string;forecastDue:string;
- status:'PENDING'|'COMPLETED'|'CANCELLED';actualCompletedAtUtc:string|null;
+ status:'PENDING'|'COMPLETED'|'CANCELLED';actualCompletedAtUtc:string|null;actualLaunchDue?:string;decision?:string;reason?:string;
 };
 export type Cycle={
  version:2;campaignId:string;cycleNumber:number;clientId:number;
@@ -188,7 +188,7 @@ export function planCycles(source:readonly Cycle[],today:string):PlanningResult{
   const actual=d.actualCompletedAtUtc?localDate(d.actualCompletedAtUtc):d.forecastDue?.date;
   if(!actual)continue;
   const shift=businessDifference(d.originalDue.date,actual);
-  r.forecastDue=later(businessDate(actual),shiftBusiness(r.originalDue,shift));
+  r.forecastDue=later(businessDate(actual),r.actualLaunchDue??shiftBusiness(r.originalDue,shift));
  }
  return {cycles,capacityAlerts,unassigned,atRisk};
 }
@@ -209,6 +209,7 @@ export function submitWorkbook(source:Cycle,id:string,receipt:WorkbookReceipt,co
  requireRule(d.submissions.length<64,'Delivery receipt limit reached');
  requireRule(!c.deliveries.some(x=>x.submissions.some(s=>s.workbookId===receipt.workbookId||s.mappingRecordId===receipt.mappingRecordId)),'Workbook is already attributed to this cycle');
  requireRule(d.status!=='BLOCKED','Resolve blocked delivery before submitting');
+ requireRule(!d.actualCompletedAtUtc||Date.parse(receipt.submittedAtUtc)>=Date.parse(d.actualCompletedAtUtc),'Additional receipt precedes recorded completion');
  d.submissions.push({...receipt});
  if(d.status!=='COMPLETED'&&complete){
   requireRule(!!d.originalDue,'A committed schedule is required before completion');
