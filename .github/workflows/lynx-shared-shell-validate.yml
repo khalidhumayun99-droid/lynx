@@ -68,6 +68,13 @@ jobs:
                 *) echo "::error file=$file::Outside AM register boundary"; exit 1 ;;
               esac
             fi
+            # Owner-approved common manager meeting register and existing audited assignment actions.
+            if [ "$GITHUB_HEAD_REF" = "karan/universal-management-meeting-register-20261209" ]; then
+              case "$file" in
+                .github/workflows/lynx-shared-shell-validate.yml|operations/tests/prototype-roles-browser.mjs|src/features/prototype/story-dense-register.tsx|src/features/prototype/story-meeting-register-model.ts|src/features/prototype/story-meeting-register.css|src/features/prototype/story-meeting-register.tsx|src/features/prototype/story-pm.tsx|src/features/prototype/story-sdr-management.tsx|src/integrations/operations/meeting-followup-indicator.ts|src/integrations/operations/meeting-intelligence-sql.ts|src/integrations/operations/pm-meeting-register.test.mjs|src/integrations/operations/pm-meeting-register.ts|src/integrations/operations/prototype.test.mjs|src/integrations/operations/prototype.ts|src/integrations/operations/story-meeting-register-model.test.mjs|src/integrations/operations/story-sdr-workbench.test.mjs|src/integrations/operations/story-sdr-workbench.ts) continue ;;
+                *) echo "::error file=$file::Outside approved manager meeting register boundary"; exit 1 ;;
+              esac
+            fi
             # Owner-approved Story CSV export extension; same authorized data, no server or legacy grants.
             if [ "$GITHUB_HEAD_REF" = "karan/story-table-export-20261208" ]; then
               case "$file" in
