@@ -325,6 +325,7 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
  if(root.status==='CLOSED'||root.status==='ARCHIVED')return fail('Closed or archived campaigns cannot be edited through ordinary tasks',409);
  if(newStatus!=='COMPLETED'&&(b.actualLaunchDate!==undefined||b.decision!==undefined))return fail('Launch date or decision is valid only on the corresponding completion',400);
  if(hasScheduleV2(root)&&json(row.payload_json).taskCode==='LIST-01')return fail('Use the weekly delivery controls for scheduled research',409);
+ if(hasScheduleV2(root)&&old==='COMPLETED'&&['LAUNCH-01','REVIEW-01','REVIEW-02'].includes(String(json(row.payload_json).taskCode)))return fail('Completed scheduled milestones require an audited schedule correction',409);
  if(newStatus==='COMPLETED'){
   const code=String(json(row.payload_json).taskCode||'');
   const authority=completionAuthority(actor,root,row,code);
@@ -554,7 +555,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    const [page,count]=await Promise.all([db.prepare(sql.sql).bind(...sql.params).all<Record<string,unknown>>(),db.prepare(sql.countSql).bind(...sql.countParams).first<{total:number}>()]);
    if(!page.success||!count)return fail('Research register unavailable',503);
    const rows=page.results.slice(0,RESEARCH_PAGE_SIZE);
-   return output({ok:true,rows,total:count.total,next:page.results.length>RESEARCH_PAGE_SIZE?rows[rows.length-1].campaign_id:null,today:istDay(),viewerUserId:actor.user_id,canAdmin:actor.role==='super_admin'});
+   return output({ok:true,rows,total:count.total,next:page.results.length>RESEARCH_PAGE_SIZE?rows[rows.length-1].campaign_id:null,today:istDay(),viewerUserId:actor.user_id,canAdmin:actor.role==='super_admin',schedulingV2:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED==='true'||rows.some(r=>r.schedule_version===2)});
   }
   if(path==='/api/ops-campaigns/clients'&&request.method==='GET'){
    const ids=await readableClientIds(db,actor);
@@ -628,7 +629,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    const root=await loadRoot(db,scheduleMatch[1]);
    if(!root)return fail('Campaign not found',404);
    if(!await canReadCampaign(db,actor,root))return fail('Campaign access not assigned',403);
-   if(request.method==='GET')return output({ok:true,...await getScheduleDetail(db,actor,root)});
+   if(request.method==='GET'){const detail=await getScheduleDetail(db,actor,root);return output({ok:true,...detail,permissions:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED==='true'?detail.permissions:{manage:false,submit:false}})}
    if(request.method==='POST'&&env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED==='true')return mutateSchedule(db,env,actor,root,request,(_root,_actor,delivery,newLinkId,reason)=>verifyInitialScheduledDelivery(db,env,root,actor,delivery,newLinkId,reason));
    return fail('Schedule writes unavailable',403);
   }
@@ -675,7 +676,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    if(!match[3]&&request.method==='PATCH')return updateTask(db,actor,root,taskId,request,env);
    return fail('Method not allowed',405);
   }
-  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env),...(hasScheduleV2(root)?{schedule:await getScheduleDetail(db,actor,root)}:{})});
+  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env),...(hasScheduleV2(root)?{schedule:await getScheduleDetail(db,actor,root).then(s=>env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED==='true'?s:{...s,permissions:{manage:false,submit:false}})}:{})});
   return fail('Method not allowed',405);
  }catch{return fail('Campaign operation unavailable; refresh before retrying',503)}
 }
