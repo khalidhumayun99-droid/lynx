@@ -1,0 +1,56 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {columnFilterOptions,emptyColumnFilter,filterTableRows,inferFilterKind,matchesColumnFilter,validColumnFilter} from '../../features/prototype/story-column-filter-model.ts'
+
+const filter=(operator,from='',to='',kind='text',values=[])=>({operator,from,to,kind,values})
+test('multi-select and stacked filters operate on the full authorized snapshot before pagination',()=>{
+ const rows=Array.from({length:51},(_,i)=>({id:String(i+1),client:i%2?'A':'B',status:i===50?'Show':'Pending',score:i}))
+ const active={client:filter('values','','','text',['B']),status:filter('values','','','text',['Show']),score:filter('atLeast','49','','number')}
+ assert.deepEqual(filterTableRows(rows,active,(r,k)=>r[k]).map(r=>r.id),['51'])
+ assert.equal(rows.length,51)
+ assert.deepEqual(filterTableRows(rows,{},(r,k)=>r[k]),rows)
+})
+test('case insensitive text comparisons, blank vs zero, exact distinct selections',()=>{
+ assert.equal(matchesColumnFilter('AbC',filter('equals',' abc ')),true)
+ assert.equal(matchesColumnFilter('Alpha Beta',filter('contains','beta')),true)
+ assert.equal(matchesColumnFilter('Alpha Beta',filter('excludes','BETA')),false)
+ for(const missing of [null,undefined,'','—',' '])assert.equal(matchesColumnFilter(missing,filter('blank')),true)
+ assert.equal(matchesColumnFilter(0,filter('blank')),false)
+ assert.equal(matchesColumnFilter(0,filter('values','','','text',['0'])),true)
+ assert.equal(matchesColumnFilter(null,filter('values','','','text',[''])),true)
+ assert.equal(matchesColumnFilter('Show',filter('values','','','text',['No Show'])),false)
+})
+test('numeric, percentage, date and actual chronological clock ranges are inclusive',()=>{
+ const number=filter('range','5','15','number')
+ assert.equal(matchesColumnFilter('12%',number),true)
+ assert.equal(matchesColumnFilter('1,200',number),false)
+ assert.equal(matchesColumnFilter(null,number),false)
+ const date=filter('range','2026-12-01','2026-12-08','date')
+ assert.equal(matchesColumnFilter('2026-12-08T23:59:00Z',date),true)
+ assert.equal(matchesColumnFilter('2026-12-09',date),false)
+ const clock=filter('range','09:30','13:00','time')
+ assert.equal(matchesColumnFilter('9:30 AM',clock),true)
+ assert.equal(matchesColumnFilter('1:00 PM',clock),true)
+ assert.equal(matchesColumnFilter('12:00 AM',clock),false)
+ assert.equal(matchesColumnFilter('9:00 PM',clock),false)
+})
+test('automatic filter types preserve identifier strings and respect explicit column metadata',()=>{
+ assert.equal(inferFilterKind({key:'id',label:'Response ID'},['001','002']),'text')
+ assert.equal(inferFilterKind({key:'date',label:'Meeting date CT'},['2026-12-08',null]),'date')
+ assert.equal(inferFilterKind({key:'time',label:'Time CT'},['9:30 AM','13:00']),'time')
+ assert.equal(inferFilterKind({key:'qbos',label:'QBOs'},[0,1,12,null]),'number')
+ assert.equal(inferFilterKind({key:'status',label:'Status'},['Pending','Show']),'text')
+ assert.equal(inferFilterKind({key:'n',label:'N',filterKind:'text'},[1,2]),'text')
+})
+test('incomplete or reversed conditions cannot be applied',()=>{
+ assert.equal(validColumnFilter(emptyColumnFilter('text')),false)
+ assert.equal(validColumnFilter(filter('range','10','2','number')),false)
+ assert.equal(validColumnFilter(filter('range','2026-12-09','2026-12-08','date')),false)
+ assert.equal(validColumnFilter(filter('atLeast','','','number')),false)
+ assert.equal(validColumnFilter(filter('contains',' ')),false)
+ assert.equal(validColumnFilter(filter('blank')),true)
+ assert.deepEqual(filterTableRows([1,2],{n:filter('range','10','2','number')},x=>x),[1,2])
+})
+test('distinct value options preserve blank and count exact values',()=>{
+ assert.deepEqual(columnFilterOptions(['Pending','Pending',null,'—',0]).map(x=>[x.key,x.count]),[['',2],['0',1],['Pending',2]])
+})
