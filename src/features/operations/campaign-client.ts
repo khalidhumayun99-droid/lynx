@@ -1,10 +1,10 @@
 import type {CompletionGate,ReviewDecision} from '../../integrations/operations/campaign-workflow.ts';
 import type {Brief,ScriptKind,ScriptContent} from '../../integrations/operations/campaign-content.ts';
-import type {Cycle} from '../../integrations/operations/campaign-schedule-v2.ts';
+import type {Cycle,CapacityAlert} from '../../integrations/operations/campaign-schedule-v2.ts';
 import type {ScheduleConfig,ScheduleMutation} from '../../integrations/operations/campaign-scheduling-api-v2.ts';
 export type {ScheduleConfig,ScheduleMutation};
 export type ScheduleDetail={cycles:{cycle:Cycle;recordVersion:number}[];permissions:{manage:boolean;submit:boolean};today:string;rootVersion:number};
-export type CoeScheduleRegister={rows:{cycle:Cycle;recordVersion:number;title:string;clientName:string;coeName:string|null}[];today:string;viewerUserId:number;canAdmin:boolean};
+export type CoeScheduleRegister={rows:{cycle:Cycle;recordVersion:number;title:string;clientName:string;coeName:string|null}[];today:string;viewerUserId:number;canAdmin:boolean;capacityAlerts:CapacityAlert[]};
 export type CampaignStatus='DRAFT'|'PLANNING'|'PROSPECTING'|'LIVE'|'IN_REVIEW'|'CLOSED'|'ARCHIVED';
 export type TaskStatus='PENDING'|'IN_PROGRESS'|'BLOCKED'|'AWAITING_APPROVAL'|'COMPLETED';
 export type CampaignClient={client_id:number;client_name:string;coe_name?:string|null;atl_name?:string|null};
