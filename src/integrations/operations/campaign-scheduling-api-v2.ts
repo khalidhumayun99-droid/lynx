@@ -3,11 +3,11 @@
  */
 import {numericId,validDate} from './campaign-core.ts';
 import {businessDate,shiftBusiness,localDate,createCycle,extendCycle,cycleRecordId,planCycles,submitWorkbook,preparedRows,MAX_CYCLE_WEEKS,type Cycle,type Delivery,type WorkbookReceipt} from './campaign-schedule-v2.ts';
-import {cyclePayload,readOwnerSchedule,readCampaignCycles,ownerSnapshotGuard,preparePortfolioWrites,type ScheduleSnapshot,type ScheduleGate,type ScheduleRow} from './campaign-schedule-store-v2.ts';
+import {cyclePayload,readOwnerSchedule,readCampaignCycles,ownerSnapshotGuard,preparePortfolioWrites,type ScheduleSnapshot,type ScheduleGate} from './campaign-schedule-store-v2.ts';
 import {storeCampaignDocument} from './campaign-documents-v2.ts';
 import {isSimulation} from './campaign-admin.ts';
 import {isResearchRole,researchClientScope,researchScopeIncludes} from './campaign-research.ts';
-import {verifiedScheduleWorkbook,indexReady} from './campaign-evidence.ts';
+import {verifiedScheduleWorkbooks,indexReady} from './campaign-evidence.ts';
 import type {OperationsPilotEnv} from './private-gateway.ts';
 
 export type ScheduleActor={user_id:number;role:string};
@@ -28,7 +28,6 @@ export function parseScheduleConfig(v:unknown):ScheduleConfig|null{
 }
 type AssignmentRow={responsibility:string;user_id:number;evidence_status:string|null;role:string|null;active:number|null};
 const assignmentSql="SELECT DISTINCT a.responsibility,a.user_id,a.evidence_status,u.primary_role_code role,u.operational_active active FROM v_client_team_assignment_rows a LEFT JOIN user_registry u ON u.user_id=a.user_id WHERE a.client_id=? AND a.effective_to_utc IS NULL AND a.responsibility IN ('COE','ATL','PM')";
-const assignmentKeys=(rows:AssignmentRow[])=>rows.map(r=>JSON.stringify([r.responsibility,r.user_id,r.evidence_status,r.role,r.active])).sort();
 function assigned(rows:AssignmentRow[],responsibility:'COE'|'ATL'|'PM'){
  const r=rows.filter(x=>x.responsibility===responsibility);
  const allowed=responsibility==='COE'?['COE','COE_ATL','COE_TL']:[responsibility];
@@ -175,9 +174,10 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
     d.status=b.status!;d.reason=b.reason.trim()||null;
    }else{
     if(!await indexReady(db))throw Error('Canonical mapping integrity unavailable');
+    const sources=await verifiedScheduleWorkbooks(env,root.client_id);
     if(b.action==='SUBMIT'){
      if(receiptIds.has(b.workbookId!))throw Error('Workbook already submitted to this campaign');
-     const source=await verifiedScheduleWorkbook(env,root.client_id,b.workbookId!);
+     const source=sources.get(b.workbookId!);
      if(!source)throw Error('Verified newly processed same-client workbook required');
      const used=await db.prepare("SELECT 1 ok FROM campaign_records WHERE record_type='METRIC' AND json_extract(payload_json,'$.evidenceKind')='WORKBOOK' AND json_extract(payload_json,'$.sourceId')=? AND coalesce(json_extract(payload_json,'$.simulation'),0)=? LIMIT 1").bind(b.workbookId!,Number(isSimulation(root))).first();
      if(used)throw Error('Workbook has prior campaign attribution');
@@ -191,12 +191,12 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
     if(finished.status==='COMPLETED'&&d.status!=='COMPLETED'){
      // Revalidate all partial receipts at final submission; mapping identity,
      // processed timestamp and prepared-row evidence cannot be supplied by UI.
-     for(const r of finished.submissions){
-      if(r.mappingRecordId===newLinkId)continue;
-      const source=await verifiedScheduleWorkbook(env,root.client_id,r.workbookId);
+     const prior=finished.submissions.filter(r=>r.mappingRecordId!==newLinkId);
+     for(const r of prior){
+      const source=sources.get(r.workbookId);
       if(!source||source.preparedRows!==r.preparedRows||source.processedAtUtc!==r.sourceCreatedAtUtc)throw Error('Prior workbook evidence changed; review before completing');
-      guards.push({sql:"EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND campaign_id=? AND client_id=? AND record_type='METRIC' AND status='LINKED' AND json_extract(payload_json,'$.sourceId')=?)",params:[r.mappingRecordId,root.campaign_id,root.client_id,r.workbookId]});
      }
+     guards.push({sql:"NOT EXISTS(SELECT 1 FROM json_each(?) e WHERE NOT EXISTS(SELECT 1 FROM campaign_records r WHERE r.record_id=json_extract(e.value,'$[0]') AND r.campaign_id=? AND r.client_id=? AND r.record_type='METRIC' AND r.status='LINKED' AND json_extract(r.payload_json,'$.sourceId')=json_extract(e.value,'$[1]')))",params:[JSON.stringify(prior.map(r=>[r.mappingRecordId,r.workbookId])),root.campaign_id,root.client_id]});
      if(cycle.cycleNumber===1&&d.week===1){firstGate=await verifyFirst(root,actor,finished,newLinkId,b.reason);guards.push(firstGate.guard)}
     }
    }
@@ -208,7 +208,7 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
  const token=crypto.randomUUID(),gate:ScheduleGate={sql:"EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_type='EVENT' AND json_extract(payload_json,'$.attemptToken')=?)",params:[eventId,token]};
  const guard=and(...guards);
  const insert="INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) ";
- const statements:D1PreparedStatement[]=[db.prepare(insert+"SELECT ?,?,?,'EVENT','CAMPAIGN_SCHEDULE_OPERATION',?,'RECORDED',?,? WHERE "+guard.sql).bind(eventId,root.campaign_id,root.client_id,actor.user_id,JSON.stringify({action:'CAMPAIGN_SCHEDULE_'+b.action,cycleNumber:cycle.cycleNumber,requestId:b.requestId,attemptToken:token,fingerprint,reason:b.reason.trim(),actorId:actor.user_id,at,receipt,extension:extension?.cycleNumber??null}),actor.user_id,...guard.params)];
+ const statements:D1PreparedStatement[]=[db.prepare(insert+"SELECT ?,?,?,'EVENT','CAMPAIGN_SCHEDULE_OPERATION',?,'RECORDED',?,? WHERE "+guard.sql).bind(eventId,root.campaign_id,root.client_id,actor.user_id,JSON.stringify({action:'CAMPAIGN_SCHEDULE_'+b.action,cycleNumber:cycle.cycleNumber,requestId:b.requestId,attemptToken:token,fingerprint,reason:b.reason.trim(),actorId:actor.user_id,at,receipt,deliveryId:b.deliveryId??null,reviewId:b.reviewId??null,decision:b.decision??null,extension:extension?.cycleNumber??null}),actor.user_id,...guard.params)];
  if(extension){
   const added=plan.cycles.find(c=>c.campaignId===root.campaign_id&&c.cycleNumber===extension!.cycleNumber)!;
   statements.push(db.prepare(insert+"SELECT ?,?,?,'DOCUMENT','Campaign extension',?,'ACTIVE',?,? WHERE "+gate.sql).bind(cycleRecordId(added),root.campaign_id,root.client_id,cycle.coeId,cyclePayload(added),actor.user_id,...gate.params));
