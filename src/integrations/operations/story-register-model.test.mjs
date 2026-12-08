@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {appearancePalette,DEFAULT_APPEARANCE,contrast} from '../../features/lynx-og/theme.ts'
-import {meetingStatusTone,semanticPalette,normalizeRegisterLayout,moveRegisterColumn,pinRegisterColumns,registerCsv} from '../../features/prototype/story-register-model.ts'
+import {meetingStatusTone,semanticPalette,normalizeRegisterLayout,moveRegisterColumn,pinRegisterColumns,registerCsv,registerSnapshotCsv,registerExportFilename} from '../../features/prototype/story-register-model.ts'
 
 test('semantic status is scoped to the actual field and leaves unknown values neutral',()=>{
  assert.equal(meetingStatusTone('approval','Approved'),'positive')
@@ -45,4 +45,19 @@ test('CSV exports only chosen columns in order and neutralizes spreadsheet formu
  assert.ok(csv.includes('a,b\nquoted ""text""'))
  assert.ok(!csv.includes('never export'))
  assert.ok(csv.endsWith('"125",""'))
+})
+
+test('snapshot export retains sorted filtered row order, all matching pages, visible fields and explicit masks',()=>{
+ const rows=Array.from({length:40},(_,i)=>({id:String(i+1),contact:'private-'+i,hidden:'never export',eligible:i%2===0,own:i===0}))
+ const matched=rows.filter(r=>r.eligible).reverse()
+ const csv=registerSnapshotCsv([{key:'contact',label:'Contact'},{key:'id',label:'Response ID'}],matched,(r,k)=>k==='contact'&&!r.own?'Owner only':r[k])
+ const lines=csv.split('\r\n')
+ assert.equal(lines.length,21)
+ assert.equal(lines[0],'"Contact","Response ID"')
+ assert.equal(lines[1],'"Owner only","39"')
+ assert.equal(lines.at(-1),'"private-0","1"')
+ assert.ok(!csv.includes('never export'))
+ assert.ok(!csv.includes('private-38'))
+ assert.equal(registerExportFilename('Meeting Register / Client','2026-12-08',true),'lynx-meeting-register-client-2026-12-08-partial.csv')
+ assert.equal(registerExportFilename('Client targets','2026-12-08'),'lynx-client-targets-2026-12-08.csv')
 })
