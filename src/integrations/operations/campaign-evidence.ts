@@ -66,16 +66,11 @@ const scheduled=(root:EvidenceRoot)=>{try{return JSON.parse(root.payload_json||'
 export async function evidencePermissions(db:D1Database,actor:EvidenceActor,root:EvidenceRoot):Promise<EvidencePermissions>{
  const denied={qbo:false,workbook:false,correct:false};
  if(root.status==='ARCHIVED'||root.status==='CLOSED'&&actor.role!=='super_admin'||isSimulation(root)&&actor.role!=='super_admin'||!(await db.prepare("SELECT 1 ok FROM client_registry WHERE client_id=? AND operational_active=1").bind(root.client_id).first()))return denied;
- if(actor.role==='super_admin'||isPortfolioManager(actor.role))return {qbo:true,workbook:true,correct:true};
- // Conflicting current assignments never authorize an attribution write.
- const atl=(await db.prepare("SELECT DISTINCT a.user_id,a.evidence_status,u.primary_role_code role FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.client_id=? AND a.responsibility='ATL' AND a.effective_to_utc IS NULL").bind(root.client_id).all<{user_id:number;evidence_status:string;role:string}>()).results;
- const unique=atl.length===1&&atl[0].evidence_status!=='CONFLICT_REVIEW'&&atl[0].role==='ATL'?atl[0].user_id:null;
- let manager=actor.role==='atl'&&unique===actor.user_id;
- if(actor.role==='tl'&&unique){
-  const lines=(await db.prepare("SELECT DISTINCT l.manager_user_id,l.evidence_status FROM user_reporting_lines l JOIN user_registry u ON u.user_id=l.manager_user_id AND u.operational_active=1 AND u.primary_role_code='TL' WHERE l.user_id=? AND l.relation_scope='ATL_TL' AND l.effective_to_utc IS NULL").bind(unique).all<{manager_user_id:number;evidence_status:string}>()).results;
-  manager=lines.length===1&&lines[0].manager_user_id===actor.user_id&&lines[0].evidence_status!=='CONFLICT_REVIEW';
+ if(actor.role==='super_admin')return {qbo:true,workbook:true,correct:true};
+ if(isPortfolioManager(actor.role)){
+  const verified=await db.prepare("SELECT 1 ok FROM user_registry WHERE user_id=? AND operational_active=1 AND primary_role_code=?").bind(actor.user_id,actor.role.toUpperCase()).first();
+  return verified?{qbo:true,workbook:true,correct:true}:denied;
  }
- if(manager)return {qbo:true,workbook:true,correct:true};
  if(isResearchRole(actor.role))return {qbo:false,workbook:await researchScopeIncludes(db,actor,root.client_id),correct:false};
  return denied;
 }
