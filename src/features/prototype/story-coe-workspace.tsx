@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} fro
 import {Link,useSearchParams} from 'react-router-dom';
 import {ArrowRight,BookOpen,ClipboardList,Database,RefreshCw} from 'lucide-react';
 import {useOgShell} from '@/features/lynx-og/shell';
+import {useStoryColumnFilters,storyTextColumns} from './story-column-filters';
 import {getResearchRegister,getCampaignDetail,updateCampaignTask,addCampaignNote,type ResearchRegister,type ResearchRow,type CampaignDetail,type CampaignRecord,type EvidenceSnapshot,type ResearchNoteCategory,type TaskStatus} from '../operations/campaign-client';
 import {CampaignContentPanel,BriefRead} from '../operations/campaign-content-forms';
 import {CampaignSchedulePanel,SchedulePerformance} from '../operations/campaign-schedule-panel';
@@ -112,20 +113,38 @@ function CampaignResearchDetail({id,viewer,onBack,onChanged}:{id:string;viewer:R
   </>}
  </section>
 }
+// Collect authorized query pages before applying header filters. Disclose bounded coverage.
+async function getStoryResearchSnapshot(filters:Parameters<typeof getResearchRegister>[0],signal:AbortSignal):Promise<ResearchRegister>{
+ const first=await getResearchRegister(filters,signal),rows=[...first.rows],seen=new Set(rows.map(r=>r.campaign_id)),cursors=new Set<string>();
+ let next=first.next;
+ for(let page=1;next&&page<10;page++){
+  if(cursors.has(next))throw Error('Research pagination returned a repeated cursor. Refresh the register.');
+  cursors.add(next);
+  const batch=await getResearchRegister({...filters,after:next},signal);
+  if(batch.viewerUserId!==first.viewerUserId||batch.canAdmin!==first.canAdmin)throw Error('Research authorization changed. Refresh the register.');
+  for(const r of batch.rows)if(!seen.has(r.campaign_id)){rows.push(r);seen.add(r.campaign_id)}
+  next=batch.next;
+ }
+ return {...first,rows,next};
+}
 export function StoryCoeWorkspace(){
  const shell=useOgShell(),allowed=canUseCoeWorkspace(shell?.identity),[params,setParams]=useSearchParams();
  const id=campaignIdFromQuery(params.get('campaign'));
- const [mode,setMode]=useState<'work'|'campaigns'>('work'),[status,setStatus]=useState('all'),[input,setInput]=useState(''),[search,setSearch]=useState(''),[client,setClient]=useState(''),[after,setAfter]=useState(''),[previous,setPrevious]=useState<string[]>([]);
+ const [mode,setMode]=useState<'work'|'campaigns'>('work'),[status,setStatus]=useState('all'),[input,setInput]=useState(''),[search,setSearch]=useState(''),[client,setClient]=useState(''),[page,setPage]=useState(0);
  const [data,setData]=useState<ResearchRegister|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[revision,setRevision]=useState(0);
  const refresh=useCallback(()=>setRevision(n=>n+1),[]);
  useEffect(()=>{if(!allowed)return;const c=new AbortController();setLoading(true);setError('');
-  void getResearchRegister({status:mode==='work'?'work':status,q:search,clientId:client?Number(client):undefined,after},c.signal).then(d=>{if(!c.signal.aborted)setData(d)}).catch(e=>{if(!c.signal.aborted){setData(null);setError(e instanceof Error?e.message:'COE work queue unavailable')}}).finally(()=>{if(!c.signal.aborted)setLoading(false)});
+  void getStoryResearchSnapshot({status:mode==='work'?'work':status,q:search,clientId:client?Number(client):undefined},c.signal).then(d=>{if(!c.signal.aborted)setData(d)}).catch(e=>{if(!c.signal.aborted){setData(null);setError(e instanceof Error?e.message:'COE work queue unavailable')}}).finally(()=>{if(!c.signal.aborted)setLoading(false)});
   return()=>c.abort()
- },[allowed,shell?.identity?.id,mode,status,search,client,after,revision]);
- const resetPage=()=>{setAfter('');setPrevious([])};
+ },[allowed,shell?.identity?.id,mode,status,search,client,revision]);
+ const resetPage=()=>setPage(0);
  const select=(campaign:string|null)=>setParams(p=>{const q=new URLSearchParams(p);if(campaign)q.set('campaign',campaign);else q.delete('campaign');return q});
- if(!allowed)return <main className="ss-page"><p role="alert">Verified COE or Super Admin access required.</p></main>;
  const rows=[...(data?.rows||[])].filter(r=>mode!=='work'||r.schedule_version!==2).sort((a,b)=>Number(historical(a))-Number(historical(b))||(a.research_due||'9999').localeCompare(b.research_due||'9999')||a.campaign_id.localeCompare(b.campaign_id));
+ const researchHeaders=['Campaign / client','Research owner','Research deadline','Research status','Mapped workbooks','ATL review','Planned launch',''];
+ const columnFilters=useStoryColumnFilters(rows,storyTextColumns(researchHeaders),(r,k)=>[r.title+' · '+r.client_name+' · '+r.campaign_id+' · '+human(r.status),r.research_owner||'Unassigned',r.research_due,human(r.research_status),r.mapped_workbooks,human(r.review_status)+' · '+(r.review_owner||'Unassigned'),r.launch_date][Number(k)]);
+ const pages=Math.max(1,Math.ceil(columnFilters.rows.length/60)),current=Math.min(page,pages-1),shown=columnFilters.rows.slice(current*60,(current+1)*60);
+ useEffect(()=>setPage(0),[columnFilters.revision]);
+ if(!allowed)return <main className="ss-page"><p role="alert">Verified COE or Super Admin access required.</p></main>;
  return <main className="ss-page cs-studio space-y-4" data-story-section="coe-workspace">
   {params.has('campaign')&&!id?<p role="alert">Invalid campaign identifier. <button className={btn} onClick={()=>select(null)}>Return to work queue</button></p>:id&&data?<CampaignResearchDetail key={id} id={id} viewer={data} onBack={()=>select(null)} onChanged={refresh}/>:<>
   <header className="ss-header"><div><span className="ss-kicker">LYNX / Research execution</span><h1>COE Workspace</h1><p>From campaign strategy to verified prospect delivery and feedback.</p></div><div className="flex flex-wrap gap-2"><Link to="/story/work/coe-delivery" className={btn}>Delivery & accounts</Link><Link to="/COE/Dashboard" className={btn}>COE performance</Link><button className={btn} disabled={loading} onClick={refresh}><RefreshCw size={14}/>Refresh</button></div></header>
@@ -135,7 +154,7 @@ export function StoryCoeWorkspace(){
   <section className={panel}><div className="ss-split"><div><h2 className="text-lg font-semibold">{mode==='work'?(data?.schedulingV2?'Legacy research tasks':'Research & review queue'):'Campaign register'}</h2><p className="text-xs text-muted-foreground">{mode==='work'?'Open campaigns with unfinished prospect research or ATL review.':'Open any authorized campaign to view its brief, map workbooks, see feedback and performance.'} Page ordered by research deadline.</p></div>{data&&!loading&&<strong>{fmt(data.total)} matching campaigns</strong>}</div>
   <form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();setSearch(input.trim());resetPage()}}><label className="grid gap-1 text-xs flex-1 min-w-[160px]">Search campaign or client<input className={field} aria-label="Search research campaigns" value={input} maxLength={100} onChange={e=>setInput(e.target.value)}/></label><label className="grid gap-1 text-xs">Client ID<input className={field+' w-28'} inputMode="numeric" pattern="[1-9][0-9]*" value={client} onChange={e=>{if(!e.target.value||/^[1-9][0-9]*$/.test(e.target.value)&&Number.isSafeInteger(Number(e.target.value))){setClient(e.target.value);resetPage()}}}/></label>{mode==='campaigns'&&<label className="grid gap-1 text-xs">Lifecycle<select className={field} value={status} onChange={e=>{setStatus(e.target.value);resetPage()}}><option value="all">All authorized</option><option value="open">Open</option><option value="closed">Closed</option>{data?.canAdmin&&<><option value="archived">Archived</option><option value="simulation">Private simulations</option></>}</select></label>}<button className={btn} type="submit" disabled={loading}>Search</button></form>
   {loading&&<p role="status">Loading research campaigns…</p>}{error&&<p role="alert" className="ss-error">{error} <button className={btn} onClick={refresh}>Retry</button></p>}
-  {!loading&&!error&&data&&<>{!rows.length?<p>No campaigns match the current verified scope and filters.</p>:<div className="overflow-x-auto"><table className="w-full min-w-[920px] text-left text-sm"><thead className="text-xs text-muted-foreground"><tr>{['Campaign / client','Research owner','Research deadline','Research status','Mapped workbooks','ATL review','Planned launch',''].map((x,i)=><th key={i} className="p-3 border-b border-border">{x}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.campaign_id} className="border-b border-border"><td className="p-3"><strong className="block">{r.title}</strong><small>{r.client_name} · {r.campaign_id} · {human(r.status)}{r.simulation?' · Simulation':''}{r.client_active!==1?' · Inactive client':''}</small></td><td className="p-3">{r.research_owner||'Unassigned'}</td><td className="p-3">{date(r.research_due)}{!historical(r)&&r.research_status!=='COMPLETED'&&r.research_due&&r.research_due<data.today&&<span className="block text-xs font-semibold">Overdue</span>}</td><td className="p-3">{human(r.research_status)}</td><td className="p-3"><Database size={14} className="inline mr-1"/>{fmt(r.mapped_workbooks)}</td><td className="p-3">{human(r.review_status)}<small className="block">{r.review_owner||'Unassigned'}</small></td><td className="p-3">{date(r.launch_date)}</td><td className="p-3"><button className={btn} type="button" onClick={()=>select(r.campaign_id)} aria-label={'Open research '+r.campaign_id}>Open <ArrowRight size={14}/></button></td></tr>)}</tbody></table></div>}<div className="flex items-center justify-end gap-2"><span className="text-xs">Page {previous.length+1} · {rows.length} shown</span><button className={btn} disabled={!previous.length} onClick={()=>{setAfter(previous[previous.length-1]||'');setPrevious(p=>p.slice(0,-1))}}>Previous</button><button className={btn} disabled={!data.next} onClick={()=>{if(data.next){setPrevious(p=>[...p,after]);setAfter(data.next)}}}>Next</button></div></>}
+  {!loading&&!error&&data&&<>{data.next&&<p className="swb-warning" role="status">Source coverage is truncated to 600 campaigns. Narrow the existing client or search filters for complete coverage.</p>}{columnFilters.controls}{!columnFilters.rows.length?<p>No campaigns match the current verified scope and filters.</p>:<div className="overflow-x-auto"><table className="w-full min-w-[920px] text-left text-sm"><thead className="text-xs text-muted-foreground"><tr>{researchHeaders.map((x,i)=><th key={i} className="p-3 border-b border-border">{x}{columnFilters.button(String(i))}</th>)}</tr></thead><tbody>{shown.map(r=><tr key={r.campaign_id} className="border-b border-border"><td className="p-3"><strong className="block">{r.title}</strong><small>{r.client_name} · {r.campaign_id} · {human(r.status)}{r.simulation?' · Simulation':''}{r.client_active!==1?' · Inactive client':''}</small></td><td className="p-3">{r.research_owner||'Unassigned'}</td><td className="p-3">{date(r.research_due)}{!historical(r)&&r.research_status!=='COMPLETED'&&r.research_due&&r.research_due<data.today&&<span className="block text-xs font-semibold">Overdue</span>}</td><td className="p-3">{human(r.research_status)}</td><td className="p-3"><Database size={14} className="inline mr-1"/>{fmt(r.mapped_workbooks)}</td><td className="p-3">{human(r.review_status)}<small className="block">{r.review_owner||'Unassigned'}</small></td><td className="p-3">{date(r.launch_date)}</td><td className="p-3"><button className={btn} type="button" onClick={()=>select(r.campaign_id)} aria-label={'Open research '+r.campaign_id}>Open <ArrowRight size={14}/></button></td></tr>)}</tbody></table></div>}<div className="flex items-center justify-end gap-2"><span className="text-xs">Page {current+1} / {pages} · {shown.length} shown of {columnFilters.rows.length}</span><button className={btn} disabled={!current} onClick={()=>setPage(current-1)}>Previous</button><button className={btn} disabled={current>=pages-1} onClick={()=>setPage(current+1)}>Next</button></div></>}
   </section>
   </>}
  </main>

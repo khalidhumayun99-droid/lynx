@@ -68,6 +68,13 @@ jobs:
                 *) echo "::error file=$file::Outside AM register boundary"; exit 1 ;;
               esac
             fi
+            # Owner-approved Story-only column filter controls; keep legacy and API permissions unchanged.
+            if [ "$GITHUB_HEAD_REF" = "karan/story-universal-column-filters-20261208" ]; then
+              case "$file" in
+                .github/workflows/lynx-shared-shell-validate.yml|operations/tests/prototype-roles-browser.mjs|src/features/operations/campaign-admin-panel.tsx|src/features/operations/campaign-schedule-panel.tsx|src/features/operations/campaign-studio.tsx|src/features/prototype/page.tsx|src/features/prototype/role-workspace.tsx|src/features/prototype/story-coe-workspace.tsx|src/features/prototype/story-column-filter-model.ts|src/features/prototype/story-column-filters.css|src/features/prototype/story-column-filters.tsx|src/features/prototype/story-dense-register.tsx|src/features/prototype/story-targets-page.tsx|src/integrations/operations/story-column-filter-model.test.mjs) continue ;;
+                *) echo "::error file=$file::Outside approved Story table filtering boundary"; exit 1 ;;
+              esac
+            fi
             # Owner-approved ATL reschedule only; no cancellation, outcome or role grant changes.
             if [ "$GITHUB_HEAD_REF" = "karan/atl-meeting-reschedule-20261208" ]; then
               case "$file" in

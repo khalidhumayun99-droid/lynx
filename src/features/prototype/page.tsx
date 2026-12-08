@@ -11,6 +11,7 @@ import './prototype.css'
 import {RoleLauncher,RoleWorkspace} from './role-workspace'
 import {roleRoute,ROLES} from './role-model'
 import {StoryWorkspace} from './story'
+import {useStoryColumnFilters,useStoryFiltersEnabled,storyCellText,storyTextColumns} from './story-column-filters'
 import {StoryRoleExplorer} from './story-role-explorer'
 import {StoryTargetsPage} from './story-targets-page'
 import {storyRoute} from './story-model'
@@ -71,10 +72,11 @@ function Measure({label,value,detail}:{label:string;value:ReactNode;detail?:Reac
 }
 function Measures({children,label}:{children:ReactNode;label:string}){return <div className="p2-measures" aria-label={label}>{children}</div>}
 function Table({headers,rows,empty='No records in this selection.',pageSize=20,sticky=false}:{headers:string[];rows:ReactNode[][];empty?:string;pageSize?:number;sticky?:boolean}){
- const [page,setPage]=useState(0),pages=Math.max(1,Math.ceil(rows.length/pageSize)),current=Math.min(page,pages-1)
- useEffect(()=>setPage(0),[rows.length])
+ const columnFilters=useStoryColumnFilters(rows,storyTextColumns(headers),(r,k)=>storyCellText(r[Number(k)]),useStoryFiltersEnabled()),filtered=columnFilters.rows
+ const [page,setPage]=useState(0),pages=Math.max(1,Math.ceil(filtered.length/pageSize)),current=Math.min(page,pages-1)
+ useEffect(()=>setPage(0),[filtered.length,columnFilters.revision])
  const start=current*pageSize
- return <div className="p2-table-shell"><div className={'p2-table-wrap'+(sticky?' p2-meeting-table':'')}><table className="p2-table"><thead><tr>{headers.map((h,i)=><th scope="col" key={i}>{h}</th>)}</tr></thead><tbody>{rows.slice(start,start+pageSize).map((r,i)=><tr key={start+i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>)}</tbody></table></div>{!rows.length?<Empty>{empty}</Empty>:<div className="p2-pagination"><span>{format(start+1)}–{format(Math.min(start+pageSize,rows.length))} of {format(rows.length)}</span>{pages>1&&<div><button type="button" disabled={current===0} onClick={()=>setPage(current-1)}>Previous</button><span>{current+1} / {pages}</span><button type="button" disabled={current===pages-1} onClick={()=>setPage(current+1)}>Next</button></div>}</div>}</div>
+ return <div className="p2-table-shell">{columnFilters.controls}<div className={'p2-table-wrap'+(sticky?' p2-meeting-table':'')}><table className="p2-table"><thead><tr>{headers.map((h,i)=><th scope="col" key={i}>{h}{columnFilters.button(String(i))}</th>)}</tr></thead><tbody>{filtered.slice(start,start+pageSize).map((r,i)=><tr key={start+i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>)}</tbody></table></div>{!filtered.length?<Empty>{empty}</Empty>:<div className="p2-pagination"><span>{format(start+1)}–{format(Math.min(start+pageSize,filtered.length))} of {format(filtered.length)}</span>{pages>1&&<div><button type="button" disabled={current===0} onClick={()=>setPage(current-1)}>Previous</button><span>{current+1} / {pages}</span><button type="button" disabled={current===pages-1} onClick={()=>setPage(current+1)}>Next</button></div>}</div>}</div>
 }
 function Mix({items,label}:{items:{label:string;n:number;tone:'accent'|'secondary'|'muted'|'warning'}[];label:string}){
  const total=sum(items,i=>i.n)
