@@ -28,14 +28,14 @@ export type Review={
 };
 export type Cycle={
  version:2;campaignId:string;cycleNumber:number;clientId:number;
- coeId:number|null;atlId:number|null;pmId:number;
+ coeId:number|null;atlId:number|null;pmId:number|null;
  createdAtUtc:string;startDate:string;durationWeeks:number;
  strategyVersion:number;priority:'NORMAL'|'URGENT';
  state:'ACTIVE'|'PAUSED'|'COMPLETED'|'CANCELLED';
  contactBenchmark:number;deliveries:Delivery[];reviews:Review[];
 };
 export type CycleInput={
- campaignId:string;cycleNumber:number;clientId:number;coeId:number|null;atlId:number|null;pmId:number;
+ campaignId:string;cycleNumber:number;clientId:number;coeId:number|null;atlId:number|null;pmId:number|null;
  createdAtUtc:string;startDate:string;durationWeeks:number;strategyVersion:number;
  priority?:'NORMAL'|'URGENT';contactBenchmark?:number;effortSlots?:number;
  reviews?:{key:string;week:number;due:string}[];
@@ -81,7 +81,7 @@ const nextSlot=(s:Slot):Slot=>s.half===0?{date:s.date,half:1}:{date:shiftBusines
 function monday(date:string){let d=businessDate(date);while(new Date(d+'T00:00:00Z').getUTCDay()!==1)d=dateShift(d,-1);return d}
 export function createCycle(input:CycleInput):Cycle{
  requireRule(/^\d+-\d{2}-\d{2}-\d{4}(?:-\d{2})?$/.test(input.campaignId)&&input.campaignId.startsWith(input.clientId+'-'),'Invalid campaign identity');
- requireRule(numericId(input.clientId)&&numericId(input.pmId)&&(input.coeId===null||numericId(input.coeId))&&(input.atlId===null||numericId(input.atlId)),'Invalid frozen team');
+ requireRule(numericId(input.clientId)&&(input.pmId===null||numericId(input.pmId))&&(input.coeId===null||numericId(input.coeId))&&(input.atlId===null||numericId(input.atlId)),'Invalid frozen team');
  requireRule(stamp(input.createdAtUtc)&&validDate(input.startDate)&&whole(input.cycleNumber,1,9999)&&whole(input.durationWeeks,1,MAX_CYCLE_WEEKS)&&whole(input.strategyVersion,0,1000000),'Invalid cycle');
  requireRule(input.priority===undefined||input.priority==='NORMAL'||input.priority==='URGENT','Invalid priority');
  const effort=input.effortSlots??DEFAULT_EFFORT_SLOTS,benchmark=input.contactBenchmark??DEFAULT_CONTACT_BENCHMARK;
