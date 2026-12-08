@@ -173,7 +173,8 @@ export function PrototypePage(){
   if(coe)return <RoleWorkspace key={coe.code} role={coe} personalOnly/>;
   return <Navigate replace to="/story/roles/workspace?role=COE&person=all"/>;
  }
- if(story&&(canonical==='/story/workspace'||canonical==='/story/work')&&canUseCoeWorkspace(shell?.identity)&&['coe','coe_atl','coe_tl'].includes(shell?.identity?.role||'')&&!shell?.identity?.superAdmin)return <StoryCoeWorkspace key={shell?.identity?.id}/>
+ // Preserve v350 research deep links while keeping the ordinary personal workspace as the default.
+ if(story&&(canonical==='/story/workspace'||canonical==='/story/work')&&canUseCoeWorkspace(shell?.identity)&&params.has('campaign')&&['coe','coe_atl','coe_tl'].includes(shell?.identity?.role||''))return <Navigate replace to={'/story/work/coe?'+params.toString()}/>
  const campaignDetail=/^\/story\/work\/campaigns\/([^/]+)$/.exec(canonical)
  if(story&&campaignDetail){
   const id=campaignIdFromQuery(campaignDetail[1])

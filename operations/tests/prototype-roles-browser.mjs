@@ -891,7 +891,14 @@ try{
  // COE work queue uses actual role, maps a canonical workbook and submits the existing task.
  await page.goto('about:blank',{waitUntil:'load'});sessionRole='coe';
  await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'});
+ const coeNav=page.getByRole('navigation',{name:'Story navigation'});
+ await coeNav.getByRole('button',{name:'Choose workspace register',exact:true}).click();
+ const coeMenu=coeNav.getByRole('group',{name:'Workspace registers',exact:true});
+ assert.equal(await coeMenu.getByRole('link',{name:'Delivery & Accounts',exact:true}).getAttribute('aria-current'),'page');
+ await coeMenu.getByRole('link',{name:'Campaign Research (COE)',exact:true}).click();
+ await page.waitForURL('**/story/work/coe');
  await page.getByRole('heading',{name:'COE Workspace',exact:true}).waitFor();
+ assert.equal(await coeNav.getByRole('link',{name:'My Workspace',exact:true}).getAttribute('aria-current'),'page');
  const researchId='2001-01-12-2026';
  await page.getByRole('button',{name:'Open research '+researchId,exact:true}).click();
  const researchDetail=page.getByRole('region',{name:'COE campaign detail'});
@@ -914,13 +921,25 @@ try{
  await researchDetail.getByRole('button',{name:'Record feedback'}).click();
  await researchDetail.getByText('Confirm the target buyer titles',{exact:true}).waitFor();
  await page.setViewportSize({width:390,height:844});
+ const mobileWorkspace=page.getByRole('navigation',{name:'Story navigation'});
+ await mobileWorkspace.getByRole('button',{name:'Choose workspace register',exact:true}).click();
+ assert.equal(await mobileWorkspace.getByRole('link',{name:'Campaign Research (COE)',exact:true}).getAttribute('aria-current'),'page');
+ await page.keyboard.press('Escape');
  await researchDetail.getByRole('button',{name:'Research library',exact:true}).click();
  await researchDetail.getByRole('separator',{name:'Resize canvas height'}).waitFor();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),'COE workspace remains contained on mobile');
  await page.setViewportSize({width:1440,height:960});
  // The admin link grants no impersonation; the backend must return canAdmin.
  await page.goto('about:blank',{waitUntil:'load'});sessionRole='pm';mockSuperAdmin=true;
- await page.goto(base+'/story/work/coe?campaign='+researchId,{waitUntil:'domcontentloaded'});
+ await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'});
+ const ownerNav=page.getByRole('navigation',{name:'Story navigation'});
+ assert.equal(await ownerNav.getByRole('link',{name:'COE Workspace',exact:true}).count(),0);
+ await ownerNav.getByRole('button',{name:'Choose workspace register',exact:true}).click();
+ const ownerMenu=ownerNav.getByRole('group',{name:'Workspace registers',exact:true});
+ assert.equal(await ownerMenu.getByRole('link').count(),3);
+ await ownerMenu.getByRole('link',{name:'Campaign Research (COE)',exact:true}).click();
+ await page.waitForURL('**/story/work/coe');
+ await page.getByRole('button',{name:'Open research '+researchId,exact:true}).click();
  await researchDetail.getByRole('button',{name:'Super Admin',exact:true}).click();
  const adminPanel=researchDetail.getByRole('region',{name:'Super Admin campaign controls'});
  await adminPanel.getByRole('button',{name:'Edit task',exact:true}).first().click();
