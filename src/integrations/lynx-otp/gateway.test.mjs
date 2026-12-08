@@ -31,6 +31,11 @@ function mock(){
      const c=challenges.get(values[0])
      return !c||c.consumed_ms!==null||!eligible(identities.get(c.public_id))?null:{...c,...effective(identities.get(c.public_id))}
     }
+    if(statement.startsWith('SELECT 1 AS active FROM org_people WHERE member_id=? AND active=1 AND role=? AND team=? LIMIT 1')){
+     const [member,role,team]=values
+     const row=[...identities.values()].find(i=>i.slack_member_id===member)
+     return row?.active&&eligible(row)&&effective(row).role.toUpperCase()===role&&(['ATL','TL'].includes(role)?team==='SDR':['PM','APM'].includes(role)&&team==='APM')?{active:1}:null
+    }
     if(statement.startsWith('SELECT 1 AS allowed FROM lynx_admin_full_grants g')){
      return fullGrants.has(values[0])&&
       APPROVED_SUPER_ADMIN_SLACK_IDS.includes(
@@ -852,3 +857,21 @@ test('Insights access grant preview and apply remain Super Admin only',async()=>
  assert.equal(calls.at(-1).body.input.kind,input.kind)
  assert.equal(calls.at(-1).body.input.patch.atl_member_id,input.patch.atl_member_id)
 })
+
+
+test('verified ATL may reschedule only; TL and SDR cannot use management reschedule',async()=>{
+ for(const role of ['atl','tl','pm','apm','sdr']){
+  const m=mock();m.identities.get(who).role=role;m.canonicalRoles.set(slack,role.toUpperCase());
+  m.env.LYNX_PM_WORKSPACE_ENABLED='true';m.env.LYNX_PM_WORKSPACE_WRITES_ENABLED='true';
+  const {data,delivered}=await start(m);const login=await verify(m,data.challengeId,delivered[0].code);assert.equal(login.status,200,role);
+  const cookie=login.headers.get('Set-Cookie'),access=await handleLynxOtp(get('/api/lynx-auth/pm/access',cookie),m.env,{now:clock+1000});
+  const ops=['pm','apm'].includes(role),allowed=ops||role==='atl';
+  if(role==='sdr'){assert.equal(access.status,403)}else{assert.equal(access.status,200,role);const body=await access.json();assert.equal(body.canReschedule,allowed);assert.equal(body.canOutcome,ops);assert.equal(body.canAssignPm,role==='pm')}
+  const submit=path=>handleLynxOtp(request('/api/lynx-auth/pm/'+path,{},cookie),m.env,{now:clock+2000});
+  assert.equal((await submit('reschedule')).status,allowed?400:403,role);
+  assert.equal((await submit('outcome')).status,ops?400:403,role);
+  assert.equal((await submit('cancel')).status,ops?400:403,role);
+  m.env.LYNX_PM_WORKSPACE_WRITES_ENABLED='false';assert.equal((await submit('reschedule')).status,403,role);
+  assert.equal(m.sql.filter(q=>q.includes('qbo_records')||q.includes('qbo_activity')).length,0);
+ }
+});
