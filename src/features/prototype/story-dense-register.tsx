@@ -33,7 +33,15 @@ function DenseRegisterView({title,description,rows,columns,filterKey,filterLabel
  useEffect(()=>{try{if(storageKey)localStorage.setItem(storageKey,JSON.stringify(layout))}catch{/* optional browser storage */}},[storageKey,layout])
  const [search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[size,setSize]=useState(15),[page,setPage]=useState(0),[sort,setSort]=useState<{key:string;direction:1|-1}|null>(()=>meetingSchedule?{key:meetingSchedule.timeKey,direction:1}:null),[columnsOpen,setColumnsOpen]=useState(false)
  const storyExport=useStoryFiltersEnabled()
- const columnFilters=useStoryColumnFilters(rows,columns,(row,key)=>meetingValue(row,key,meetingSchedule),storyExport)
+ // The same safe display projection drives dropdown choices and export. Respect explicit
+ // masks (for example, peer contact details), without extracting opaque editing widgets.
+ const displayedValue=(r:RegisterRow,key:string)=>{
+  const col=columns.find(c=>c.key===key),custom=col?renderCell?.(r,col):undefined
+  return typeof custom==='string'||typeof custom==='number'?custom:meetingValue(r,key,meetingSchedule)
+ }
+ const term=search.trim().toLowerCase()
+ const sourceRows=!term&&(!filterKey||filter==='all')?rows:rows.filter(r=>(!filterKey||filter==='all'||String(r[filterKey]??'Not recorded')===filter)&&(!term||(storyExport?columns.some(c=>String(displayedValue(r,c.key)??'').toLowerCase().includes(term)):Object.values(r).some(x=>String(x??'').toLowerCase().includes(term))||!!meetingSchedule&&columns.some(c=>String(meetingValue(r,c.key,meetingSchedule)??'').toLowerCase().includes(term)))))
+ const columnFilters=useStoryColumnFilters(sourceRows,columns,displayedValue,storyExport)
  const ordered=order.map(key=>columns.find(c=>c.key===key)).filter((c):c is Column=>!!c)
  const pinned=customTools?(layout.pinned??[]).filter(k=>!hidden.includes(k)):[]
  const visibleKeys=pinRegisterColumns(ordered.filter(c=>!hidden.includes(c.key)).map(c=>c.key),pinned)
@@ -43,16 +51,10 @@ function DenseRegisterView({title,description,rows,columns,filterKey,filterLabel
  const togglePin=(key:string)=>setLayout(v=>{const old=v.pinned??[];return {...v,pinned:old.includes(key)?old.filter(k=>k!==key):old.length<3&&!v.hidden.includes(key)?[...old,key]:old}})
  const groups=customTools?[...new Set(columns.map(c=>c.group||'Other'))]:[]
  const options=useMemo(()=>filterKey?[...new Set(rows.map(r=>String(r[filterKey]??'Not recorded')))].sort():[],[rows,filterKey])
- const result=useMemo(()=>{const term=search.trim().toLowerCase(),list=columnFilters.rows.filter(r=>(!filterKey||filter==='all'||String(r[filterKey]??'Not recorded')===filter)&&(!term||Object.values(r).some(x=>String(x??'').toLowerCase().includes(term))||!!meetingSchedule&&columns.some(c=>String(meetingValue(r,c.key,meetingSchedule)??'').toLowerCase().includes(term))))
+ const result=useMemo(()=>{const list=columnFilters.rows
   return sort?[...list].sort((a,b)=>meetingSchedule&&(sort.key===meetingSchedule.dateKey||sort.key===meetingSchedule.timeKey)?compareMeetingSlots({date:a[meetingSchedule.dateKey],time:a[meetingSchedule.timeKey],id:a.id},{date:b[meetingSchedule.dateKey],time:b[meetingSchedule.timeKey],id:b.id},sort.direction):(typeof a[sort.key]==='number'&&typeof b[sort.key]==='number'?Number(a[sort.key])-Number(b[sort.key]):String(a[sort.key]??'').localeCompare(String(b[sort.key]??''),undefined,{numeric:true,sensitivity:'base'}))*sort.direction||a.id.localeCompare(b.id,undefined,{numeric:true})):list
- },[columnFilters.rows,search,filter,filterKey,sort,columns,meetingSchedule])
- const exportRows=()=>downloadStoryCsv(storyExport?title:'meetings',visible,result,(r,key)=>{
-  // Preserve the source value for opaque editing widgets, but respect explicit display
-  // overrides such as the SDR peer-contact redaction and displayed percentage values.
-  const col=visible.find(c=>c.key===key)!
-  const custom=renderCell?.(r,col)
-  return typeof custom==='string'||typeof custom==='number'?custom:meetingValue(r,key,meetingSchedule)
- },truncated)
+ },[columnFilters.rows,sort,meetingSchedule])
+ const exportRows=()=>downloadStoryCsv(storyExport?title:'meetings',visible,result,displayedValue,truncated)
  const columnOption=(c:Column)=>{
   const i=ordered.findIndex(x=>x.key===c.key),isPinned=pinned.includes(c.key)
   return <div className="swb-column-option" key={c.key}><label><input type="checkbox" checked={!hidden.includes(c.key)} disabled={c.key===columns[0]?.key} onChange={e=>setHidden(v=>e.target.checked?v.filter(x=>x!==c.key):[...v,c.key])}/>{c.label}</label><div>{customTools&&<button type="button" aria-label={(isPinned?'Unpin ':'Pin ')+c.label} aria-pressed={isPinned} disabled={hidden.includes(c.key)||(!isPinned&&pinned.length>=3)} onClick={()=>togglePin(c.key)}>{isPinned?'Unpin':'Pin'}</button>}<button type="button" aria-label={'Move '+c.label+' earlier'} disabled={i===0} onClick={()=>move(c.key,ordered[i-1].key)}>↑</button><button type="button" aria-label={'Move '+c.label+' later'} disabled={i===ordered.length-1} onClick={()=>move(c.key,ordered[i+1].key)}>↓</button></div></div>
