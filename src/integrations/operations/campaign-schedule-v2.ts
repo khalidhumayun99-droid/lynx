@@ -1,0 +1,220 @@
+/** V2 campaign-cycle scheduling contract.
+ * Pure deterministic planning; no DB, Slack, R2 or clock side effects.
+ * Legacy campaigns do not acquire this contract implicitly.
+ * Dates are IST business dates; timestamps are UTC. One day = two slots.
+ */
+import {dateShift,istParts,numericId,validDate} from './campaign-core.ts';
+
+export const SCHEDULE_VERSION=2;
+export const DEFAULT_CONTACT_BENCHMARK=350;
+export const DEFAULT_EFFORT_SLOTS=2;
+export const WEEK_CAPACITY_SLOTS=10;
+export const MAX_CYCLE_WEEKS=26;
+export const MAX_OWNER_CYCLES=200;
+export type Slot={date:string;half:0|1};
+export type DeliveryStatus='PENDING'|'IN_PROGRESS'|'BLOCKED'|'COMPLETED'|'CANCELLED';
+export type WorkbookReceipt={
+ workbookId:number;mappingRecordId:string;sourceCreatedAtUtc:string;
+ submittedAtUtc:string;preparedRows:number;actorId:number;
+};
+export type Delivery={
+ id:string;week:number;releaseDate:string;effortSlots:number;status:DeliveryStatus;
+ originalStart:Slot|null;originalDue:Slot|null;forecastStart:Slot|null;forecastDue:Slot|null;
+ actualCompletedAtUtc:string|null;reason:string|null;submissions:WorkbookReceipt[];
+};
+export type Review={
+ id:string;dependsOn:string;originalDue:string;forecastDue:string;
+ status:'PENDING'|'COMPLETED'|'CANCELLED';actualCompletedAtUtc:string|null;
+};
+export type Cycle={
+ version:2;campaignId:string;cycleNumber:number;clientId:number;
+ coeId:number|null;atlId:number|null;pmId:number;
+ createdAtUtc:string;startDate:string;durationWeeks:number;
+ strategyVersion:number;priority:'NORMAL'|'URGENT';
+ state:'ACTIVE'|'PAUSED'|'COMPLETED'|'CANCELLED';
+ contactBenchmark:number;deliveries:Delivery[];reviews:Review[];
+};
+export type CycleInput={
+ campaignId:string;cycleNumber:number;clientId:number;coeId:number|null;atlId:number|null;pmId:number;
+ createdAtUtc:string;startDate:string;durationWeeks:number;strategyVersion:number;
+ priority?:'NORMAL'|'URGENT';contactBenchmark?:number;effortSlots?:number;
+ reviews?:{key:string;week:number;due:string}[];
+};
+const requireRule=(ok:unknown,message:string)=>{if(!ok)throw Error(message)};
+const whole=(n:number,min:number,max:number)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
+const stamp=(s:string)=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(s)&&Number.isFinite(Date.parse(s));
+export function isBusinessDay(date:string){
+ requireRule(validDate(date),'Invalid business date');
+ const day=new Date(date+'T00:00:00Z').getUTCDay();
+ return day!==0&&day!==6;
+}
+export function businessDate(date:string){
+ requireRule(validDate(date),'Invalid business date');
+ let d=date;while(!isBusinessDay(d))d=dateShift(d,1);return d;
+}
+/** Positive and negative offsets count only Mon-Fri. Offset zero normalizes forward. */
+export function shiftBusiness(date:string,days:number){
+ requireRule(whole(days,-3660,3660),'Invalid business-day offset');
+ let d=businessDate(date);const dir=days<0?-1:1;
+ for(let left=Math.abs(days);left>0;){d=dateShift(d,dir);if(isBusinessDay(d))left--}
+ return d;
+}
+export function businessDifference(from:string,to:string){
+ requireRule(validDate(from)&&validDate(to),'Invalid date difference');
+ if(from===to)return 0;
+ if(from>to)return -businessDifference(to,from);
+ let d=from,n=0;
+ while(d<to){d=dateShift(d,1);if(isBusinessDay(d))n++;requireRule(n<=3660,'Schedule horizon exceeded')}
+ return n;
+}
+export function localDate(utc:string){
+ requireRule(stamp(utc),'Invalid UTC timestamp');
+ const p=istParts(new Date(utc));return [p.year,String(p.month).padStart(2,'0'),String(p.day).padStart(2,'0')].join('-');
+}
+const cycleId=(c:Pick<Cycle,'campaignId'|'cycleNumber'>)=>c.campaignId+':CYCLE:'+String(c.cycleNumber).padStart(4,'0');
+export function cycleRecordId(c:Pick<Cycle,'campaignId'|'cycleNumber'>){
+ return c.cycleNumber===1?c.campaignId:c.campaignId+':DOCUMENT:SCHEDULE_CYCLE:'+String(c.cycleNumber).padStart(4,'0');
+}
+const later=(a:string,b:string)=>a>b?a:b;
+const slotKey=(s:Slot)=>s.date+':'+s.half;
+const nextSlot=(s:Slot):Slot=>s.half===0?{date:s.date,half:1}:{date:shiftBusiness(s.date,1),half:0};
+function monday(date:string){let d=businessDate(date);while(new Date(d+'T00:00:00Z').getUTCDay()!==1)d=dateShift(d,-1);return d}
+export function createCycle(input:CycleInput):Cycle{
+ requireRule(/^\d+-\d{2}-\d{2}-\d{4}(?:-\d{2})?$/.test(input.campaignId)&&input.campaignId.startsWith(input.clientId+'-'),'Invalid campaign identity');
+ requireRule(numericId(input.clientId)&&numericId(input.pmId)&&(input.coeId===null||numericId(input.coeId))&&(input.atlId===null||numericId(input.atlId)),'Invalid frozen team');
+ requireRule(stamp(input.createdAtUtc)&&validDate(input.startDate)&&whole(input.cycleNumber,1,9999)&&whole(input.durationWeeks,1,MAX_CYCLE_WEEKS)&&whole(input.strategyVersion,0,1000000),'Invalid cycle');
+ requireRule(input.priority===undefined||input.priority==='NORMAL'||input.priority==='URGENT','Invalid priority');
+ const effort=input.effortSlots??DEFAULT_EFFORT_SLOTS,benchmark=input.contactBenchmark??DEFAULT_CONTACT_BENCHMARK;
+ requireRule(whole(effort,1,10)&&whole(benchmark,1,100000),'Invalid capacity policy');
+ const start=businessDate(input.startDate),id=cycleId(input);
+ const deliveries:Delivery[]=Array.from({length:input.durationWeeks},(_,i)=>({
+  id:id+':SHEET:'+String(i+1).padStart(2,'0'),week:i+1,releaseDate:shiftBusiness(start,i*5),
+  effortSlots:effort,status:'PENDING',originalStart:null,originalDue:null,forecastStart:null,forecastDue:null,
+  actualCompletedAtUtc:null,reason:null,submissions:[],
+ }));
+ const reviews=(input.reviews||[]).map(r=>{
+  requireRule(/^[A-Z0-9_-]{1,32}$/.test(r.key)&&whole(r.week,1,input.durationWeeks)&&validDate(r.due),'Invalid review dependency');
+  const due=businessDate(r.due);
+  requireRule(due>=deliveries[r.week-1].releaseDate,'Review precedes delivery release');
+  return {id:id+':REVIEW:'+r.key,dependsOn:deliveries[r.week-1].id,originalDue:due,forecastDue:due,status:'PENDING' as const,actualCompletedAtUtc:null};
+ });
+ requireRule(reviews.length<=10&&new Set(reviews.map(r=>r.id)).size===reviews.length,'Duplicate or excessive review milestones');
+ return {version:2,campaignId:input.campaignId,cycleNumber:input.cycleNumber,clientId:input.clientId,
+  coeId:input.coeId,atlId:input.atlId,pmId:input.pmId,createdAtUtc:input.createdAtUtc,startDate:start,
+  durationWeeks:input.durationWeeks,strategyVersion:input.strategyVersion,priority:input.priority??'NORMAL',
+  state:'ACTIVE',contactBenchmark:benchmark,deliveries,reviews};
+}
+/** Extension inherits strategy and frozen team. No completed prerequisite is cloned. */
+export function extendCycle(previous:Cycle,input:{createdAtUtc:string;startDate:string;durationWeeks:number;strategyVersion?:number;reviews?:CycleInput['reviews']}):Cycle{
+ const earliest=shiftBusiness(previous.startDate,previous.durationWeeks*5);
+ requireRule(validDate(input.startDate)&&businessDate(input.startDate)>=earliest,'Extension overlaps an existing cycle');
+ return createCycle({campaignId:previous.campaignId,cycleNumber:previous.cycleNumber+1,clientId:previous.clientId,
+  coeId:previous.coeId,atlId:previous.atlId,pmId:previous.pmId,createdAtUtc:input.createdAtUtc,startDate:input.startDate,
+  durationWeeks:input.durationWeeks,strategyVersion:input.strategyVersion??previous.strategyVersion,
+  contactBenchmark:previous.contactBenchmark,effortSlots:previous.deliveries[0]?.effortSlots??DEFAULT_EFFORT_SLOTS,
+  priority:previous.priority,reviews:input.reviews});
+}
+type Job={cycle:Cycle;delivery:Delivery};
+export type CapacityAlert={ownerId:number;weekOf:string;requiredSlots:number;availableSlots:number};
+export type PlanningResult={cycles:Cycle[];capacityAlerts:CapacityAlert[];unassigned:string[];atRisk:string[]};
+const priority=(j:Job)=>j.delivery.status==='IN_PROGRESS'?0:j.cycle.priority==='URGENT'?1:2;
+const order=(a:Job,b:Job)=>priority(a)-priority(b)||Date.parse(a.cycle.createdAtUtc)-Date.parse(b.cycle.createdAtUtc)||a.cycle.campaignId.localeCompare(b.cycle.campaignId)||a.cycle.cycleNumber-b.cycle.cycleNumber||a.delivery.week-b.delivery.week;
+function findFit(start:Slot,effort:number,occupied:Set<string>):Slot[]{
+ let cursor=start;
+ for(let attempt=0;attempt<8000;attempt++){
+  if(effort>=2&&cursor.half===1){cursor=nextSlot(cursor);continue}
+  const span:Slot[]=[];let p=cursor;
+  for(let n=0;n<effort;n++){span.push(p);p=nextSlot(p)}
+  if(span.every(s=>!occupied.has(slotKey(s))))return span;
+  cursor=nextSlot(cursor);
+ }
+ throw Error('Schedule horizon exhausted');
+}
+export function planCycles(source:readonly Cycle[],today:string):PlanningResult{
+ requireRule(validDate(today),'Invalid planning date');
+ requireRule(new Set(source.map(cycleId)).size===source.length,'Duplicate campaign cycle');
+ const cycles=structuredClone(source) as Cycle[],floor=businessDate(today);
+ const jobs=new Map<number,Job[]>(),capacityAlerts:CapacityAlert[]=[],unassigned:string[]=[],atRisk:string[]=[];
+ const completedToday=new Set<number>();
+ for(const c of cycles){
+  requireRule(c.version===2,'Legacy or unknown schedule version');
+  for(const d of c.deliveries){
+   if(c.coeId!==null&&d.status==='COMPLETED'&&d.actualCompletedAtUtc&&localDate(d.actualCompletedAtUtc)===floor)completedToday.add(c.coeId);
+   if(c.state!=='ACTIVE'||d.status==='COMPLETED'||d.status==='CANCELLED')continue;
+   if(c.coeId===null){unassigned.push(d.id);d.forecastStart=null;d.forecastDue=null;continue}
+   const list=jobs.get(c.coeId)||[];list.push({cycle:c,delivery:d});jobs.set(c.coeId,list);
+  }
+ }
+ for(const [owner,list] of jobs){
+  requireRule(new Set(list.map(j=>cycleId(j.cycle))).size<=MAX_OWNER_CYCLES,'Owner schedule too large; no partial calculation');
+  const occupied=new Set<string>(),weekly=new Map<string,number>();
+  if(completedToday.has(owner)){occupied.add(floor+':0');occupied.add(floor+':1')}
+  for(const j of list){
+   const week=monday(later(floor,j.delivery.releaseDate));
+   weekly.set(week,(weekly.get(week)||0)+j.delivery.effortSlots);
+  }
+  for(const [weekOf,requiredSlots] of weekly){
+   const days=weekOf===monday(floor)?5-businessDifference(weekOf,floor):5;
+   const availableSlots=Math.max(0,days*2-(weekOf===monday(floor)&&completedToday.has(owner)?2:0));
+   if(requiredSlots>availableSlots)capacityAlerts.push({ownerId:owner,weekOf,requiredSlots,availableSlots});
+  }
+  let cursor:Slot={date:floor,half:0};
+  const remaining=list.slice();
+  while(remaining.length){
+   let eligible=remaining.filter(j=>j.delivery.releaseDate<=cursor.date);
+   if(!eligible.length){
+    cursor={date:remaining.map(j=>j.delivery.releaseDate).sort()[0],half:0};eligible=remaining.filter(j=>j.delivery.releaseDate<=cursor.date);
+   }
+   eligible.sort(order);
+   const j=eligible[0],d=j.delivery;
+   const span=findFit(cursor,d.effortSlots,occupied);
+   // If the next free slot falls in a later date, re-evaluate newly released urgent work first.
+   if(span[0].date>cursor.date){cursor=span[0];continue}
+   remaining.splice(remaining.indexOf(j),1);
+   span.forEach(s=>occupied.add(slotKey(s)));
+   const start=span[0],due=span[span.length-1];
+   if(!d.originalStart)d.originalStart={...start};
+   if(!d.originalDue)d.originalDue={...due};
+   if(d.status!=='IN_PROGRESS'||!d.forecastStart)d.forecastStart={...start};
+   d.forecastDue={...due};
+   if(d.status==='BLOCKED'||due.date>d.originalDue.date||due.date>shiftBusiness(d.releaseDate,4))atRisk.push(d.id);
+   cursor=nextSlot(due);
+  }
+ }
+ for(const c of cycles)if(c.state==='ACTIVE')for(const r of c.reviews){
+  if(r.status!=='PENDING')continue;
+  const d=c.deliveries.find(x=>x.id===r.dependsOn);
+  if(!d||!d.originalDue)continue;
+  const actual=d.actualCompletedAtUtc?localDate(d.actualCompletedAtUtc):d.forecastDue?.date;
+  if(!actual)continue;
+  const shift=businessDifference(d.originalDue.date,actual);
+  r.forecastDue=later(businessDate(actual),shiftBusiness(r.originalDue,shift));
+ }
+ return {cycles,capacityAlerts,unassigned,atRisk};
+}
+export function preparedRows(d:Delivery){return d.submissions.reduce((n,s)=>n+s.preparedRows,0)}
+export function delayWorkingDays(d:Delivery){
+ return d.originalDue&&d.actualCompletedAtUtc?Math.max(0,businessDifference(d.originalDue.date,localDate(d.actualCompletedAtUtc))):null;
+}
+/** Caller must reverify a canonical same-client Cleaner mapping, source timestamp,
+ * permission, and mapping uniqueness in the committed DB transaction.
+ * A receipt is frozen evidence, not an assertion of unique contacts. */
+export function submitWorkbook(source:Cycle,id:string,receipt:WorkbookReceipt,complete:boolean,reason=''):Cycle{
+ requireRule(source.state==='ACTIVE','Cycle is not active');
+ requireRule(numericId(receipt.workbookId)&&numericId(receipt.actorId)&&typeof receipt.mappingRecordId==='string'&&receipt.mappingRecordId.startsWith(source.campaignId+':METRIC:')&&whole(receipt.preparedRows,1,1000000),'Invalid canonical workbook receipt');
+ requireRule(stamp(receipt.sourceCreatedAtUtc)&&stamp(receipt.submittedAtUtc)&&Date.parse(receipt.sourceCreatedAtUtc)>=Date.parse(source.createdAtUtc)&&Date.parse(receipt.submittedAtUtc)>=Date.parse(receipt.sourceCreatedAtUtc),'Only newly prepared workbook evidence is eligible');
+ requireRule(typeof reason==='string'&&reason.length<=1000,'Invalid delivery reason');
+ const c=structuredClone(source),d=c.deliveries.find(x=>x.id===id);
+ if(!d||d.status==='CANCELLED')throw Error('Delivery unavailable');
+ requireRule(d.submissions.length<64,'Delivery receipt limit reached');
+ requireRule(!c.deliveries.some(x=>x.submissions.some(s=>s.workbookId===receipt.workbookId||s.mappingRecordId===receipt.mappingRecordId)),'Workbook is already attributed to this cycle');
+ requireRule(d.status!=='BLOCKED','Resolve blocked delivery before submitting');
+ d.submissions.push({...receipt});
+ if(d.status!=='COMPLETED'&&complete){
+  requireRule(!!d.originalDue,'A committed schedule is required before completion');
+  requireRule(preparedRows(d)>=c.contactBenchmark||reason.trim().length>=3,'Explain delivery below the contact benchmark');
+  d.status='COMPLETED';d.actualCompletedAtUtc=receipt.submittedAtUtc;d.reason=reason.trim()||null;
+ }else if(d.status!=='COMPLETED'){d.status='IN_PROGRESS'}
+ // An additional workbook is a new receipt, never a rewrite of completion.
+ return c;
+}
