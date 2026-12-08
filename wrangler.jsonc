@@ -13,6 +13,8 @@
     "OPS_ROLE_ACCESS_ENABLED": "true",
     "LYNX_CAMPAIGNS_ENABLED": "true",
     "LYNX_CAMPAIGNS_WRITES_ENABLED": "true",
+    // Explicit campaign-by-campaign pilot; the existing creator remains available.
+    "LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED": "true",
     "CHUCK_INSIGHTS_ENABLED": "true",
     "LYNX_ADMIN_CONTROL_ENABLED": "false",
     "LYNX_SLACK_OTP_ENABLED": "true",
