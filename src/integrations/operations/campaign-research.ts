@@ -14,25 +14,26 @@ export function parseResearchQuery(params:URLSearchParams):ResearchQuery|null{
 }
 /** Require exactly one active, role-valid, non-conflicting current COE assignment.
  * Team access follows only verified COE ORG_MANAGER reporting edges. */
-export function researchClientScope(actor:ResearchActor){
+export function researchClientScope(actor:ResearchActor,ownOnly=false){
  if(actor.role==='super_admin')return {sql:'SELECT client_id FROM client_registry',params:[]};
  if(!isResearchRole(actor.role))return {sql:'SELECT client_id FROM client_registry WHERE 1=0',params:[]};
  const assigned=`SELECT a.client_id,MIN(a.user_id) owner FROM v_client_team_assignment_rows a
- JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1
+ LEFT JOIN user_registry u ON u.user_id=a.user_id
  WHERE a.responsibility='COE' AND a.effective_to_utc IS NULL
  GROUP BY a.client_id HAVING COUNT(DISTINCT a.user_id)=1
- AND SUM(CASE WHEN coalesce(a.evidence_status,'CONFLICT_REVIEW')='CONFLICT_REVIEW' OR coalesce(u.primary_role_code,'') NOT IN ('COE','COE_ATL','COE_TL') THEN 1 ELSE 0 END)=0`;
- const direct=`EXISTS(SELECT 1 FROM user_reporting_lines l JOIN user_registry child ON child.user_id=l.user_id AND child.operational_active=1
- JOIN user_registry manager ON manager.user_id=l.manager_user_id AND manager.operational_active=1
- WHERE l.user_id=a.owner AND l.manager_user_id=? AND l.relation_scope='ORG_MANAGER' AND l.effective_to_utc IS NULL AND l.evidence_status<>'CONFLICT_REVIEW'
- AND ((child.primary_role_code='COE' AND manager.primary_role_code IN ('COE_ATL','COE_TL')) OR (child.primary_role_code='COE_ATL' AND manager.primary_role_code='COE_TL')))`;
- const indirect=`EXISTS(SELECT 1 FROM user_reporting_lines l JOIN user_reporting_lines p ON p.user_id=l.manager_user_id
- JOIN user_registry child ON child.user_id=l.user_id AND child.operational_active=1 AND child.primary_role_code='COE'
- JOIN user_registry middle ON middle.user_id=l.manager_user_id AND middle.operational_active=1 AND middle.primary_role_code='COE_ATL'
- JOIN user_registry manager ON manager.user_id=p.manager_user_id AND manager.operational_active=1 AND manager.primary_role_code='COE_TL'
- WHERE l.user_id=a.owner AND p.manager_user_id=? AND l.relation_scope='ORG_MANAGER' AND p.relation_scope='ORG_MANAGER'
- AND l.effective_to_utc IS NULL AND p.effective_to_utc IS NULL AND l.evidence_status<>'CONFLICT_REVIEW' AND p.evidence_status<>'CONFLICT_REVIEW')`;
- return {sql:'SELECT c.client_id FROM client_registry c JOIN ('+assigned+') a ON a.client_id=c.client_id WHERE c.operational_active=1 AND (a.owner=?'+(actor.role==='coe'?'':' OR '+direct+(actor.role==='coe_tl'?' OR '+indirect:''))+')',params:actor.role==='coe'?[actor.user_id]:actor.role==='coe_tl'?[actor.user_id,actor.user_id,actor.user_id]:[actor.user_id,actor.user_id]};
+ AND SUM(CASE WHEN coalesce(a.evidence_status,'CONFLICT_REVIEW')='CONFLICT_REVIEW' OR coalesce(u.operational_active,0)<>1 OR coalesce(u.primary_role_code,'') NOT IN ('COE','COE_ATL','COE_TL') THEN 1 ELSE 0 END)=0`;
+ const edges=`SELECT l.user_id,MIN(l.manager_user_id) manager_user_id FROM user_reporting_lines l
+ LEFT JOIN user_registry child ON child.user_id=l.user_id
+ LEFT JOIN user_registry manager ON manager.user_id=l.manager_user_id
+ WHERE l.relation_scope='ORG_MANAGER' AND l.effective_to_utc IS NULL
+ GROUP BY l.user_id HAVING COUNT(DISTINCT l.manager_user_id)=1
+ AND SUM(CASE WHEN coalesce(l.evidence_status,'CONFLICT_REVIEW')='CONFLICT_REVIEW' OR coalesce(child.operational_active,0)<>1 OR coalesce(manager.operational_active,0)<>1
+ OR NOT coalesce((child.primary_role_code='COE' AND manager.primary_role_code IN ('COE_ATL','COE_TL')) OR (child.primary_role_code='COE_ATL' AND manager.primary_role_code='COE_TL'),0) THEN 1 ELSE 0 END)=0`;
+ const direct='EXISTS(SELECT 1 FROM ('+edges+') l WHERE l.user_id=a.owner AND l.manager_user_id=?)';
+ const indirect='EXISTS(SELECT 1 FROM ('+edges+') l JOIN ('+edges+') p ON p.user_id=l.manager_user_id WHERE l.user_id=a.owner AND p.manager_user_id=?)';
+ const directOnly=ownOnly||actor.role==='coe';
+ return {sql:'SELECT c.client_id FROM client_registry c JOIN ('+assigned+') a ON a.client_id=c.client_id WHERE c.operational_active=1 AND EXISTS(SELECT 1 FROM user_registry viewer WHERE viewer.user_id=? AND viewer.operational_active=1 AND viewer.primary_role_code=?) AND (a.owner=?'+(directOnly?'':' OR '+direct+(actor.role==='coe_tl'?' OR '+indirect:''))+')',
+ params:[actor.user_id,actor.role.toUpperCase(),actor.user_id,...(directOnly?[]:actor.role==='coe_tl'?[actor.user_id,actor.user_id]:[actor.user_id])]};
 }
 export function researchRegisterQuery(actor:ResearchActor,q:ResearchQuery){
  const scope=researchClientScope(actor),admin=actor.role==='super_admin';
