@@ -61,11 +61,11 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
-            # V2 scheduling foundation: pure planning, guarded persistence, immutable R2 references and tests.
+            # Owner-approved V2 scheduling and shared COE/ATL/PM workflow integration.
             if [ "$GITHUB_HEAD_REF" = "karan/campaign-scheduling-v2-20261208" ]; then
               case "$file" in
-                src/integrations/operations/campaign-schedule-v2.ts|src/integrations/operations/campaign-schedule-v2.test.mjs|src/integrations/operations/campaign-schedule-store-v2.ts|src/integrations/operations/campaign-schedule-store-v2.test.mjs|src/integrations/operations/campaign-documents-v2.ts|src/integrations/operations/campaign-documents-v2.test.mjs|docs/LYNX_CAMPAIGN_SCHEDULING_V2.md|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
-                *) echo "::error file=$file::Outside approved campaign scheduling foundation boundary"; exit 1 ;;
+                src/integrations/operations/campaign-schedule-v2.ts|src/integrations/operations/campaign-schedule-v2.test.mjs|src/integrations/operations/campaign-schedule-store-v2.ts|src/integrations/operations/campaign-schedule-store-v2.test.mjs|src/integrations/operations/campaign-documents-v2.ts|src/integrations/operations/campaign-documents-v2.test.mjs|src/integrations/operations/campaign-scheduling-api-v2.ts|src/integrations/operations/campaign-scheduling-api-v2.test.mjs|src/integrations/operations/campaign-api.ts|src/integrations/operations/campaign-workflow.ts|src/integrations/operations/campaign-evidence.ts|src/integrations/operations/campaign-research.ts|src/integrations/operations/campaign-admin.ts|src/features/operations/campaign-client.ts|src/features/operations/campaign-launcher.tsx|src/features/operations/campaign-schedule-panel.tsx|src/features/prototype/story-coe-workspace.tsx|src/features/prototype/coe-work-canvas.tsx|docs/LYNX_CAMPAIGN_SCHEDULING_V2.md|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved campaign scheduling V2 boundary"; exit 1 ;;
               esac
             fi
             # Owner-approved correction: COE role navigation and existing Super Admin view selector only.
