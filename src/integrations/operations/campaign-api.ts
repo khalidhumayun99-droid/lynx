@@ -297,7 +297,7 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
  if(!row)return fail('Task not found',404);
  // COE may update their current research deliverable, not another role's approval.
  const responsibility=String(json(row.payload_json).responsibility||'');
- const researchWriteScope=isResearchRole(actor.role)?researchClientScope(responsibility==='COE'?{role:'coe',user_id:actor.user_id}:actor):null;
+ const researchWriteScope=isResearchRole(actor.role)?researchClientScope(actor,responsibility==='COE'):null;
  if(researchWriteScope&&(!(await db.prepare('SELECT 1 ok WHERE ? IN ('+researchWriteScope.sql+')').bind(root.client_id,...researchWriteScope.params).first())||!(responsibility==='COE'&&row.owner_user_id===actor.user_id||responsibility==='OWNER'&&root.owner_user_id===actor.user_id&&campaignCreatorRoles.has(actor.role))))return fail('Current responsible COE or campaign owner required',403);
  if(row.owner_user_id!==actor.user_id&&root.owner_user_id!==actor.user_id&&
   !await isCampaignTeamManager(db,actor,root.client_id))
@@ -376,23 +376,28 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
   return fail('Task changed; refresh before editing',409);
  return output({ok:true,status:newStatus,record_version:row.record_version+1});
 }
-async function addTaskNote(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request):Promise<Response>{
+export async function addTaskNote(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request):Promise<Response>{
  const task=await db.prepare(
   "SELECT record_id,owner_user_id FROM campaign_records WHERE campaign_id=? AND record_id=? AND record_type='TASK'"
  ).bind(root.campaign_id,taskId).first<{record_id:string;owner_user_id:number|null}>();
  if(!task)return fail('Task not found',404);
- const researchNote=isResearchRole(actor.role)&&['LIST-01','LIST-02'].some(code=>taskId===root.campaign_id+':TASK:'+code)&&await researchScopeIncludes(db,actor,root.client_id);
+ const scope=isResearchRole(actor.role)?researchClientScope(actor):null;
+ const inScope=!scope||await researchScopeIncludes(db,actor,root.client_id);
+ if(!inScope)return fail('Current COE assignment required',403);
+ const researchNote=!!scope&&['LIST-01','LIST-02'].some(code=>taskId===root.campaign_id+':TASK:'+code);
  if(actor.role!=='super_admin'&&!researchNote&&task.owner_user_id!==actor.user_id&&root.owner_user_id!==actor.user_id&&
   !await isCampaignTeamManager(db,actor,root.client_id))return fail('Task owner or campaign manager required',403);
  const b=await readBody(req);
  const categories=['CLARIFICATION_REQUEST','MAPPING_CORRECTION_REQUEST','RESEARCH_UPDATE','REVIEW_FEEDBACK'];
- if(!b||Object.keys(b).some(k=>!['text','category'].includes(k))||!isText(b.text,5000,3)||b.category!==undefined&&(!categories.includes(String(b.category))||!['LIST-01','LIST-02'].some(code=>taskId===root.campaign_id+':TASK:'+code)))return fail('Invalid note',400);
+ if(!b||Object.keys(b).some(k=>!['text','category'].includes(k))||!isText(b.text,5000,3)||b.category!==undefined&&((typeof b.category!=='string'||!categories.includes(b.category))||!['LIST-01','LIST-02'].some(code=>taskId===root.campaign_id+':TASK:'+code)))return fail('Invalid note',400);
+ if(b.category!==undefined&&actor.role!=='super_admin'&&root.status==='CLOSED')return fail('Closed campaigns are read-only for research feedback',409);
+ const guard=(scope?' AND client_id IN ('+scope.sql+')':'')+(b.category!==undefined&&actor.role!=='super_admin'?" AND status<>'CLOSED' AND coalesce(json_extract(payload_json,'$.simulation'),0)=0":'');
  const noteId=root.campaign_id+':NOTE:'+crypto.randomUUID();
  const added=await db.prepare("INSERT INTO campaign_records"+
   "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
-  "SELECT ?,campaign_id,client_id,'NOTE','Task note',?,'RECORDED',?,? FROM campaign_records WHERE record_id=? AND record_type='CAMPAIGN' AND status<>'ARCHIVED'"
- ).bind(noteId,actor.user_id,JSON.stringify({taskId,text:b.text.trim(),...(b.category!==undefined?{category:b.category}:{})}),actor.user_id,root.campaign_id).run();
- if(added.meta.changes!==1)return fail('Campaign is archived; restore it before editing',409);
+  "SELECT ?,campaign_id,client_id,'NOTE','Task note',?,'RECORDED',?,? FROM campaign_records WHERE record_id=? AND record_type='CAMPAIGN' AND status<>'ARCHIVED'"+guard
+ ).bind(noteId,actor.user_id,JSON.stringify({taskId,text:b.text.trim(),...(b.category!==undefined?{category:b.category}:{})}),actor.user_id,root.campaign_id,...(scope?.params||[])).run();
+ if(added.meta.changes!==1)return fail('Campaign or assignment changed; refresh before recording feedback',409);
  return output({ok:true,note_id:noteId},201);
 }
 async function validPredecessor(db:D1Database,clientId:number,brief:Brief,self:string){
@@ -404,7 +409,7 @@ async function validPredecessor(db:D1Database,clientId:number,brief:Brief,self:s
 async function contentPermissions(db:D1Database,actor:Actor,root:BaseRow){
  const active=await activeClient(db,root.client_id);
  const closed=root.status==='ARCHIVED'||(root.status==='CLOSED'&&actor.role!=='super_admin')||isSimulation(root)&&actor.role!=='super_admin';
- if((!active&&actor.role!=='super_admin')||closed)return {brief:false,call:false,email:false};
+ if((!active&&actor.role!=='super_admin')||closed||isResearchRole(actor.role)&&!await researchScopeIncludes(db,actor,root.client_id))return {brief:false,call:false,email:false};
  const uniqueAssignedAtl=actor.role==='atl'&&(await db.prepare(
   "SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? THEN 1 ELSE 0 END AS allowed "+
   "FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 "+
@@ -458,25 +463,28 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
  const briefVersion=kind==='BRIEF'?Number(p.briefVersion||0)+1:Number(p.briefVersion||0);
  const event={action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
   actorUserId:actor.user_id,...(kind==='BRIEF'?{previous:currentBrief(root).brief,content:value}:{})};
- const guard=" FROM campaign_records r WHERE r.record_id=? AND r.record_type='CAMPAIGN' AND r.record_version=? AND r.status<>'ARCHIVED'";
+ const scope=isResearchRole(actor.role)?researchClientScope(actor):null;
+ const contentGuard=scope?' AND client_id IN ('+scope.sql+')':'';
+ const contentArgs=scope?.params||[];
+ const guard=" FROM campaign_records r WHERE r.record_id=? AND r.record_type='CAMPAIGN' AND r.record_version=? AND r.status<>'ARCHIVED'"+contentGuard;
  const insert="INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) ";
  const statements=[
   db.prepare(insert+"SELECT ?,r.campaign_id,r.client_id,'EVENT',?,?,'RECORDED',?,?"+guard)
-   .bind(eventId,event.action,actor.user_id,JSON.stringify(event),actor.user_id,root.record_id,root.record_version)
+   .bind(eventId,event.action,actor.user_id,JSON.stringify(event),actor.user_id,root.record_id,root.record_version,...contentArgs)
  ];
  if(kind!=='BRIEF'){
   const id=root.campaign_id+':DOCUMENT:CONTENT:'+kind+':'+revision;
   const title=kind==='CALL_PLAYBOOK'?'Calling Playbook':'Email Drafts';
   statements.push(db.prepare(insert+"SELECT ?,r.campaign_id,r.client_id,'DOCUMENT',?,?,?,?,?"+guard)
-   .bind(id,title,actor.user_id,b.publish?'PUBLISHED':'DRAFT',JSON.stringify({kind,revision,briefVersion,content:value}),actor.user_id,root.record_id,root.record_version));
+   .bind(id,title,actor.user_id,b.publish?'PUBLISHED':'DRAFT',JSON.stringify({kind,revision,briefVersion,content:value}),actor.user_id,root.record_id,root.record_version,...contentArgs));
  }
  let next=p;
  if(kind==='BRIEF'){
   const brief=value as Brief;
   next={...p,brief,briefVersion,objective:brief.objective,hypothesis:brief.hypothesis,industry:brief.industries.join(', '),geography:brief.geographies.join(', ')};
  }
- statements.push(db.prepare("UPDATE campaign_records SET payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND status<>'ARCHIVED'")
-  .bind(JSON.stringify(next),actor.user_id,root.record_id,root.record_version));
+ statements.push(db.prepare("UPDATE campaign_records SET payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND status<>'ARCHIVED'"+contentGuard)
+  .bind(JSON.stringify(next),actor.user_id,root.record_id,root.record_version,...contentArgs));
  const results=await db.batch(statements);
  if(results.some(r=>r.meta.changes!==1))return fail('Campaign changed; refresh before editing',409);
  return output({ok:true,revision,briefVersion});
