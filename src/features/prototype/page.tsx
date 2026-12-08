@@ -3,7 +3,7 @@ import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {useSearchParams} from 'react-router-dom'
 import {Navigate,useLocation} from 'react-router-dom'
 import {StoryLink as Link,StorySpaces,StoryTools} from './story-navigation'
-import {isStoryPath,isStoryRolePath,prototypePathForStory,storyChapter,canUseStoryCampaigns,canUseCoeWorkspace} from './story-paths'
+import {isStoryPath,isStoryRolePath,prototypePathForStory,storyChapter,canUseStoryCampaigns,canUseCoeWorkspace,canUseClientManagement} from './story-paths'
 import {useOgShell} from '@/features/lynx-og/shell'
 import {ArrowRight,ArrowUpRight,CalendarDays,ChartNoAxesCombined,ClipboardList,Database,Layers3,Search,Users} from 'lucide-react'
 import {stageProgress,nextStep,percentage,monthSeries,dayLabel,clockLabel,dateOffset,weekAgenda} from './presentation.ts'
@@ -197,7 +197,7 @@ export function PrototypePage(){
  }
  if(story&&canonical==='/story/clients'){
   const actual=shell?.identity?.role
-  if(actual==='pm')return <PmStory key="account-intelligence" intelligence/>
+  if(canUseClientManagement(shell?.identity)&&(actual!=='tl'||params.get('workspace')==='management'))return <PmStory key={params.get('view')==='meetings'?'client-meetings':'account-intelligence'} intelligence clientMeetings={params.get('view')==='meetings'}/>
   if(actual==='sdr')return <SdrPersonalStory key="sdr-accounts" intelligence/>
   if(actual==='atl'||actual==='tl')return <SdrManagementStory key={'accounts-'+actual} actualRole={actual==='atl'?'ATL':'TL'} intelligence/>
  }
@@ -217,7 +217,7 @@ export function PrototypePage(){
    if(params.has('campaign')&&!id)return <main className="ss-page"><p role="alert">Invalid campaign ID.</p></main>
    return <StoryClientCampaignPage key={shell?.identity?.id+'-'+clientId+'-'+(id||'list')} clientId={clientId} campaignId={id}/>
   }
-  if(shell?.identity?.role==='pm')return <PmStory key={clientId} clientId={clientId}/>
+  if(canUseClientManagement(shell?.identity))return <PmStory key={clientId} clientId={clientId}/>
   if(canonical.startsWith('/story/client/')){
    if(!canUseStoryCampaigns(shell?.identity))return <Navigate replace to="/story/workspace"/>
    return <Navigate replace to={'/story/clients/'+clientId+(params.size?'?'+params.toString():'')}/>
