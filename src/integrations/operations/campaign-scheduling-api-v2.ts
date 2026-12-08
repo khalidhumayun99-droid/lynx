@@ -70,7 +70,7 @@ export async function prepareScheduledCreation(db:D1Database,env:ScheduleEnv,act
  const guard=and(team.guard,actorGuard(actor),snapshotGuard(snapshot,coeId),{sql:'EXISTS(SELECT 1 FROM client_registry WHERE client_id=? AND operational_active=1)',params:[input.clientId]});
  const writes=preparePortfolioWrites(db,snapshot,plan.cycles,{actorId:actor.user_id,requestId:input.requestId,reason:'New campaign allocated',today,action:'CAMPAIGN_SCHEDULE_REPLANNED'},creationKey(input.campaignId,input.requestId));
  const payload=cyclePayload(cycle,{...input.payload,scheduleRule:'BUSINESS_DAYS_CAPACITY_V2',documentRefs:{strategy}});
- return {cycle,payload,guard,statements:writes.statements,capacityConflict:plan.capacityAlerts.length>0};
+ return {cycle,payload,guard,statements:[...writes.statements,...writes.projections],capacityConflict:plan.capacityAlerts.length>0};
 }
 export async function schedulePermissions(db:D1Database,actor:ScheduleActor,root:ScheduleRoot,cycles:Cycle[]){
  const active=!!await db.prepare('SELECT 1 ok FROM client_registry WHERE client_id=? AND operational_active=1').bind(root.client_id).first();
@@ -95,7 +95,8 @@ export async function readCoeScheduleRegister(db:D1Database,actor:ScheduleActor)
  const result=await db.prepare("SELECT r.record_id,r.campaign_id,r.client_id,r.record_version,json_extract(r.payload_json,'$.scheduleV2') schedule_json,p.title,coalesce(c.display_name,c.account_key) client_name,u.display_name coe_name FROM campaign_records r JOIN campaign_records p ON p.record_id=r.campaign_id AND p.record_type='CAMPAIGN' AND p.client_id=r.client_id JOIN client_registry c ON c.client_id=r.client_id AND c.operational_active=1 LEFT JOIN user_registry u ON u.user_id=json_extract(r.payload_json,'$.scheduleV2.coeId') WHERE p.status NOT IN ('CLOSED','ARCHIVED') AND coalesce(json_extract(p.payload_json,'$.simulation'),0)=0 AND (r.record_type='CAMPAIGN' OR (r.record_type='DOCUMENT' AND json_extract(r.payload_json,'$.kind')='SCHEDULE_CYCLE')) AND json_extract(r.payload_json,'$.scheduleV2.version')=2 AND r.client_id IN ("+scope.sql+")"+(actor.role==='coe'?" AND json_extract(r.payload_json,'$.scheduleV2.coeId')=?":"")+" ORDER BY r.record_id LIMIT 501").bind(...scope.params,...(actor.role==='coe'?[actor.user_id]:[])).all<{record_id:string;campaign_id:string;client_id:number;record_version:number;schedule_json:string;title:string;client_name:string;coe_name:string|null}>();
  if(!result.success||result.results.length>500)return fail('COE schedule exceeds complete register limit',503);
  const rows=result.results.map(r=>{const cycle=JSON.parse(r.schedule_json) as Cycle;if(cycleRecordId(cycle)!==r.record_id||cycle.campaignId!==r.campaign_id||cycle.clientId!==r.client_id)throw Error('Invalid schedule identity');return {cycle,recordVersion:r.record_version,title:r.title,clientName:r.client_name,coeName:r.coe_name}});
- return reply({rows,today:todayIst(),viewerUserId:actor.user_id,canAdmin:actor.role==='super_admin'});
+ const today=todayIst(),capacityAlerts=planCycles(rows.map(r=>r.cycle),today).capacityAlerts;
+ return reply({rows,today,capacityAlerts,viewerUserId:actor.user_id,canAdmin:actor.role==='super_admin'});
 }
 
 export type FirstDeliveryGate={guard:ScheduleGate;writes:(gate:ScheduleGate)=>D1PreparedStatement[]};
@@ -140,6 +141,7 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
  if(manage?!p.manage:!p.submit||actor.role!=='super_admin'&&cycle.coeId!==actor.user_id)return fail('Current authorized schedule owner required',403);
  if((manage||b.action==='STATUS'&&b.status==='BLOCKED'||actor.role==='super_admin')&&b.reason.trim().length<3)return fail('Record a specific reason',400);
  const team=await assignmentSnapshot(db,root.client_id);
+ if(manage&&actor.role==='atl'&&assigned(team.rows,'ATL')!==actor.user_id)return fail('Current verified assigned ATL required',403);
  const scope=isResearchRole(actor.role)?researchClientScope(actor,true):null;
  const authority=and(actorGuard(actor),team.guard,...(scope?[{sql:'? IN ('+scope.sql+')',params:[root.client_id,...scope.params]}]:[]));
  // An unassigned cycle is visible but cannot reserve capacity or accept work.
@@ -189,6 +191,7 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
     }else next=completeExisting(next,d.id,at,b.reason);
     const finished=next.deliveries.find(x=>x.id===d.id)!;
     if(finished.status==='COMPLETED'&&d.status!=='COMPLETED'){
+     if(d.originalDue&&today>d.originalDue.date&&b.reason.trim().length<3)throw Error('Explain the late delivery');
      // Revalidate all partial receipts at final submission; mapping identity,
      // processed timestamp and prepared-row evidence cannot be supplied by UI.
      const prior=finished.submissions.filter(r=>r.mappingRecordId!==newLinkId);
@@ -217,8 +220,9 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
  const writes=preparePortfolioWrites(db,snap,plan.cycles,{actorId:actor.user_id,requestId:b.requestId,reason:b.reason.trim()||'Workbook delivery',today,action:'CAMPAIGN_SCHEDULE_REPLANNED'},gate);
  statements.push(...writes.statements,...(firstGate?firstGate.writes(gate):[]));
  try{
-  const result=await db.batch(statements);
-  if(!result.every(r=>r.meta.changes===1))return fail('Schedule, assignment or evidence changed; refresh');
+  const required=statements.length;
+  const result=await db.batch([...statements,...writes.projections]);
+  if(!result.slice(0,required).every(r=>r.meta.changes===1))return fail('Schedule, assignment or evidence changed; refresh');
  }catch{return fail('Schedule transaction rejected; no changes applied')}
  return reply({changed:writes.changed,cycleNumber:extension?.cycleNumber??cycle.cycleNumber});
 }
