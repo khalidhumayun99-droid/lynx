@@ -1,0 +1,91 @@
+/** Existing-table persistence for V2 cycle forecasts.
+ * Internal service only: callers MUST authenticate and authorize the initiating
+ * operation using the existing campaign gateway. Never expose arbitrary owner
+ * IDs or plans through a public route. No legacy campaign is implicitly adopted.
+ */
+import {numericId,validDate} from './campaign-core.ts';
+import {cycleRecordId,MAX_OWNER_CYCLES,planCycles,type Cycle,type PlanningResult} from './campaign-schedule-v2.ts';
+
+type Row={
+ record_id:string;campaign_id:string;client_id:number;record_version:number;parent_version:number;
+ schedule_json:string;payload_length:number;schedule_length:number;
+};
+export type ScheduleSnapshot={ownerId:number;simulation:boolean;rows:Row[];cycles:Cycle[]};
+const MAX_TRANSACTION_CHANGES=40;
+const requireRule=(ok:unknown,message:string)=>{if(!ok)throw Error(message)};
+const ownerRows="SELECT r.record_id,r.campaign_id,r.client_id,r.record_version,p.record_version parent_version, "+
+ "json_extract(r.payload_json,'$.scheduleV2') schedule_json,length(r.payload_json) payload_length,length(json_extract(r.payload_json,'$.scheduleV2')) schedule_length "+
+ "FROM campaign_records r JOIN campaign_records p ON p.record_id=r.campaign_id AND p.record_type='CAMPAIGN' AND p.client_id=r.client_id "+
+ "JOIN client_registry c ON c.client_id=p.client_id AND c.operational_active=1 "+
+ "WHERE (r.record_type='CAMPAIGN' OR (r.record_type='DOCUMENT' AND json_extract(r.payload_json,'$.kind')='SCHEDULE_CYCLE')) "+
+ "AND p.status NOT IN ('CLOSED','ARCHIVED') AND coalesce(json_extract(p.payload_json,'$.simulation'),0)=? "+
+ "AND json_extract(r.payload_json,'$.scheduleV2.version')=2 AND json_extract(r.payload_json,'$.scheduleV2.coeId')=?";
+
+export function cyclePayload(cycle:Cycle,rootPayload:Record<string,unknown>={}){
+ const payload=cycle.cycleNumber===1?{...rootPayload,scheduleV2:cycle}:{kind:'SCHEDULE_CYCLE',scheduleV2:cycle};
+ const value=JSON.stringify(payload);
+ requireRule(value.length<=65536,'Campaign cycle exceeds existing JSON limit; reduce cycle size or use an extension');
+ return value;
+}
+/** No partial owner schedule: the limit is an explicit failure boundary. */
+export async function readOwnerSchedule(db:D1Database,ownerId:number,simulation=false):Promise<ScheduleSnapshot>{
+ requireRule(numericId(ownerId),'Invalid schedule owner');
+ const result=await db.prepare(ownerRows+' ORDER BY r.record_id LIMIT '+(MAX_OWNER_CYCLES+1)).bind(Number(simulation),ownerId).all<Row>();
+ requireRule(result.success&&result.results.length<=MAX_OWNER_CYCLES,'Incomplete owner schedule; no changes permitted');
+ const rows=result.results,cycles=rows.map(row=>{
+  const c=JSON.parse(row.schedule_json) as Cycle;
+  requireRule(c.version===2&&c.coeId===ownerId&&c.campaignId===row.campaign_id&&c.clientId===row.client_id&&cycleRecordId(c)===row.record_id,'Invalid stored cycle identity');
+  return c;
+ });
+ return {ownerId,simulation,rows,cycles};
+}
+/** SQL snapshot guard catches changes to any cycle, parent, or matching row set,
+ * including concurrently created cycles. A JSON array avoids huge bind lists. */
+export function ownerSnapshotGuard(snapshot:ScheduleSnapshot){
+ const expected=JSON.stringify(snapshot.rows.map(r=>[r.record_id,r.record_version,r.parent_version]));
+ const args=[Number(snapshot.simulation),snapshot.ownerId];
+ const sql='(SELECT count(*) FROM ('+ownerRows+'))=? AND NOT EXISTS(SELECT 1 FROM ('+ownerRows+
+ ') s LEFT JOIN json_each(?) e ON json_extract(e.value,\'$[0]\')=s.record_id WHERE e.key IS NULL OR json_extract(e.value,\'$[1]\')<>s.record_version OR json_extract(e.value,\'$[2]\')<>s.parent_version)';
+ return {sql,params:[...args,snapshot.rows.length,...args,expected]};
+}
+function auditChanges(before:Cycle,after:Cycle){
+ const dates=(d:Cycle['deliveries'][number])=>({originalStart:d.originalStart,originalDue:d.originalDue,forecastStart:d.forecastStart,forecastDue:d.forecastDue});
+ return {
+  deliveries:after.deliveries.flatMap((d,i)=>JSON.stringify(dates(d))===JSON.stringify(dates(before.deliveries[i]))?[]:[{id:d.id,before:dates(before.deliveries[i]),after:dates(d)}]),
+  reviews:after.reviews.flatMap((r,i)=>r.forecastDue===before.reviews[i].forecastDue?[]:[{id:r.id,before:before.reviews[i].forecastDue,after:r.forecastDue}]),
+ };
+}
+export type ForecastWrite={actorId:number;requestId:string;reason:string;today:string};
+export type ForecastWriteResult={applied:boolean;changed:number;plan:PlanningResult};
+/** Recompute, never accept client-authored dates. The first audit event is the
+ * transaction sentinel; all later writes require this exact attempt token.
+ * D1 batch is atomic. If the snapshot is stale every statement is a no-op.
+ */
+export async function commitOwnerForecast(db:D1Database,snapshot:ScheduleSnapshot,input:ForecastWrite):Promise<ForecastWriteResult>{
+ requireRule(numericId(input.actorId)&&validDate(input.today)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.requestId)&&typeof input.reason==='string'&&input.reason.trim().length>=3&&input.reason.length<=1000,'Invalid forecast request');
+ const plan=planCycles(snapshot.cycles,input.today);
+ const changes=plan.cycles.flatMap((after,i)=>{
+  const before=snapshot.cycles[i],row=snapshot.rows[i];
+  if(JSON.stringify(before)===JSON.stringify(after))return [];
+  const value=JSON.stringify(after);
+  requireRule(row.payload_length-row.schedule_length+value.length<=65536,'Campaign cycle exceeds existing JSON limit');
+  return [{before,after,row,value,eventId:row.campaign_id+':EVENT:SCHEDULE:'+input.requestId+':'+after.cycleNumber}];
+ });
+ if(!changes.length)return {applied:true,changed:0,plan};
+ requireRule(changes.length<=MAX_TRANSACTION_CHANGES,'Forecast touches too many cycles; no partial changes permitted');
+ const token=crypto.randomUUID(),sentinel=changes[0].eventId,guard=ownerSnapshotGuard(snapshot);
+ const sentinelSql="EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_type='EVENT' AND json_extract(payload_json,'$.attemptToken')=?)";
+ const insert="INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) SELECT ?,?,?,'EVENT','CAMPAIGN_SCHEDULE_REPLANNED',?,'RECORDED',?,? WHERE ";
+ const events=changes.map((c,i)=>db.prepare(insert+(i===0?guard.sql:sentinelSql)).bind(c.eventId,c.row.campaign_id,c.row.client_id,input.actorId,JSON.stringify({
+  action:'CAMPAIGN_SCHEDULE_REPLANNED',requestId:input.requestId,attemptToken:token,actorId:input.actorId,reason:input.reason.trim(),today:input.today,
+  ownerId:snapshot.ownerId,cycleNumber:c.after.cycleNumber,previousVersion:c.row.record_version,changes:auditChanges(c.before,c.after),
+ }),input.actorId,...(i===0?guard.params:[sentinel,token])));
+ const writes=changes.map(c=>db.prepare("UPDATE campaign_records SET payload_json=json_set(payload_json,'$.scheduleV2',json(?)),record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_version=? AND "+sentinelSql)
+  .bind(c.value,input.actorId,c.row.record_id,c.row.record_version,sentinel,token));
+ const result=await db.batch([...events,...writes]);
+ if(result.every(r=>r.meta.changes===1))return {applied:true,changed:changes.length,plan};
+ if(result.every(r=>r.meta.changes===0))return {applied:false,changed:0,plan};
+ // Under the atomic guarded batch this is an invariant violation, not a
+ // recoverable partial-success response. Never claim the forecast is current.
+ throw Error('Unexpected schedule transaction result');
+}
