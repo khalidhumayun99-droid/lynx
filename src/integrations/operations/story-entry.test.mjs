@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {workspaceRegisterLinks,isCoeWorkspaceRole,isCoeWorkspacePath,canUseCoeWorkspace,canUseStoryCampaigns,isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS,storyPrimary,storyDockPrimary,pmWorkspaceRegister,pmWorkspaceHref} from '../../features/prototype/story-paths.ts'
+import {workspaceRegisterLinks,isCoeWorkspaceRole,isCoeWorkspacePath,canUseCoeWorkspace,canUseStoryCampaigns,canUseClientManagement,isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS,storyPrimary,storyDockPrimary,pmWorkspaceRegister,pmWorkspaceHref} from '../../features/prototype/story-paths.ts'
 import {storyRoute} from '../../features/prototype/story-model.ts'
 import {employeeDestinations} from '../../features/lynx-og/navigation.ts'
 import {readFileSync} from 'node:fs'
@@ -73,18 +73,21 @@ test('All verified employees can explore live role layouts without live imperson
 
 test('new Story landing and SDR work use aggregate and verified actor data, not role URL parameters',()=>{const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8'),ui=readFileSync(new URL('../../features/prototype/story-simple.tsx',import.meta.url),'utf8'),nav=readFileSync(new URL('../../features/prototype/story-navigation.tsx',import.meta.url),'utf8');assert.match(page,/<OrganizationStory\/>/);assert.match(page,/<SdrPersonalStory\/>/);assert.match(ui,/view:'organization'/);assert.match(ui,/\/api\/lynx-auth\/story\/sdr-register/);assert.doesNotMatch(ui,/view:'roles'|Story person|Story perspective/);assert.match(nav,/storyDockPrimary\(identity\)\.map/);assert.doesNotMatch(nav,/Where to next\?/);const table=readFileSync(new URL('../../features/prototype/story-dense-register.tsx',import.meta.url),'utf8');assert.match(table,/\[5,10,15\]/)})
 
-test('Story consolidates Clients for the existing PM, SDR, ATL and TL scopes',()=>{
+test('Story shares Client Management for PM and ATL and adds one separate TL button',()=>{
  const identity={id:'fixture',name:'Fixture',role:'pm',admin:false,readOnly:false}
  assert.deepEqual(storyDockPrimary(identity).map(x=>x.href),['/story/','/story/workspace','/story/clients'])
  for(const role of ['sdr','atl','tl','pm','apm','coe','coe_atl','coe_tl','management']){
-  assert.equal(storyDockPrimary({...identity,role}).length,['pm','sdr','atl','tl'].includes(role)?3:2)
+  assert.equal(storyDockPrimary({...identity,role}).length,role==='tl'?4:['pm','sdr','atl'].includes(role)?3:2)
+  assert.equal(canUseClientManagement({...identity,role}),['pm','atl','tl'].includes(role))
+  assert.equal(canUseClientManagement({...identity,role,readOnly:true}),false)
   assert.equal(storyPrimary({...identity,role}).length,role==='pm'?3:2)
  }
  assert.equal(storyChapter('/story/account-intelligence'),'Clients')
  const page=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8')
  assert.ok(page.includes("if(actual==='sdr')return <SdrPersonalStory"))
  assert.ok(page.includes("if(actual==='atl'||actual==='tl')return <SdrManagementStory"))
- assert.ok(page.includes("if(actual==='pm')return <PmStory"))
+ assert.match(page,/canUseClientManagement\(shell\?\.identity\)&&\(actual!=='tl'\|\|params\.get\('workspace'\)==='management'\)/)
+ assert.deepEqual(storyDockPrimary({...identity,role:'tl'}).map(x=>x.href),['/story/','/story/workspace','/story/clients','/story/clients?workspace=management'])
  assert.ok(page.includes("return <Navigate replace to=\"/story/workspace\"/>"))
 })
  
@@ -223,7 +226,7 @@ test('PM registers are URL-backed, full width and respect the existing campaign 
  assert.equal(pmWorkspaceRegister('?register=invalid',true),'meetings')
  assert.equal(pmWorkspaceHref('campaigns','?meetingFrom=2026-12-04&register=meetings'),'/story/workspace?meetingFrom=2026-12-04&register=campaigns')
  const read=path=>readFileSync(new URL('../../features/'+path,import.meta.url),'utf8')
- assert.match(read('prototype/story-pm.tsx'),/<ProgressiveFrame enabled=\{!registersOnly\} rail=\{rail\}/)
+ assert.match(read('prototype/story-pm.tsx'),/<ProgressiveFrame enabled=\{!registersOnly\|\|clientMeetings\} rail=\{rail\}/)
  assert.match(read('prototype/story-pm.tsx'),/pmWorkspaceRegister\(location.search,canManageCampaigns\)/)
  assert.match(read('prototype/story-navigation.tsx'),/placement==='header'&&identity\?\.role==='pm'&&canUseStoryCampaigns\(identity\)/)
  assert.match(read('prototype/story-navigation.tsx'),/aria-label="Choose workspace register"/)

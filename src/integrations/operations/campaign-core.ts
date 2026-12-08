@@ -2,6 +2,8 @@
  * Asia/Kolkata Monday-start calendar weeks; week 1 contains the first of month.
  * No AI and no assumptions from workbook file names.
  */
+/** Temporary portfolio-wide ordinary management scope. Narrow this policy when workflow ownership is finalized. Never grants Super Admin. */
+export function isPortfolioManager(role:string):boolean{return ['pm','atl','tl'].includes(role)}
 export type CampaignRole='OWNER'|'COE'|'ATL';
 export type CampaignTaskTemplate={code:string;stage:string;title:string;responsibility:CampaignRole;daysFromLaunch:number;requiresApproval:boolean};
 export const CAMPAIGN_TASKS:readonly CampaignTaskTemplate[]=[
@@ -68,7 +70,7 @@ export function taskTransition(previous:TaskState,next:TaskState,reason:string):
 /** Reuse the authenticated campaign scope; no role or actor from the URL. */
 export function campaignVisibility(actor:{role:string;user_id:number},clientIds:number[]){
  // PM portfolio access is campaign-only; archived records and private simulations remain restricted.
- if(actor.role==='pm'||['coe','coe_atl','coe_tl'].includes(actor.role))return {sql:"c.status<>'ARCHIVED' AND coalesce(json_extract(c.payload_json,'$.simulation'),0)=0 AND c.client_id IN (SELECT value FROM json_each(?))",params:[JSON.stringify(clientIds)]};
+ if(isPortfolioManager(actor.role)||['coe','coe_atl','coe_tl'].includes(actor.role))return {sql:"c.status<>'ARCHIVED' AND coalesce(json_extract(c.payload_json,'$.simulation'),0)=0 AND c.client_id IN (SELECT value FROM json_each(?))",params:[JSON.stringify(clientIds)]};
  return {
   sql:actor.role==='super_admin'?'1=1':"c.status<>'ARCHIVED' AND coalesce(json_extract(c.payload_json,'$.simulation'),0)=0 AND (c.owner_user_id=? OR EXISTS(SELECT 1 FROM campaign_records task WHERE task.campaign_id=c.campaign_id AND task.record_type='TASK' AND task.owner_user_id=?) OR c.client_id IN (SELECT value FROM json_each(?)))",
   params:actor.role==='super_admin'?[]:[actor.user_id,actor.user_id,JSON.stringify(clientIds)]

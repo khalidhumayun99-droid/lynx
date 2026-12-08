@@ -45,6 +45,7 @@ test('all active OTP roles can read real projections; source data and existing p
   assert.equal((await handlePrototype(pmReq(),pmEnv)).status,403)
   db.exec("UPDATE org_people SET team='APM'")
   assert.equal((await handlePrototype(pmReq(),env)).status,404)
+  db.exec("UPDATE user_registry SET primary_role_code='PM',operational_team='APM' WHERE user_id=1")
   const pmRes=await handlePrototype(pmReq('&clientId=2001'),pmEnv)
   assert.equal(pmRes.status,200);const pm=await pmRes.json()
   assert.equal(pm.clients.length,1);assert.equal(pm.qbos[0].qbos,2)
@@ -66,6 +67,17 @@ test('all active OTP roles can read real projections; source data and existing p
   assert.equal(Object.hasOwn(meeting,'_schedule_ist'),false)
   assert.equal(JSON.stringify(pm).includes('private-participant-never-exported'),false)
   assert.equal(pm.meetings.find(m=>m.response_id===3).prospect_rsvp,'Not recorded')
+  // Same full portfolio and client evidence for the verified SDR managers, without identity substitution.
+  for(const role of ['ATL','TL']){
+   db.prepare("UPDATE org_people SET role=?,team='SDR'").run(role)
+   db.prepare("UPDATE user_registry SET primary_role_code=?,operational_team='SDR' WHERE user_id=1").run(role)
+   const res=await handlePrototype(pmReq('&clientId=2001'),pmEnv)
+   assert.equal(res.status,200,role);const shared=await res.json()
+   assert.deepEqual(shared.clients,pm.clients);assert.deepEqual(shared.meetings.map(m=>m.response_id),pm.meetings.map(m=>m.response_id));assert.equal(shared.meetings.find(m=>m.response_id===1).contact_number,'+1 202-555-0101');assert.equal(shared.meetings.some(m=>Object.hasOwn(m,'prospect_name')||Object.hasOwn(m,'sdr_update')||Object.hasOwn(m,'pm_notes')),false);assert.deepEqual(shared.evidence,pm.evidence)
+   db.exec("UPDATE user_registry SET primary_role_code='SDR' WHERE user_id=1")
+   assert.equal((await handlePrototype(pmReq(),pmEnv)).status,403)
+  }
+  db.exec("UPDATE org_people SET role='PM',team='APM'; UPDATE user_registry SET primary_role_code='PM',operational_team='APM' WHERE user_id=1")
   const general=await (await handlePrototype(req('meetings'),env)).json();assert.equal(general.meetings.some(m=>Object.hasOwn(m,'contact_number')||Object.hasOwn(m,'prospect_rsvp')||Object.hasOwn(m,'prospect_name')),false)
   assert.equal(pm.targets[0].target_qbos,8);assert.equal(pm.targets[0].actual,2)
   assert.equal(pm.evidence.length,3);assert.equal(pm.workbooks.length,1)

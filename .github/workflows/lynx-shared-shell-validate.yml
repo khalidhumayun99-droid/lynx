@@ -68,6 +68,13 @@ jobs:
                 *) echo "::error file=$file::Outside AM register boundary"; exit 1 ;;
               esac
             fi
+            # Owner-approved shared client management scope, no changes to meeting, organization or admin grants.
+            if [ "$GITHUB_HEAD_REF" = "karan/shared-client-management-20261208" ]; then
+              case "$file" in
+                .github/workflows/lynx-shared-shell-validate.yml|operations/tests/prototype-roles-browser.mjs|src/features/operations/campaign-content-forms.tsx|src/features/prototype/page.tsx|src/features/prototype/story-campaign-register.tsx|src/features/prototype/story-navigation.tsx|src/features/prototype/story-paths.ts|src/features/prototype/story-pm.tsx|src/integrations/operations/campaign-api.ts|src/integrations/operations/campaign-content.test.mjs|src/integrations/operations/campaign-content.ts|src/integrations/operations/campaign-core.test.mjs|src/integrations/operations/campaign-core.ts|src/integrations/operations/campaign-evidence.test.mjs|src/integrations/operations/campaign-evidence.ts|src/integrations/operations/campaign-scheduling-api-v2.test.mjs|src/integrations/operations/campaign-scheduling-api-v2.ts|src/integrations/operations/prototype.test.mjs|src/integrations/operations/prototype.ts|src/integrations/operations/story-entry.test.mjs) continue ;;
+                *) echo "::error file=$file::Outside approved shared client management boundary"; exit 1 ;;
+              esac
+            fi
             # Owner-approved V2 scheduling and shared COE/ATL/PM workflow integration.
             if [ "$GITHUB_HEAD_REF" = "karan/campaign-scheduling-v2-20261208" ]; then
               case "$file" in
