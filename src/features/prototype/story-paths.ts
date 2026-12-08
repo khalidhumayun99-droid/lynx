@@ -5,7 +5,10 @@ export const STORY_PRIMARY=[{title:'Today’s Story',href:'/story/'},{title:'My 
 export const STORY_ACCOUNT={title:'Clients',href:'/story/clients'} as const
 export function canUseStoryCampaigns(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role))}
 export const STORY_COE={title:'COE Workspace',href:'/story/work/coe'} as const
-export function canUseCoeWorkspace(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl'].includes(identity.role))}
+/** Employee workspace navigation follows the real role, not the admin grant. */
+export function isCoeWorkspaceRole(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&['coe','coe_atl','coe_tl'].includes(identity.role)}
+export function canUseCoeWorkspace(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||isCoeWorkspaceRole(identity))}
+export function isCoeWorkspacePath(path:string):boolean{return ['/story/work/coe','/story/work/coe-delivery'].includes(path.toLowerCase().replace(/\/+$/,''))}
 export const PM_WORKSPACE_REGISTERS=[{id:'meetings',title:'Meeting Register'},{id:'campaigns',title:'Campaign Register'}] as const
 export type PmWorkspaceRegister=typeof PM_WORKSPACE_REGISTERS[number]['id']
 export function pmWorkspaceRegister(search:string,allowCampaigns:boolean):PmWorkspaceRegister{
@@ -19,7 +22,7 @@ export function storyPrimary(identity:Identity|undefined){return identity?.role=
 /** Native Story only. G2 keeps its existing destinations. */
 export function storyDockPrimary(identity:Identity|undefined){return identity&&['pm','sdr','atl','tl'].includes(identity.role)?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
 export function workspaceRegisterLinks(identity:Identity|undefined,search=''){
- const pm=identity?.role==='pm'&&canUseStoryCampaigns(identity),coe=canUseCoeWorkspace(identity);
+ const pm=identity?.role==='pm'&&canUseStoryCampaigns(identity),coe=isCoeWorkspaceRole(identity);
  if(!pm&&!coe)return [];
  const links:{id:string;title:string;href:string}[]=pm?PM_WORKSPACE_REGISTERS.map(r=>({...r,href:pmWorkspaceHref(r.id,search)})):[{id:'overview',title:['coe','coe_atl','coe_tl'].includes(identity?.role||'')?'Delivery & Accounts':'Workspace Overview',href:'/story/workspace'}];
  if(coe)links.push({id:'coe',title:'Campaign Research (COE)',href:STORY_COE.href});
@@ -124,7 +127,7 @@ export function storySpaces(identity:Identity|undefined,destinations:Destination
  if(identity.superAdmin===true)for(const href of Object.keys(liveTools))routes.add(href)
  if(['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role)||identity.superAdmin===true)routes.add('/Campaigns')
  const linked=Object.entries(liveTools).filter(([href])=>routes.has(href)).map(([href,space])=>({...space,href,legacy:true}))
- return [...STORY_SPACES.filter(s=>(s.href!=='/story/workspace'||identity.role!=='management')&&(s.href!=='/story/work/campaigns'||canUseStoryCampaigns(identity))&&(s.href!=='/story/work/coe'||canUseCoeWorkspace(identity))),...(identity.role==='pm'?[{...STORY_ACCOUNT,chapter:'Clients' as const,description:'Account delivery, performance and client health.'}]:[]),...linked]
+ return [...STORY_SPACES.filter(s=>(s.href!=='/story/workspace'||identity.role!=='management')&&(s.href!=='/story/work/campaigns'||canUseStoryCampaigns(identity))&&(s.href!=='/story/work/coe'||isCoeWorkspaceRole(identity))),...(identity.role==='pm'?[{...STORY_ACCOUNT,chapter:'Clients' as const,description:'Account delivery, performance and client health.'}]:[]),...linked]
 }
 export function searchStory(spaces:Space[],query:string){
  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean)

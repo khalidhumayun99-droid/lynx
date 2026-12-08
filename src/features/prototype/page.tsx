@@ -165,13 +165,16 @@ export function PrototypePage(){
  if(story&&(canonical==='/story'||canonical==='/story/today'))return <OrganizationStory/>
  if(story&&canonical==='/story/work/coe'){
   if(!canUseCoeWorkspace(shell?.identity))return <Navigate replace to="/story/workspace"/>;
-  return <StoryCoeWorkspace key={shell?.identity?.id}/>;
+  const workspace=<StoryCoeWorkspace key={shell?.identity?.id}/>;
+  return shell?.identity?.superAdmin===true?<SdrManagementPreviewGate key={shell.identity.id}>{workspace}</SdrManagementPreviewGate>:workspace;
  }
  if(story&&canonical==='/story/work/coe-delivery'){
   if(!canUseCoeWorkspace(shell?.identity))return <Navigate replace to="/story/workspace"/>;
-  const coe=ROLES.find(r=>r.group==='COE'&&r.code.toLowerCase()===shell?.identity?.role);
-  if(coe)return <RoleWorkspace key={coe.code} role={coe} personalOnly/>;
-  return <Navigate replace to="/story/roles/workspace?role=COE&person=all"/>;
+  const owner=shell?.identity?.superAdmin===true;
+  const coe=ROLES.find(r=>r.group==='COE'&&(owner?r.code==='COE':r.code.toLowerCase()===shell?.identity?.role));
+  if(!coe)return <Navigate replace to="/story/workspace"/>;
+  const workspace=<RoleWorkspace key={coe.code} role={coe} personalOnly={!owner} ownerCoeView={owner}/>;
+  return owner?<SdrManagementPreviewGate key={shell?.identity?.id}>{workspace}</SdrManagementPreviewGate>:workspace;
  }
  // Preserve v350 research deep links while keeping the ordinary personal workspace as the default.
  if(story&&(canonical==='/story/workspace'||canonical==='/story/work')&&canUseCoeWorkspace(shell?.identity)&&params.has('campaign')&&['coe','coe_atl','coe_tl'].includes(shell?.identity?.role||''))return <Navigate replace to={'/story/work/coe?'+params.toString()}/>

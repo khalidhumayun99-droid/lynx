@@ -1,6 +1,6 @@
 import {formatMeetingClock} from '../../lib/meeting-time-display.ts'
 import {lazy,Suspense,useEffect,useRef,useState,type ReactNode} from 'react'
-import {Link,useLocation} from 'react-router-dom'
+import {Link,useLocation,useNavigate} from 'react-router-dom'
 import {DenseRegister,type Column,type RegisterRow} from './story-dense-register'
 import {chicagoDay,dayOffset,periodRange,validRange,qboMetrics,meetingMetrics,earnedRows,monthlyProjection,growth,streaks,periodPerformance,type Period,type Range} from './story-simple-model.ts'
 import type {Person,ManagementRole} from './story-sdr-management-model.ts'
@@ -15,7 +15,7 @@ import './story-sdr-management.css'
 import {StoryCampaignRegister} from './story-campaign-register'
 import {ProgressiveFrame} from './story-progressive'
 import {useOgShell} from '@/features/lynx-og/shell'
-import {canUseStoryCampaigns} from './story-paths'
+import {canUseStoryCampaigns,isCoeWorkspacePath} from './story-paths'
 
 const NativeMeetingActions=lazy(()=>import('../pm-workspace/page').then(m=>({default:m.PmWorkspacePage})))
 type Scalar=string|number|null
@@ -188,11 +188,25 @@ export function SdrManagementStory({previewRole,actualRole,ownerManagement=false
  </ProgressiveFrame></main>
 }
 export function SdrManagementPreviewGate({children}:{children:ReactNode}){
- const location=useLocation()
+ const location=useLocation(),navigate=useNavigate()
  const [role,setRole]=useState<ManagementRole|'TL_LIVE'|''>('')
  // An explicit PM header choice returns to the actual verified workspace.
  useEffect(()=>{if(location.state?.pmRegisterNavigation===true)setRole('')},[location.key])
- const ownerLive=role==='TL_LIVE'
- const change=(value:string)=>{const next=value==='ATL'||value==='TL'||value==='TL_LIVE'?value:'';if(next==='TL_LIVE'&&role!=='TL_LIVE'&&!window.confirm('Open live SDR TL management? Changes will update production under your own Super Admin identity.'))return;setRole(next)}
- return <><div className="smg-owner-switch"><label>View as<select aria-label="View as" value={role} onChange={e=>change(e.target.value)}><option value="">My actual workspace</option><option value="ATL">SDR ATL — preview</option><option value="TL_LIVE">SDR TL — live management</option><option value="TL">SDR TL — read-only preview</option></select></label>{role&&<button type="button" onClick={()=>setRole('')}>{ownerLive?'Exit management':'Exit preview'}</button>}<span>{ownerLive?'Super Admin · production writes':'Super Admin · select view or live management'}</span></div>{role?<SdrManagementStory key={role} previewRole={role==='ATL'?'ATL':'TL'} ownerManagement={ownerLive}/>:children}</>
+ // COE view is route-backed so campaign detail links, reloads and the delivery
+ // overview retain the existing owner selector. It does not change identity.
+ const coeView=isCoeWorkspacePath(location.pathname)
+ const selected=coeView?'COE':role
+ const ownerLive=!coeView&&role==='TL_LIVE'
+ const change=(value:string)=>{
+  if(value==='COE'){
+   setRole('')
+   if(!coeView)navigate('/story/work/coe-delivery')
+   return
+  }
+  const next=value==='ATL'||value==='TL'||value==='TL_LIVE'?value:''
+  if(next==='TL_LIVE'&&role!=='TL_LIVE'&&!window.confirm('Open live SDR TL management? Changes will update production under your own Super Admin identity.'))return
+  setRole(next)
+  if(coeView)navigate('/story/workspace')
+ }
+ return <><div className="smg-owner-switch"><label>View as<select aria-label="View as" value={selected} onChange={e=>change(e.target.value)}><option value="">My actual workspace</option><option value="ATL">SDR ATL — preview</option><option value="TL_LIVE">SDR TL — live management</option><option value="TL">SDR TL — read-only preview</option><option value="COE">COE — workspace</option></select></label>{selected&&<button type="button" onClick={()=>change('')}>{coeView?'Exit COE view':ownerLive?'Exit management':'Exit preview'}</button>}<span>{coeView?'Super Admin · COE workspace · your own identity; audited campaign edits enabled':ownerLive?'Super Admin · production writes':'Super Admin · select view or live management'}</span></div>{coeView?children:role?<SdrManagementStory key={role} previewRole={role==='ATL'?'ATL':'TL'} ownerManagement={ownerLive}/>:children}</>
 }

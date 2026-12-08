@@ -3,7 +3,7 @@ import type {LinkProps} from 'react-router-dom'
 import {Link as RouterLink,useLocation} from 'react-router-dom'
 import {ArrowRight,ArrowUpRight,BookOpen,ClipboardList,Users,Search,ChevronDown,CalendarDays,FolderKanban,Check} from 'lucide-react'
 import type {Destination,Identity} from '../lynx-og/navigation'
-import {storyDockPrimary,canUseStoryCampaigns,canUseCoeWorkspace,workspaceRegisterLinks,pmWorkspaceRegister,STORY_CHAPTERS,storySpaces,searchStory,isStoryPath,isStoryRolePath,toStoryHref,toRoleStoryHref,type Chapter,type Space} from './story-paths.ts'
+import {storyDockPrimary,canUseStoryCampaigns,isCoeWorkspaceRole,workspaceRegisterLinks,pmWorkspaceRegister,STORY_CHAPTERS,storySpaces,searchStory,isStoryPath,isStoryRolePath,toStoryHref,toRoleStoryHref,type Chapter,type Space} from './story-paths.ts'
 import './story-navigation.css'
 export function StoryLink(props:LinkProps){
  const {pathname}=useLocation()
@@ -27,7 +27,7 @@ function WorkspaceMenu({active,identity,placement}:{active:boolean;identity:Iden
  const here=['/story/workspace','/story/work'].includes(pathname.toLowerCase().replace(/\/+$/,''))
  const coePath=pathname.toLowerCase().replace(/\/+$/,'')==='/story/work/coe';
  const pm=identity?.role==='pm'&&canUseStoryCampaigns(identity);
- const selected=coePath?'coe':here?(pm?pmWorkspaceRegister(search,true):'overview'):pathname.toLowerCase().replace(/\/+$/,'')==='/story/work/coe-delivery'?'overview':null;
+ const selected=coePath&&isCoeWorkspaceRole(identity)?'coe':here?(pm?pmWorkspaceRegister(search,true):'overview'):pathname.toLowerCase().replace(/\/+$/,'')==='/story/work/coe-delivery'?'overview':null;
  const links=workspaceRegisterLinks(identity,here&&pm?search:'');
  const close=(focus=false)=>{setOpen(false);if(focus)trigger.current?.focus()}
  useEffect(()=>{setOpen(false)},[key])
@@ -47,7 +47,7 @@ function WorkspaceMenu({active,identity,placement}:{active:boolean;identity:Iden
 export function StoryNavigator({identity,placement='mobile'}:Props&{placement?:'header'|'mobile'}){
  const {pathname}=useLocation(),path=pathname.replace(/\/+$/,'').toLowerCase()
  const active=path==='/story'||path==='/story/today'?'/story/':path==='/story/account-intelligence'||path==='/story/clients'||path.startsWith('/story/clients/')||path.startsWith('/story/client/')||path==='/story/targets'?'/story/clients':'/story/workspace'
- const split=(placement==='header'&&identity?.role==='pm'&&canUseStoryCampaigns(identity))||canUseCoeWorkspace(identity)
+ const split=(placement==='header'&&identity?.role==='pm'&&canUseStoryCampaigns(identity))||isCoeWorkspaceRole(identity)
  return <div className={placement==='header'?'story-header-navigation':'story-floating-launcher story-mobile-navigation'}><nav className="story-direct-dock" aria-label="Story navigation">{storyDockPrimary(identity).map((item,i)=>{if(split&&item.href==='/story/workspace')return <WorkspaceMenu key={item.href} active={active===item.href} identity={identity} placement={placement}/>;const Icon=i===0?BookOpen:i===1?ClipboardList:Users;return <RouterLink key={item.href} to={item.href} title={item.title} aria-label={item.title} aria-current={active===item.href?'page':undefined}><Icon size={21} strokeWidth={1.8} aria-hidden="true"/><span className={placement==='header'?'story-header-label':'story-dock-tooltip'} aria-hidden="true">{item.title}</span></RouterLink>})}</nav></div>
 }
 function Group({title,children}:{title:string;children:ReactNode}){return <section className="story-space-group"><h2>{title}</h2>{children}</section>}

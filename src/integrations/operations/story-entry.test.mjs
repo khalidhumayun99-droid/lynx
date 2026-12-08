@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {workspaceRegisterLinks,canUseCoeWorkspace,canUseStoryCampaigns,isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS,storyPrimary,storyDockPrimary,pmWorkspaceRegister,pmWorkspaceHref} from '../../features/prototype/story-paths.ts'
+import {workspaceRegisterLinks,isCoeWorkspaceRole,isCoeWorkspacePath,canUseCoeWorkspace,canUseStoryCampaigns,isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS,storyPrimary,storyDockPrimary,pmWorkspaceRegister,pmWorkspaceHref} from '../../features/prototype/story-paths.ts'
 import {storyRoute} from '../../features/prototype/story-model.ts'
 import {employeeDestinations} from '../../features/lynx-og/navigation.ts'
 import {readFileSync} from 'node:fs'
@@ -137,7 +137,7 @@ test('native Story campaign register is actual-identity gated and shares all gua
  assert.match(register,/NativeCampaignWorkspace key=\{campaignId\} campaignId=\{campaignId\} pageMode/)
  assert.match(register,/NativeCampaignCreator key=\{clientId\} search="" createOnly clientId=\{clientId\}/)
  assert.match(page,/canonical==='\/story\/work\/campaigns'/)
- assert.match(role,/personalOnly&&!explorer&&canUseStoryCampaigns/)
+ assert.match(role,/\(personalOnly\|\|ownerView\)&&!explorer&&canUseStoryCampaigns/)
  assert.match(launcher,/<CampaignWorkspaceDrawer key=\{selectedId\}/)
  const drawer=launcher.slice(launcher.indexOf('export function CampaignWorkspaceDrawer'))
  assert.match(drawer,/getCampaignDetail\(campaignId,controller.signal\)/)
@@ -235,7 +235,21 @@ test('COE research workspace is native for verified COE roles and explicitly dis
  for(const role of ['pm','atl','tl','sdr','apm','management'])assert.equal(canUseCoeWorkspace({...identity,role}),false);
  const admin={...identity,role:'pm',admin:true,superAdmin:true};
  assert.ok(!storyDockPrimary(admin).some(s=>s.href==='/story/work/coe'));
- assert.deepEqual(workspaceRegisterLinks(admin).map(x=>x.id),['meetings','campaigns','coe']);
+ assert.deepEqual(workspaceRegisterLinks(admin).map(x=>x.id),['meetings','campaigns']);
+ assert.equal(isCoeWorkspaceRole(admin),false);
+ assert.equal(canUseCoeWorkspace(admin),true);
+ assert.ok(!storySpaces(admin,[]).some(s=>s.href==='/story/work/coe'));
+ for(const role of ['sdr','atl','tl','apm','management'])assert.deepEqual(workspaceRegisterLinks({...admin,role}),[]);
+ assert.equal(isCoeWorkspacePath('/story/work/coe-delivery'),true);
+ assert.equal(isCoeWorkspacePath('/story/work/coe'),true);
+ assert.equal(isCoeWorkspacePath('/story/workspace'),false);
+ const gate=readFileSync(new URL('../../features/prototype/story-sdr-management.tsx',import.meta.url),'utf8');
+ assert.match(gate,/<option value="COE">COE — workspace<\/option>/);
+ assert.match(gate,/navigate\('\/story\/work\/coe-delivery'\)/);
+ assert.match(gate,/coeView\?children:role\?/);
+ const route=readFileSync(new URL('../../features/prototype/page.tsx',import.meta.url),'utf8');
+ assert.match(route,/ownerCoeView=\{owner\}/);
+ assert.match(route,/owner\?<SdrManagementPreviewGate/);
  assert.deepEqual(workspaceRegisterLinks({...identity,role:'pm'}).map(x=>x.id),['meetings','campaigns']);
  for(const role of ['coe','coe_atl','coe_tl']){const links=workspaceRegisterLinks({...identity,role});assert.deepEqual(links.map(x=>x.id),['overview','coe']);assert.equal(links[1].href,'/story/work/coe');}
  for(const role of ['sdr','atl','tl','apm','management'])assert.deepEqual(workspaceRegisterLinks({...identity,role}),[]);
