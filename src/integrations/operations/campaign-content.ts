@@ -1,5 +1,5 @@
 // Shared, JSON-only authoring contract. No executable HTML, new table or AI.
-import {validDate} from './campaign-core.ts';
+import {validDate,isPortfolioManager} from './campaign-core.ts';
 export const CAMPAIGN_TYPES=['NEW','RETAINED','REFINED'] as const;
 export const CAMPAIGN_ANGLES=['INDUSTRY','PRODUCT','TRIGGER','EVENT'] as const;
 export const REFERENCE_PURPOSES=['REFERENCE','DIRECT_TARGET','EXCLUSION'] as const;
@@ -133,7 +133,7 @@ export function contentAuthorPermissions(input:{activeClient:boolean;closed:bool
  if(!input.activeClient||input.closed)return {brief:false,call:false,email:false};
  const admin=input.role==='super_admin';
  const owner=input.eligibleCreator&&input.actorId===input.ownerId;
- return {brief:admin||input.role==='pm'||owner,email:admin||input.role==='pm'||owner,call:admin||input.role==='pm'||(input.role==='atl'&&input.uniqueAssignedAtl)};
+ return {brief:admin||isPortfolioManager(input.role)||owner,email:admin||isPortfolioManager(input.role)||owner,call:admin||isPortfolioManager(input.role)||(input.role==='atl'&&input.uniqueAssignedAtl)};
 }
 
 export const emptyEmailDraft=():EmailDraft=>({type:'',subject:'',body:'',instructions:''});
