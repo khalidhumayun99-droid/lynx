@@ -11,6 +11,8 @@ import {DECISIONS,type ReviewDecision} from '../../integrations/operations/campa
 import {BriefFields,cleanBrief,CampaignContentPanel,BriefRead} from './campaign-content-forms';
 import {CampaignEvidencePanel} from './campaign-evidence-panel';
 import {CampaignAdminPanel} from './campaign-admin-panel';
+import {CampaignSchedulePanel} from './campaign-schedule-panel';
+import {MAX_CYCLE_WEEKS} from '../../integrations/operations/campaign-schedule-v2.ts';
 import {StudioOverview,StudioTeam,StudioMetrics,StudioTaskExplorer,StudioResultsIntro,StudioActivity,type StudioTab} from './campaign-studio';
 import {studioDate,studioSummary} from './campaign-studio-model';
 
@@ -43,7 +45,8 @@ const blank=():NewCampaign=>({
 /** Shared campaign creator. Story renders its own register and reuses the same detail drawer. */
 export function CampaignLauncher({search,createOnly=false,clientId=null,onCreated}:{search:string;createOnly?:boolean;clientId?:number|null;onCreated?:(id:string)=>void}){
  const [clients,setClients]=useState<CampaignClient[]>([]);
- const [canCreate,setCanCreate]=useState(false),[canAdmin,setCanAdmin]=useState(false);
+ const [canCreate,setCanCreate]=useState(false),[canAdmin,setCanAdmin]=useState(false),[schedulingV2,setSchedulingV2]=useState(false);
+ const [durationWeeks,setDurationWeeks]=useState(4),[researchStart,setResearchStart]=useState(()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())),[priority,setPriority]=useState<'NORMAL'|'URGENT'>('NORMAL');
  const [campaigns,setCampaigns]=useState<CampaignRecord[]>([]);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -56,7 +59,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
   try{
    const [c,rows]=await Promise.all([getCampaignClients(),createOnly?Promise.resolve([]):getCampaigns()]);
    const eligible=clientId===null?c.clients:c.clients.filter(x=>x.client_id===clientId);
-   setClients(eligible);setCanCreate(c.canCreate===true&&eligible.length>0);setCanAdmin(c.canAdmin);setCampaigns(rows);
+   setClients(eligible);setCanCreate(c.canCreate===true&&eligible.length>0);setCanAdmin(c.canAdmin);setSchedulingV2(c.schedulingV2);setCampaigns(rows);
   }catch(e){setError(e instanceof Error?e.message:'Campaign workspace unavailable')}
   finally{setLoading(false)}
  },[createOnly,clientId]);
@@ -74,7 +77,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
    // Minimal drafts intentionally omit the structured brief. The existing server
    // contract supports this and requires a real saved brief before publication.
    // No campaign classification, targeting or client capabilities are invented.
-   const result=await createCampaign({...form,objective:form.objective.trim(),brief:!createOnly||fullBrief?cleanBrief(form.brief!):undefined});
+   const result=await createCampaign({...form,objective:form.objective.trim(),brief:!createOnly||fullBrief?cleanBrief(form.brief!):undefined,...(schedulingV2?{schedule:{durationWeeks,researchStartDate:researchStart,priority}}:{})});
    setNotice(result.storage_status==='INITIALIZED'?
     'Campaign created with its R2 manifest.':'Campaign created. The R2 path is reserved; connect the private bucket to initialize its manifest.');
    setForm({...blank(),clientId:clientId??0,...(createOnly?{launchDate:''}:{})});setFullBrief(false);setCreateOpen(false);
@@ -110,13 +113,14 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
      <input required minLength={3} maxLength={160} className={input+' mt-1'} value={form.name} onChange={e=>setForm(x=>({...x,name:e.target.value}))} placeholder="Power Generation — OEMs"/>
     </label>
    </div>
+   {schedulingV2&&<section className="space-y-3 rounded-xl border border-border p-3" aria-label="Campaign delivery schedule"><h3 className="text-sm font-semibold">Weekly research schedule</h3><div className="grid gap-3 sm:grid-cols-3"><label className="text-xs font-semibold">Campaign duration (weeks)<input className={input} required type="number" min={1} max={MAX_CYCLE_WEEKS} value={durationWeeks} onChange={e=>setDurationWeeks(Number(e.target.value))}/></label><label className="text-xs font-semibold">Research start<input className={input} required type="date" min={new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())} value={researchStart} onChange={e=>setResearchStart(e.target.value)}/></label><label className="text-xs font-semibold">Priority<select className={input} value={priority} onChange={e=>setPriority(e.target.value==='URGENT'?'URGENT':'NORMAL')}><option value="NORMAL">Normal · FCFS</option><option value="URGENT">Urgent</option></select></label></div><p className="text-xs text-muted-foreground">{durationWeeks} weekly deliveries · planning benchmark {durationWeeks*350} prepared contacts · one working day per sheet. Existing COE commitments determine the first available date.</p></section>}
    {canAdmin&&<label className="flex items-start gap-2 rounded-xl border border-border bg-muted/30 p-3 text-sm"><input type="checkbox" checked={form.simulation===true} onChange={e=>setForm(x=>({...x,simulation:e.target.checked}))}/><span><strong>Private simulation campaign</strong><span className="block text-xs text-muted-foreground">Super Admin only. Test task assignments and source attribution without appearing in employee registers or operational reporting. Uncheck to create a real campaign.</span></span></label>}
    {createOnly&&!fullBrief&&<><label className="block text-xs font-semibold">Campaign direction / objective *
     <textarea required maxLength={2000} rows={4} className={input+' mt-1'} value={form.objective} onChange={e=>setForm(x=>({...x,objective:e.target.value}))} placeholder="What do we want to achieve, and which opportunity are we pursuing?"/>
    </label><button type="button" className={button} disabled={busy} onClick={()=>{setForm(x=>({...x,brief:{...x.brief!,objective:x.objective,executionMonth:x.launchDate.slice(0,7)||x.brief!.executionMonth}}));setFullBrief(true)}}>Plan full brief now</button></>}
    {createOnly&&fullBrief&&<button type="button" className={button} disabled={busy} onClick={()=>{if(window.confirm('Return to a minimal draft? Additional brief details will not be saved until the full brief is completed.')){setForm(x=>({...x,objective:x.brief!.objective}));setFullBrief(false)}}}>Use minimal draft</button>}
    {(!createOnly||fullBrief)&&<BriefFields value={form.brief!} onChange={brief=>setForm(x=>({...x,brief}))} clientId={form.clientId} scheduleChanged={(month,slot)=>{if(month&&slot)setForm(x=>({...x,launchDate:month+'-'+(slot===1?'03':'17')}))}}/>}
-   <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{createOnly&&!fullBrief?'Creates a draft and the existing ten-task workflow using the planned launch date. The structured brief must be saved before content can be published.':'Saves a structured brief and creates the existing ten-task workflow. Dates default to the selected monthly slot; task scheduling still uses the existing launch-date rule.'}</p>
+   <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{schedulingV2?'Creates a scheduled campaign with weekly COE deliveries and the existing approval workflow. All roles read the same schedule.':createOnly&&!fullBrief?'Creates a draft and the existing ten-task workflow using the planned launch date. The structured brief must be saved before content can be published.':'Saves a structured brief and creates the existing ten-task workflow. Dates default to the selected monthly slot; task scheduling still uses the existing launch-date rule.'}</p>
    <div className="flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={()=>setCreateOpen(false)}>Cancel</button>
     <button type="submit" disabled={busy||!form.clientId||(createOnly&&!fullBrief&&!form.objective.trim())} className={primary}>{busy?<Loader2 className="size-4 animate-spin"/>:<Plus className="size-4"/>}Create draft</button></div>
   </form>}
@@ -236,7 +240,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
      {detailLoading&&!detail&&<p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin"/>Loading details…</p>}
      {detail&&!error&&<>
       {pageMode&&<nav className="cs-tabbar" aria-label="Individual campaign sections">{([['overview','Overview'],['content','Strategy'],['execution','Execution'],['results','Results'],['activity','Activity'],['admin','Super Admin controls']] as const).filter(([tab])=>tab!=='admin'||detail.canAdmin===true).map(([tab,label])=><button type="button" className={tab==='admin'?'cs-admin-tab':''} key={tab} aria-pressed={pageTab===tab} disabled={studioDisabled} onClick={()=>selectPageTab(tab)}>{label}</button>)}</nav>}
-      {pageMode&&pageTab==='overview'&&<StudioOverview detail={detail} today={todayIST} onOpenTask={pickTask} disabled={studioDisabled} onNavigate={selectPageTab}/>}
+      {pageMode&&pageTab==='overview'&&<>{detail.schedule&&<CampaignSchedulePanel detail={detail} mode="management" onChanged={()=>{void loadDetail();onChanged()}}/>}<StudioOverview detail={detail} today={todayIST} onOpenTask={pickTask} disabled={studioDisabled} onNavigate={selectPageTab}/></>}
       {pageMode&&pageTab==='results'&&<><StudioResultsIntro detail={detail} today={todayIST} onExecution={()=>selectPageTab('execution')} disabled={studioDisabled}/><CampaignEvidencePanel key={detail.campaign.campaign_id} campaign={detail.campaign} compactBeforeLaunch={!studioDate(detail.campaign.payload.actualLaunchDate)&&!studioSummary(detail,todayIST).historical} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onChanged={()=>{void loadDetail();onChanged()}}/></>}
       {pageMode&&pageTab==='activity'&&<StudioActivity detail={detail} onOpenTask={pickTask} disabled={studioDisabled}/>}
       {pageMode&&pageTab==='admin'&&detail.canAdmin===true&&<CampaignAdminPanel key={detail.campaign.campaign_id} detail={detail} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onSaved={()=>{void loadDetail();onChanged()}}/>}
