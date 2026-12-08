@@ -1,5 +1,0 @@
-# LYNX browser and application brand
-
-The existing OG vector contours already match the supplied LYNX wordmark. Keep the luminous in-app component, adaptive accent, login layout, velvet texture and animations unchanged. The browser tab now reads LYNX, and the fixed blue/graphite X favicon is derived from that exact wordmark geometry. The pale tile keeps the mark legible in either browser theme. New favicon and Apple touch URLs avoid stale legacy browser caches. Existing icon paths are retained as compatible aliases with the new mark. A minimal relative-path manifest gives mobile shortcuts the same name and icon; no service worker, offline behavior or installability guarantee is added. Flat transparent light/dark wordmark assets include the existing tagline for reports. Domain Engine remains a distinct internal workspace and package identity; no routing or business logic is changed.
-
-The fixed asset colors are approximations of the supplied raster, not a measured original brand palette. Full Cloudflare release validation and promotion must precede production acceptance.

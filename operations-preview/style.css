@@ -1,6 +1,0 @@
-@import '../src/styles/globals.css';
-
-/* Tailwind v4 scans the standalone entry and the imported source components. */
-@source '../src/features/operations';
-@source '../src/components/page-header.tsx';
-@source '../src/components/lynx-logo.tsx';
