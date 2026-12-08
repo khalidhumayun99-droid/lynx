@@ -2,6 +2,7 @@ import {Children,isValidElement,useEffect,useMemo,useRef,useState,type ReactNode
 import {useLocation} from 'react-router-dom'
 import {isStoryPath} from './story-paths.ts'
 import {columnFilterOptions,emptyColumnFilter,filterTableRows,inferFilterKind,validColumnFilter,type ColumnFilter,type FilterColumn,type FilterOperator,type FilterValue} from './story-column-filter-model.ts'
+import {registerSnapshotCsv,registerExportFilename} from './story-register-model.ts'
 import './story-column-filters.css'
 
 /** A Story-only opt-in for shared legacy components. Never stores values or changes access scope. */
@@ -14,6 +15,14 @@ export function storyCellText(value:ReactNode):FilterValue{
  return null
 }
 export const storyTextColumns=(headers:readonly string[]):FilterColumn[]=>headers.flatMap((label,i)=>!label.trim()||/^action(?:s)?$/i.test(label.trim())?[]:[{key:String(i),label}])
+/** Client-side download only. Never requests records outside the caller's verified snapshot. */
+export function downloadStoryCsv<T>(title:string,columns:readonly FilterColumn[],rows:readonly T[],get:(row:T,key:string)=>FilterValue,truncated=false){
+ if(!columns.length||!rows.length)return
+ const csv=registerSnapshotCsv(columns,rows,get)
+ const blob=new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8;'})
+ const url=URL.createObjectURL(blob),a=document.createElement('a')
+ a.href=url;a.download=registerExportFilename(title,new Date().toISOString().slice(0,10),truncated);document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
 export function useStoryColumnFilters<T>(rows:readonly T[],columns:readonly FilterColumn[],get:(row:T,key:string)=>FilterValue,enabled=true){
  const [filters,setFilters]=useState<Record<string,ColumnFilter>>({}),[opened,setOpened]=useState<{key:string;anchor:DOMRect;trigger:HTMLButtonElement}|null>(null)
  // Filter only known columns and current authorized rows; never widen a server query.
@@ -29,7 +38,8 @@ export function useStoryColumnFilters<T>(rows:readonly T[],columns:readonly Filt
  }
  const activeKeys=enabled?Object.keys(active):[]
  const controls=enabled?<>{activeKeys.length>0&&<div className="story-col-filter-summary" aria-label="Active column filters"><span>{result.length} of {rows.length} rows · {activeKeys.length} {activeKeys.length===1?'column':'columns'} filtered</span>{activeKeys.map(k=><button key={k} type="button" title={'Clear '+columns.find(c=>c.key===k)?.label+' filter'} onClick={()=>clear(k)}>{columns.find(c=>c.key===k)?.label} ×</button>)}<button className="story-col-filter-clear" type="button" onClick={()=>clear()}>Clear all column filters</button></div>}{column&&opened&&<FilterMenu key={column.key} column={column} values={rows.map(r=>get(r,column.key))} previous={active[column.key]} anchor={opened.anchor} onClose={close} onClear={()=>{clear(column.key);close()}} onApply={f=>{setFilters(old=>({...old,[column.key]:f}));close()}}/>}</>:null
- return {rows:result,button,controls,revision:filters,activeCount:activeKeys.length}
+ const exportButton=(title:string,truncated=false)=>enabled?<div className="story-table-export"><button type="button" disabled={!result.length||!columns.length} title={truncated?'Download matching returned rows; source coverage is incomplete':'Download all matching rows, not just this page'} onClick={()=>downloadStoryCsv(title,columns,result,get,truncated)}>Export CSV{truncated?' (partial)':''}</button></div>:null
+ return {rows:result,button,controls,exportButton,revision:filters,activeCount:activeKeys.length}
 }
 const generalOps:readonly [FilterOperator,string][]=[['values','Select values'],['contains','Contains'],['equals','Equals'],['excludes','Does not contain'],['blank','Is blank'],['notBlank','Is not blank']]
 function FilterMenu({column,values,previous,anchor,onClose,onApply,onClear}:{column:FilterColumn;values:FilterValue[];previous?:ColumnFilter;anchor:DOMRect;onClose:()=>void;onApply:(f:ColumnFilter)=>void;onClear:()=>void}){
