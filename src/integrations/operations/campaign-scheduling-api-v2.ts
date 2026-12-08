@@ -64,7 +64,7 @@ export async function prepareScheduledCreation(db:D1Database,env:ScheduleEnv,act
  const strategy=await storeCampaignDocument(env.CAMPAIGN_ARCHIVE_BUCKET,{clientId:input.clientId,campaignId:input.campaignId,kind:strategyKind,version:strategyVersion},input.payload.brief??{objective:input.payload.objective,hypothesis:input.payload.hypothesis,industry:input.payload.industry,geography:input.payload.geography});
  const launch=businessDate(input.launchDate);
  const reviewBase=launch>start?launch:start;
- const draft=createCycle({campaignId:input.campaignId,clientId:input.clientId,cycleNumber:1,coeId,atlId,pmId,createdAtUtc:input.createdAtUtc,startDate:start,durationWeeks:input.config.durationWeeks,strategyVersion,priority:input.config.priority,reviews:[{key:'REVIEW-01',week:1,due:shiftBusiness(reviewBase,14)},{key:'REVIEW-02',week:1,due:shiftBusiness(reviewBase,21)}]});
+ const draft=createCycle({campaignId:input.campaignId,clientId:input.clientId,cycleNumber:1,coeId,atlId,pmId,createdAtUtc:input.createdAtUtc,startDate:start,durationWeeks:input.config.durationWeeks,plannedLaunchDate:input.launchDate,strategyVersion,priority:input.config.priority,reviews:[{key:'REVIEW-01',week:1,due:shiftBusiness(reviewBase,14)},{key:'REVIEW-02',week:1,due:shiftBusiness(reviewBase,21)}]});
  const snapshot=coeId===null?emptySnapshot(actor.user_id,input.simulation):await readOwnerSchedule(db,coeId,input.simulation);
  const plan=planCycles([...snapshot.cycles,draft],today),cycle=plan.cycles[plan.cycles.length-1];
  const guard=and(team.guard,actorGuard(actor),snapshotGuard(snapshot,coeId),{sql:'EXISTS(SELECT 1 FROM client_registry WHERE client_id=? AND operational_active=1)',params:[input.clientId]});
