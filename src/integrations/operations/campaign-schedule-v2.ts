@@ -30,13 +30,14 @@ export type Cycle={
  version:2;campaignId:string;cycleNumber:number;clientId:number;
  coeId:number|null;atlId:number|null;pmId:number|null;
  createdAtUtc:string;startDate:string;durationWeeks:number;
+ plannedLaunchDate?:string;actualLaunchDate?:string;
  strategyVersion:number;priority:'NORMAL'|'URGENT';
  state:'ACTIVE'|'PAUSED'|'COMPLETED'|'CANCELLED';
  contactBenchmark:number;deliveries:Delivery[];reviews:Review[];
 };
 export type CycleInput={
  campaignId:string;cycleNumber:number;clientId:number;coeId:number|null;atlId:number|null;pmId:number|null;
- createdAtUtc:string;startDate:string;durationWeeks:number;strategyVersion:number;
+ createdAtUtc:string;startDate:string;durationWeeks:number;strategyVersion:number;plannedLaunchDate?:string;
  priority?:'NORMAL'|'URGENT';contactBenchmark?:number;effortSlots?:number;
  reviews?:{key:string;week:number;due:string}[];
 };
@@ -86,6 +87,7 @@ export function createCycle(input:CycleInput):Cycle{
  requireRule(input.priority===undefined||input.priority==='NORMAL'||input.priority==='URGENT','Invalid priority');
  const effort=input.effortSlots??DEFAULT_EFFORT_SLOTS,benchmark=input.contactBenchmark??DEFAULT_CONTACT_BENCHMARK;
  requireRule(whole(effort,1,10)&&whole(benchmark,1,100000),'Invalid capacity policy');
+ requireRule(input.plannedLaunchDate===undefined||validDate(input.plannedLaunchDate),'Invalid planned launch');
  const start=businessDate(input.startDate),id=cycleId(input);
  const deliveries:Delivery[]=Array.from({length:input.durationWeeks},(_,i)=>({
   id:id+':SHEET:'+String(i+1).padStart(2,'0'),week:i+1,releaseDate:shiftBusiness(start,i*5),
@@ -101,7 +103,7 @@ export function createCycle(input:CycleInput):Cycle{
  requireRule(reviews.length<=10&&new Set(reviews.map(r=>r.id)).size===reviews.length,'Duplicate or excessive review milestones');
  return {version:2,campaignId:input.campaignId,cycleNumber:input.cycleNumber,clientId:input.clientId,
   coeId:input.coeId,atlId:input.atlId,pmId:input.pmId,createdAtUtc:input.createdAtUtc,startDate:start,
-  durationWeeks:input.durationWeeks,strategyVersion:input.strategyVersion,priority:input.priority??'NORMAL',
+  durationWeeks:input.durationWeeks,...(input.plannedLaunchDate?{plannedLaunchDate:businessDate(input.plannedLaunchDate)}:{}),strategyVersion:input.strategyVersion,priority:input.priority??'NORMAL',
   state:'ACTIVE',contactBenchmark:benchmark,deliveries,reviews};
 }
 /** Extension inherits strategy and frozen team. No completed prerequisite is cloned. */
@@ -188,9 +190,28 @@ export function planCycles(source:readonly Cycle[],today:string):PlanningResult{
   const actual=d.actualCompletedAtUtc?localDate(d.actualCompletedAtUtc):d.forecastDue?.date;
   if(!actual)continue;
   const shift=businessDifference(d.originalDue.date,actual);
-  r.forecastDue=later(businessDate(actual),r.actualLaunchDue??shiftBusiness(r.originalDue,shift));
+  const launch=c.cycleNumber===1?projectedLaunchDate(c):null;
+  const launchReview=launch?shiftBusiness(launch,r.id.endsWith(':REVIEW:REVIEW-01')?14:21):null;
+  r.forecastDue=later(businessDate(actual),r.actualLaunchDue??launchReview??shiftBusiness(r.originalDue,shift));
  }
  return {cycles,capacityAlerts,unassigned,atRisk};
+}
+/** Preserve the existing seven-business-day first-list-to-launch dependency,
+ * while the explicit actual launch anchor supersedes provisional forecasts. */
+export function projectedLaunchDate(c:Cycle):string|null{
+ if(c.actualLaunchDate)return businessDate(c.actualLaunchDate);
+ if(!c.plannedLaunchDate)return null;
+ const first=c.deliveries[0],due=first?.actualCompletedAtUtc?businessDate(localDate(first.actualCompletedAtUtc)):first?.forecastDue?.date;
+ if(!first?.originalDue||!due)return null;
+ return later(shiftBusiness(c.plannedLaunchDate,businessDifference(first.originalDue.date,due)),shiftBusiness(due,7));
+}
+export function projectedTaskDates(c:Cycle):Record<string,string|null>{
+ const first=c.deliveries[0],due=first?.actualCompletedAtUtc?businessDate(localDate(first.actualCompletedAtUtc)):first?.forecastDue?.date;
+ const launch=projectedLaunchDate(c);
+ const dates:Record<string,string|null>={'LIST-01':first?.forecastDue?.date??null,'LIST-02':due?shiftBusiness(due,2):null};
+ if(c.plannedLaunchDate){dates['PREP-01']=launch?shiftBusiness(launch,-2):null;dates['LAUNCH-01']=launch}
+ for(const r of c.reviews)if(r.id.endsWith(':REVIEW:REVIEW-01')||r.id.endsWith(':REVIEW:REVIEW-02'))dates[r.id.endsWith(':REVIEW:REVIEW-01')?'REVIEW-01':'REVIEW-02']=r.forecastDue;
+ return dates;
 }
 export function preparedRows(d:Delivery){return d.submissions.reduce((n,s)=>n+s.preparedRows,0)}
 export function delayWorkingDays(d:Delivery){
