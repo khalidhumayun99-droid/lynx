@@ -34,6 +34,10 @@ test('all active OTP roles can read real projections; source data and existing p
   db.exec("ALTER TABLE org_people ADD COLUMN team TEXT; ALTER TABLE qbo_records ADD COLUMN phone_number TEXT; UPDATE qbo_records SET phone_number='+1 202-555-0101' WHERE id=1; ALTER TABLE qbo_records ADD COLUMN invite_accepted TEXT; ALTER TABLE qbo_records ADD COLUMN is_confirmed INTEGER; ALTER TABLE qbo_activity ADD COLUMN sdr_followup_count INTEGER; ALTER TABLE qbo_activity ADD COLUMN reschedule_count INTEGER; ALTER TABLE qbo_activity ADD COLUMN next_sdr_followup_status TEXT; ALTER TABLE qbo_activity ADD COLUMN next_sdr_followup_due_at_utc TEXT; ALTER TABLE campaign_records ADD COLUMN updated_at_utc TEXT; CREATE TABLE story_client_qbo_target_versions(client_id INTEGER,month TEXT,version INTEGER,target_qbos INTEGER,changed_at_utc TEXT); INSERT INTO story_client_qbo_target_versions VALUES(2001,'2026-12',1,8,'2026-12-01T00:00:00Z'); UPDATE qbo_records SET is_cancelled=1,invite_accepted='true',is_confirmed=1 WHERE id=1")
   // Existing canonical employee and reporting-line columns used by the PM account scope.
   db.exec("ALTER TABLE user_registry ADD COLUMN primary_role_code TEXT; ALTER TABLE user_registry ADD COLUMN operational_team TEXT; UPDATE user_registry SET primary_role_code='COE',operational_team='COE'; CREATE TABLE user_reporting_lines(user_id INTEGER,manager_user_id INTEGER,relation_scope TEXT,effective_to_utc TEXT,evidence_status TEXT); INSERT INTO user_registry(user_id,slack_member_id,display_name,operational_active,primary_role_code,operational_team) VALUES(10,'U0000000010','Fixture ATL',1,'ATL','SDR'),(20,'U0000000020','Fixture TL',1,'TL','SDR'); INSERT INTO client_team_assignments VALUES(2001,10,'ATL',null,'VERIFIED'); INSERT INTO user_reporting_lines VALUES(10,20,'ATL_TL',null,'VERIFIED')")
+  db.exec("ALTER TABLE qbo_records ADD COLUMN meeting_datetime_ist TEXT; ALTER TABLE qbo_records ADD COLUMN workflow_last_reschedule_json TEXT; ALTER TABLE qbo_records ADD COLUMN prospect_name TEXT; ALTER TABLE qbo_records ADD COLUMN job_title TEXT; ALTER TABLE qbo_records ADD COLUMN prospect_email TEXT; ALTER TABLE qbo_records ADD COLUMN atl TEXT; ALTER TABLE qbo_records ADD COLUMN team_lead TEXT; ALTER TABLE qbo_records ADD COLUMN email TEXT; ALTER TABLE qbo_records ADD COLUMN workflow_sdr_member_id TEXT; ALTER TABLE qbo_records ADD COLUMN material TEXT; ALTER TABLE qbo_records ADD COLUMN commodity_offered TEXT; ALTER TABLE qbo_records ADD COLUMN specific_part TEXT; ALTER TABLE qbo_records ADD COLUMN volume TEXT; ALTER TABLE qbo_records ADD COLUMN urgency TEXT; ALTER TABLE qbo_records ADD COLUMN sdr_rating REAL; ALTER TABLE qbo_records ADD COLUMN tl_rating REAL; ALTER TABLE qbo_activity ADD COLUMN journey_events_json TEXT DEFAULT '[]'; ALTER TABLE qbo_activity ADD COLUMN pm_notes TEXT; ALTER TABLE user_registry ADD COLUMN employee_email TEXT; UPDATE qbo_records SET meeting_datetime_ist='2026-12-01T20:30:00',prospect_name='Fixture Buyer',job_title='Buyer',material='Steel' WHERE id=1")
+  const sdrEvidence={origin:'CHUCK_RUNTIME',data:{meeting_id:1,event_id:'sdr:fixture',event_type:'SDR_FOLLOWUP_UPDATE',schedule_key:'2026-12-01T15:00:00.000Z',happened_at_utc:'2026-12-01T13:00:00.000Z',status:'CONFIRMED',notes:'Prospect confirmed'}}
+  const rsvp={origin:'CHUCK_RUNTIME',data:{response_id:1,event_id:'viktor:fixture',event_type:'VIKTOR_RSVP_SNAPSHOT',source_system:'VIKTOR',actor_member_id:'U0C0FJBDRGC',observation_basis:'SLACK_REPORTED',schedule_key:'2026-12-01T15:00:00.000Z',happened_at_utc:'2026-12-01T12:00:00.000Z',prospect_rsvp:{status:'ACCEPTED',participants:[{attendee:'private-participant-never-exported@example.test'}]},client_rsvp:{status:'NO_RSVP'}}}
+  db.prepare('UPDATE qbo_activity SET journey_events_json=? WHERE response_id=1').run(JSON.stringify([sdrEvidence,rsvp]))
   const pmEnv={...env,LYNX_PM_WORKSPACE_ENABLED:'true'}
   const pmReq=(suffix='')=>new Request('https://lynx.example/api/prototype/data?view=pm-story&from=2026-12-01&to=2026-12-01&meetingFrom=2026-12-01&meetingTo=2026-12-02'+suffix,{headers:{Cookie:'__Host-lynx-otp='+token}})
   for(const role of ['SDR','ATL','TL','COE','COE_ATL','COE_TL','APM']){db.prepare("UPDATE org_people SET role=?,team='APM'").run(role);assert.equal((await handlePrototype(pmReq(),pmEnv)).status,403,role)}
@@ -50,7 +54,19 @@ test('all active OTP roles can read real projections; source data and existing p
   assert.equal(pm.meetings.find(m=>m.response_id===1).invite_confirmation,'Accepted')
   assert.equal(pm.meetings.find(m=>m.response_id===1).contact_number,'+1 202-555-0101')
   assert.equal(pm.meetings.find(m=>m.response_id===3).contact_number,null)
-  const general=await (await handlePrototype(req('meetings'),env)).json();assert.equal(general.meetings.some(m=>Object.hasOwn(m,'contact_number')),false)
+  const meeting=pm.meetings.find(m=>m.response_id===1)
+  assert.equal(meeting.call_confirmation,'Confirmed')
+  assert.equal(meeting.prospect_rsvp,'Accepted')
+  assert.equal(meeting.client_rsvp,'No response')
+  assert.equal(meeting.prospect_name,'Fixture Buyer')
+  assert.equal(meeting.material,'Steel')
+  assert.equal(meeting.last_call_notes,'Prospect confirmed')
+  assert.equal(meeting.readiness,'Outcome recorded')
+  assert.equal(Object.hasOwn(meeting,'_journey'),false)
+  assert.equal(Object.hasOwn(meeting,'_schedule_ist'),false)
+  assert.equal(JSON.stringify(pm).includes('private-participant-never-exported'),false)
+  assert.equal(pm.meetings.find(m=>m.response_id===3).prospect_rsvp,'Not recorded')
+  const general=await (await handlePrototype(req('meetings'),env)).json();assert.equal(general.meetings.some(m=>Object.hasOwn(m,'contact_number')||Object.hasOwn(m,'prospect_rsvp')||Object.hasOwn(m,'prospect_name')),false)
   assert.equal(pm.targets[0].target_qbos,8);assert.equal(pm.targets[0].actual,2)
   assert.equal(pm.evidence.length,3);assert.equal(pm.workbooks.length,1)
   assert.equal(JSON.stringify(pm).includes('private_email'),false)
