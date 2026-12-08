@@ -1,0 +1,137 @@
+import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
+import {Link,useSearchParams} from 'react-router-dom';
+import {ArrowRight,BookOpen,ClipboardList,Database,RefreshCw} from 'lucide-react';
+import {useOgShell} from '@/features/lynx-og/shell';
+import {getResearchRegister,getCampaignDetail,updateCampaignTask,addCampaignNote,type ResearchRegister,type ResearchRow,type CampaignDetail,type CampaignRecord,type EvidenceSnapshot,type ResearchNoteCategory,type TaskStatus} from '../operations/campaign-client';
+import {CampaignContentPanel} from '../operations/campaign-content-forms';
+import {CampaignEvidencePanel} from '../operations/campaign-evidence-panel';
+import {CampaignAdminPanel} from '../operations/campaign-admin-panel';
+import {legacyBrief,type Brief} from '../../integrations/operations/campaign-content.ts';
+import {ResizableCanvas} from './resizable-canvas';
+import {campaignIdFromQuery,storyCampaignHref} from './story-client-workspace-model';
+import {canUseCoeWorkspace} from './story-paths';
+import './story-client-canvas.css';
+import '../operations/campaign-studio.css';
+
+const btn='inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold disabled:opacity-40';
+const field='rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground';
+const panel='rounded-2xl border border-border bg-card p-4 min-w-0 space-y-3';
+const human=(v:string|null|undefined)=>v?v.replaceAll('_',' ').toLowerCase().replace(/^./,x=>x.toUpperCase()):'Not recorded';
+const date=(v:string|null|undefined)=>v?v.slice(0,10):'Not set';
+const fmt=(v:number|null|undefined)=>v==null?'—':v.toLocaleString('en-IN');
+const txt=(v:unknown)=>typeof v==='string'?v:'';
+const task=(d:CampaignDetail,code:string)=>d.tasks.find(t=>t.payload.taskCode===code&&t.record_id===d.campaign.campaign_id+':TASK:'+code);
+const briefOf=(c:CampaignRecord):Brief=>c.payload.brief&&typeof c.payload.brief==='object'&&!Array.isArray(c.payload.brief)?c.payload.brief as Brief:legacyBrief(c.payload,c.due_date||'');
+const historical=(r:ResearchRow)=>r.simulation===1||r.client_active!==1||['CLOSED','ARCHIVED'].includes(r.status);
+const labels:Record<ResearchNoteCategory,string>={CLARIFICATION_REQUEST:'Clarification request',MAPPING_CORRECTION_REQUEST:'Mapping correction request',RESEARCH_UPDATE:'Research update',REVIEW_FEEDBACK:'Review feedback'};
+type Tab='brief'|'research'|'feedback'|'performance'|'admin';
+const tabs:[Tab,string][]=[['brief','Research brief'],['research','Research library'],['feedback','Feedback'],['performance','Performance'],['admin','Super Admin']];
+function Stat({name,value}:{name:string;value:ReactNode}){return <div className="cs-surface"><p className="text-xs text-muted-foreground">{name}</p><strong className="text-2xl font-semibold">{value}</strong></div>}
+function ResearchCanvas({detail,snapshot}:{detail:CampaignDetail;snapshot:EvidenceSnapshot|null}){
+ const b=briefOf(detail.campaign),research=task(detail,'LIST-01'),review=task(detail,'LIST-02');
+ const books=snapshot?.entries.filter(e=>e.link.evidenceKind==='WORKBOOK')||[];
+ const gate=review?detail.workflow?.[review.record_id]:undefined;
+ const lines=(x:string[]|undefined)=>x?.join(' · ')||'Not recorded';
+ return <section className="space-y-2" aria-label="Research journey">
+  <ResizableCanvas preferenceKey="coe-research" desktopDefault={442} mobileDefault={410} toolbar={<div className="ic-toolbar"><strong>Research canvas</strong><span className="text-xs text-muted-foreground">Strategy → research → review</span></div>}>
+   <div className="h-full overflow-auto p-4" tabIndex={0} aria-label="Scrollable research canvas">
+    <div className="grid min-w-[880px] grid-cols-[1fr_auto_1fr_auto_1fr] items-start gap-3">
+     <article className={panel}><span className="ss-kicker">01 / Campaign targeting</span><h3 className="font-semibold break-words">{detail.campaign.title}</h3><p className="text-sm whitespace-pre-wrap break-words">{b.objective||'Objective not recorded'}</p><dl className="space-y-2 text-xs"><dt className="font-semibold">Products / applications</dt><dd>{lines(b.products)} / {lines(b.applications)}</dd><dt className="font-semibold">Markets</dt><dd>{lines(b.industries)} / {lines(b.subIndustries)} / {lines(b.geographies)}</dd><dt className="font-semibold">Buyer functions / designations</dt><dd>{lines(b.buyerFunctions)} / {lines(b.designations)}</dd><dt className="font-semibold">Targets</dt><dd>{fmt(b.targetCompanies)} companies · {fmt(b.targetContacts)} contacts</dd></dl></article>
+     <ArrowRight className="mt-16 text-muted-foreground" aria-hidden="true"/>
+     <article className={panel}><span className="ss-kicker">02 / Prospect research</span><h3 className="font-semibold">{human(research?.status)}</h3><p className="text-xs">{research?.owner_name||'Unassigned'} · Due {date(research?.due_date)}</p><p className="text-sm">{snapshot?fmt(snapshot.metrics.preparedRows)+' prepared rows':'Evidence not loaded'}</p>{snapshot?.workbookUnavailable&&<p className="text-xs">Cleaner source unavailable.</p>}{books.map(e=><div key={e.link.record_id} className="rounded-xl border border-border p-3 text-xs space-y-1"><strong className="block break-words">{e.source?.label||'Source not verified'}</strong><div>#{e.link.sourceId} · {fmt(e.source?.preparedRows)} rows</div><div>{human(e.source?.sharing)} · {human(e.source?.verification)}</div></div>)}{snapshot&&!books.length&&<p className="text-xs text-muted-foreground">No mapped workbooks returned.</p>}{snapshot?.truncated&&<p className="text-xs">Evidence list is truncated.</p>}</article>
+     <ArrowRight className="mt-16 text-muted-foreground" aria-hidden="true"/>
+     <article className={panel}><span className="ss-kicker">03 / ATL review</span><h3 className="font-semibold">{human(review?.status)}</h3><p className="text-xs">{review?.owner_name||'Unassigned'} · Due {date(review?.due_date)}</p><p className="text-sm">{gate?.validated?'Validated list review':gate?.historicalGap?'Review evidence changed; revalidate':gate?'Awaiting current validated approval':'Review evidence unavailable'}</p><div className="border-t border-border pt-3"><span className="ss-kicker">Launch</span><p>{human(detail.campaign.status)}</p><small>Planned {date(detail.campaign.due_date)} · Actual {date(txt(detail.campaign.payload.actualLaunchDate))}</small></div></article>
+    </div>
+   </div>
+  </ResizableCanvas>
+  <p className="ss-foot">Workbook links belong to the whole campaign, not individual targeting segments. Prepared rows do not establish unique contacts or companies.</p>
+ </section>
+}
+function CampaignResearchDetail({id,viewer,onBack,onChanged}:{id:string;viewer:ResearchRegister;onBack:()=>void;onChanged:()=>void}){
+ const [detail,setDetail]=useState<CampaignDetail|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [tab,setTab]=useState<Tab>('brief'),[busy,setBusy]=useState(false),[childBusy,setChildBusy]=useState(false),[childDirty,setChildDirty]=useState(false);
+ const [reason,setReason]=useState(''),[note,setNote]=useState(''),[category,setCategory]=useState<ResearchNoteCategory>('CLARIFICATION_REQUEST');
+ const ctrl=useRef<AbortController|null>(null);
+ const load=useCallback(async()=>{
+  ctrl.current?.abort();const c=new AbortController();ctrl.current=c;setLoading(true);setError('');
+  try{const d=await getCampaignDetail(id,c.signal);if(d.campaign.campaign_id!==id)throw Error('Campaign identity mismatch');if(!c.signal.aborted)setDetail(d)}
+  catch(e){if(!c.signal.aborted){setDetail(null);setError(e instanceof Error?e.message:'Research detail unavailable')}}
+  finally{if(!c.signal.aborted)setLoading(false)}
+ },[id]);
+ useEffect(()=>{void load();return()=>ctrl.current?.abort()},[load]);
+ const locked=busy||childBusy||loading,dirty=childDirty||!!reason.trim()||!!note.trim();
+ useEffect(()=>{if(!dirty&&!busy&&!childBusy)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty,busy,childBusy]);
+ const canLeave=()=>!busy&&!childBusy&&(!dirty||window.confirm('Discard unsaved research changes?'));
+ const choose=(t:Tab)=>{if(t!==tab&&canLeave()){setReason('');setNote('');setChildDirty(false);setNotice('');setTab(t)}};
+ const changed=()=>{void load();onChanged()};
+ const admin=viewer.canAdmin&&detail?.canAdmin===true;
+ const root=detail?.campaign,research=detail?task(detail,'LIST-01'):undefined,review=detail?task(detail,'LIST-02'):undefined;
+ const gate=research?detail?.workflow?.[research.record_id]:undefined;
+ const open=!!root&&!['CLOSED','ARCHIVED'].includes(root.status)&&root.payload.simulation!==true;
+ const canSubmit=!!research&&!admin&&open&&research.owner_user_id===viewer.viewerUserId;
+ const saveTask=async(status:TaskStatus)=>{
+  if(!canSubmit||!research||locked||status===research.status)return;
+  if((status==='BLOCKED'||research.status==='COMPLETED')&&reason.trim().length<3){setNotice('A reason is required.');return}
+  if(status==='COMPLETED'&&(!gate||gate.missing.length||research.status==='BLOCKED'))return;
+  setBusy(true);setNotice('');
+  try{await updateCampaignTask(id,research,status,reason.trim());setReason('');await load();onChanged();setNotice(status==='COMPLETED'?'Research submitted. ATL review is the next required step.':'Research status recorded.')}
+  catch(e){setNotice(e instanceof Error?e.message:'Research update failed')}finally{setBusy(false)}
+ };
+ const saveNote=async(e:FormEvent)=>{
+  e.preventDefault();const t=category==='REVIEW_FEEDBACK'?(review||research):(research||review);if(!t||locked||note.trim().length<3)return;
+  setBusy(true);setNotice('');
+  try{await addCampaignNote(id,t.record_id,note.trim(),category);setNote('');await load();onChanged();setNotice('Feedback recorded in campaign history.')}
+  catch(e){setNotice(e instanceof Error?e.message:'Feedback could not be saved')}finally{setBusy(false)}
+ };
+ return <section className="cs-studio space-y-4" aria-label="COE campaign detail">
+  <div className="ss-split"><button type="button" className={btn} disabled={busy||childBusy} onClick={()=>{if(canLeave())onBack()}}>← All campaigns</button><button type="button" className={btn} disabled={locked} onClick={()=>{if(canLeave()){setReason('');setNote('');void load()}}}><RefreshCw size={14}/>Refresh campaign</button></div>
+  {error&&<p role="alert" className="ss-error">{error}</p>}{loading&&<p role="status">Loading campaign details…</p>}
+  {root&&detail&&<><header className="cs-header"><div><span className="ss-kicker">{root.client_name||'Client #'+root.client_id} / {root.campaign_id}</span><h1>{root.title}</h1><p className="cs-header-meta">{human(root.status)} · {root.owner_name||'Campaign owner not recorded'} · Planned launch {date(root.due_date)}{root.payload.simulation===true?' · Private simulation':''}</p></div>{!dirty&&!locked&&<Link className={btn} to={storyCampaignHref(id)}>Full Campaign Studio <ArrowRight size={14}/></Link>}</header>
+  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3"><Stat name="Research status" value={human(research?.status)}/><Stat name="Research deadline" value={date(research?.due_date)}/><Stat name="ATL review" value={human(review?.status)}/></div>
+  {detail.scan_truncated&&<p className="ss-foot">Only the latest available task activity is shown; history is incomplete.</p>}
+  <nav className="cs-tabbar" aria-label="COE campaign sections">{tabs.filter(([t])=>t!=='admin'||admin).map(([t,label])=><button type="button" key={t} aria-pressed={tab===t} disabled={locked} onClick={()=>choose(t)} className={t==='admin'?'cs-admin-tab':''}>{label}</button>)}</nav>
+  {notice&&<p role="status" className="ss-status">{notice}</p>}
+  {tab==='brief'&&<CampaignContentPanel key={id} campaign={root} studio onSaved={changed} onDirtyChange={setChildDirty} onBusyChange={setChildBusy}/>}
+  {tab==='research'&&<>
+   <CampaignEvidencePanel key={id} campaign={root} mode="workbooks" renderResearch={snapshot=><ResearchCanvas detail={detail} snapshot={snapshot}/>} onChanged={changed} onDirtyChange={setChildDirty} onBusyChange={setChildBusy}/>
+   <div className={panel}><div className="ss-split"><div><span className="ss-kicker">COE / Delivery</span><h2 className="text-lg font-semibold">Submit prospect research</h2><p className="text-xs text-muted-foreground">The existing Cleaner workflow remains the source of new processed workbooks. Map verified workbooks above, then confirm your deliverable.</p></div>{!dirty&&!locked&&<Link to="/DomainEngine" className={btn}>Prepare prospect data <ArrowRight size={14}/></Link>}</div>
+    {!research?<p>Research task missing. Super Admin must inspect the campaign template.</p>:<><p>{research.owner_name||'Unassigned'} · Due {date(research.due_date)} · {human(research.status)}</p>{gate?.historicalGap&&<p className="ss-foot">Recorded completion no longer matches current evidence; reopen and revalidate.</p>}{!gate&&<p className="ss-foot">Validation evidence is unavailable. Submission is disabled.</p>}{gate&&gate.missing.length>0&&<div className="rounded-xl bg-muted/40 p-3 text-xs"><strong>Before submission</strong>{gate.missing.map(m=><p key={m}>{m}</p>)}</div>}
+    {canSubmit?<><label className="grid gap-1 text-xs">Reason / research update<textarea className={field} rows={3} maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)}/></label><div className="flex flex-wrap gap-2">{research.status!=='IN_PROGRESS'&&<button className={btn} type="button" disabled={locked||childDirty||research.status==='COMPLETED'&&reason.trim().length<3} onClick={()=>void saveTask('IN_PROGRESS')}>{research.status==='COMPLETED'?'Reopen research':'Start / resume research'}</button>}{!['BLOCKED','COMPLETED'].includes(research.status)&&<button className={btn} type="button" disabled={locked||childDirty||reason.trim().length<3} onClick={()=>void saveTask('BLOCKED')}>Mark blocked</button>}{!['COMPLETED','BLOCKED'].includes(research.status)&&<button className="ss-primary" type="button" disabled={locked||childDirty||!gate||!!gate.missing.length} onClick={()=>void saveTask('COMPLETED')}>Submit research for ATL review</button>}</div></>:<p className="ss-foot">{admin?'Use Super Admin for audited task corrections. Normal completion is reserved for the responsible workflow actor.':'Only the current assigned research owner can submit this task. Contact your manager if ownership is incorrect.'}</p>}</>}
+   </div>
+  </>}
+  {tab==='feedback'&&<section className={panel}><h2 className="text-lg font-semibold">Research questions & handoff history</h2><p className="text-xs text-muted-foreground">Questions and corrections are saved against the existing prospect-list tasks. The campaign owner and ATL can read them in Campaign Studio; no external notification is sent yet.</p>
+    {(open||admin&&root.status!=='ARCHIVED')&&(research||review)&&<form className="space-y-3" onSubmit={e=>void saveNote(e)}><label className="grid gap-1 text-xs">Feedback type<select className={field} value={category} onChange={e=>setCategory(e.target.value as ResearchNoteCategory)}>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><label className="grid gap-1 text-xs">Message<textarea className={field} required minLength={3} maxLength={5000} rows={4} value={note} onChange={e=>setNote(e.target.value)}/></label><button type="submit" className="ss-primary" disabled={locked||note.trim().length<3}>Record feedback</button></form>}
+    {[...detail.notes,...detail.events].filter(n=>[research?.record_id,review?.record_id].filter(Boolean).includes(txt(n.payload.taskId))).sort((a,b)=>b.created_at_utc.localeCompare(a.created_at_utc)).map(n=><article key={n.record_id} className="rounded-xl border border-border p-3 space-y-1"><strong className="text-sm">{labels[txt(n.payload.category) as ResearchNoteCategory]||human(n.title)}</strong><p className="whitespace-pre-wrap break-words text-sm">{txt(n.payload.text)||txt(n.payload.reason)||human(txt(n.payload.nextStatus))}</p><p className="text-xs text-muted-foreground">{n.created_by_name||'Employee #'+n.created_by_user_id} · {n.created_at_utc.slice(0,16).replace('T',' ')} UTC</p></article>)}
+  </section>}
+  {tab==='performance'&&<section className="space-y-3"><div className={panel}><h2 className="text-lg font-semibold">Campaign targets</h2><div className="grid grid-cols-1 gap-3 sm:grid-cols-3">{([['Companies',briefOf(root).targetCompanies],['Contacts',briefOf(root).targetContacts],['QBOs',briefOf(root).targetQbos]] as const).map(([k,v])=><Stat key={k} name={k+' target'} value={fmt(v)}/>)}</div><p className="ss-foot">Unique delivered company/contact counts are not available from the current workbook summary. Campaign-linked outcomes are not proof of individual COE causation.</p></div><CampaignEvidencePanel key={id} campaign={root} mode="performance" onChanged={changed} onDirtyChange={setChildDirty} onBusyChange={setChildBusy}/></section>}
+  {tab==='admin'&&admin&&<CampaignAdminPanel key={id} detail={detail} onSaved={changed} onDirtyChange={setChildDirty} onBusyChange={setChildBusy}/>}
+  </>}
+ </section>
+}
+export function StoryCoeWorkspace(){
+ const shell=useOgShell(),allowed=canUseCoeWorkspace(shell?.identity),[params,setParams]=useSearchParams();
+ const id=campaignIdFromQuery(params.get('campaign'));
+ const [mode,setMode]=useState<'work'|'campaigns'>('work'),[status,setStatus]=useState('all'),[input,setInput]=useState(''),[search,setSearch]=useState(''),[client,setClient]=useState(''),[after,setAfter]=useState(''),[previous,setPrevious]=useState<string[]>([]);
+ const [data,setData]=useState<ResearchRegister|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[revision,setRevision]=useState(0);
+ const refresh=useCallback(()=>setRevision(n=>n+1),[]);
+ useEffect(()=>{if(!allowed)return;const c=new AbortController();setLoading(true);setError('');
+  void getResearchRegister({status:mode==='work'?'work':status,q:search,clientId:client?Number(client):undefined,after},c.signal).then(d=>{if(!c.signal.aborted)setData(d)}).catch(e=>{if(!c.signal.aborted){setData(null);setError(e instanceof Error?e.message:'COE work queue unavailable')}}).finally(()=>{if(!c.signal.aborted)setLoading(false)});
+  return()=>c.abort()
+ },[allowed,shell?.identity?.id,mode,status,search,client,after,revision]);
+ const resetPage=()=>{setAfter('');setPrevious([])};
+ const select=(campaign:string|null)=>setParams(p=>{const q=new URLSearchParams(p);if(campaign)q.set('campaign',campaign);else q.delete('campaign');return q});
+ if(!allowed)return <main className="ss-page"><p role="alert">Verified COE or Super Admin access required.</p></main>;
+ const rows=[...(data?.rows||[])].sort((a,b)=>Number(historical(a))-Number(historical(b))||(a.research_due||'9999').localeCompare(b.research_due||'9999')||a.campaign_id.localeCompare(b.campaign_id));
+ return <main className="ss-page" data-story-section="coe-workspace">
+  {params.has('campaign')&&!id?<p role="alert">Invalid campaign identifier. <button className={btn} onClick={()=>select(null)}>Return to work queue</button></p>:id&&data?<CampaignResearchDetail key={id} id={id} viewer={data} onBack={()=>select(null)} onChanged={refresh}/>:<>
+  <header className="ss-header"><div><span className="ss-kicker">LYNX / Research execution</span><h1>COE Workspace</h1><p>From campaign strategy to verified prospect delivery and feedback.</p></div><div className="flex flex-wrap gap-2"><Link to="/story/work/coe-delivery" className={btn}>Delivery & accounts</Link><Link to="/COE/Dashboard" className={btn}>COE performance</Link><button className={btn} disabled={loading} onClick={refresh}><RefreshCw size={14}/>Refresh</button></div></header>
+  {data?.canAdmin&&<p className="ss-foot">Verified Super Admin · All clients, including inactive-client history, archived campaigns and private simulations. Use the Super Admin tab to edit any selected campaign.</p>}
+  <nav className="cs-tabbar" aria-label="COE workspace sections"><button type="button" aria-pressed={mode==='work'} onClick={()=>{setMode('work');resetPage()}}><ClipboardList size={15}/>My Work</button><button type="button" aria-pressed={mode==='campaigns'} onClick={()=>{setMode('campaigns');resetPage()}}><BookOpen size={15}/>Campaigns</button></nav>
+  <section className={panel}><div className="ss-split"><div><h2 className="text-lg font-semibold">{mode==='work'?'Research & review queue':'Campaign register'}</h2><p className="text-xs text-muted-foreground">{mode==='work'?'Open campaigns with unfinished prospect research or ATL review.':'Open any authorized campaign to view its brief, map workbooks, see feedback and performance.'} Page ordered by research deadline.</p></div>{data&&!loading&&<strong>{fmt(data.total)} matching campaigns</strong>}</div>
+  <form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();setSearch(input.trim());resetPage()}}><label className="grid gap-1 text-xs flex-1 min-w-[160px]">Search campaign or client<input className={field} aria-label="Search research campaigns" value={input} maxLength={100} onChange={e=>setInput(e.target.value)}/></label><label className="grid gap-1 text-xs">Client ID<input className={field+' w-28'} inputMode="numeric" pattern="[1-9][0-9]*" value={client} onChange={e=>{if(!e.target.value||/^[1-9][0-9]*$/.test(e.target.value)&&Number.isSafeInteger(Number(e.target.value))){setClient(e.target.value);resetPage()}}}/></label>{mode==='campaigns'&&<label className="grid gap-1 text-xs">Lifecycle<select className={field} value={status} onChange={e=>{setStatus(e.target.value);resetPage()}}><option value="all">All authorized</option><option value="open">Open</option><option value="closed">Closed</option>{data?.canAdmin&&<><option value="archived">Archived</option><option value="simulation">Private simulations</option></>}</select></label>}<button className={btn} type="submit" disabled={loading}>Search</button></form>
+  {loading&&<p role="status">Loading research campaigns…</p>}{error&&<p role="alert" className="ss-error">{error} <button className={btn} onClick={refresh}>Retry</button></p>}
+  {!loading&&!error&&data&&<>{!rows.length?<p>No campaigns match the current verified scope and filters.</p>:<div className="overflow-x-auto"><table className="w-full min-w-[920px] text-left text-sm"><thead className="text-xs text-muted-foreground"><tr>{['Campaign / client','Research owner','Research deadline','Research status','Mapped workbooks','ATL review','Planned launch',''].map((x,i)=><th key={i} className="p-3 border-b border-border">{x}</th>)}</tr></thead><tbody>{rows.map(r=><tr key={r.campaign_id} className="border-b border-border"><td className="p-3"><strong className="block">{r.title}</strong><small>{r.client_name} · {r.campaign_id} · {human(r.status)}{r.simulation?' · Simulation':''}{r.client_active!==1?' · Inactive client':''}</small></td><td className="p-3">{r.research_owner||'Unassigned'}</td><td className="p-3">{date(r.research_due)}{!historical(r)&&r.research_status!=='COMPLETED'&&r.research_due&&r.research_due<data.today&&<span className="block text-xs font-semibold">Overdue</span>}</td><td className="p-3">{human(r.research_status)}</td><td className="p-3"><Database size={14} className="inline mr-1"/>{fmt(r.mapped_workbooks)}</td><td className="p-3">{human(r.review_status)}<small className="block">{r.review_owner||'Unassigned'}</small></td><td className="p-3">{date(r.launch_date)}</td><td className="p-3"><button className={btn} type="button" onClick={()=>select(r.campaign_id)} aria-label={'Open research '+r.campaign_id}>Open <ArrowRight size={14}/></button></td></tr>)}</tbody></table></div>}<div className="flex items-center justify-end gap-2"><span className="text-xs">Page {previous.length+1} · {rows.length} shown</span><button className={btn} disabled={!previous.length} onClick={()=>{setAfter(previous[previous.length-1]||'');setPrevious(p=>p.slice(0,-1))}}>Previous</button><button className={btn} disabled={!data.next} onClick={()=>{if(data.next){setPrevious(p=>[...p,after]);setAfter(data.next)}}}>Next</button></div></>}
+  </section>
+  </>}
+ </main>
+}
