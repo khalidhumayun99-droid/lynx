@@ -10,6 +10,7 @@ import {ArrowRight,ArrowUpRight,CalendarDays,ChartNoAxesCombined,ClipboardList,D
 import {ROLES,currentScope,clientScope,production,choosePerspective,type Role,type Person,type Line,type Assignment,type Qbo} from './role-model.ts'
 import {percentage,dayLabel,clockLabel,dateOffset,weekAgenda} from './presentation.ts'
 import {periodRange} from './story-simple-model.ts'
+import {useStoryColumnFilters,useStoryFiltersEnabled,storyCellText,storyTextColumns} from './story-column-filters'
 import './prototype.css'
 type Client={client_id:number;client_name:string}
 type Task={client_id:number;campaign_id:string;record_id:string;title:string;status:string;due_date:string|null;owner_user_id:number|null;owner:string|null;stage:string|null}
@@ -38,9 +39,10 @@ function Metric({label,value,detail}:{label:string;value:ReactNode;detail?:React
 function Empty({children}:{children:ReactNode}){return <div className="p2-empty">{children}</div>}
 function Note({children}:{children:ReactNode}){return <p className="p2-note">{children}</p>}
 function Table({headers,rows,empty='No matching records.',size=12}:{headers:string[];rows:ReactNode[][];empty?:string;size?:number}){
- const [page,setPage]=useState(0),pages=Math.max(1,Math.ceil(rows.length/size)),current=Math.min(page,pages-1),start=current*size
- useEffect(()=>setPage(0),[rows.length])
- return <div className="p2-table-shell"><div className="p2-table-wrap"><table className="p2-table"><thead><tr>{headers.map((h,i)=><th scope="col" key={i}>{h}</th>)}</tr></thead><tbody>{rows.slice(start,start+size).map((r,i)=><tr key={start+i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>)}</tbody></table></div>{rows.length===0?<Empty>{empty}</Empty>:<div className="p2-pagination"><span>{start+1}–{Math.min(start+size,rows.length)} of {rows.length}</span>{pages>1&&<div><button type="button" disabled={!current} onClick={()=>setPage(current-1)}>Previous</button><span>{current+1} / {pages}</span><button type="button" disabled={current===pages-1} onClick={()=>setPage(current+1)}>Next</button></div>}</div>}</div>
+ const columnFilters=useStoryColumnFilters(rows,storyTextColumns(headers),(r,k)=>storyCellText(r[Number(k)]),useStoryFiltersEnabled()),filtered=columnFilters.rows
+ const [page,setPage]=useState(0),pages=Math.max(1,Math.ceil(filtered.length/size)),current=Math.min(page,pages-1),start=current*size
+ useEffect(()=>setPage(0),[filtered.length,columnFilters.revision])
+ return <div className="p2-table-shell">{columnFilters.controls}<div className="p2-table-wrap"><table className="p2-table"><thead><tr>{headers.map((h,i)=><th scope="col" key={i}>{h}{columnFilters.button(String(i))}</th>)}</tr></thead><tbody>{filtered.slice(start,start+size).map((r,i)=><tr key={start+i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>)}</tbody></table></div>{filtered.length===0?<Empty>{empty}</Empty>:<div className="p2-pagination"><span>{start+1}–{Math.min(start+size,filtered.length)} of {filtered.length}</span>{pages>1&&<div><button type="button" disabled={!current} onClick={()=>setPage(current-1)}>Previous</button><span>{current+1} / {pages}</span><button type="button" disabled={current===pages-1} onClick={()=>setPage(current+1)}>Next</button></div>}</div>}</div>
 }
 const roleIcon=(role:Role)=>role.group==='SDR'?(role.kind==='lead'?Users:ClipboardList):role.group==='COE'?(role.kind==='lead'?Layers3:Database):role.code==='PM'?CalendarDays:ChartNoAxesCombined
 export function RoleLauncher(){
