@@ -56,7 +56,7 @@ export async function verifiedScheduleWorkbooks(env:OperationsPilotEnv,clientId:
  const sources=await workbookSources(env,clientId),result=new Map<number,{processedAtUtc:string;preparedRows:number;label:string}>();
  for(const source of sources){
   const raw=source.date;
-  if(typeof raw!=='string'||!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(raw)||!Number.isFinite(Date.parse(raw))||Date.parse(raw)>Date.now()||typeof source.preparedRows!=='number'||source.preparedRows<=0)continue;
+  if(typeof raw!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(raw)||!Number.isFinite(Date.parse(raw))||Date.parse(raw)>Date.now()||typeof source.preparedRows!=='number'||source.preparedRows<=0)continue;
   result.set(source.id,{processedAtUtc:new Date(raw).toISOString(),preparedRows:source.preparedRows,label:source.label});
  }
  return result;
