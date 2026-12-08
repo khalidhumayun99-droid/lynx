@@ -17,7 +17,14 @@ export function pmWorkspaceHref(register:PmWorkspaceRegister,search=''){
 }
 export function storyPrimary(identity:Identity|undefined){return identity?.role==='pm'?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
 /** Native Story only. G2 keeps its existing destinations. */
-export function storyDockPrimary(identity:Identity|undefined){const base=identity&&['pm','sdr','atl','tl'].includes(identity.role)?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY];return identity?.superAdmin&&canUseCoeWorkspace(identity)?[...base,STORY_COE]:base}
+export function storyDockPrimary(identity:Identity|undefined){return identity&&['pm','sdr','atl','tl'].includes(identity.role)?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
+export function workspaceRegisterLinks(identity:Identity|undefined,search=''){
+ const pm=identity?.role==='pm'&&canUseStoryCampaigns(identity),coe=canUseCoeWorkspace(identity);
+ if(!pm&&!coe)return [];
+ const links:{id:string;title:string;href:string}[]=pm?PM_WORKSPACE_REGISTERS.map(r=>({...r,href:pmWorkspaceHref(r.id,search)})):[{id:'overview',title:['coe','coe_atl','coe_tl'].includes(identity?.role||'')?'Delivery & Accounts':'Workspace Overview',href:'/story/workspace'}];
+ if(coe)links.push({id:'coe',title:'Campaign Research (COE)',href:STORY_COE.href});
+ return links;
+}
 export const STORY_CHAPTERS=[
  {title:'Today',href:'/story/',description:'What deserves my attention?'},
  {title:'Work',href:'/story/work',description:'What do I need to move forward?'},
