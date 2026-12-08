@@ -10,6 +10,7 @@ import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,contentAuthorPer
 import {handleCampaignEvidence,verifiedWorkflowWorkbooks} from './campaign-evidence.ts';
 import {completionGate,workflowOverview,workflowDigest,signWorkflow,type WorkflowInput,type CompletionInput,type ReviewDecision} from './campaign-workflow.ts';
 import {handleCampaignAdmin,isSimulation} from './campaign-admin.ts';
+import {isResearchRole,canUseResearchRegister,researchClientScope,researchScopeIncludes,parseResearchQuery,researchRegisterQuery,RESEARCH_PAGE_SIZE} from './campaign-research.ts';
 import type {OperationsPilotEnv} from './private-gateway.ts';
 export type CampaignEnv=OtpEnv&OperationsPilotEnv&{
  LYNX_CAMPAIGNS_ENABLED?:string;
@@ -31,6 +32,7 @@ const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm','su
 // Owner-approved campaign-only PM portfolio access. Other roles retain verified
 // assignment/reporting scope. Active client_registry is the eligibility source.
 export async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
+ if(isResearchRole(actor.role)){const scope=researchClientScope(actor);const r=await db.prepare(scope.sql+' ORDER BY client_id').bind(...scope.params).all<{client_id:number}>();if(!r.success)throw Error('COE scope unavailable');return r.results.map(x=>x.client_id)}
  if(actor.role==='super_admin'||actor.role==='pm'){
   const rows=await db.prepare(
    'SELECT c.client_id FROM client_registry c WHERE c.operational_active=1 ORDER BY c.client_id'
@@ -72,6 +74,7 @@ export async function canReadCampaign(db:D1Database,actor:Actor,root:BaseRow):Pr
  if(actor.role==='super_admin')return true;
  if(root.status==='ARCHIVED'||isSimulation(root))return false;
  if(actor.role==='pm')return (await readableClientIds(db,actor)).includes(root.client_id);
+ if(isResearchRole(actor.role))return researchScopeIncludes(db,actor,root.client_id);
  if(actor.user_id===root.owner_user_id||
   (await readableClientIds(db,actor)).includes(root.client_id))return true;
  const task=await db.prepare(
@@ -121,7 +124,7 @@ async function getActor(request:Request,env:CampaignEnv):Promise<Actor|null>{
   'JOIN user_registry u ON u.slack_member_id=i.slack_member_id AND u.operational_active=1 '+
   'WHERE s.token_hash=? AND s.revoked_ms IS NULL LIMIT 1'
  ).bind(hash).first<{user_id:number;display_name:string;slack_member_id:string;primary_role_code:string|null}>();
- if(!row||!numericId(row.user_id)||(!adminGrant&&role==='pm'&&row.primary_role_code!=='PM'))return null;
+ if(!row||!numericId(row.user_id)||(!adminGrant&&(role==='pm'||isResearchRole(role))&&row.primary_role_code!==role.toUpperCase()))return null;
  return {user_id:row.user_id,display_name:row.display_name,slack_member_id:row.slack_member_id,role:adminGrant?'super_admin':role};
 }
 async function loadRoot(db:D1Database,id:string):Promise<BaseRow|null>{
@@ -292,6 +295,10 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
   "SELECT * FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='TASK' LIMIT 1"
  ).bind(taskId,root.campaign_id).first<BaseRow>();
  if(!row)return fail('Task not found',404);
+ // COE may update their current research deliverable, not another role's approval.
+ const responsibility=String(json(row.payload_json).responsibility||'');
+ const researchWriteScope=isResearchRole(actor.role)?researchClientScope(responsibility==='COE'?{role:'coe',user_id:actor.user_id}:actor):null;
+ if(researchWriteScope&&(!(await db.prepare('SELECT 1 ok WHERE ? IN ('+researchWriteScope.sql+')').bind(root.client_id,...researchWriteScope.params).first())||!(responsibility==='COE'&&row.owner_user_id===actor.user_id||responsibility==='OWNER'&&root.owner_user_id===actor.user_id&&campaignCreatorRoles.has(actor.role))))return fail('Current responsible COE or campaign owner required',403);
  if(row.owner_user_id!==actor.user_id&&root.owner_user_id!==actor.user_id&&
   !await isCampaignTeamManager(db,actor,root.client_id))
   return fail('Task owner or campaign manager required',403);
@@ -348,6 +355,8 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
   return output({ok:true,status:newStatus,record_version:row.record_version+1});
  }
 
+ const researchGuard=researchWriteScope?' AND ? IN ('+researchWriteScope.sql+')':'';
+ const researchArgs=researchWriteScope?[root.client_id,...researchWriteScope.params]:[];
  const payload=JSON.stringify({action:'TASK_STATUS_CHANGED',taskId,previousStatus:old,
   nextStatus:newStatus,reason:reason.trim(),actorUserId:actor.user_id});
  const eventId=root.campaign_id+':EVENT:'+crypto.randomUUID();
@@ -355,12 +364,12 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
   db.prepare("INSERT INTO campaign_records"+
    "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
    "SELECT ?,campaign_id,client_id,'EVENT','TASK_STATUS_CHANGED',?,'RECORDED',?,? "+
-   "FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_version=? AND record_type='TASK' AND EXISTS(SELECT 1 FROM campaign_records p WHERE p.record_id=? AND p.status NOT IN ('ARCHIVED','CLOSED'))")
-   .bind(eventId,actor.user_id,payload,actor.user_id,taskId,root.campaign_id,row.record_version,root.campaign_id),
+   "FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_version=? AND record_type='TASK' AND EXISTS(SELECT 1 FROM campaign_records p WHERE p.record_id=? AND p.status NOT IN ('ARCHIVED','CLOSED'))"+researchGuard)
+   .bind(eventId,actor.user_id,payload,actor.user_id,taskId,root.campaign_id,row.record_version,root.campaign_id,...researchArgs),
   db.prepare("UPDATE campaign_records SET status=?,record_version=record_version+1,"+
    "updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') "+
-   "WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records p WHERE p.record_id=? AND p.status NOT IN ('ARCHIVED','CLOSED'))")
-   .bind(newStatus,actor.user_id,taskId,root.campaign_id,row.record_version,root.campaign_id)
+   "WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records p WHERE p.record_id=? AND p.status NOT IN ('ARCHIVED','CLOSED'))"+researchGuard)
+   .bind(newStatus,actor.user_id,taskId,root.campaign_id,row.record_version,root.campaign_id,...researchArgs)
  ];
  const results=await db.batch(statements);
  if(results[0].meta.changes!==1||results[1].meta.changes!==1)
@@ -372,15 +381,17 @@ async function addTaskNote(db:D1Database,actor:Actor,root:BaseRow,taskId:string,
   "SELECT record_id,owner_user_id FROM campaign_records WHERE campaign_id=? AND record_id=? AND record_type='TASK'"
  ).bind(root.campaign_id,taskId).first<{record_id:string;owner_user_id:number|null}>();
  if(!task)return fail('Task not found',404);
- if(task.owner_user_id!==actor.user_id&&root.owner_user_id!==actor.user_id&&
+ const researchNote=isResearchRole(actor.role)&&['LIST-01','LIST-02'].some(code=>taskId===root.campaign_id+':TASK:'+code)&&await researchScopeIncludes(db,actor,root.client_id);
+ if(actor.role!=='super_admin'&&!researchNote&&task.owner_user_id!==actor.user_id&&root.owner_user_id!==actor.user_id&&
   !await isCampaignTeamManager(db,actor,root.client_id))return fail('Task owner or campaign manager required',403);
  const b=await readBody(req);
- if(!b||Object.keys(b).some(k=>k!=='text')||!isText(b.text,5000,3))return fail('Invalid note',400);
+ const categories=['CLARIFICATION_REQUEST','MAPPING_CORRECTION_REQUEST','RESEARCH_UPDATE','REVIEW_FEEDBACK'];
+ if(!b||Object.keys(b).some(k=>!['text','category'].includes(k))||!isText(b.text,5000,3)||b.category!==undefined&&(!categories.includes(String(b.category))||!['LIST-01','LIST-02'].some(code=>taskId===root.campaign_id+':TASK:'+code)))return fail('Invalid note',400);
  const noteId=root.campaign_id+':NOTE:'+crypto.randomUUID();
  const added=await db.prepare("INSERT INTO campaign_records"+
   "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
   "SELECT ?,campaign_id,client_id,'NOTE','Task note',?,'RECORDED',?,? FROM campaign_records WHERE record_id=? AND record_type='CAMPAIGN' AND status<>'ARCHIVED'"
- ).bind(noteId,actor.user_id,JSON.stringify({taskId,text:b.text.trim()}),actor.user_id,root.campaign_id).run();
+ ).bind(noteId,actor.user_id,JSON.stringify({taskId,text:b.text.trim(),...(b.category!==undefined?{category:b.category}:{})}),actor.user_id,root.campaign_id).run();
  if(added.meta.changes!==1)return fail('Campaign is archived; restore it before editing',409);
  return output({ok:true,note_id:noteId},201);
 }
@@ -490,6 +501,16 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
   if(write&&(!allowedOrigin(request)||env.LYNX_CAMPAIGNS_WRITES_ENABLED!=='true'))
    return fail('Campaign writes are disabled or the request origin is invalid',403);
   const db=env.injcoedb;
+  if(path==='/api/ops-campaigns/research-register'&&request.method==='GET'){
+   if(!canUseResearchRegister(actor.role))return fail('Verified COE or Super Admin role required',403);
+   const q=parseResearchQuery(url.searchParams);
+   if(!q)return fail('Invalid research register filters',400);
+   const sql=researchRegisterQuery(actor,q);
+   const [page,count]=await Promise.all([db.prepare(sql.sql).bind(...sql.params).all<Record<string,unknown>>(),db.prepare(sql.countSql).bind(...sql.countParams).first<{total:number}>()]);
+   if(!page.success||!count)return fail('Research register unavailable',503);
+   const rows=page.results.slice(0,RESEARCH_PAGE_SIZE);
+   return output({ok:true,rows,total:count.total,next:page.results.length>RESEARCH_PAGE_SIZE?rows[rows.length-1].campaign_id:null,today:istDay(),viewerUserId:actor.user_id,canAdmin:actor.role==='super_admin'});
+  }
   if(path==='/api/ops-campaigns/clients'&&request.method==='GET'){
    const ids=await readableClientIds(db,actor);
    if(ids.length===0)return output({ok:true,clients:[],canCreate:false,canAdmin:actor.role==='super_admin'});
