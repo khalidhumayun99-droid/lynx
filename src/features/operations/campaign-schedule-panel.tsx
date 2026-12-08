@@ -1,0 +1,76 @@
+import {useEffect,useState,type FormEvent} from 'react';
+import {Link} from 'react-router-dom';
+import {CalendarDays,Check,Clock,RefreshCw} from 'lucide-react';
+import {changeCampaignSchedule,getEvidenceChoices,type CampaignDetail,type ScheduleMutation,type EvidenceChoice} from './campaign-client';
+import {businessDate,shiftBusiness,preparedRows,delayWorkingDays,MAX_CYCLE_WEEKS,type Cycle,type Delivery} from '../../integrations/operations/campaign-schedule-v2.ts';
+
+const btn='inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold disabled:opacity-40';
+const field='w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground';
+const label='grid gap-1 text-xs font-semibold';
+const state=(s:string)=>s.replaceAll('_',' ').toLowerCase().replace(/^./,x=>x.toUpperCase());
+const day=(d:string|null|undefined)=>d?d.slice(0,10):'Unscheduled';
+type Change=Omit<ScheduleMutation,'expectedVersion'|'cycleNumber'|'requestId'|'reason'>;
+
+export function CampaignSchedulePanel({detail,mode,onChanged,onBusyChange,onDirtyChange}:{detail:CampaignDetail;mode:'coe'|'management';onChanged:()=>void;onBusyChange?:(v:boolean)=>void;onDirtyChange?:(v:boolean)=>void}){
+ const schedule=detail.schedule!;
+ const [cycleNumber,setCycleNumber]=useState(schedule.cycles[0]?.cycle.cycleNumber??1);
+ const [deliveryId,setDeliveryId]=useState('');
+ const [reason,setReason]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+ const [query,setQuery]=useState(''),[choices,setChoices]=useState<EvidenceChoice[]>([]),[workbook,setWorkbook]=useState('');
+ const [searching,setSearching]=useState(false);
+ const [weeks,setWeeks]=useState(2),[extensionStart,setExtensionStart]=useState('');
+ const [decision,setDecision]=useState<'RETAIN'|'REFINE'|'REPLACE'|'STOP'>('RETAIN');
+ const entry=schedule.cycles.find(c=>c.cycle.cycleNumber===cycleNumber)||schedule.cycles[0],c=entry?.cycle;
+ const selected=c?.deliveries.find(d=>d.id===deliveryId)||c?.deliveries.find(d=>d.status!=='COMPLETED')||c?.deliveries[0];
+ const canSubmit=!!c&&schedule.permissions.submit&&c.state==='ACTIVE'&&c.coeId!==null;
+ const canManage=schedule.permissions.manage;
+ useEffect(()=>{onDirtyChange?.(!!reason.trim()||!!workbook)},[reason,workbook,onDirtyChange]);
+ useEffect(()=>{onBusyChange?.(busy)},[busy,onBusyChange]);
+ useEffect(()=>{return()=>{onBusyChange?.(false);onDirtyChange?.(false)}},[]);
+ if(!c||!entry)return <p>No versioned campaign schedule recorded.</p>;
+ const last=schedule.cycles[schedule.cycles.length-1].cycle;
+ const nextStart=shiftBusiness(last.startDate,last.durationWeeks*5);
+ const extensionMin=businessDate(nextStart>schedule.today?nextStart:schedule.today);
+ const change=async(input:Change,requireReason=false)=>{
+  if(busy)return;
+  if(requireReason&&reason.trim().length<3){setNotice('Record a specific reason first.');return}
+  setBusy(true);setNotice('');
+  try{
+   await changeCampaignSchedule(detail.campaign.campaign_id,{...input,cycleNumber:c.cycleNumber,expectedVersion:entry.recordVersion,requestId:crypto.randomUUID(),reason:reason.trim()});
+   setReason('');setWorkbook('');setChoices([]);setNotice('Schedule and work history updated.');onChanged();
+  }catch(e){setNotice(e instanceof Error?e.message:'Schedule update failed')}finally{setBusy(false)}
+ };
+ const search=async(e:FormEvent)=>{
+  e.preventDefault();setSearching(true);setNotice('');setChoices([]);setWorkbook('');
+  try{const result=await getEvidenceChoices(detail.campaign.campaign_id,'WORKBOOK',query.trim());setChoices(result.choices.filter(x=>!x.mapping&&!x.unavailable&&!!x.source.date&&Date.parse(x.source.date)>=Date.parse(c.createdAtUtc)&&typeof x.source.preparedRows==='number'&&x.source.preparedRows>0));if(result.truncated)setNotice('Search by exact workbook ID for more results.')}
+  catch(e){setNotice(e instanceof Error?e.message:'Cleaner lookup unavailable')}finally{setSearching(false)}
+ };
+ const done=c.deliveries.filter(d=>d.status==='COMPLETED').length,rows=c.deliveries.reduce((n,d)=>n+preparedRows(d),0);
+ return <section className="cs-surface space-y-4" aria-label={mode==='coe'?'Weekly COE deliveries':'Shared campaign schedule'}>
+  <div className="flex flex-wrap items-start justify-between gap-3"><div><span className="cs-kicker">Campaign cycle / {c.cycleNumber}</span><h2 className="text-lg font-semibold">{mode==='coe'?'Your sheet deliveries':'Weekly delivery and review schedule'}</h2><p className="text-xs text-muted-foreground">One sheet per week · working days only · {c.contactBenchmark} prepared rows benchmark · {state(c.priority)}</p></div><label className={label}>Cycle<select className={field} value={c.cycleNumber} disabled={busy} onChange={e=>{setCycleNumber(Number(e.target.value));setDeliveryId('');setReason('');setChoices([]);setWorkbook('')}}>{schedule.cycles.map(x=><option key={x.cycle.cycleNumber} value={x.cycle.cycleNumber}>{x.cycle.cycleNumber===1?'Original campaign':'Extension '+(x.cycle.cycleNumber-1)} · {x.cycle.durationWeeks} weeks</option>)}</select></label></div>
+  <div className="grid gap-2 sm:grid-cols-3">{[['Deliveries completed',done+' / '+c.deliveries.length],['Prepared rows',rows.toLocaleString('en-IN')],['Cycle status',state(c.state)]].map(([k,v])=><div key={k} className="rounded-xl border border-border p-3"><div className="text-xs text-muted-foreground">{k}</div><strong>{v}</strong></div>)}</div>
+  {c.coeId===null&&<p role="alert">No verified COE assigned. No delivery date has been allocated.</p>}
+  {notice&&<p role="status" className="ss-status">{notice}</p>}
+  <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-left text-xs"><thead><tr>{['Delivery','Original date','Current date','Actual completion','Prepared rows','Status'].map(x=><th className="p-2 border-b border-border" key={x}>{x}</th>)}</tr></thead><tbody>{c.deliveries.map(d=><tr key={d.id} className="border-b border-border"><td className="p-2"><button className={btn} type="button" aria-pressed={selected?.id===d.id} disabled={busy} onClick={()=>{setDeliveryId(d.id);setChoices([]);setWorkbook('');setReason('')}}>Week {d.week}</button></td><td className="p-2">{day(d.originalDue?.date)}</td><td className="p-2">{day(d.forecastDue?.date)}{d.status!=='COMPLETED'&&d.originalDue&&d.forecastDue&&d.forecastDue.date>d.originalDue.date&&<small className="block text-muted-foreground">Rescheduled</small>}</td><td className="p-2">{d.actualCompletedAtUtc?new Date(d.actualCompletedAtUtc).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—'}{(delayWorkingDays(d)??0)>0&&<small className="block">{delayWorkingDays(d)} working days late</small>}</td><td className="p-2">{preparedRows(d)} / {c.contactBenchmark}</td><td className="p-2">{state(d.status)}{d.status!=='COMPLETED'&&d.originalDue&&d.originalDue.date<schedule.today&&<small className="block font-semibold">Overdue</small>}</td></tr>)}</tbody></table></div>
+  {selected&&<section className="rounded-xl border border-border p-3 space-y-3" aria-label="Selected weekly delivery"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Week {selected.week} · {state(selected.status)}</h3>{mode==='coe'&&<Link className={btn} to="/DomainEngine">Prepare sheet</Link>}</div>
+   {selected.reason&&<p className="text-sm whitespace-pre-wrap break-words">{selected.reason}</p>}
+   <div className="space-y-2">{selected.submissions.map(r=><div className="flex flex-wrap justify-between gap-2 border-b border-border pb-2 text-xs" key={r.mappingRecordId}><strong>Workbook #{r.workbookId}</strong><span>{r.preparedRows} prepared rows</span><span>{new Date(r.submittedAtUtc).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</span></div>)}{!selected.submissions.length&&<p className="text-xs text-muted-foreground">No workbooks submitted.</p>}</div>
+   {canSubmit&&(mode==='coe'||detail.canAdmin)&&selected.status!=='CANCELLED'&&<><label className={label}>Reason / update<textarea className={field} rows={2} maxLength={1000} value={reason} disabled={busy} onChange={e=>setReason(e.target.value)} placeholder="Required for delays, blocks, below-benchmark final deliveries and admin actions."/></label>
+    <div className="flex flex-wrap gap-2">{selected.status!=='COMPLETED'&&selected.status!=='IN_PROGRESS'&&<button type="button" className={btn} disabled={busy} onClick={()=>void change({action:'STATUS',deliveryId:selected.id,status:'IN_PROGRESS'})}>Start / resume</button>}{!['COMPLETED','BLOCKED'].includes(selected.status)&&<button type="button" className={btn} disabled={busy} onClick={()=>void change({action:'STATUS',deliveryId:selected.id,status:'BLOCKED'},true)}>Mark blocked</button>}</div>
+    {selected.status!=='BLOCKED'&&<><form className="flex flex-wrap items-end gap-2" onSubmit={e=>void search(e)}><label className={label+' flex-1 min-w-40'}>New Cleaner workbook<input className={field} value={query} onChange={e=>setQuery(e.target.value)} maxLength={100} placeholder="Workbook ID or name"/></label><button className={btn} disabled={busy||searching} type="submit">{searching?'Searching…':'Find workbook'}</button></form>
+     {choices.length>0&&<label className={label}>Verified workbook<select className={field} value={workbook} onChange={e=>setWorkbook(e.target.value)}><option value="">Select workbook</option>{choices.map(x=><option value={x.source.id} key={x.source.id}>{x.source.id} · {x.source.label} · {x.source.preparedRows} rows</option>)}</select></label>}
+     <div className="flex flex-wrap gap-2"><button className={btn} type="button" disabled={busy||!workbook} onClick={()=>void change({action:'SUBMIT',deliveryId:selected.id,workbookId:Number(workbook),complete:false})}>{selected.status==='COMPLETED'?'Add additional workbook':'Submit partial'}</button>{selected.status!=='COMPLETED'&&<><button className="ss-primary" type="button" disabled={busy||!workbook} onClick={()=>void change({action:'SUBMIT',deliveryId:selected.id,workbookId:Number(workbook),complete:true})}>Submit and complete</button><button className={btn} type="button" disabled={busy||!selected.submissions.length} onClick={()=>void change({action:'COMPLETE',deliveryId:selected.id})}>Complete existing delivery</button></>}</div></>}
+   </>}
+  </section>}
+  {mode==='management'&&<><section className="space-y-2"><h3 className="font-semibold">Dependent reviews</h3>{c.reviews.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-xs"><span><strong>{r.id.endsWith('REVIEW-01')?'Performance review':r.id.endsWith('REVIEW-02')?'Continue / change / stop':'Extension review'}</strong> · {state(r.status)}</span><span>{day(r.originalDue)} → {day(r.forecastDue)}</span>{canManage&&c.cycleNumber>1&&r.status==='PENDING'&&<><select className={field+' max-w-40'} value={decision} onChange={e=>setDecision(e.target.value as typeof decision)}>{['RETAIN','REFINE','REPLACE','STOP'].map(v=><option key={v}>{v}</option>)}</select><button type="button" className={btn} disabled={busy} onClick={()=>void change({action:'REVIEW',reviewId:r.id,decision},true)}>Confirm review</button></>}</div>)}</section>
+   {canManage&&<section className="space-y-3 rounded-xl border border-border p-3"><h3 className="font-semibold">Manage schedule</h3><label className={label}>Change reason<textarea className={field} maxLength={1000} rows={2} value={reason} onChange={e=>setReason(e.target.value)}/></label><div className="flex flex-wrap gap-2"><button className={btn} disabled={busy||c.state!=='ACTIVE'} type="button" onClick={()=>void change({action:'PRIORITY',priority:c.priority==='URGENT'?'NORMAL':'URGENT'},true)}>{c.priority==='URGENT'?'Restore FCFS':'Mark urgent'}</button><button className={btn} disabled={busy} type="button" onClick={()=>void change({action:'REPLAN'},true)}><RefreshCw size={13}/>Recalculate dates</button></div>{c.cycleNumber===last.cycleNumber&&<div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-end"><label className={label}>Extension (weeks)<input type="number" min={1} max={MAX_CYCLE_WEEKS} className={field} value={weeks} onChange={e=>setWeeks(Number(e.target.value))}/></label><label className={label}>Extension start<input type="date" className={field} min={extensionMin} value={extensionStart||extensionMin} onChange={e=>setExtensionStart(e.target.value)}/></label><button type="button" className={btn} disabled={busy||!Number.isSafeInteger(weeks)||weeks<1||weeks>MAX_CYCLE_WEEKS} onClick={()=>void change({action:'EXTEND',durationWeeks:weeks,startDate:extensionStart||extensionMin},true)}>Extend campaign</button></div>}</section>}
+  </>}
+  <p className="text-xs text-muted-foreground">Workbook counts use canonical Cleaner prepared rows, not deduplicated new contacts. Original dates and completed delivery timestamps remain in history.</p>
+ </section>
+}
+
+export function SchedulePerformance({detail}:{detail:CampaignDetail}){
+ const deliveries=detail.schedule?.cycles.flatMap(x=>x.cycle.deliveries)||[],done=deliveries.filter(d=>d.status==='COMPLETED');
+ const onTime=done.filter(d=>delayWorkingDays(d)===0).length;
+ return <div className="grid gap-3 sm:grid-cols-3" aria-label="Research delivery performance">{[['Completed deliveries',done.length],['Prepared rows',deliveries.reduce((n,d)=>n+preparedRows(d),0)],['On-time completed',done.length?onTime+' / '+done.length:'—']].map(([k,v])=><div className="cs-surface" key={k}><span className="text-xs text-muted-foreground">{k}</span><strong className="block text-xl">{v}</strong></div>)}</div>
+}
