@@ -1,8 +1,8 @@
 import {useEffect,useState,type FormEvent} from 'react';
 import {Link} from 'react-router-dom';
-import {CalendarDays,Check,Clock,RefreshCw} from 'lucide-react';
+import {RefreshCw} from 'lucide-react';
 import {changeCampaignSchedule,getEvidenceChoices,type CampaignDetail,type ScheduleMutation,type EvidenceChoice} from './campaign-client';
-import {businessDate,shiftBusiness,preparedRows,delayWorkingDays,MAX_CYCLE_WEEKS,type Cycle,type Delivery} from '../../integrations/operations/campaign-schedule-v2.ts';
+import {businessDate,shiftBusiness,preparedRows,delayWorkingDays,MAX_CYCLE_WEEKS} from '../../integrations/operations/campaign-schedule-v2.ts';
 
 const btn='inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold disabled:opacity-40';
 const field='w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground';
