@@ -11,7 +11,7 @@ const now=new Date().toISOString(),today=localDate(now),createdAt=new Date(Date.
 const config={durationWeeks:2,researchStartDate:businessDate(today),priority:'NORMAL'};
 function fixture(){
  const sql=new DatabaseSync(':memory:');
- sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE client_registry(client_id INTEGER PRIMARY KEY,operational_active INTEGER,display_name TEXT,account_key TEXT); CREATE TABLE user_registry(user_id INTEGER PRIMARY KEY,primary_role_code TEXT,operational_active INTEGER,display_name TEXT); CREATE TABLE v_client_team_assignment_rows(client_id INTEGER,user_id INTEGER,responsibility TEXT,effective_to_utc TEXT,evidence_status TEXT); CREATE TABLE user_reporting_lines(user_id INTEGER,manager_user_id INTEGER,relation_scope TEXT,effective_to_utc TEXT,evidence_status TEXT); INSERT INTO client_registry VALUES(2001,1,'Alpha','alpha'),(2002,1,'Beta','beta'),(2003,1,'Other','other'); INSERT INTO user_registry VALUES(101,'COE',1,'Researcher'),(102,'COE',1,'Other researcher'),(201,'ATL',1,'ATL'),(301,'PM',1,'PM'); INSERT INTO v_client_team_assignment_rows VALUES(2001,101,'COE',NULL,'CURRENT_SOURCE_ONLY'),(2002,101,'COE',NULL,'CURRENT_SOURCE_ONLY'),(2003,102,'COE',NULL,'CURRENT_SOURCE_ONLY'),(2001,201,'ATL',NULL,'CURRENT_SOURCE_ONLY'),(2002,201,'ATL',NULL,'CURRENT_SOURCE_ONLY');");
+ sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE client_registry(client_id INTEGER PRIMARY KEY,operational_active INTEGER,display_name TEXT,account_key TEXT); CREATE TABLE user_registry(user_id INTEGER PRIMARY KEY,primary_role_code TEXT,operational_active INTEGER,display_name TEXT); CREATE TABLE v_client_team_assignment_rows(client_id INTEGER,user_id INTEGER,responsibility TEXT,effective_to_utc TEXT,evidence_status TEXT); CREATE TABLE user_reporting_lines(user_id INTEGER,manager_user_id INTEGER,relation_scope TEXT,effective_to_utc TEXT,evidence_status TEXT); INSERT INTO client_registry VALUES(2001,1,'Alpha','alpha'),(2002,1,'Beta','beta'),(2003,1,'Other','other'); INSERT INTO user_registry VALUES(101,'COE',1,'Researcher'),(102,'COE',1,'Other researcher'),(201,'ATL',1,'ATL'),(301,'PM',1,'PM'); INSERT INTO v_client_team_assignment_rows VALUES(2001,101,'COE',NULL,'CURRENT_SOURCE_ONLY'),(2002,101,'COE',NULL,'CURRENT_SOURCE_ONLY'),(2003,102,'COE',NULL,'CURRENT_SOURCE_ONLY'),(2001,201,'ATL',NULL,'CURRENT_SOURCE_ONLY'),(2002,201,'ATL',NULL,'CURRENT_SOURCE_ONLY'),(2003,201,'ATL',NULL,'CURRENT_SOURCE_ONLY');");
  sql.exec(foundation);sql.exec(evidence);
  const statement=(query,args=[])=>({bind:(...next)=>statement(query,next),first:async()=>sql.prepare(query).get(...args)||null,all:async()=>({success:true,results:sql.prepare(query).all(...args)}),_run:()=>({meta:{changes:Number(sql.prepare(query).run(...args).changes)}})});
  let hook=null;
@@ -105,4 +105,15 @@ test('schedule config rejects unknown fields, excessive duration and invalid dat
  assert.equal(parseScheduleConfig({...config,coeId:101}),null);
  assert.equal(parseScheduleConfig({...config,researchStartDate:'2026-02-30'}),null);
  assert.deepEqual(parseScheduleConfig(config),config);
+});
+
+test('pilot creation fails closed for missing or conflicting COE and ATL assignments',async()=>{
+ const f=fixture();try{
+  f.sql.prepare("DELETE FROM v_client_team_assignment_rows WHERE client_id=2001 AND responsibility='COE'").run();
+  await assert.rejects(f.create(2001),/verified active COE/);
+  f.sql.prepare("INSERT INTO v_client_team_assignment_rows VALUES(2001,101,'COE',NULL,'CURRENT_SOURCE_ONLY')").run();
+  f.sql.prepare("DELETE FROM v_client_team_assignment_rows WHERE client_id=2001 AND responsibility='ATL'").run();
+  await assert.rejects(f.create(2001),/verified active ATL/);
+  assert.equal(f.objects.size,0);assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records").get().n,0);
+ }finally{f.sql.close()}
 });
