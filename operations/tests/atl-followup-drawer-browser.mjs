@@ -22,7 +22,7 @@ try{
   const page=await browser.newPage({viewport:{width:1440,height:960}})
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
-  let detailReads=0,delegatedReads=0,deny=false,recordingWrites=0,qboWrites=0
+  let detailReads=0,delegatedReads=0,deny=false,recordingWrites=0,qboWrites=0,reschedules=0
   const selectedId=role==='atl'?'102':'101'
   let masterUpdatedAt=meeting.masterUpdatedAt,company=meeting.company,ndaCompany='Original NDA company',ndaAt=meeting.masterUpdatedAt,ndaWrites=0,evidenceDate=today
   await page.route(base+'/**',async route=>{
@@ -39,12 +39,17 @@ try{
     const evidence=[{...evidenceBase,response_id:201,qbo:'NDA',company:ndaCompany},{...evidenceBase,response_id:202,qbo:'RFQ',company:'Historical RFQ company'},{...evidenceBase,response_id:103,qbo:'Meeting',company:'Historical pending prospect',eligible:0,achievement_date:null,approval:'Pending / unverified',approval_status:'PENDING'},{...evidenceBase,response_id:104,qbo:'Meeting',company:'Historical rejected prospect',eligible:0,achievement_date:null,approval:'Rejected',approval_status:'REJECTED'}]
     return respond({ok:true,role:role.toUpperCase(),preview:false,owner_management:false,root:people[role==='atl'?1:2],managers:[people[role==='atl'?1:2]],people:people.slice(0,3),scope:{atls:[2],sdrs:[1],ids:[1,2,3],sdrAtl:{'1':2}},clients:[{client_id:2001,client_name:'Example Client'}],assignments:[{client_id:2001,user_id:2,responsibility:'ATL',display_name:'Example ATL'}],qbos:evidence,prior:[],prior_from:from,prior_to:to,from,to,today,meetingFrom:url.searchParams.get('meetingFrom'),meetingTo:url.searchParams.get('meetingTo'),meetings:role==='atl'?[{...record,atl_user_id:2,sdr:'Example SDR',atl:'Example ATL'},peerRecord]:[record],meeting_people:role==='atl'?people:people.slice(0,3),meeting_sdr_atl:role==='atl'?{'1':2,'5':4}:{'1':2},meeting_truncated:false,performance_meetings:[record],performance_meeting_truncated:false,targets:null,staff_plans:null,client_plans:null,target_month:today.slice(0,7),controls:null})
    }
-   if(path==='/api/lynx-auth/pm/access')return respond({ok:true,role,allowed:true,readOnly:false,canOutcome:false,canReschedule:false,canUpdateInvite:true,canAssignPm:false,canReassignPm:false})
+   if(path==='/api/lynx-auth/pm/access')return respond({ok:true,role,allowed:true,readOnly:false,canOutcome:false,canReschedule:role==='atl',canUpdateInvite:true,canAssignPm:false,canReassignPm:false})
    if(path==='/api/lynx-auth/pm/meeting'){
     const id=url.searchParams.get('id');detailReads++
     if(role==='atl'&&['103','104'].includes(id))return respond({ok:true,meeting:{...meeting,id,company:id==='103'?'Historical pending prospect':'Historical rejected prospect',approved:false,approval:id==='103'?'Pending / unverified':'Rejected',status:'Pending',meetingDateCt:evidenceDate,meetingDateLocal:evidenceDate,writable:false,rescheduleAllowed:false},timeline:[],followups:[]})
     assert.equal(id,selectedId)
-    return respond({ok:true,meeting:{...meeting,id:selectedId,company,prospectPhone:role==='atl'?'+1 202-555-0102':'+1 202-555-0101',masterUpdatedAt,followupCount:writes},timeline:[],followups:[]})
+    return respond({ok:true,meeting:{...meeting,id:selectedId,company,prospectPhone:role==='atl'?'+1 202-555-0102':'+1 202-555-0101',masterUpdatedAt,followupCount:writes,activityVersion:1+reschedules,meetingTimeLocal:reschedules?'10:00 AM':meeting.meetingTimeLocal,meetingTimeCt:reschedules?'10:00':meeting.meetingTimeCt,rescheduleCount:reschedules},timeline:[],followups:[]})
+   }
+   if(path==='/api/lynx-auth/pm/reschedule'){
+    assert.equal(role,'atl');assert.equal(route.request().method(),'POST');
+    const x=route.request().postDataJSON();assert.equal(x.id,selectedId);assert.equal(x.expectedVersion,1+reschedules);assert.equal(x.expectedUpdatedAt,masterUpdatedAt);assert.equal(x.newClock,'10:00');assert.equal(x.newZone,'America/Chicago');assert.equal(x.prospectEmail,meeting.prospectEmail);assert.equal('actor' in x,false);
+    reschedules++;masterUpdatedAt='2026-12-03T14:00:00Z';return respond({ok:true,saved:true,warning:'Review external calendar invitation'});
    }
    if(path==='/api/lynx-auth/story/sdr-meeting'){
     assert.equal(role,'atl');assert.equal(url.searchParams.get('id'),selectedId);delegatedReads++
@@ -101,6 +106,9 @@ try{
   assert.ok(await contrast(native.getByRole('heading',{name:'Example Client ↔ Example Prospect'}))>=4.5,'Meeting heading must remain readable on a white drawer in a dark shell')
   assert.ok(await contrast(native.getByText(writes+' recorded',{exact:true}))>=4.5,'Meeting values must remain readable')
   const follow=native.getByRole('button',{name:'Update SDR Follow-up',exact:true})
+  assert.equal(await native.getByRole('button',{name:'Reschedule meeting',exact:true}).count(),role==='atl'?1:0)
+  assert.equal(await native.getByRole('button',{name:'Record Show / No Show',exact:true}).count(),0)
+  assert.equal(await native.getByRole('button',{name:'Cancel meeting',exact:true}).count(),0)
   if(role==='tl'){
    assert.equal(await follow.count(),0,'TL must not acquire delegated follow-up permission');assert.equal(await native.getByRole('navigation',{name:'Meeting sections'}).count(),0)
    assert.equal(delegatedReads,0)
@@ -142,6 +150,12 @@ try{
     await native.getByRole('button',{name:'Activity History',exact:true}).click()
     await native.getByText('Correction history (2)',{exact:true}).waitFor()
     await native.getByText('Correct shared audio reference',{exact:false}).waitFor()
+    await native.getByRole('button',{name:'Overview',exact:true}).click()
+    await native.getByRole('button',{name:'Reschedule meeting',exact:true}).click()
+    await native.getByLabel('Meeting time (h:mm)',{exact:true}).fill('10:00')
+    await native.getByRole('button',{name:'Submit original CHUCK reschedule',exact:true}).click()
+    await native.getByText('Operational meeting schedule updated through CHUCK.',{exact:false}).waitFor()
+    assert.equal(reschedules,1)
   }
   await native.getByRole('button',{name:'Close',exact:true}).click()
   await native.waitFor({state:'hidden'})
@@ -198,6 +212,7 @@ try{
    await native.getByRole('navigation',{name:'Meeting sections',exact:true}).waitFor()
    await native.getByRole('heading',{name:'Example Client ↔ Historical pending prospect',exact:true}).waitFor()
    assert.equal(await evidenceDrawer.count(),0)
+   assert.equal(await native.getByRole('button',{name:'Reschedule meeting',exact:true}).isDisabled(),true)
    await native.getByRole('button',{name:'Close',exact:true}).click()
    await approval.selectOption('Rejected')
    await evidence.getByRole('button',{name:'Open Meeting #104',exact:true}).click()
