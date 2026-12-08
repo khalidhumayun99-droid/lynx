@@ -3,13 +3,13 @@ import {numericId} from './campaign-core.ts';
 export const isResearchRole=(role:string)=>['coe','coe_atl','coe_tl'].includes(role);
 export const canUseResearchRegister=(role:string)=>role==='super_admin'||isResearchRole(role);
 export type ResearchActor={role:string;user_id:number};
-export type ResearchQuery={after:string;clientId:number|null;search:string;status:'all'|'open'|'closed'|'archived'|'simulation'};
+export type ResearchQuery={after:string;clientId:number|null;search:string;status:'all'|'work'|'open'|'closed'|'archived'|'simulation'};
 export const RESEARCH_PAGE_SIZE=60;
 const campaignId=/^\d+-\d{2}-\d{2}-\d{4}(?:-\d{2})?$/;
 export function parseResearchQuery(params:URLSearchParams):ResearchQuery|null{
  if([...params.keys()].some(k=>!['after','clientId','q','status'].includes(k))||new Set(params.keys()).size!==params.size)return null;
  const after=params.get('after')||'',raw=params.get('clientId'),search=(params.get('q')||'').trim(),status=params.get('status')||'all';
- if(after&&!campaignId.test(after)||raw!==null&&(!/^[1-9]\d*$/.test(raw)||!numericId(Number(raw)))||search.length>100||!['all','open','closed','archived','simulation'].includes(status))return null;
+ if(after&&!campaignId.test(after)||raw!==null&&(!/^[1-9]\d*$/.test(raw)||!numericId(Number(raw)))||search.length>100||!['all','work','open','closed','archived','simulation'].includes(status))return null;
  return {after,clientId:raw===null?null:Number(raw),search,status:status as ResearchQuery['status']};
 }
 /** Require exactly one active, role-valid, non-conflicting current COE assignment.
@@ -42,6 +42,7 @@ export function researchRegisterQuery(actor:ResearchActor,q:ResearchQuery){
  if(q.clientId!==null){filter.push('c.client_id=?');params.push(q.clientId)}
  if(q.search){filter.push("instr(lower(c.title||' '||coalesce(cr.display_name,cr.account_key)||' '||c.campaign_id),lower(?))>0");params.push(q.search)}
  const ordinary="coalesce(json_extract(c.payload_json,'$.simulation'),0)=0";
+ if(q.status==='work')filter.push("cr.operational_active=1 AND c.status NOT IN ('CLOSED','ARCHIVED') AND "+ordinary+" AND (coalesce(t.status,'MISSING')<>'COMPLETED' OR coalesce(r.status,'MISSING')<>'COMPLETED')");
  if(q.status==='open')filter.push("c.status NOT IN ('CLOSED','ARCHIVED') AND "+ordinary);
  if(q.status==='closed')filter.push("c.status='CLOSED' AND "+ordinary);
  if(q.status==='archived')filter.push("c.status='ARCHIVED' AND "+ordinary);
