@@ -33,6 +33,10 @@ export async function handleCampaignAdmin(req:Request,db:D1Database,actor:AdminA
  const fingerprint=JSON.stringify(Object.keys(b).sort().map(k=>[k,b[k]]));
  const existing=await db.prepare("SELECT created_by_user_id,json_extract(payload_json,'$.fingerprint') fingerprint FROM campaign_records WHERE record_id=? AND record_type='EVENT'").bind(eventId).first<{created_by_user_id:number;fingerprint:string}>();
  if(existing)return existing.created_by_user_id===actor.user_id&&existing.fingerprint===fingerprint?reply({ok:true,already:true}):fail('Request ID already used',409);
+ const scheduled=(parse(root.payload_json).scheduleV2 as {version?:number}|undefined)?.version===2;
+ // V2 critical corrections must go through the schedule transaction. Legacy
+ // admin actions may not silently release workbook receipts or alter frozen dates.
+ if(scheduled&&(action==='ARCHIVE'||action==='RESTORE'))return fail('Scheduled campaign archive/restore requires schedule-aware administration',409);
  const archived=root.status==='ARCHIVED';
  if(archived&&action!=='RESTORE')return fail('Restore the archived campaign before editing',409);
  if(action==='RESTORE'&&!archived)return fail('Campaign is not archived',409);
@@ -44,6 +48,7 @@ export async function handleCampaignAdmin(req:Request,db:D1Database,actor:AdminA
   const row=await db.prepare("SELECT * FROM campaign_records WHERE campaign_id=? AND record_id=? AND record_type='TASK'").bind(root.campaign_id,b.taskId).first<Row>();
   if(!row)return fail('Task not found',404);
   if(row.record_version!==expected)return fail('Task changed; refresh before editing',409);
+  if(scheduled&&['LIST-01','LIST-02','REVIEW-01','REVIEW-02','LAUNCH-01'].includes(String(parse(row.payload_json).taskCode))&&(b.ownerUserId!==row.owner_user_id||b.status!==row.status||b.dueDate!==row.due_date))return fail('Use schedule-aware administration for this milestone',409);
   const next={title:b.title.trim(),ownerUserId:b.ownerUserId,status:b.status,dueDate:b.dueDate};
   const event={action:'ADMIN_TASK_UPDATED',actorUserId:actor.user_id,taskId:row.record_id,reason:reason.trim(),previous:{title:row.title,ownerUserId:row.owner_user_id,status:row.status,dueDate:row.due_date},next,fingerprint};
   statements.push(db.prepare(auditInsert+"SELECT ?,campaign_id,client_id,'EVENT','ADMIN_TASK_UPDATED',?,'RECORDED',?,? FROM campaign_records WHERE record_id=? AND record_type='TASK' AND record_version=? AND "+rootGuard).bind(eventId,actor.user_id,JSON.stringify(event),actor.user_id,row.record_id,expected,root.campaign_id));
@@ -58,6 +63,7 @@ export async function handleCampaignAdmin(req:Request,db:D1Database,actor:AdminA
    const {year,month,day}=istParts(new Date()),today=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
    if(b.actualLaunchDate!==undefined&&b.actualLaunchDate!==null&&(!validDate(b.actualLaunchDate)||b.actualLaunchDate>today))return fail('Actual launch date cannot be in the future',400);
    next={title:b.title.trim(),ownerUserId:b.ownerUserId as number,status:b.status as string,launchDate:b.launchDate,decision:b.decision as string|null,actualLaunchDate:b.actualLaunchDate===undefined?previous.actualLaunchDate:b.actualLaunchDate};
+   if(scheduled&&(next.ownerUserId!==previous.ownerUserId||next.status!==previous.status||next.launchDate!==previous.launchDate||next.actualLaunchDate!==previous.actualLaunchDate||next.decision!==previous.decision))return fail('Use schedule-aware administration for lifecycle, launch and assignment corrections',409);
    nextPayload={...payload,launchDate:b.launchDate,decision:b.decision,...(b.actualLaunchDate!==undefined?{actualLaunchDate:b.actualLaunchDate}:{})};
    // A changed month is also an audited brief revision; do not erase the starting strategy.
    if(payload.brief&&typeof payload.brief==='object'&&!Array.isArray(payload.brief)){
