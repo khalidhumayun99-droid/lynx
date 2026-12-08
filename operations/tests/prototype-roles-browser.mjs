@@ -4,6 +4,7 @@ import {mkdirSync} from 'node:fs'
 const browser=await chromium.launch({headless:true})
 const page=await browser.newPage({viewport:{width:1440,height:960}})
 const errors=[],base='https://lynx-role-preview.test:4173'
+let mockSuperAdmin=false,researchStatus='PENDING',researchVersion=0,researchOwner=4,researchNotes=[],researchBook=null,researchAdminWrites=0;
 let signedIn=false,otpStarts=0,otpVerifies=0,sessionRole='sdr',targetQbos=8,targetVersion=1,targetWriteCalls=0,storyReschedules=0,storyFollowups=0,organizationReads=0,roleReads=0,lastRegisterQuery=null
 const pmQueries=[]
 let pmVersion=1,pmOutcomes=0,pmReschedules=0,pmAssignments=0,pmCanReassign=true,pmOutcome=null,pmAssigned='',newCampaign=null
@@ -27,6 +28,10 @@ const currentBrief=c=>campaignBriefs.get(c.campaign_id)||(briefVersion(c)?fixtur
 const campaignRecord=c=>({record_id:c.campaign_id,campaign_id:c.campaign_id,client_id:c.client_id,client_name:'Example Client',record_type:'CAMPAIGN',title:c.title,status:c.status,owner_user_id:7,owner_name:c.owner,due_date:c.due_date,record_version:campaignRevision.get(c.campaign_id)||0,created_by_user_id:7,updated_by_user_id:null,created_at_utc:today+'T00:00:00Z',updated_at_utc:today+'T00:00:00Z',tasks_total:1,tasks_completed:campaignTaskState.get(c.campaign_id)==='COMPLETED'?1:0,payload:{objective:c.objective,hypothesis:c.hypothesis,industry:c.industry,geography:c.geography,brief:currentBrief(c),briefVersion:briefVersion(c),storagePrefix:'clients/2001/'+c.campaign_id+'/'}})
 const campaignTask=c=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:PLAN-01',record_type:'TASK',title:'Example task',status:campaignTaskState.get(c.campaign_id)||'PENDING',record_version:campaignTaskState.has(c.campaign_id)?1:0,payload:{stage:'Planning',taskCode:'PLAN-01',responsibility:'OWNER',requiresApproval:false}})
 const campaignPermissions=()=>({brief:sessionRole==='pm',email:sessionRole==='pm',call:sessionRole==='atl'||sessionRole==='pm'})
+const researchRole=()=>['coe','coe_atl','coe_tl'].includes(sessionRole)||mockSuperAdmin;
+const researchTask=(c,review=false)=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:'+(review?'LIST-02':'LIST-01'),record_type:'TASK',title:review?'Review and approve prospect list':'Prepare prospect list',status:review?'PENDING':researchStatus,owner_user_id:review?2:researchOwner,owner_name:people.find(p=>p.user_id===(review?2:researchOwner))?.display_name,record_version:review?0:researchVersion,payload:{stage:'Prospect List',taskCode:review?'LIST-02':'LIST-01',responsibility:review?'ATL':'COE',requiresApproval:review}});
+const researchGate=c=>({[researchTask(c).record_id]:{code:'LIST-01',requirements:['Verified workbook'],missing:researchBook?[]:['Map verified prospect workbook evidence'],dependencies:['PLAN-02'],needsNote:false,needsLaunchDate:false,needsDecision:false,validated:researchStatus==='COMPLETED',historicalGap:false},[researchTask(c,true).record_id]:{code:'LIST-02',requirements:['ATL review'],missing:researchStatus==='COMPLETED'?[]:['Complete LIST-01'],dependencies:['LIST-01'],needsNote:true,needsLaunchDate:false,needsDecision:false,validated:false,historicalGap:false}});
+const workbookSource={id:2001261201001,kind:'WORKBOOK',label:'Example workbook.xlsx',date:today,owner:null,preparedRows:200,sharing:'SHARED',verification:'APPROVED'};
 const contentSnapshot=c=>({ok:true,campaignId:c.campaign_id,expectedVersion:campaignRevision.get(c.campaign_id)||0,brief:currentBrief(c),briefVersion:briefVersion(c),permissions:campaignPermissions(),scripts:['CALL_PLAYBOOK','EMAIL_SEQUENCE'].map(kind=>{const editable=kind==='CALL_PLAYBOOK'?campaignPermissions().call:campaignPermissions().email;const history=(campaignVersions.get(c.campaign_id)||[]).filter(v=>v.payload.kind===kind&&(editable||v.status==='PUBLISHED'));return {kind,editable,history,published:history.find(v=>v.status==='PUBLISHED')||null,latest:history[0]||null,historyTruncated:false}})})
 const sdrRow=()=>({id:'101',is_own:1,sdr:'Example SDR',sdr_user_id:1,contact_number:'555-0123',prospect_email:'buyer@example.test',job_title:'Buyer',client:'Example Client',client_id:2001,company:'Example Prospect',prospect:'Example Buyer',type:'Meeting',booked:today,achievement:today,qualifying:1,meeting_date:today,meeting_time:storyReschedules?'10:00':'09:30',approval:'Approved',outcome:'Pending / other',pm:'Example PM',invite:'Yes',confirmation:'Confirmed',next_followup:null,followups:1,last_followup:'NO_ANSWER',followup_state:storyFollowups?'No pending task':'Due today',due_today:storyFollowups?0:1,overdue:0,upcoming_callback:0,awaiting_confirmation:1,call_confirmed:0,followup_exhausted:0,followup_unknown:0,reschedulable:1})
 const payload=url=>{const view=url.searchParams.get('view');if(view==='portfolio')return {...data,qbos:[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],outcomes:[{client_id:2001,outcome:'Show',n:1}]};return data}
@@ -34,7 +39,7 @@ await page.route(base+'/**',async route=>{
  const url=new URL(route.request().url())
  const respond=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)})
  if(url.pathname==='/api/lynx-auth/status')return respond({ok:true,enabled:true})
- if(url.pathname==='/api/lynx-auth/session')return signedIn?respond({ok:true,user:{id:'test-employee',name:people.find(p=>p.role.toLowerCase()===sessionRole)?.display_name||'Management viewer',role:sessionRole,admin:false,readOnly:sessionRole==='management'}}):route.fulfill({status:401,contentType:'application/json',body:'{"ok":false}'})
+ if(url.pathname==='/api/lynx-auth/session')return signedIn?respond({ok:true,user:{id:'test-employee',name:people.find(p=>p.role.toLowerCase()===sessionRole)?.display_name||'Management viewer',role:sessionRole,admin:mockSuperAdmin,superAdmin:mockSuperAdmin,readOnly:sessionRole==='management'}}):route.fulfill({status:401,contentType:'application/json',body:'{"ok":false}'})
  if(url.pathname==='/api/lynx-auth/directory')return respond({ok:true,people:[{id:'test-employee',name:'Example SDR'}]})
  if(url.pathname==='/api/lynx-auth/start'){assert.equal(route.request().method(),'POST');assert.deepEqual(route.request().postDataJSON(),{employeeId:'test-employee'});otpStarts++;return respond({ok:true,challengeId:'fixture-challenge'})}
  if(url.pathname==='/api/lynx-auth/verify'){assert.equal(route.request().method(),'POST');const input=route.request().postDataJSON();assert.equal(input.challengeId,'fixture-challenge');otpVerifies++;if(input.code!=='12345678')return route.fulfill({status:403,contentType:'application/json',body:'{"ok":false}'});signedIn=true;return respond({ok:true})}
@@ -72,12 +77,34 @@ await page.route(base+'/**',async route=>{
  }
  if(url.pathname==='/api/ops-campaigns/clients'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole));return respond({ok:true,clients:data.clients,canCreate:sessionRole!=='coe'})}
  if(url.pathname==='/api/ops-campaigns'&&route.request().method()==='POST'){assert.equal(sessionRole,'pm');assert.equal(newCampaign,null);const x=route.request().postDataJSON();assert.equal(x.clientId,2001);assert.equal(x.name,'Story campaign fixture');assert.match(x.requestId,/^[0-9a-f-]{36}$/i);assert.equal(x.brief,undefined);assert.equal(x.objective,'Find qualified buyers');newCampaign={client_id:2001,campaign_id:'2001-02-12-2026',title:x.name,status:'DRAFT',due_date:x.launchDate,owner:'Example PM',objective:x.objective,hypothesis:'',industry:'',geography:''};return respond({ok:true,campaign_id:newCampaign.campaign_id,storage_status:'INITIALIZED'})}
+ if(url.pathname==='/api/ops-campaigns/research-register'){
+  assert.ok(researchRole(),'COE queue requires actual verified role or admin');
+  const rows=allCampaigns().map(c=>({campaign_id:c.campaign_id,client_id:c.client_id,title:c.title,status:c.status,launch_date:c.due_date,created_at_utc:today+'T00:00:00Z',client_active:1,client_name:'Example Client',campaign_owner:c.owner,simulation:0,research_id:researchTask(c).record_id,research_status:researchStatus,research_owner_id:researchOwner,research_owner:researchTask(c).owner_name,research_due:today,review_id:researchTask(c,true).record_id,review_status:'PENDING',review_owner:'Example ATL',review_due:today,mapped_workbooks:researchBook?.link.campaign_id===c.campaign_id?1:0}));
+  return respond({ok:true,rows,total:rows.length,next:null,today,viewerUserId:mockSuperAdmin?7:people.find(p=>p.role.toLowerCase()===sessionRole).user_id,canAdmin:mockSuperAdmin})
+ }
  if(url.pathname==='/api/ops-campaigns/client-register'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole));const total=allCampaigns().length,done=allCampaigns().filter(c=>campaignTaskState.get(c.campaign_id)==='COMPLETED').length;return respond({ok:true,today,clients:[{client_id:2001,client_name:'Example Client',open_campaigns:total,live_campaigns:0,draft_campaigns:total,other_campaigns:0,closed_campaigns:0,archived_campaigns:0,simulations:0,total_tasks:total,completed_tasks:done,pending_tasks:total-done,blocked_tasks:0,overdue_tasks:0,unassigned_tasks:0,my_open_tasks:total-done}]})}
  if(url.pathname==='/api/ops-campaigns'&&route.request().method()==='GET'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole));const selected=url.searchParams.get('clientId');assert.ok(selected===null||selected==='2001');return respond({ok:true,client:selected?data.clients[0]:null,campaigns:allCampaigns().map(campaignRecord),scan_truncated:false})}
  if(url.pathname==='/api/ops-campaigns/choices'){assert.equal(url.searchParams.get('clientId'),'2001');return respond({ok:true,campaigns:allCampaigns().map(c=>({campaign_id:c.campaign_id,title:c.title})),scan_truncated:false})}
  if(url.pathname.startsWith('/api/ops-campaigns/')){
   assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole),'No write or private read from unrelated preview roles');
   const [, , , id,...rest]=url.pathname.split('/'),c=allCampaigns().find(c=>c.campaign_id===id);assert.ok(c,'Must open a canonical fixture campaign');
+  if(researchRole()&&!rest.length)return respond({ok:true,campaign:campaignRecord(c),initialBrief:fixtureBrief(c),tasks:[researchTask(c),researchTask(c,true)],notes:researchNotes,events:[],metrics:[],documents:[],workflow:researchGate(c),scan_truncated:false,canAdmin:mockSuperAdmin});
+  if(researchRole()&&rest[0]==='evidence'){
+   const permissions={workbook:true,qbo:mockSuperAdmin,correct:mockSuperAdmin};
+   if(rest[1]==='choices'){assert.equal(url.searchParams.get('kind'),'WORKBOOK');return respond({ok:true,choices:[{source:workbookSource,mapping:researchBook?.link||null,unavailable:false}],truncated:false})}
+   if(route.request().method()==='POST'){const x=route.request().postDataJSON();assert.equal(x.kind,'WORKBOOK');assert.equal(x.sourceId,workbookSource.id);assert.equal(x.action,'MAP');assert.equal(researchBook,null);researchBook={source:workbookSource,link:{record_id:id+':METRIC:EVIDENCE:'+x.requestId,campaign_id:id,client_id:2001,record_version:0,evidenceKind:'WORKBOOK',sourceId:x.sourceId,created_by_user_id:4,mapper:'Example COE'}};return respond({ok:true})}
+   const entries=researchBook?.link.campaign_id===id?[researchBook]:[];
+   return respond({ok:true,permissions,integrityReady:true,entries,metrics:{mappedQbos:0,mappedWorkbooks:entries.length,qualifyingQbos:0,meetings:0,ndas:0,rfqs:0,approvalRate:null,showRate:null,preparedRows:entries.length?200:0,unresolvedQbos:0,unresolvedWorkbooks:0,daily:[]},truncated:false,workbookUnavailable:false})
+  }
+  if(researchRole()&&rest[0]==='tasks'){
+   const x=route.request().postDataJSON();assert.equal(decodeURIComponent(rest[1]),researchTask(c).record_id);
+   if(rest[2]==='notes'){assert.equal(x.category,'CLARIFICATION_REQUEST');assert.equal(x.text,'Confirm the target buyer titles');researchNotes.push({...researchTask(c),record_id:id+':NOTE:fixture',record_type:'NOTE',title:'Task note',created_by_name:'Example COE',created_by_user_id:4,payload:{taskId:researchTask(c).record_id,...x}});return respond({ok:true,note_id:id+':NOTE:fixture'})}
+   assert.equal(sessionRole,'coe');assert.equal(x.expectedVersion,researchVersion);assert.ok(researchBook);researchStatus=x.status;researchVersion++;return respond({ok:true,status:researchStatus,record_version:researchVersion})
+  }
+  if(rest[0]==='admin'&&mockSuperAdmin){
+   if(route.request().method()==='GET')return respond({ok:true,people:people.map(p=>({user_id:p.user_id,display_name:p.display_name,role:p.role})),truncated:false});
+   const x=route.request().postDataJSON();assert.equal(x.action,'UPDATE_TASK');assert.equal(x.taskId,researchTask(c).record_id);assert.equal(x.expectedVersion,researchVersion);assert.equal(x.reason,'Correct research assignment');researchOwner=x.ownerUserId;researchStatus=x.status;researchVersion++;researchAdminWrites++;return respond({ok:true})
+  }
   if(!rest.length)return respond({ok:true,campaign:campaignRecord(c),initialBrief:fixtureBrief(c),tasks:[campaignTask(c)],notes:[],events:[],metrics:[],documents:[],workflow:{[campaignTask(c).record_id]:{code:'PLAN-01',requirements:['Saved structured brief','Objective','Hypothesis'],missing:['Record hypothesis'],dependencies:[],needsNote:false,needsLaunchDate:false,needsDecision:false,validated:false,historicalGap:false}},scan_truncated:false});
    if(rest[0]==='evidence'){
     const manager=['pm','atl','tl'].includes(sessionRole),permissions={qbo:manager,workbook:manager||sessionRole==='coe',correct:manager},source={id:101,kind:'QBO',label:'Example Prospect',date:today,owner:'Example SDR',qboType:'Meeting',approval:'Approved',outcome:'Show',eligible:true};
@@ -861,6 +888,52 @@ try{
   assert.equal(await page.locator('.story-entry-option').count(),0)
   if(role==='management'){await page.getByRole('button',{name:'Workspace profile',exact:true}).click();assert.equal(await page.locator('.og-profile-menu').getByRole('link',{name:'Existing tools',exact:true}).getAttribute('href'),'/MyWorkspace')}
  }
+ // COE work queue uses actual role, maps a canonical workbook and submits the existing task.
+ await page.goto('about:blank',{waitUntil:'load'});sessionRole='coe';
+ await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'});
+ await page.getByRole('heading',{name:'COE Workspace',exact:true}).waitFor();
+ const researchId='2001-01-12-2026';
+ await page.getByRole('button',{name:'Open research '+researchId,exact:true}).click();
+ const researchDetail=page.getByRole('region',{name:'COE campaign detail'});
+ await researchDetail.getByRole('heading',{name:'Example campaign',exact:true}).waitFor();
+ await researchDetail.getByRole('heading',{name:'Campaign strategy & content'}).waitFor();
+ assert.equal(await researchDetail.getByRole('button',{name:'Edit brief',exact:true}).count(),0);
+ assert.equal(await researchDetail.getByRole('button',{name:'Super Admin',exact:true}).count(),0);
+ await researchDetail.getByRole('button',{name:'Research library',exact:true}).click();
+ await researchDetail.getByRole('button',{name:'Submit research for ATL review'}).waitFor();
+ assert.equal(await researchDetail.getByRole('button',{name:'Submit research for ATL review'}).isDisabled(),true);
+ await researchDetail.getByRole('button',{name:'+ Map workbook',exact:true}).click();
+ await researchDetail.getByRole('button',{name:'Select',exact:true}).click();
+ await researchDetail.getByRole('button',{name:'Map to campaign',exact:true}).click();
+ await researchDetail.getByText('Source mapped to this campaign.',{exact:true}).waitFor();
+ await researchDetail.getByRole('button',{name:'Submit research for ATL review'}).click();
+ await researchDetail.getByText('Research submitted. ATL review is the next required step.',{exact:true}).waitFor();
+ assert.equal(researchStatus,'COMPLETED');
+ await researchDetail.getByRole('button',{name:'Feedback',exact:true}).click();
+ await researchDetail.getByLabel('Message',{exact:true}).fill('Confirm the target buyer titles');
+ await researchDetail.getByRole('button',{name:'Record feedback'}).click();
+ await researchDetail.getByText('Confirm the target buyer titles',{exact:true}).waitFor();
+ await page.setViewportSize({width:390,height:844});
+ await researchDetail.getByRole('button',{name:'Research library',exact:true}).click();
+ await researchDetail.getByRole('separator',{name:'Resize canvas height'}).waitFor();
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),'COE workspace remains contained on mobile');
+ await page.setViewportSize({width:1440,height:960});
+ // The admin link grants no impersonation; the backend must return canAdmin.
+ await page.goto('about:blank',{waitUntil:'load'});sessionRole='pm';mockSuperAdmin=true;
+ await page.goto(base+'/story/work/coe?campaign='+researchId,{waitUntil:'domcontentloaded'});
+ await researchDetail.getByRole('button',{name:'Super Admin',exact:true}).click();
+ const adminPanel=researchDetail.getByRole('region',{name:'Super Admin campaign controls'});
+ await adminPanel.getByRole('button',{name:'Edit task',exact:true}).first().click();
+ await adminPanel.getByLabel('Responsible employee').selectOption('5');
+ await adminPanel.getByLabel('Reason for change *').fill('Correct research assignment');
+ await adminPanel.getByRole('button',{name:'Save administrative change'}).click();
+ await adminPanel.getByText('Administrative update saved and audited.',{exact:true}).waitFor();
+ assert.equal(researchOwner,5);assert.equal(researchAdminWrites,1);
+ await page.goto('about:blank',{waitUntil:'load'});mockSuperAdmin=false;sessionRole='sdr';
+ await page.goto(base+'/story/work/coe',{waitUntil:'domcontentloaded'});
+ await page.waitForURL('**/story/workspace');
+ await page.getByRole('heading',{name:'My Workspace',exact:true}).waitFor();
+ console.log('PASS COE research brief, canonical workbook mapping, gated submission, feedback, mobile canvas, audited admin and denied unrelated access');
  // Fresh login on an explicit deep link must not redirect to the default.
  // Tear down the old document before changing the mock authenticated session.
  await page.goto('about:blank',{waitUntil:'load'})

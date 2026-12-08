@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {handleCampaignAdmin} from './campaign-admin.ts';
 import {handleCampaignEvidence,evidenceMetrics} from './campaign-evidence.ts';
-import {updateTask,readableClientIds,canReadCampaign} from './campaign-api.ts';
+import {updateTask,readableClientIds,canReadCampaign,addTaskNote} from './campaign-api.ts';
 import {CAMPAIGN_TASKS,istParts,dateShift} from './campaign-core.ts';
 import {emptyBrief,emptyCall} from './campaign-content.ts';
 import {completionGate,signWorkflow,workflowDigest,workflowOverview} from './campaign-workflow.ts';
@@ -20,7 +20,7 @@ function fixture(install=true){
  sql.exec(foundation);if(install)sql.exec(migration);
  for(const root of [A,B,C])sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,created_by_user_id) VALUES(?,?,?,'CAMPAIGN','Fixture campaign',4,'DRAFT',4)").run(root.campaign_id,root.campaign_id,root.client_id);
  sql.exec("INSERT INTO qbo_records(id,client_id,qbo,record_type,account,company_name,achievement_date,booked_date,workflow_sdr_member_id,is_approved,is_cancelled,verdict) VALUES(101,2001,'Meeting','Meeting','Fixture','OEM','2026-01-02','2026-01-01','U5',1,0,'Show'),(102,2001,'RFQ','NonMeeting','Fixture','Supplier','2026-01-03','2026-01-03','U5',NULL,0,NULL),(103,2002,'NDA','NonMeeting','Other','Other','2026-01-03','2026-01-03','U5',NULL,0,NULL),(104,2001,'Meeting','Meeting','Fixture','Pending','2026-01-04','2026-01-04','U5',0,0,NULL),(105,2001,'Meeting','Meeting','Fixture','test','2026-01-04','2026-01-04','U5',1,0,'Show'); INSERT INTO qbo_activity VALUES(101,'APPROVED',NULL,NULL,NULL); INSERT INTO v_canonical_qbo_evidence VALUES(101,5);");
- const statement=(query,args=[])=>({bind:(...next)=>statement(query,next),first:async()=>sql.prepare(query).get(...args)||null,all:async()=>({success:true,results:sql.prepare(query).all(...args)}),_run:()=>({meta:{changes:Number(sql.prepare(query).run(...args).changes)}})});
+ const statement=(query,args=[])=>({bind:(...next)=>statement(query,next),first:async()=>sql.prepare(query).get(...args)||null,all:async()=>({success:true,results:sql.prepare(query).all(...args)}),run:async()=>({meta:{changes:Number(sql.prepare(query).run(...args).changes)}}),_run:()=>({meta:{changes:Number(sql.prepare(query).run(...args).changes)}})});
  let beforeBatch=null;
  const db={prepare:query=>statement(query),batch:async statements=>{if(beforeBatch){const hook=beforeBatch;beforeBatch=null;hook()}sql.exec('BEGIN');try{const result=statements.map(s=>s._run());sql.exec('COMMIT');return result}catch(e){sql.exec('ROLLBACK');throw e}}};
  let unavailable=false;let books=[{canonical_workbook_id:2001260101001,client_id:2001,workbook_name:'Fixture sheet',processed_at:'2026-01-02T00:00:00Z',total_leads:120,sdr_sharing_status:'SHARED',client_verification_status:'APPROVED'},{canonical_workbook_id:2002260101001,client_id:2002,workbook_name:'Other sheet',total_leads:60},{canonical_workbook_id:null,client_id:2001,workbook_name:'Unverified sheet',total_leads:99}];
@@ -249,5 +249,56 @@ test('PM portfolio access across all active clients needs no assignment or owner
   assert.equal(root(id).owner_user_id,4);
   const admin=await handleCampaignAdmin(new Request('https://lynx.test/admin'),f.db,pm,root(id));
   assert.equal(admin.status,403);
+ }finally{f.sql.close()}
+});
+
+test('COE team can map verified workbooks but not QBOs or correct attribution; reassignment during write is denied',async()=>{
+ const f=fixture();try{
+  f.sql.exec("INSERT INTO user_registry VALUES(6,'Research ATL','COE_ATL',1,'U6'),(7,'Research TL','COE_TL',1,'U7'),(8,'Other COE','COE',1,'U8'); INSERT INTO user_reporting_lines VALUES(3,6,'ORG_MANAGER',NULL,'CURRENT_SOURCE_ONLY'),(6,7,'ORG_MANAGER',NULL,'CURRENT_SOURCE_ONLY')");
+  const lead={role:'coe_atl',user_id:6},tl={role:'coe_tl',user_id:7},other={role:'coe',user_id:8},admin={role:'super_admin',user_id:4};
+  const root=f.sql.prepare('SELECT * FROM campaign_records WHERE record_id=?').get(A.campaign_id);
+  assert.deepEqual(await readableClientIds(f.db,lead),[2001]);assert.deepEqual(await readableClientIds(f.db,tl),[2001]);
+  assert.equal(await canReadCampaign(f.db,lead,root),true);assert.equal(await canReadCampaign(f.db,other,root),false);
+  assert.equal((await f.call(A,lead,'GET',null,'WORKBOOK')).status,200);
+  assert.equal((await f.call(A,lead,'POST',f.map('QBO',101))).status,403);
+  assert.equal((await f.call(A,lead,'POST',f.map('WORKBOOK',2001260101001))).status,200);
+  const mapped=(await f.call(A,lead)).entries[0].link;
+  const move=f.map('WORKBOOK',2001260101001,{previousMappingId:mapped.record_id,previousVersion:mapped.record_version,reason:'Reviewed mapping correction'});
+  assert.equal((await f.call(B,lead,'POST',move)).status,403);
+  assert.equal((await f.call(B,admin,'POST',move)).status,200);
+  f.sql.exec("UPDATE client_team_assignments SET user_id=8 WHERE responsibility='COE' AND client_id=2001");
+  assert.equal(await canReadCampaign(f.db,COE,root),false);
+  assert.equal(await canReadCampaign(f.db,lead,root),false);
+  assert.equal((await f.call(A,lead,'GET',null,'WORKBOOK')).status,403);
+  f.sql.exec("UPDATE client_team_assignments SET user_id=3 WHERE responsibility='COE' AND client_id=2001");
+  assert.equal((await f.call(A,lead,'POST',f.map('WORKBOOK',2001260101001,{previousMappingId:null,previousVersion:null}))).status,409);
+  // Use a fresh unlinked workbook to exercise the commit-time scope guard itself.
+  f.sql.exec("UPDATE client_team_assignments SET user_id=3 WHERE responsibility='COE' AND client_id=2001");
+  f.setBooks([{canonical_workbook_id:2001260101002,client_id:2001,workbook_name:'Second sheet',total_leads:90}]);
+  f.beforeBatch(()=>f.sql.exec("UPDATE client_team_assignments SET user_id=8 WHERE responsibility='COE' AND client_id=2001"));
+  assert.equal((await f.call(A,lead,'POST',f.map('WORKBOOK',2001260101002))).status,409);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE record_type='METRIC' AND status='LINKED' AND json_extract(payload_json,'$.sourceId')=2001260101002").get().n,0);
+ }finally{f.sql.close()}
+});
+test('research feedback and task edits retain actor, assignment and workflow authority',async()=>{
+ const f=fixture();try{
+  const id=A.campaign_id;
+  const get=x=>f.sql.prepare('SELECT * FROM campaign_records WHERE record_id=?').get(x);
+  const root=()=>get(id);
+  for(const [code,owner,responsibility] of [['LIST-01',3,'COE'],['LIST-02',1,'ATL']])f.sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) VALUES(?,?,2001,'TASK',?,?,'PENDING',?,4)").run(id+':TASK:'+code,id,code,owner,JSON.stringify({taskCode:code,responsibility}));
+  const note=(actor,code,category)=>addTaskNote(f.db,actor,root(),id+':TASK:'+code,new Request('https://lynx.test/note',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'Confirm qualification criteria',category})}));
+  assert.equal((await note(COE,'LIST-01','CLARIFICATION_REQUEST')).status,201);
+  assert.equal((await note(COE,'LIST-01',['CLARIFICATION_REQUEST'])).status,400);
+  const n=f.sql.prepare("SELECT * FROM campaign_records WHERE record_type='NOTE'").get();
+  assert.equal(n.created_by_user_id,3);assert.equal(JSON.parse(n.payload_json).category,'CLARIFICATION_REQUEST');
+  const update=(actor,code,status)=>updateTask(f.db,actor,root(),id+':TASK:'+code,new Request('https://lynx.test/task',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status,reason:'Research update',expectedVersion:get(id+':TASK:'+code).record_version})}),f.env);
+  assert.equal((await update(COE,'LIST-02','IN_PROGRESS')).status,403);
+  assert.equal((await update(COE,'LIST-01','IN_PROGRESS')).status,200);
+  f.sql.exec("INSERT INTO user_registry VALUES(6,'Replacement','COE',1,'U6')");
+  f.beforeBatch(()=>f.sql.exec("UPDATE client_team_assignments SET user_id=6 WHERE responsibility='COE' AND client_id=2001"));
+  assert.equal((await update(COE,'LIST-01','BLOCKED')).status,409);
+  assert.equal(get(id+':TASK:LIST-01').status,'IN_PROGRESS');
+  assert.equal((await note(COE,'LIST-01','RESEARCH_UPDATE')).status,403);
+  assert.equal((await note({role:'super_admin',user_id:4},'LIST-01','REVIEW_FEEDBACK')).status,201);
  }finally{f.sql.close()}
 });

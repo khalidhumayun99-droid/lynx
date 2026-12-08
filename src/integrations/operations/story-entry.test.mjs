@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {canUseStoryCampaigns,isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS,storyPrimary,storyDockPrimary,pmWorkspaceRegister,pmWorkspaceHref} from '../../features/prototype/story-paths.ts'
+import {canUseCoeWorkspace,canUseStoryCampaigns,isStoryPath,prototypePathForStory,toStoryHref,storySpaces,searchStory,storyChapter,isStoryRolePath,toRoleStoryHref,STORY_PRIMARY,STORY_CHAPTERS,storyPrimary,storyDockPrimary,pmWorkspaceRegister,pmWorkspaceHref} from '../../features/prototype/story-paths.ts'
 import {storyRoute} from '../../features/prototype/story-model.ts'
 import {employeeDestinations} from '../../features/lynx-og/navigation.ts'
 import {readFileSync} from 'node:fs'
@@ -228,3 +228,14 @@ test('PM registers are URL-backed, full width and respect the existing campaign 
  assert.match(read('prototype/story-navigation.tsx'),/placement==='header'&&identity\?\.role==='pm'&&canUseStoryCampaigns\(identity\)/)
  assert.match(read('prototype/story-navigation.tsx'),/aria-label="Choose workspace register"/)
 })
+
+test('COE research workspace is native for verified COE roles and explicitly discoverable for Super Admin',()=>{
+ const identity={id:'fixture',name:'Fixture',role:'coe',admin:false,readOnly:false};
+ for(const role of ['coe','coe_atl','coe_tl']){assert.equal(canUseCoeWorkspace({...identity,role}),true);assert.ok(storySpaces({...identity,role},[]).some(s=>s.href==='/story/work/coe'))}
+ for(const role of ['pm','atl','tl','sdr','apm','management'])assert.equal(canUseCoeWorkspace({...identity,role}),false);
+ const admin={...identity,role:'pm',admin:true,superAdmin:true};
+ assert.ok(storyDockPrimary(admin).some(s=>s.href==='/story/work/coe'));
+ assert.equal(canUseCoeWorkspace({...admin,readOnly:true}),false);
+ const ui=readFileSync(new URL('../../features/prototype/story-coe-workspace.tsx',import.meta.url),'utf8');
+ assert.match(ui,/CampaignEvidencePanel/);assert.match(ui,/CampaignAdminPanel/);assert.match(ui,/ResizableCanvas/);assert.match(ui,/Submit research for ATL review/);assert.match(ui,/getResearchRegister/);
+});

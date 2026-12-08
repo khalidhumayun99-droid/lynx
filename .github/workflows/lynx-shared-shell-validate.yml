@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Owner-approved COE research workspace and audited campaign administration only.
+            if [ "$GITHUB_HEAD_REF" = "karan/coe-campaign-workspace-20261208" ]; then
+              case "$file" in
+                src/features/prototype/story-coe-workspace.tsx|src/features/prototype/page.tsx|src/features/prototype/story-paths.ts|src/features/prototype/story-navigation.tsx|src/features/operations/campaign-client.ts|src/features/operations/campaign-evidence-panel.tsx|src/integrations/operations/campaign-research.ts|src/integrations/operations/campaign-api.ts|src/integrations/operations/campaign-core.ts|src/integrations/operations/campaign-evidence.ts|src/integrations/operations/campaign-research.test.mjs|src/integrations/operations/campaign-evidence.test.mjs|src/integrations/operations/story-entry.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved COE campaign workspace boundary"; exit 1 ;;
+              esac
+            fi
             # Owner-approved shared canvas presentation and regression scope only.
             if [ "$GITHUB_HEAD_REF" = "karan/resizable-canvases-20261207" ]; then
               case "$file" in

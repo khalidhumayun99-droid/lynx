@@ -3,7 +3,7 @@ import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {useSearchParams} from 'react-router-dom'
 import {Navigate,useLocation} from 'react-router-dom'
 import {StoryLink as Link,StorySpaces,StoryTools} from './story-navigation'
-import {isStoryPath,isStoryRolePath,prototypePathForStory,storyChapter,canUseStoryCampaigns} from './story-paths'
+import {isStoryPath,isStoryRolePath,prototypePathForStory,storyChapter,canUseStoryCampaigns,canUseCoeWorkspace} from './story-paths'
 import {useOgShell} from '@/features/lynx-og/shell'
 import {ArrowRight,ArrowUpRight,CalendarDays,ChartNoAxesCombined,ClipboardList,Database,Layers3,Search,Users} from 'lucide-react'
 import {stageProgress,nextStep,percentage,monthSeries,dayLabel,clockLabel,dateOffset,weekAgenda} from './presentation.ts'
@@ -18,6 +18,7 @@ import {OrganizationStory,SdrPersonalStory} from './story-simple'
 import {PmStory} from './story-pm'
 import {StoryCampaignPage,StoryClientCampaignPage,campaignIdFromQuery,storyCampaignHref} from './story-campaign-register'
 import {clientWorkspaceView} from './story-client-workspace-model'
+import {StoryCoeWorkspace} from './story-coe-workspace'
 import {SdrManagementStory,SdrManagementPreviewGate} from './story-sdr-management'
 import {periodRange} from './story-simple-model.ts'
 
@@ -162,6 +163,17 @@ function Home(){
 export function PrototypePage(){
  const {pathname}=useLocation(),shell=useOgShell(),story=isStoryPath(pathname),role=roleRoute(pathname),[params]=useSearchParams(),canonical=pathname.replace(/\/+$/,'').toLowerCase()
  if(story&&(canonical==='/story'||canonical==='/story/today'))return <OrganizationStory/>
+ if(story&&canonical==='/story/work/coe'){
+  if(!canUseCoeWorkspace(shell?.identity))return <Navigate replace to="/story/workspace"/>;
+  return <StoryCoeWorkspace key={shell?.identity?.id}/>;
+ }
+ if(story&&canonical==='/story/work/coe-delivery'){
+  if(!canUseCoeWorkspace(shell?.identity))return <Navigate replace to="/story/workspace"/>;
+  const coe=ROLES.find(r=>r.group==='COE'&&r.code.toLowerCase()===shell?.identity?.role);
+  if(coe)return <RoleWorkspace key={coe.code} role={coe} personalOnly/>;
+  return <Navigate replace to="/story/roles/workspace?role=COE&person=all"/>;
+ }
+ if(story&&(canonical==='/story/workspace'||canonical==='/story/work')&&canUseCoeWorkspace(shell?.identity)&&['coe','coe_atl','coe_tl'].includes(shell?.identity?.role||'')&&!shell?.identity?.superAdmin)return <StoryCoeWorkspace key={shell?.identity?.id}/>
  const campaignDetail=/^\/story\/work\/campaigns\/([^/]+)$/.exec(canonical)
  if(story&&campaignDetail){
   const id=campaignIdFromQuery(campaignDetail[1])

@@ -4,6 +4,8 @@ import type {Destination,Identity} from '../lynx-og/navigation.ts'
 export const STORY_PRIMARY=[{title:'Today’s Story',href:'/story/'},{title:'My Workspace',href:'/story/workspace'}] as const
 export const STORY_ACCOUNT={title:'Clients',href:'/story/clients'} as const
 export function canUseStoryCampaigns(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role))}
+export const STORY_COE={title:'COE Workspace',href:'/story/work/coe'} as const
+export function canUseCoeWorkspace(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl'].includes(identity.role))}
 export const PM_WORKSPACE_REGISTERS=[{id:'meetings',title:'Meeting Register'},{id:'campaigns',title:'Campaign Register'}] as const
 export type PmWorkspaceRegister=typeof PM_WORKSPACE_REGISTERS[number]['id']
 export function pmWorkspaceRegister(search:string,allowCampaigns:boolean):PmWorkspaceRegister{
@@ -15,7 +17,7 @@ export function pmWorkspaceHref(register:PmWorkspaceRegister,search=''){
 }
 export function storyPrimary(identity:Identity|undefined){return identity?.role==='pm'?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
 /** Native Story only. G2 keeps its existing destinations. */
-export function storyDockPrimary(identity:Identity|undefined){return identity&&['pm','sdr','atl','tl'].includes(identity.role)?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY]}
+export function storyDockPrimary(identity:Identity|undefined){const base=identity&&['pm','sdr','atl','tl'].includes(identity.role)?[...STORY_PRIMARY,STORY_ACCOUNT]:[...STORY_PRIMARY];return identity?.superAdmin&&canUseCoeWorkspace(identity)?[...base,STORY_COE]:base}
 export const STORY_CHAPTERS=[
  {title:'Today',href:'/story/',description:'What deserves my attention?'},
  {title:'Work',href:'/story/work',description:'What do I need to move forward?'},
@@ -82,6 +84,7 @@ export const STORY_SPACES:Space[]=[
  {title:'Client management',href:'/story/work/client-management',chapter:'Work',description:'Client ownership, open tasks and operational priorities.'},
  {title:'Meeting register',href:'/story/work/meetings',chapter:'Work',description:'Scheduled meeting evidence; live actions remain in LYNX.'},
  {title:'Campaign Register',href:'/story/work/campaigns',chapter:'Work',description:'Create and manage campaign briefs, email sequences, calling playbooks and execution tasks.'},
+ {title:'COE Workspace',href:'/story/work/coe',chapter:'Work',description:'Research briefs, workbook mapping, prospect-list submission, feedback and campaign results.'},
  {title:'Operations Hub',href:'/story/work/operations',chapter:'Work',description:'Workbook, delivery and verification evidence.'},
  {title:'Client 360 portfolio',href:'/story/clients/portfolio',chapter:'Clients',description:'Client-level performance and detailed client evidence.'}
 ]
@@ -114,7 +117,7 @@ export function storySpaces(identity:Identity|undefined,destinations:Destination
  if(identity.superAdmin===true)for(const href of Object.keys(liveTools))routes.add(href)
  if(['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role)||identity.superAdmin===true)routes.add('/Campaigns')
  const linked=Object.entries(liveTools).filter(([href])=>routes.has(href)).map(([href,space])=>({...space,href,legacy:true}))
- return [...STORY_SPACES.filter(s=>(s.href!=='/story/workspace'||identity.role!=='management')&&(s.href!=='/story/work/campaigns'||canUseStoryCampaigns(identity))),...(identity.role==='pm'?[{...STORY_ACCOUNT,chapter:'Clients' as const,description:'Account delivery, performance and client health.'}]:[]),...linked]
+ return [...STORY_SPACES.filter(s=>(s.href!=='/story/workspace'||identity.role!=='management')&&(s.href!=='/story/work/campaigns'||canUseStoryCampaigns(identity))&&(s.href!=='/story/work/coe'||canUseCoeWorkspace(identity))),...(identity.role==='pm'?[{...STORY_ACCOUNT,chapter:'Clients' as const,description:'Account delivery, performance and client health.'}]:[]),...linked]
 }
 export function searchStory(spaces:Space[],query:string){
  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean)
