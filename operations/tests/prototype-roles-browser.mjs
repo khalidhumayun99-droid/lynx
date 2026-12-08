@@ -1,6 +1,6 @@
 import {chromium} from 'playwright'
 import assert from 'node:assert/strict'
-import {mkdirSync} from 'node:fs'
+import {mkdirSync,readFileSync} from 'node:fs'
 const browser=await chromium.launch({headless:true})
 const page=await browser.newPage({viewport:{width:1440,height:960}})
 const errors=[],base='https://lynx-role-preview.test:4173'
@@ -299,6 +299,10 @@ try{
  await search.fill('')
  await mreg.getByRole('combobox',{name:'Rows per page — My Meeting Register'}).selectOption('10')
  assert.equal(await mreg.locator('tbody tr').count(),10)
+ const [allRowsDownload]=await Promise.all([page.waitForEvent('download'),mreg.getByRole('button',{name:'Export CSV',exact:true}).click()])
+ const allRowsCsv=readFileSync(await allRowsDownload.path(),'utf8')
+ assert.ok(allRowsCsv.trim().split(/\r?\n/).length>11,'Export includes all matching rows rather than the current page')
+ assert.ok(allRowsDownload.suggestedFilename().startsWith('lynx-my-meeting-register-'))
  await mreg.getByRole('combobox',{name:'Rows per page — My Meeting Register'}).selectOption('15')
  assert.equal(await mreg.getByRole('button',{name:'Update',exact:true}).count(),15,'Each personal owner row retains its update action')
  await mreg.getByRole('button',{name:'Update',exact:true}).first().click()
@@ -326,6 +330,10 @@ try{
  await peerRow.getByText('Read only',{exact:true}).waitFor()
  await peerRow.getByText('Owner only',{exact:true}).waitFor()
  await ownerRow.getByText('555-0123',{exact:true}).waitFor()
+ const [clusterDownload]=await Promise.all([page.waitForEvent('download'),cluster.getByRole('button',{name:'Export CSV',exact:true}).click()])
+ const clusterCsv=readFileSync(await clusterDownload.path(),'utf8')
+ assert.ok(clusterCsv.includes('Owner only'),'CSV must preserve the peer contact mask')
+ assert.ok(clusterCsv.includes('555-0123'),'Owner contact remains visible')
  await page.getByRole('combobox',{name:'Filter cluster by SDR'}).selectOption('9')
  assert.equal(await cluster.locator('tbody tr').count(),1)
  assert.equal(await cluster.getByRole('button',{name:'Update',exact:true}).count(),0)
@@ -374,6 +382,12 @@ try{
  await filterDialog.waitFor({state:'hidden'})
  assert.equal(await responseFilter.getAttribute('aria-pressed'),'true')
  assert.equal(await meeting.locator('tbody tr').count(),1)
+ const [filteredDownload]=await Promise.all([page.waitForEvent('download'),meeting.getByRole('button',{name:'Export CSV',exact:true}).click()])
+ const filteredCsv=readFileSync(await filteredDownload.path(),'utf8')
+ assert.ok(filteredCsv.includes('"Response ID"'))
+ assert.ok(filteredCsv.includes('"101"'))
+ assert.ok(!filteredCsv.includes('"Mobile / contact number"'))
+ assert.equal(filteredCsv.trim().split(/\r?\n/).length,2)
  await meeting.getByRole('button',{name:'Manage meeting 101',exact:true}).waitFor()
  const clientFilter=meeting.getByRole('button',{name:'Filter Client',exact:true})
  await clientFilter.click()
