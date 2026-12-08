@@ -1,5 +1,6 @@
 /** Read-only PM register projection. Only current-attempt, identity-matched evidence
  * drives call confirmation and RSVP. Raw journey/participant data never leaves this module. */
+import {storyFollowupIndicator} from './meeting-followup-indicator.ts'
 type Row=Record<string,unknown>
 const clean=(v:unknown)=>typeof v==='string'?v.trim():''
 const obj=(v:unknown):Row=>v&&typeof v==='object'&&!Array.isArray(v)?v as Row:{}
@@ -61,4 +62,15 @@ export function projectPmMeetingRegister(row:Row){
   reschedule_reason:bounded(lastReschedule.reason??lastReschedule.notes,1000),
   prospect_attendance:attendance(_prospect_showed),client_attendance:attendance(_client_showed),
   legacy_confirmation:_legacy_confirmation===1?'Confirmed':null}
+}
+
+/** Compose current-attempt meeting evidence and the same deterministic pending-call
+ * calculation used by SDR. Internal evidence JSON and task-owner identifiers are
+ * never returned. Legacy aliases keep manager scope filters and analytics stable. */
+export function projectUniversalMeetingRegister(row:Row,now=Date.now()){
+ const {_owner_member_id,_scheduled_actions_json,...raw}=row
+ const evidence=projectPmMeetingRegister(raw)
+ const owner=clean(_owner_member_id)
+ const tasks=storyFollowupIndicator({...evidence,followups:evidence.followup_count,_schedule_ist:owner?raw._schedule_ist:null,_scheduled_actions_json},owner,now)
+ return {...tasks,id:String(evidence.response_id),client:evidence.client_name,meeting_date:evidence.date_ct,meeting_time:evidence.time_ct,prospect:evidence.prospect_name,booked:evidence.booked_date,achievement:evidence.achievement_date,last_call_result:label(tasks.last_followup)||null}
 }
