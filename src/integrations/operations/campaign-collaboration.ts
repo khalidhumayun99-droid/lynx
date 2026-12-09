@@ -31,3 +31,22 @@ export function checkpointCodes(kind:'BRIEF'|'CALL_PLAYBOOK'|'EMAIL_SEQUENCE',sc
  if(kind==='BRIEF')return scope==='all'?['PLAN-01','PLAN-02']:scope==='objective'?['PLAN-01']:scope==='targeting'?['PLAN-02']:[];
  return publish?[kind==='CALL_PLAYBOOK'?'CONTENT-02':'CONTENT-01']:[];
 }
+
+/** AM is represented by the verified PM role in the directory. PLAN-02 is
+ * the sole shared checkpoint. A current canonical client PM assignment takes
+ * precedence; if none exists, only the unique recorded strategy owner may
+ * act as AM. Never derive write authority from portfolio visibility or creator. */
+export function sharedTargetingPmGuard(input:{actorId:number;role:string;taskId:string;campaignId:string;clientId:number;taskVersion:number;taskCode:string;responsibility:unknown}){
+ if(input.role!=='pm'||input.taskCode!=='PLAN-02'||input.responsibility!=='ATL')return null;
+ const {actorId,taskId,campaignId,clientId,taskVersion}=input;
+ const scope="a.client_id=? AND a.responsibility='PM' AND a.effective_to_utc IS NULL";
+ const taskScope="t.campaign_id=? AND t.client_id=? AND t.record_type='TASK' AND json_extract(t.payload_json,'$.taskCode')=";
+ const sql="EXISTS(SELECT 1 FROM user_registry WHERE user_id=? AND operational_active=1 AND primary_role_code='PM')"+
+  " AND EXISTS(SELECT 1 FROM campaign_records t WHERE "+taskScope+"'PLAN-02' AND t.record_id=? AND t.record_version=? AND json_extract(t.payload_json,'$.responsibility')='ATL')"+
+  " AND (SELECT COUNT(*) FROM campaign_records t WHERE "+taskScope+"'PLAN-02')=1"+
+  " AND ((SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? AND SUM(CASE WHEN a.evidence_status IS NULL OR a.evidence_status='CONFLICT_REVIEW' OR coalesce(u.operational_active,0)<>1 OR coalesce(u.primary_role_code,'')<>'PM' THEN 1 ELSE 0 END)=0 THEN 1 ELSE 0 END FROM v_client_team_assignment_rows a LEFT JOIN user_registry u ON u.user_id=a.user_id WHERE "+scope+")=1"+
+  " OR (NOT EXISTS(SELECT 1 FROM v_client_team_assignment_rows a WHERE "+scope+")"+
+  " AND (SELECT COUNT(*) FROM campaign_records t WHERE "+taskScope+"'PLAN-01')=1"+
+  " AND EXISTS(SELECT 1 FROM campaign_records t WHERE "+taskScope+"'PLAN-01' AND t.owner_user_id=? AND json_extract(t.payload_json,'$.responsibility')='OWNER')))";
+ return {sql,args:[actorId,campaignId,clientId,taskId,taskVersion,campaignId,clientId,actorId,clientId,clientId,campaignId,clientId,campaignId,clientId,actorId]};
+}

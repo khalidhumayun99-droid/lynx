@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
+import {studioDate} from './campaign-studio-model';
 import {StoryChart} from '../prototype/story-charts';
 import {DenseRegister,type RegisterRow,type Column} from '../prototype/story-dense-register';
 import {getCampaignEvidence,getEvidenceChoices,changeCampaignEvidence,type CampaignRecord,type EvidenceKind,type EvidenceSnapshot,type EvidenceChoice,type EvidenceEntry,type EvidenceMutation} from './campaign-client';
@@ -9,7 +10,7 @@ const button='inline-flex items-center justify-center gap-2 rounded-xl border bo
 const input='rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground';
 const fmt=(v:number|null|undefined,suffix='')=>v==null?'—':v.toLocaleString('en-IN')+suffix;
 const name=(kind:EvidenceKind)=>kind==='QBO'?'QBO':'workbook';
-export function CampaignEvidencePanel({campaign,onChanged,onBusyChange,onDirtyChange,compactBeforeLaunch=false,mode='all',renderResearch,readOnly=false}:{campaign:CampaignRecord;compactBeforeLaunch?:boolean;readOnly?:boolean;mode?:'all'|'workbooks'|'performance';renderResearch?:(snapshot:EvidenceSnapshot|null)=>ReactNode;onChanged:()=>void;onBusyChange?:(v:boolean)=>void;onDirtyChange?:(v:boolean)=>void}){
+export function CampaignEvidencePanel({campaign,onChanged,onBusyChange,onDirtyChange,compactBeforeLaunch=false,mode='all',renderResearch,readOnly=false,focusedQboDate,openQboPicker=false}:{campaign:CampaignRecord;compactBeforeLaunch?:boolean;readOnly?:boolean;mode?:'all'|'workbooks'|'performance';focusedQboDate?:string|null;openQboPicker?:boolean;renderResearch?:(snapshot:EvidenceSnapshot|null)=>ReactNode;onChanged:()=>void;onBusyChange?:(v:boolean)=>void;onDirtyChange?:(v:boolean)=>void}){
  const [data,setData]=useState<EvidenceSnapshot|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [picker,setPicker]=useState<EvidenceKind|null>(null),[query,setQuery]=useState(''),[choices,setChoices]=useState<EvidenceChoice[]>([]),[choiceLoading,setChoiceLoading]=useState(false),[choiceError,setChoiceError]=useState(''),[choiceTruncated,setChoiceTruncated]=useState(false),[searchVersion,setSearchVersion]=useState(0);
  const [selected,setSelected]=useState<EvidenceChoice|null>(null),[remove,setRemove]=useState<EvidenceEntry|null>(null),[reason,setReason]=useState(''),[busy,setBusy]=useState(false);
@@ -33,6 +34,12 @@ export function CampaignEvidencePanel({campaign,onChanged,onBusyChange,onDirtyCh
  },[campaign.campaign_id,picker,searchVersion]);
  const reset=()=>{setSelected(null);setRemove(null);setReason('');retry.current=null};
  const open=(kind:EvidenceKind)=>{reset();setQuery('');setChoices([]);setChoiceError('');setPicker(kind);setSearchVersion(n=>n+1)};
+ const autoOpened=useRef(false);
+ useEffect(()=>{
+  if(openQboPicker&&!autoOpened.current&&data?.permissions.qbo&&data.integrityReady&&!readOnly&&!loading){
+   autoOpened.current=true;open('QBO');
+  }
+ },[openQboPicker,data,readOnly,loading]);
  const save=async(e:FormEvent)=>{
   e.preventDefault();if(readOnly||busy||!data?.integrityReady||(!selected&&!remove))return;
   const link=remove?.link||selected?.mapping||null,kind=remove?.link.evidenceKind||selected!.source.kind,sourceId=remove?.link.sourceId||selected!.source.id;
@@ -46,7 +53,7 @@ export function CampaignEvidencePanel({campaign,onChanged,onBusyChange,onDirtyCh
  };
  const target=(campaign.payload.brief as {targetQbos?:number|null}|undefined)?.targetQbos;
  const m=data?.metrics;
- const rows=(kind:EvidenceKind):RegisterRow[]=>data?.entries.filter(e=>e.link.evidenceKind===kind).map(e=>({id:String(e.link.sourceId),company:e.source?.label||'Source not verified',date:e.source?.date?.slice(0,10)||null,owner:e.source?.owner||null,type:e.source?.qboType||null,approval:e.source?.qboType==='Meeting'?e.source.approval||null:null,outcome:e.source?.outcome||null,qualifying:e.source?e.source.eligible?'Yes':'No':'Unknown',rows:e.source?.preparedRows??null,sharing:e.source?.sharing||null,verification:e.source?.verification||null,mapper:e.link.mapper||'Employee #'+e.link.created_by_user_id}))||[];
+ const rows=(kind:EvidenceKind):RegisterRow[]=>data?.entries.filter(e=>e.link.evidenceKind===kind&&(kind!=='QBO'||focusedQboDate===undefined||studioDate(e.source?.date)===focusedQboDate)).map(e=>({id:String(e.link.sourceId),company:e.source?.label||'Source not verified',date:e.source?.date?.slice(0,10)||null,owner:e.source?.owner||null,type:e.source?.qboType||null,approval:e.source?.qboType==='Meeting'?e.source.approval||null:null,outcome:e.source?.outcome||null,qualifying:e.source?e.source.eligible?'Yes':'No':'Unknown',rows:e.source?.preparedRows??null,sharing:e.source?.sharing||null,verification:e.source?.verification||null,mapper:e.link.mapper||'Employee #'+e.link.created_by_user_id}))||[];
  return <section className="space-y-5" aria-label="Campaign research and performance">
  <div className="ss-split"><div><span className="ss-kicker">Evidence-linked results</span><h2 className="text-xl font-semibold">{mode==='workbooks'?'Research library':mode==='performance'?'Campaign performance':'Research & performance'}</h2><p className="text-xs text-muted-foreground">Live source values, not manually entered totals. Only explicit campaign links are counted.</p></div><button type="button" className={button} disabled={loading||busy} onClick={()=>void refresh()}>Refresh evidence</button></div>
  {loading&&<p role="status" className="ss-status">Loading mapped evidence…</p>}
@@ -54,6 +61,7 @@ export function CampaignEvidencePanel({campaign,onChanged,onBusyChange,onDirtyCh
  {data&&!data.integrityReady&&<p role="status" className="swb-warning">Attribution writes are disabled until the uniqueness migration is installed.</p>}
  {data&&(data.truncated||data.workbookUnavailable||!!m?.unresolvedQbos||!!m?.unresolvedWorkbooks)&&<p role="status" className="swb-warning">Some linked sources are missing, unavailable or outside the verified client identity. Affected totals are unknown, not zero. Unresolved QBOs: {m?.unresolvedQbos}; workbooks: {m?.unresolvedWorkbooks}.{data.truncated?' Evidence register limit reached.':''}</p>}
  {mode==='workbooks'&&renderResearch?.(loading||error?null:data)}
+ {focusedQboDate!==undefined&&<p className="cs-note">Showing QBO records for {focusedQboDate??'unknown achievement date'}. Campaign totals above and in performance charts cover all mapped records.</p>}
  {data&&m&&<>
  {(compactBeforeLaunch||mode==='workbooks')&&<div className="cs-surface cs-readiness"><h3>Recorded research & opportunity evidence</h3><div><span>Mapped workbooks</span><b>{fmt(m.mappedWorkbooks)}</b></div><div><span>Prepared rows</span><b>{fmt(m.preparedRows)}</b></div><div><span>Mapped QBOs</span><b>{fmt(m.mappedQbos)}</b></div><p className="cs-note">Map verified evidence below. These are recorded source links, not proof of campaign launch.</p></div>}
  {mode!=='workbooks'&&<details className="cs-performance-details" open={!compactBeforeLaunch}><summary>{compactBeforeLaunch?'View recorded performance metrics and charts':'Recorded performance metrics and charts'}</summary>
