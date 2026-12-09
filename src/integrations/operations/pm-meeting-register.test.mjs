@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {projectPmMeetingRegister} from './pm-meeting-register.ts'
+import {projectPmMeetingRegister,projectUniversalMeetingRegister,restrictMeetingRegisterNotes} from './pm-meeting-register.ts'
 const slot='2026-12-08T15:00:00.000Z',id=261204019
 const base={response_id:id,approval:'Approved',outcome:'Pending / other',reschedule_count:0,_source_date:'2026-12-08',_schedule_ist:'2026-12-08T20:30:00',_legacy_confirmation:0,_prospect_showed:null,_client_showed:null}
 const wrap=data=>({origin:'CHUCK_RUNTIME',data})
@@ -49,4 +49,17 @@ test('newer direct authenticated Viktor RSVP overrides older daily snapshot; his
  const update=wrap({response_id:id,event_id:'viktor:direct',external_event_id:'direct',event_type:'VIKTOR_MEETING_UPDATE',source_system:'VIKTOR',actor_member_id:'U0C0FJBDRGC',schedule_key:slot,happened_at_utc:'2026-12-08T14:00:00Z',category:'INVITATION',party:'PROSPECT',status:'DECLINED'})
  assert.equal(project([rsvp(),update]).prospect_rsvp,'Declined')
  assert.equal(project([rsvp(),wrap({...update.data,history_only:true})]).prospect_rsvp,'Accepted')
+})
+
+test('universal register adds only current owner task state to canonical evidence',()=>{
+ const pending={origin:'CHUCK_RUNTIME',data:{schedule_key:slot,task_status:'PLANNED',assigned_member_id:'U0000000001',contact_target:'PROSPECT',contact_method:'CALL',followup_stage:'H2',due_at_utc:'2026-12-08T14:00:00Z',task_id:'hidden-task-id'}}
+ const source={...base,followup_count:0,pm_notes:'AM-only',assignment_version:4,assignment_updated_at:'2026-12-08T12:00:00Z',_journey:JSON.stringify([rsvp()]),_owner_member_id:'U0000000001',_scheduled_actions_json:JSON.stringify([pending])}
+ const now=Date.parse('2026-12-08T14:15:00Z')
+ const r=projectUniversalMeetingRegister(source,now)
+ assert.equal(r.prospect_rsvp,'Accepted');assert.equal(r.followup_state,'Overdue');assert.equal(r.overdue,1);assert.equal(r.next_followup,'2026-12-08T14:00:00Z')
+ assert.ok(!JSON.stringify(r).includes('hidden-task-id'));assert.equal(Object.hasOwn(r,'_owner_member_id'),false)
+ const m=restrictMeetingRegisterNotes(r,false);assert.equal(m.followup_state,r.followup_state);assert.equal(m.prospect_rsvp,r.prospect_rsvp);assert.equal(Object.hasOwn(m,'pm_notes'),false);assert.equal(Object.hasOwn(m,'assignment_version'),false)
+ assert.equal(projectUniversalMeetingRegister({...source,_owner_member_id:null},now).next_followup,null)
+ assert.equal(projectUniversalMeetingRegister({...source,_journey:JSON.stringify([rsvp(),call('CONFIRMED')])},now).next_followup,null)
+ assert.equal(projectUniversalMeetingRegister({...source,outcome:'Declined'},now).followup_state,'Closed / unapproved')
 })
