@@ -181,6 +181,8 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  const [activityDirty,setActivityDirty]=useState(false),[activityBusy,setActivityBusy]=useState(false);
  const [continuationDirty,setContinuationDirty]=useState(false),[continuationBusy,setContinuationBusy]=useState(false);
  const loadController=useRef<AbortController|null>(null);
+ const responsibilityHeader=useRef<HTMLDivElement>(null);
+ useEffect(()=>{if(pageMode&&selectedTaskId)responsibilityHeader.current?.scrollIntoView({block:'nearest',behavior:'auto'})},[pageMode,selectedTaskId]);
  const selectedTask=detail?.tasks.find(t=>t.record_id===selectedTaskId)||null;
  const gate=selectedTask?detail?.workflow?.[selectedTask.record_id]:undefined;
  const code=selectedTask?text(selectedTask.payload.taskCode):'';
@@ -244,18 +246,22 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  };
  const todayIST=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const studioDisabled=busy||contentBusy||evidenceBusy||activityBusy||continuationBusy||detailLoading;
- const taskWorkspace=detail&&selectedTask?<section className={panel+' space-y-4'+(pageMode?' cs-task-form':'')}>
-       <div className="flex flex-wrap justify-between gap-2">
-        <div><button type="button" className="mb-2 text-xs font-semibold underline underline-offset-4" disabled={studioDisabled} onClick={()=>{if(!dirty||window.confirm('Discard unsaved task edits?')){setSelectedTaskId(null);setReason('');setNote('');setDecision('');setContentDirty(false);setEvidenceDirty(false)}}}>Close responsibility</button>
+ const taskWorkspace=detail&&selectedTask?<section className={panel+' space-y-4'+(pageMode?' cs-task-form':'')} aria-label="Selected responsibility workspace">
+       <div className="cs-workspace-header" ref={responsibilityHeader}>
+        <div className="cs-workspace-heading"><span className="cs-kicker">Selected responsibility · {code||'Checkpoint'}</span>
          <h4 className="text-base font-semibold">{selectedTask.title}</h4>
          <p className="mt-1 text-xs text-muted-foreground">{text(selectedTask.payload.stage)} · {selectedTask.owner_name||'Unassigned'} · Due {fmtDate(selectedTask.due_date)}</p>
-        </div>{shortStatus(selectedTask.status)}
+        </div><div className="cs-workspace-actions">{shortStatus(selectedTask.status)}<button type="button" className={button} disabled={studioDisabled} onClick={()=>{if(!dirty||window.confirm('Discard unsaved task edits?')){setSelectedTaskId(null);setReason('');setNote('');setDecision('');setContentDirty(false);setEvidenceDirty(false);setContinuationDirty(false)}}}><X className="size-3.5"/>Close responsibility</button></div>
        </div>
-       <div className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
-        Responsible role: {text(selectedTask.payload.responsibility)} · {selectedTask.payload.requiresApproval?'Reviewer confirmation required':'Task completion tracked'}
+       <div className="cs-workspace-context">
+        <span className="cs-workspace-role">Responsible role: {text(selectedTask.payload.responsibility)==='OWNER'?'PM / recorded owner':text(selectedTask.payload.responsibility)} · {selectedTask.payload.requiresApproval?'Reviewer confirmation required':'Task completion tracked'}</span>
+        <p className="text-xs font-semibold" data-editable={canEditTask}>{canEditTask?'Your responsibility · edit and submit the deliverable':'Read-only · assigned employee must submit this responsibility'}</p>
        </div>
-       <p className="text-xs font-semibold">{canEditTask?'Your responsibility · edit and submit the deliverable':'Read-only · assigned employee must submit this responsibility'}</p>
-       {gate&&<section className="rounded-xl border border-border p-3 space-y-2"><h5 className="text-sm font-semibold">Required deliverable</h5>{gate.requirements.map(r=><p key={r} className="text-xs">• {r}</p>)}{gate.historicalGap&&<p className="text-xs font-semibold">Recorded completion retained; current evidence requires revalidation.</p>}{gate.missing.length>0&&<div className="rounded-lg bg-muted/40 p-2 text-xs"><strong>Before completion</strong>{gate.missing.map(m=><p key={m} className="mt-1">• {m}</p>)}</div>}</section>}
+       <div className="cs-workspace-requirements">
+        <section className="cs-workspace-requirement"><h5 className="text-sm font-semibold">Required deliverable</h5>{gate?gate.requirements.map(r=><p key={r} className="text-xs">• {r}</p>):<p className="text-xs">Workflow requirements unavailable.</p>}</section>
+        <section className="cs-workspace-requirement" data-attention={!!gate?.missing.length||!!gate?.historicalGap}><h5 className="text-sm font-semibold">Before completion</h5>{gate?.historicalGap&&<p className="text-xs font-semibold">Recorded completion retained; current evidence requires revalidation.</p>}{gate?gate.missing.length?gate.missing.map(m=><p key={m} className="text-xs">• {m}</p>):<p className="text-xs">No recorded prerequisite gaps. Submission still follows validation rules.</p>:<p className="text-xs">Validation unavailable; completion is not inferred.</p>}</section>
+       </div>
+       <div className="cs-workspace-main">
        {contentTask&&<CampaignContentPanel key={selectedTask.record_id} campaign={detail.campaign} fixedKind={code==='CONTENT-01'?'EMAIL_SEQUENCE':code==='CONTENT-02'?'CALL_PLAYBOOK':'BRIEF'} briefScope={code==='PLAN-01'?'objective':code==='PLAN-02'?'targeting':undefined} readOnly={!canEditTask} studio onDirtyChange={setContentDirty} onBusyChange={setContentBusy} onSaved={()=>{void loadDetail();onChanged()}}/>}
        {scheduleTask&&<CampaignSchedulePanel key={selectedTask.record_id} detail={detail} mode="coe" readOnly={!canEditTask} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onChanged={()=>{void loadDetail();onChanged()}}/>}
        {!scheduleTask&&['LIST-01','LIST-02','PREP-01','REVIEW-01','REVIEW-02'].includes(code)&&<CampaignEvidencePanel key={selectedTask.record_id} campaign={detail.campaign} mode={code==='REVIEW-01'||code==='REVIEW-02'?'performance':'workbooks'} readOnly={!canEditTask||code!=='LIST-01'} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onChanged={()=>{void loadDetail();onChanged()}}/>}
@@ -267,6 +273,9 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
         <button type="submit" className={primary} disabled={studioDisabled||!gate||!!gate.missing.length||!!gate.needsNote&&reason.trim().length<10||code==='LAUNCH-01'&&!actualLaunch||code==='REVIEW-02'&&!decision}><Save className="size-4"/>Submit deliverable</button>
        </form>}
        {code==='REVIEW-02'&&<CampaignContinuationPanel key={selectedTask.record_id} detail={detail} readOnly={!canEditTask&&!detail.canAdmin} onBusyChange={setContinuationBusy} onDirtyChange={setContinuationDirty} onChanged={()=>{void loadDetail();onChanged()}}/>}
+       </div>
+       <div className="cs-workspace-support">
+       <div className="cs-workspace-tools">
        {canEditTask&&!scheduleTask&&<details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-xs font-semibold">Report a blocker or request revalidation</summary><label className="block text-xs font-semibold mt-2">Reason<textarea className={input+' mt-1'} rows={2} maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Explain the blocker or changed evidence"/></label><button type="button" className={button} disabled={studioDisabled||reason.trim().length<3} onClick={e=>void changeTask(e,selectedTask.status==='BLOCKED'||selectedTask.status==='COMPLETED'?'IN_PROGRESS':'BLOCKED')}>{selectedTask.status==='BLOCKED'?'Resume work':selectedTask.status==='COMPLETED'?'Reopen for revalidation':'Report blocked'}</button></details>}
        {canEditTask&&<form onSubmit={e=>void saveNote(e)} className="space-y-3 rounded-xl border border-border p-3">
         <h5 className="flex items-center gap-2 text-sm font-semibold"><FileText className="size-4"/>Add task note</h5>
@@ -274,7 +283,9 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
         <textarea className={input} rows={3} maxLength={5000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Findings, evidence, corrections or next steps"/>
         <button type="submit" className={button} disabled={studioDisabled||note.trim().length<3}>Add note</button>
        </form>}
-       <div><h5 className="mb-2 text-sm font-semibold">Task notes and activity</h5>
+       </div>
+       <div className="cs-workspace-history"><h5 className="mb-2 text-sm font-semibold">Task notes and activity</h5>
+        {![...detail.notes,...detail.events].some(e=>text(e.payload.taskId)===selectedTask.record_id)&&<p className="cs-note">No task-specific notes or activity recorded.</p>}
         {[...detail.notes.filter(n=>text(n.payload.taskId)===selectedTask.record_id),
           ...detail.events.filter(v=>text(v.payload.taskId)===selectedTask.record_id)]
          .sort((a,b)=>b.created_at_utc.localeCompare(a.created_at_utc)).map(e=><div key={e.record_id} className="mb-2 rounded-xl bg-muted/40 p-3">
@@ -282,6 +293,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
           <p className="mt-1 whitespace-pre-wrap text-xs">{text(e.payload.text)||text(e.payload.reason)||e.title}</p>
           <p className="mt-2 text-[10px] text-muted-foreground">{new Date(e.created_at_utc).toLocaleString('en-IN')} · User #{e.created_by_user_id}</p>
          </div>)}
+       </div>
        </div>
       </section>:null;
  const workspace=<section role={pageMode?undefined:'dialog'} aria-modal={pageMode?undefined:true} aria-label={pageMode?'Campaign control centre':'Campaign task workspace'} className={pageMode?'cs-studio space-y-4 text-foreground':'flex h-full w-full max-w-[940px] flex-col overflow-y-auto bg-background text-foreground shadow-2xl'}>
