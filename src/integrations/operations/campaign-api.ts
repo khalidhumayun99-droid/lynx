@@ -383,6 +383,7 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
   for(const review of reviewSchedule)statements.push(db.prepare("UPDATE campaign_records SET due_date=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND "+eventGuard).bind(review.next,actor.user_id,review.id,root.campaign_id,review.version,eventId));
   const results=await db.batch(statements);
   if(results.some(r=>r.meta.changes!==1))return fail('Campaign, task, assignment or evidence changed; refresh before completing',409);
+  if(!automatic&&CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint))await reconcileContentSafely(db,env,root.campaign_id);
   return output({ok:true,status:newStatus,record_version:row.record_version+1});
  }
 
@@ -395,8 +396,8 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
   db.prepare("INSERT INTO campaign_records"+
    "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
    "SELECT ?,campaign_id,client_id,'EVENT','TASK_STATUS_CHANGED',?,'RECORDED',?,? "+
-   "FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_version=? AND record_type='TASK' AND EXISTS(SELECT 1 FROM campaign_records p WHERE p.record_id=? AND p.status NOT IN ('ARCHIVED','CLOSED'))"+researchGuard)
-   .bind(eventId,actor.user_id,payload,actor.user_id,taskId,root.campaign_id,row.record_version,root.campaign_id,...researchArgs),
+   "FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_version=? AND record_type='TASK' AND EXISTS(SELECT 1 FROM campaign_records p JOIN client_registry d ON d.client_id=p.client_id AND d.operational_active=1 WHERE p.record_id=? AND p.record_version=? AND p.status NOT IN ('ARCHIVED','CLOSED'))"+researchGuard)
+   .bind(eventId,actor.user_id,payload,actor.user_id,taskId,root.campaign_id,row.record_version,root.campaign_id,root.record_version,...researchArgs),
   db.prepare("UPDATE campaign_records SET status=?,record_version=record_version+1,"+
    "updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') "+
    "WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_type='EVENT')")
@@ -405,6 +406,7 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
  const results=await db.batch(statements);
  if(results[0].meta.changes!==1||results[1].meta.changes!==1)
   return fail('Task changed; refresh before editing',409);
+ if(newStatus==='IN_PROGRESS'&&CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint))await reconcileContentSafely(db,env,root.campaign_id);
  return output({ok:true,status:newStatus,record_version:row.record_version+1});
 }
 export async function addTaskNote(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request):Promise<Response>{
@@ -494,10 +496,11 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
  const briefScope=kind==='BRIEF'?resolveBriefScope(permissions,b.briefScope):null;
  if(kind==='BRIEF'&&!briefScope)return fail('You cannot edit that brief responsibility',403);
  const eventId=root.campaign_id+':EVENT:CONTENT:'+b.requestId;
+ const requestFingerprint=JSON.stringify([kind,b.expectedVersion,b.content,b.publish,briefScope]);
  const existing=await db.prepare("SELECT created_by_user_id,payload_json FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='EVENT'").bind(eventId,root.campaign_id).first<{created_by_user_id:number;payload_json:string}>();
  if(existing){
   const p=json(existing.payload_json);
-  return existing.created_by_user_id===actor.user_id&&p.kind===kind?output({ok:true,already:true,automatic:env?await reconcileContentSafely(db,env,root.campaign_id):null}):fail('Request ID already used',409);
+  return existing.created_by_user_id===actor.user_id&&p.kind===kind&&p.requestFingerprint===requestFingerprint?output({ok:true,already:true,automatic:env?await reconcileContentSafely(db,env,root.campaign_id):null}):fail('Request ID already used',409);
  }
  if(b.expectedVersion!==root.record_version)return fail('Campaign changed; refresh before editing',409);
  let value:unknown;
@@ -521,7 +524,7 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
 
  const documentRef=hasScheduleV2(root)?(env?.CAMPAIGN_ARCHIVE_BUCKET?await storeCampaignDocument(env.CAMPAIGN_ARCHIVE_BUCKET,{clientId:root.client_id,campaignId:root.campaign_id,kind,version:kind==='BRIEF'?briefVersion:revision},value):null):null;
  if(hasScheduleV2(root)&&!documentRef)return fail('Private campaign archive unavailable',503);
- const event={briefScope,submittedCheckpoints:codes,action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
+ const event={briefScope,submittedCheckpoints:codes,requestFingerprint,action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
   actorUserId:actor.user_id,...(documentRef?{documentRef}:{}),...(kind==='BRIEF'?{previous:currentBrief(root).brief,content:value}:{})};
  const validAuth=writeAuth.filter((a):a is TaskAuthority=>!!a);
  const contentGuard=" AND status NOT IN ('CLOSED','ARCHIVED') AND EXISTS(SELECT 1 FROM client_registry d WHERE d.client_id=? AND d.operational_active=1)"+(actor.role==='super_admin'?" AND EXISTS(SELECT 1 FROM user_registry WHERE user_id=? AND operational_active=1)":" AND "+validAuth.map(a=>'('+a.sql+')').join(' AND '));
