@@ -24,7 +24,7 @@ export type Delivery={
 };
 export type Review={
  id:string;dependsOn:string;originalDue:string;forecastDue:string;
- status:'PENDING'|'COMPLETED'|'CANCELLED';actualCompletedAtUtc:string|null;actualLaunchDue?:string;decision?:string;reason?:string;
+ status:'PENDING'|'COMPLETED'|'CANCELLED';actualCompletedAtUtc:string|null;actualLaunchDue?:string;decision?:string;reason?:string;briefVersion?:number;
 };
 export type Cycle={
  version:2;campaignId:string;cycleNumber:number;clientId:number;
