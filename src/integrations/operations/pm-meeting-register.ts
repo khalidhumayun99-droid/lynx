@@ -90,6 +90,6 @@ export function projectUniversalMeetingRegister(row:Row,now=Date.now()):Row{
  * on the register. This is not an additional write or session authorization grant. */
 export function restrictMeetingRegisterNotes(row:Row,includePrivateNotes:boolean):Row{
  if(includePrivateNotes)return row
- const {pm_notes,last_call_notes,reschedule_reason,...safe}=row
+ const {pm_notes,last_call_notes,reschedule_reason,assignment_version,assignment_updated_at,...safe}=row
  return safe
 }
