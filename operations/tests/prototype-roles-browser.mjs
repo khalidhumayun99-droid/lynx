@@ -540,6 +540,10 @@ try{
  assert.equal(await journey.locator('button.cj-task').count(),10,'Journey uses all ten canonical responsibilities');
  assert.equal(await journey.locator('.cj-task[data-checkpoint="PLAN-02"]').getAttribute('data-editable'),'true','Responsible PM shares targeting');
  assert.equal(await journey.locator('.cj-task[data-checkpoint="CONTENT-02"]').getAttribute('data-editable'),'false','Shared targeting does not grant calling-playbook authority');
+ const journeyRole=campaignDrawer.getByRole('combobox',{name:'Filter campaign responsibilities by owner',exact:true});
+ await journeyRole.selectOption('role:am');
+ assert.equal(await journey.locator('button.cj-task').count(),6,'AM role filter includes shared targeting');
+ await journeyRole.selectOption('all');
  await journey.getByText('Awaiting launch confirmation',{exact:true}).waitFor();
  await campaignDrawer.getByRole('button',{name:'Schedule view',exact:true}).click();
  const campaignCanvas=campaignDrawer.getByRole('region',{name:'Collaborative campaign canvas',exact:true});
@@ -991,13 +995,16 @@ try{
  await atlCampaign.getByRole('button',{name:'Results',exact:true}).click()
  await atlCampaign.getByRole('heading',{name:'No launch confirmed',exact:true}).waitFor()
  assert.equal(await atlCampaign.locator('.cs-performance-details').getAttribute('open'),null)
- await atlCampaign.getByRole('button',{name:'+ Map QBO',exact:true}).click()
- await atlCampaign.getByRole('button',{name:'Select',exact:true}).click()
- await atlCampaign.getByRole('button',{name:'Map to campaign',exact:true}).click()
- await atlCampaign.getByText('Source mapped to this campaign.',{exact:true}).waitFor()
- assert.equal(campaignEvidence.get(101).link.campaign_id,'2001-01-12-2026')
+ await atlCampaign.getByRole('button',{name:'+ Map QBO',exact:true}).waitFor()
  await atlCampaign.getByRole('button',{name:'Execution',exact:true}).click()
  const atlJourney=atlCampaign.getByRole('region',{name:'Campaign journey canvas',exact:true})
+ await atlCampaign.getByRole('button',{name:'Map QBO',exact:true}).click()
+ const directMapping=atlCampaign.getByRole('region',{name:'Selected campaign outcome workspace',exact:true})
+ await directMapping.getByRole('button',{name:'Select',exact:true}).click()
+ await directMapping.getByRole('button',{name:'Map to campaign',exact:true}).click()
+ await directMapping.getByText('Source mapped to this campaign.',{exact:true}).waitFor()
+ assert.equal(campaignEvidence.get(101).link.campaign_id,'2001-01-12-2026')
+ await directMapping.getByRole('button',{name:'Close outcomes',exact:true}).click()
  await atlJourney.locator('.cj-outcome[data-outcome-date="'+today+'"]').waitFor()
  await atlJourney.getByText('Awaiting launch confirmation',{exact:true}).waitFor()
  await atlJourney.locator('.cj-outcome[data-outcome-date="'+today+'"]').click()
