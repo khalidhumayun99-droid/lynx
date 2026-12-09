@@ -8,6 +8,7 @@ import {CAMPAIGN_TASKS,isPortfolioManager,campaignBaseId,campaignCandidate,dateS
 import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,contentAuthorPermissions,type Brief,type ScriptKind} from './campaign-content.ts';
 
 import {handleCampaignEvidence,verifiedWorkflowWorkbooks} from './campaign-evidence.ts';
+import {activityEditorGuard,activityTotals,parseActivityInput,readActivity} from './campaign-activity.ts';
 import {completionGate,workflowOverview,workflowDigest,signWorkflow,type WorkflowInput,type CompletionInput,type ReviewDecision} from './campaign-workflow.ts';
 import {handleCampaignAdmin,isSimulation} from './campaign-admin.ts';
 import {isResearchRole,canUseResearchRegister,researchClientScope,researchScopeIncludes,parseResearchQuery,researchRegisterQuery,RESEARCH_PAGE_SIZE} from './campaign-research.ts';
@@ -525,6 +526,32 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
  if(results.some(r=>r.meta.changes!==1))return fail('Campaign changed; refresh before editing',409);
  return output({ok:true,revision,briefVersion});
 }
+async function campaignActivity(db:D1Database,actor:Actor,root:BaseRow,req:Request){
+ const p=json(root.payload_json),rows=readActivity(p.dailyActivity),today=istDay();
+ const launch=validDate(p.actualLaunchDate)?p.actualLaunchDate:null;
+ const guard=activityEditorGuard(root.client_id,actor.user_id);
+ const editable=actor.role==='atl'&&['LIVE','IN_REVIEW'].includes(root.status)&&!isSimulation(root)&&!!launch&&!!await db.prepare('SELECT 1 ok WHERE '+guard.sql+' AND EXISTS(SELECT 1 FROM client_registry WHERE client_id=? AND operational_active=1)').bind(...guard.args,root.client_id).first();
+ if(req.method==='GET')return output({ok:true,rows,totals:activityTotals(rows),editable,launch,today,expectedVersion:root.record_version});
+ if(req.method!=='POST')return fail('Method not allowed',405);
+ if(!editable)return fail('Current assigned ATL required for launched campaign activity',403);
+ const b=parseActivityInput(await readBody(req,2000),launch,today);
+ if(!b)return fail('Invalid activity date or counts; connected calls cannot exceed calls made',400);
+ const eventId=root.campaign_id+':EVENT:ACTIVITY:'+b.requestId;
+ const fingerprint=JSON.stringify(b);
+ const prior=await db.prepare("SELECT created_by_user_id,json_extract(payload_json,'$.fingerprint') fingerprint FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='EVENT'").bind(eventId,root.campaign_id).first<{created_by_user_id:number;fingerprint:string}>();
+ if(prior)return prior.created_by_user_id===actor.user_id&&prior.fingerprint===fingerprint?output({ok:true,already:true}):fail('Request ID already used',409);
+ if(root.record_version!==b.expectedVersion)return fail('Campaign changed; refresh activity before editing',409);
+ if(!rows[b.date]&&Object.keys(rows).length>=3660)return fail('Activity ledger capacity reached; request engineering review',409);
+ const next={callsMade:b.callsMade,callsConnected:b.callsConnected,emailsSent:b.emailsSent,repliesReceived:b.repliesReceived,updatedBy:actor.user_id,updatedAtUtc:new Date().toISOString(),source:'ATL_MANUAL'};
+ const event=JSON.stringify({action:'CAMPAIGN_ACTIVITY_RECORDED',date:b.date,previous:rows[b.date]??null,next,fingerprint,actorUserId:actor.user_id});
+ const result=await db.batch([
+  db.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) SELECT ?,c.campaign_id,c.client_id,'EVENT','CAMPAIGN_ACTIVITY_RECORDED',?,'RECORDED',?,? FROM campaign_records c JOIN client_registry d ON d.client_id=c.client_id AND d.operational_active=1 WHERE c.record_id=? AND c.record_type='CAMPAIGN' AND c.record_version=? AND c.status IN ('LIVE','IN_REVIEW') AND coalesce(json_extract(c.payload_json,'$.simulation'),0)=0 AND "+guard.sql).bind(eventId,actor.user_id,event,actor.user_id,root.record_id,root.record_version,...guard.args),
+  db.prepare("UPDATE campaign_records SET payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_type='EVENT')").bind(JSON.stringify({...p,dailyActivity:{...rows,[b.date]:next}}),actor.user_id,root.record_id,root.record_version,eventId)
+ ]);
+ if(result.some(r=>r.meta.changes!==1))return fail('Campaign or ATL assignment changed; refresh before saving',409);
+ return output({ok:true});
+}
+
 async function ensureManifest(root:BaseRow,env:CampaignEnv):Promise<Response>{
  if(!env.CAMPAIGN_ARCHIVE_BUCKET)return fail('Connect a private R2 bucket as CAMPAIGN_ARCHIVE_BUCKET first',503);
  const prefix=storagePrefix(root.client_id,root.campaign_id);
@@ -623,6 +650,13 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
   }
   if(path==='/api/ops-campaigns'&&request.method==='POST')
    return createCampaign(db,actor,request,env);
+  const activityMatch=/^\/api\/ops-campaigns\/([^/]+)\/activity-metrics$/.exec(path);
+  if(activityMatch&&pathPattern.test(activityMatch[1])){
+   const root=await loadRoot(db,activityMatch[1]);
+   if(!root)return fail('Campaign not found',404);
+   if(!await canReadCampaign(db,actor,root))return fail('Campaign access not assigned',403);
+   return campaignActivity(db,actor,root,request);
+  }
   const scheduleMatch=/^\/api\/ops-campaigns\/([^/]+)\/schedule$/.exec(path);
   if(scheduleMatch&&pathPattern.test(scheduleMatch[1])){
    const root=await loadRoot(db,scheduleMatch[1]);
