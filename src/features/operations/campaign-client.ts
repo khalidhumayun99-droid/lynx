@@ -1,5 +1,6 @@
 import type {CompletionGate,ReviewDecision} from '../../integrations/operations/campaign-workflow.ts';
 import type {Brief,ScriptKind,ScriptContent} from '../../integrations/operations/campaign-content.ts';
+import type {BriefScope,ContentRights} from '../../integrations/operations/campaign-collaboration.ts';
 import type {Cycle,CapacityAlert} from '../../integrations/operations/campaign-schedule-v2.ts';
 import type {ScheduleConfig,ScheduleMutation} from '../../integrations/operations/campaign-scheduling-api-v2.ts';
 export type {ScheduleConfig,ScheduleMutation};
@@ -19,6 +20,7 @@ export type CampaignRecord={
 export type CampaignDetail={
  campaign:CampaignRecord;tasks:CampaignRecord[];notes:CampaignRecord[];events:CampaignRecord[];canAdmin?:boolean;
  metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;initialBrief?:Brief;schedule?:ScheduleDetail;
+ taskPermissions?:Record<string,boolean>;
  workflow?:Record<string,CompletionGate&{validated:boolean;historicalGap:boolean}>|null;
 };
 async function campaignCall<T>(route:string,init?:RequestInit):Promise<T>{
@@ -72,12 +74,13 @@ export async function addCampaignNote(campaignId:string,taskId:string,text:strin
 
 export type ContentVersion=CampaignRecord&{payload:{kind:ScriptKind;revision:number;briefVersion:number;content:ScriptContent}};
 export type ScriptState={kind:ScriptKind;editable:boolean;published:ContentVersion|null;latest:ContentVersion|null;history:ContentVersion[];historyTruncated:boolean};
-export type CampaignContent={campaignId:string;expectedVersion:number;brief:Brief;briefVersion:number;permissions:{brief:boolean;call:boolean;email:boolean};scripts:ScriptState[]};
+export type CampaignContent={campaignId:string;expectedVersion:number;brief:Brief;briefVersion:number;permissions:ContentRights;scripts:ScriptState[]};
 export async function getCampaignContent(id:string):Promise<CampaignContent>{
  return campaignCall('/'+encodeURIComponent(id)+'/content');
 }
-export async function saveCampaignContent(id:string,kind:ScriptKind|'BRIEF',expectedVersion:number,content:Brief|ScriptContent,publish:boolean,requestId:string):Promise<void>{
- await campaignCall('/'+encodeURIComponent(id)+'/content/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion,requestId,content,publish})});
+export type ContentSaveResult={automatic?:{completed:string[];pending:string[];reconciliationUnavailable?:boolean}|null};
+export async function saveCampaignContent(id:string,kind:ScriptKind|'BRIEF',expectedVersion:number,content:Brief|ScriptContent,publish:boolean,requestId:string,briefScope?:BriefScope):Promise<ContentSaveResult>{
+ return campaignCall('/'+encodeURIComponent(id)+'/content/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion,requestId,content,publish,...(briefScope?{briefScope}:{})})});
 }
 
 export type CampaignChoice={campaign_id:string;title:string};
