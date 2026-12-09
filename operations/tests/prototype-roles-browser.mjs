@@ -530,7 +530,7 @@ try{
  await clientCampaigns.getByRole('button',{name:'Create draft',exact:true}).click()
  const campaignDrawer=page.getByRole('region',{name:'Campaign control centre',exact:true})
  await campaignDrawer.getByRole('heading',{name:'Story campaign fixture',exact:true}).waitFor()
- await campaignDrawer.getByRole('heading',{name:'Campaign execution canvas',exact:true}).waitFor()
+ await campaignDrawer.getByRole('region',{name:'Campaign journey canvas',exact:true}).waitFor()
  assert.equal(await campaignDrawer.getByRole('button',{name:'Overview',exact:true}).getAttribute('aria-pressed'),'true')
  assert.equal(await campaignDrawer.getByRole('button',{name:'Super Admin controls',exact:true}).count(),0)
  await page.waitForURL(url=>url.pathname==='/story/client/2001'&&url.searchParams.get('campaign')===newCampaign.campaign_id)
