@@ -9,6 +9,8 @@ import {
 import {emptyBrief} from '../../integrations/operations/campaign-content.ts';
 import {DECISIONS,type ReviewDecision} from '../../integrations/operations/campaign-workflow.ts';
 import {BriefFields,cleanBrief,CampaignContentPanel,BriefRead} from './campaign-content-forms';
+import {creationTemplate,importCreation,type CreationTemplate} from '../../integrations/operations/campaign-text-import.ts';
+import {StructuredTextImport} from './structured-text-import';
 import {CampaignEvidencePanel} from './campaign-evidence-panel';
 import {CampaignActivityPanel} from './campaign-activity-panel';
 import {CampaignAdminPanel} from './campaign-admin-panel';
@@ -54,6 +56,13 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
  const [form,setForm]=useState<NewCampaign>(()=>({...blank(),clientId:clientId??0,...(createOnly?{launchDate:''}:{})}));
  const [fullBrief,setFullBrief]=useState(false);
  const [selectedId,setSelectedId]=useState<string|null>(null);
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const importValue:CreationTemplate={clientId:form.clientId,name:form.name,launchDate:form.launchDate,brief:{...form.brief!,...(!fullBrief&&createOnly?{objective:form.objective}:{})},schedule:schedulingV2&&useSchedulingV2?{durationWeeks,researchStartDate:researchStart,priority}:null};
+ const applyImportedCampaign=(value:CreationTemplate)=>{
+  setForm(x=>({...x,clientId:value.clientId,name:value.name,launchDate:value.launchDate,brief:value.brief,objective:value.brief.objective,hypothesis:value.brief.hypothesis,industry:value.brief.industries.join(', ').slice(0,500),geography:value.brief.geographies.join(', ').slice(0,500)}));
+  setFullBrief(true);setUseSchedulingV2(!!value.schedule);
+  if(value.schedule){setDurationWeeks(value.schedule.durationWeeks);setResearchStart(value.schedule.researchStartDate);setPriority(value.schedule.priority)}
+ };
  const refresh=useCallback(async()=>{
   setLoading(true);setError('');
   try{
@@ -100,6 +109,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
   {createOpen&&canCreate&&<form onSubmit={e=>void create(e)} className={panel+' space-y-4'}>
    <div><h3 className="text-base font-semibold">{createOnly?'Create campaign':'New campaign · Campaign Brief'}</h3>
     <p className="mt-1 text-xs text-muted-foreground">{createOnly?'Start with the commercial direction. Develop the full brief, research and content with the team after creation.':'The Client ID and the current India-time calendar week generate the campaign number automatically.'}</p></div>
+   <StructuredTextImport label="Import full campaign brief" template={creationTemplate(importValue)} parse={raw=>importCreation(raw,{clients,lockedClientId:createOnly?clientId:null,schedulingEnabled:schedulingV2,today,maxWeeks:MAX_CYCLE_WEEKS})} format={creationTemplate} onApply={applyImportedCampaign} disabled={busy||loading} help="Use the exact client name or ID; date YYYY-MM-DD; type NEW, RETAINED or REFINED; angle INDUSTRY, PRODUCT, TRIGGER or EVENT; month YYYY-MM; slot 1 or 2. Set Weekly scheduling to YES or NO. Leave duration, research start and priority blank for NO. This does not change simulation mode."/>
    <div className="grid gap-3 sm:grid-cols-2">
     <label className="text-xs font-semibold">Client *
      <select aria-label="Client *" required disabled={createOnly&&clientId!==null} className={input+' mt-1'} value={form.clientId||''} onChange={e=>setForm(x=>({...x,clientId:Number(e.target.value),brief:{...x.brief!,previousCampaignId:''}}))}>
