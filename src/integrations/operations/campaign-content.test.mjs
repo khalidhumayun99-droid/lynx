@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {emptyBrief,emptyCall,emptyEmail,emptyEmailStep,legacyBrief,normalizeBrief,normalizeCall,normalizeEmail,normalizeEmailDrafts,emptyEmailDrafts,emailDraftsFromStored,contentAuthorPermissions} from './campaign-content.ts';
+import {emptyBrief,emptyCall,emptyEmail,emptyEmailStep,legacyBrief,normalizeBrief,normalizeCall,normalizeEmail,normalizeEmailDrafts,emptyEmailDrafts,emailDraftsFromStored} from './campaign-content.ts';
+import {contentRights} from './campaign-collaboration.ts';
 const brief=()=>({...emptyBrief('2026-12'),type:'NEW',angle:'INDUSTRY',slot:1,objective:'Qualified opportunities',industries:['Power generation'],products:['Castings']});
 test('structured brief preserves unknown targets and multiple targeting dimensions',()=>{
  const x=normalizeBrief({...brief(),industries:['Power generation',' Energy ','Power generation'],targetQbos:0,references:[{name:'Example OEM',purpose:'REFERENCE'}]});
@@ -41,12 +42,11 @@ test('content API and workspace preserve existing architecture and role-specific
  const api=readFileSync(new URL('./campaign-api.ts',import.meta.url),'utf8');
  const ui=readFileSync(new URL('../../features/operations/campaign-content-forms.tsx',import.meta.url),'utf8');
  const launcher=readFileSync(new URL('../../features/operations/campaign-launcher.tsx',import.meta.url),'utf8');
- assert.match(api,/actor\.role==='atl'&&\(await db\.prepare/);
- assert.match(api,/a\.responsibility='ATL' AND a\.effective_to_utc IS NULL AND u\.primary_role_code='ATL'/);
- assert.match(api,/ownerId:root\.owner_user_id/);
- assert.match(api,/eligibleCreator:campaignCreatorRoles\.has\(actor\.role\)/);
- assert.doesNotMatch(api.slice(api.indexOf('async function contentPermissions'),api.indexOf('type ContentPermission=')),/responsibility='PM'|direct\('PM'/);
- assert.match(ui,/Campaign Creator · Email Drafts/);
+ assert.match(api,/ownsResponsibility\(\{actorId:actor\.user_id/);
+ assert.match(api,/t\.owner_user_id=\? AND u\.primary_role_code=\?/);
+ assert.match(api,/respectsBriefScope\(/);
+ assert.match(api,/reconcileContentSafely\(/);
+ assert.match(ui,/assigned responsibility owner/);
  assert.match(api,/r\.record_version=\?/);
  assert.match(api,/db\.batch\(statements\)/);
  assert.match(api,/status='PUBLISHED'/);
@@ -77,18 +77,10 @@ test('predecessors and content reuse request only compact, client-scoped choices
  assert.match(route,/status<>'ARCHIVED'/);
 });
 
-test('PM, ATL and TL portfolio authoring is independent of ownership; other roles retain restrictions',()=>{
- const base={activeClient:true,closed:false,role:'pm',actorId:1005,ownerId:1005,eligibleCreator:true,uniqueAssignedAtl:false};
- assert.deepEqual(contentAuthorPermissions(base),{brief:true,email:true,call:true});
- assert.deepEqual(contentAuthorPermissions({...base,role:'tl',actorId:1007}),{brief:true,email:true,call:true});
- assert.deepEqual(contentAuthorPermissions({...base,actorId:1006}),{brief:true,email:true,call:true});
- assert.deepEqual(contentAuthorPermissions({...base,role:'atl',actorId:1007,uniqueAssignedAtl:true}),{brief:true,email:true,call:true});
- assert.deepEqual(contentAuthorPermissions({...base,role:'atl',actorId:1007}),{brief:true,email:true,call:true});
- assert.deepEqual(contentAuthorPermissions({...base,role:'atl',uniqueAssignedAtl:true}),{brief:true,email:true,call:true});
- assert.deepEqual(contentAuthorPermissions({...base,role:'coe',eligibleCreator:false}),{brief:false,email:false,call:false});
- assert.deepEqual(contentAuthorPermissions({...base,role:'super_admin',actorId:1}),{brief:true,email:true,call:true});
- assert.deepEqual(contentAuthorPermissions({...base,closed:true}),{brief:false,email:false,call:false});
- assert.deepEqual(contentAuthorPermissions({...base,activeClient:false}),{brief:false,email:false,call:false});
+test('authoring rights follow the assigned checkpoint, not a portfolio role',()=>{
+ assert.deepEqual(contentRights(new Set(['PLAN-01','CONTENT-01'])),{brief:true,objective:true,targeting:false,call:false,email:true});
+ assert.deepEqual(contentRights(new Set(['PLAN-02','CONTENT-02'])),{brief:true,objective:false,targeting:true,call:true,email:false});
+ assert.deepEqual(contentRights(new Set()),{brief:false,objective:false,targeting:false,call:false,email:false});
 });
 
 test('email drafts require only subject and body at submission and do not require schedule or sequence metadata',()=>{
