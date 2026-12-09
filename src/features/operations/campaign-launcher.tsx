@@ -10,6 +10,7 @@ import {emptyBrief} from '../../integrations/operations/campaign-content.ts';
 import {DECISIONS,type ReviewDecision} from '../../integrations/operations/campaign-workflow.ts';
 import {BriefFields,cleanBrief,CampaignContentPanel,BriefRead} from './campaign-content-forms';
 import {CampaignEvidencePanel} from './campaign-evidence-panel';
+import {CampaignActivityPanel} from './campaign-activity-panel';
 import {CampaignAdminPanel} from './campaign-admin-panel';
 import {CampaignSchedulePanel} from './campaign-schedule-panel';
 import {MAX_CYCLE_WEEKS} from '../../integrations/operations/campaign-schedule-v2.ts';
@@ -167,15 +168,16 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  const [actualLaunch,setActualLaunch]=useState(''),[decision,setDecision]=useState<ReviewDecision|''>('');
  const [contentDirty,setContentDirty]=useState(false),[contentBusy,setContentBusy]=useState(false);
  const [evidenceDirty,setEvidenceDirty]=useState(false),[evidenceBusy,setEvidenceBusy]=useState(false),[pageTab,setPageTab]=useState<StudioTab>('overview');
+ const [activityDirty,setActivityDirty]=useState(false),[activityBusy,setActivityBusy]=useState(false);
  const loadController=useRef<AbortController|null>(null);
  const selectedTask=detail?.tasks.find(t=>t.record_id===selectedTaskId)||null;
  const gate=selectedTask?detail?.workflow?.[selectedTask.record_id]:undefined;
  const code=selectedTask?text(selectedTask.payload.taskCode):'';
  const completing=taskStatus==='COMPLETED'&&selectedTask?.status!=='COMPLETED';
- const dirty=contentDirty||evidenceDirty||!!(selectedTask&&(reason.trim()||note.trim()||taskStatus!==selectedTask.status));
- useEffect(()=>{onNavigationLockChange?.(dirty||busy||contentBusy||evidenceBusy)},[dirty,busy,contentBusy,evidenceBusy,onNavigationLockChange]);
+ const dirty=activityDirty||contentDirty||evidenceDirty||!!(selectedTask&&(reason.trim()||note.trim()||taskStatus!==selectedTask.status));
+ useEffect(()=>{onNavigationLockChange?.(dirty||busy||contentBusy||evidenceBusy||activityBusy)},[dirty,busy,contentBusy,evidenceBusy,activityBusy,onNavigationLockChange]);
  const requestClose=()=>{
-  if(busy||contentBusy||evidenceBusy)return;
+  if(busy||contentBusy||evidenceBusy||activityBusy)return;
   if(dirty&&!window.confirm('Discard unsaved campaign edits?'))return;
   onClose();
  };
@@ -199,10 +201,10 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
   window.addEventListener('keydown',esc);
   return()=>{document.body.style.overflow=old;window.removeEventListener('keydown',esc)};
  },[pageMode]);
- useEffect(()=>{if(!dirty&&!busy&&!contentBusy&&!evidenceBusy)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty,busy,contentBusy,evidenceBusy]);
- const selectPageTab=(tab:typeof pageTab)=>{if(tab===pageTab||busy||contentBusy||evidenceBusy)return;if(dirty&&!window.confirm('Discard unsaved campaign edits?'))return;setSelectedTaskId(null);setReason('');setNote('');setContentDirty(false);setEvidenceDirty(false);setPageTab(tab)};
+ useEffect(()=>{if(!dirty&&!busy&&!contentBusy&&!evidenceBusy)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty,busy,contentBusy,evidenceBusy,activityBusy]);
+ const selectPageTab=(tab:typeof pageTab)=>{if(tab===pageTab||busy||contentBusy||evidenceBusy||activityBusy)return;if(dirty&&!window.confirm('Discard unsaved campaign edits?'))return;setSelectedTaskId(null);setReason('');setNote('');setContentDirty(false);setEvidenceDirty(false);setActivityDirty(false);setPageTab(tab)};
  const pickTask=(t:CampaignRecord)=>{
-  if(busy||contentBusy||evidenceBusy||detailLoading)return;
+  if(busy||contentBusy||evidenceBusy||activityBusy||detailLoading)return;
   if(dirty&&!window.confirm('Discard unsaved campaign edits?'))return;
   setContentDirty(false);setEvidenceDirty(false);if(pageMode)setPageTab('execution');setSelectedTaskId(t.record_id);setTaskStatus(t.status as TaskStatus);
   setReason('');setNote('');setActualLaunch(text(detail?.campaign.payload.actualLaunchDate));setDecision('');setNotice('');
@@ -228,13 +230,13 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
   finally{setBusy(false)}
  };
  const todayIST=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
- const studioDisabled=busy||contentBusy||evidenceBusy||detailLoading;
+ const studioDisabled=busy||contentBusy||evidenceBusy||activityBusy||detailLoading;
  const workspace=<section role={pageMode?undefined:'dialog'} aria-modal={pageMode?undefined:true} aria-label={pageMode?'Campaign control centre':'Campaign task workspace'} className={pageMode?'cs-studio space-y-4 text-foreground':'flex h-full w-full max-w-[940px] flex-col overflow-y-auto bg-background text-foreground shadow-2xl'}>
     <header className={pageMode?'cs-header':'sticky top-0 z-10 flex flex-wrap items-start justify-between gap-3 border-b border-border bg-card px-5 py-4'}>
      <div><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Campaign · {campaignId}{detail?.campaign.payload.simulation===true?' · PRIVATE SIMULATION':''}{detail?.campaign.status==='ARCHIVED'?' · ARCHIVED':''}</p>
       {pageMode?<h1>{detail?.campaign.title||'Loading campaign…'}</h1>:<h3 className="mt-1 text-xl font-semibold">{detail?.campaign.title||'Loading campaign…'}</h3>}
       <p className={pageMode?"cs-header-meta":"mt-1 text-xs text-muted-foreground"}>{detail?.campaign.client_name||'Client '+(detail?.campaign.client_id||'—')} · Planned launch {fmtDate(detail?.campaign.due_date||null)}{detail?.campaign.payload.actualLaunchDate?' · Actual launch '+fmtDate(text(detail.campaign.payload.actualLaunchDate)):''} · Owner {detail?.campaign.owner_name||'Not recorded'}{pageMode&&detail&&<> · {shortStatus(detail.campaign.status)}</>}</p></div>
-     <button type="button" className={pageMode?'ss-primary':button} autoFocus={!pageMode} disabled={busy||contentBusy||evidenceBusy} onClick={requestClose}>{pageMode?(expectedClientId===undefined?'Back to Campaign Register':'Back to client campaigns'):<><X className="size-4"/>Close</>}</button>
+     <button type="button" className={pageMode?'ss-primary':button} autoFocus={!pageMode} disabled={busy||contentBusy||evidenceBusy||activityBusy} onClick={requestClose}>{pageMode?(expectedClientId===undefined?'Back to Campaign Register':'Back to client campaigns'):<><X className="size-4"/>Close</>}</button>
     </header>
     <div className={pageMode?'space-y-5':'space-y-4 p-4 sm:p-5'}>
      {error&&<p role="alert" className="rounded-xl border border-border p-3 text-xs">{error} <button type="button" className={button} disabled={busy||contentBusy} onClick={()=>{if(!dirty||window.confirm('Discard unsaved edits and refresh?')){setContentDirty(false);setSelectedTaskId(null);setDetail(null);void loadDetail()}}}>Retry</button></p>}
@@ -242,7 +244,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
      {detail&&!error&&<>
       {pageMode&&<nav className="cs-tabbar" aria-label="Individual campaign sections">{([['overview','Overview'],['content','Strategy'],['execution','Execution'],['results','Results'],['activity','Activity'],['admin','Super Admin controls']] as const).filter(([tab])=>tab!=='admin'||detail.canAdmin===true).map(([tab,label])=><button type="button" className={tab==='admin'?'cs-admin-tab':''} key={tab} aria-pressed={pageTab===tab} disabled={studioDisabled} onClick={()=>selectPageTab(tab)}>{label}</button>)}</nav>}
       {pageMode&&pageTab==='overview'&&<>{detail.schedule&&<CampaignSchedulePanel detail={detail} mode="management" onChanged={()=>{void loadDetail();onChanged()}}/>}<StudioOverview detail={detail} today={todayIST} onOpenTask={pickTask} disabled={studioDisabled} onNavigate={selectPageTab}/></>}
-      {pageMode&&pageTab==='results'&&<><StudioResultsIntro detail={detail} today={todayIST} onExecution={()=>selectPageTab('execution')} disabled={studioDisabled}/><CampaignEvidencePanel key={detail.campaign.campaign_id} campaign={detail.campaign} compactBeforeLaunch={!studioDate(detail.campaign.payload.actualLaunchDate)&&!studioSummary(detail,todayIST).historical} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onChanged={()=>{void loadDetail();onChanged()}}/></>}
+      {pageMode&&pageTab==='results'&&<><StudioResultsIntro detail={detail} today={todayIST} onExecution={()=>selectPageTab('execution')} disabled={studioDisabled}/><CampaignActivityPanel key={detail.campaign.campaign_id} campaignId={detail.campaign.campaign_id} onBusyChange={setActivityBusy} onDirtyChange={setActivityDirty} onChanged={()=>{void loadDetail();onChanged()}}/><CampaignEvidencePanel key={detail.campaign.campaign_id} campaign={detail.campaign} compactBeforeLaunch={!studioDate(detail.campaign.payload.actualLaunchDate)&&!studioSummary(detail,todayIST).historical} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onChanged={()=>{void loadDetail();onChanged()}}/></>}
       {pageMode&&pageTab==='activity'&&<StudioActivity detail={detail} onOpenTask={pickTask} disabled={studioDisabled}/>}
       {pageMode&&pageTab==='admin'&&detail.canAdmin===true&&<CampaignAdminPanel key={detail.campaign.campaign_id} detail={detail} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onSaved={()=>{void loadDetail();onChanged()}}/>}
       {!pageMode&&<section className={panel+' space-y-3'}>
