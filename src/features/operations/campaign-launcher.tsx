@@ -21,7 +21,6 @@ const input='w-full rounded-xl border border-border bg-card px-3.5 py-2.5 text-s
 const button='inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground transition hover:bg-muted disabled:opacity-40';
 const primary='inline-flex items-center justify-center gap-2 rounded-xl bg-foreground px-4 py-2.5 text-xs font-semibold text-background transition hover:opacity-90 disabled:opacity-50';
 const panel='rounded-2xl border border-border bg-card p-4 sm:p-5';
-const states:TaskStatus[]=['PENDING','IN_PROGRESS','BLOCKED','AWAITING_APPROVAL','COMPLETED'];
 const statusText=(s:string)=>s.replaceAll('_',' ').toLowerCase().replace(/^\w/,x=>x.toUpperCase());
 const fmtDate=(day:string|null)=>{
  if(!day)return 'Not set';
@@ -163,7 +162,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
 export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=false,expectedClientId,onNavigationLockChange}:{campaignId:string;onClose:()=>void;onChanged:()=>void;pageMode?:boolean;expectedClientId?:number;onNavigationLockChange?:(locked:boolean)=>void}){
  const [detail,setDetail]=useState<CampaignDetail|null>(null),[detailLoading,setDetailLoading]=useState(true),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
- const [selectedTaskId,setSelectedTaskId]=useState<string|null>(null),[taskStatus,setTaskStatus]=useState<TaskStatus>('PENDING');
+ const [selectedTaskId,setSelectedTaskId]=useState<string|null>(null);
  const [reason,setReason]=useState(''),[note,setNote]=useState('');
  const [actualLaunch,setActualLaunch]=useState(''),[decision,setDecision]=useState<ReviewDecision|''>('');
  const [contentDirty,setContentDirty]=useState(false),[contentBusy,setContentBusy]=useState(false);
@@ -173,8 +172,10 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  const selectedTask=detail?.tasks.find(t=>t.record_id===selectedTaskId)||null;
  const gate=selectedTask?detail?.workflow?.[selectedTask.record_id]:undefined;
  const code=selectedTask?text(selectedTask.payload.taskCode):'';
- const completing=taskStatus==='COMPLETED'&&selectedTask?.status!=='COMPLETED';
- const dirty=activityDirty||contentDirty||evidenceDirty||!!(selectedTask&&(reason.trim()||note.trim()||taskStatus!==selectedTask.status));
+ const canEditTask=!!selectedTask&&detail?.taskPermissions?.[selectedTask.record_id]===true;
+ const contentTask=['PLAN-01','PLAN-02','CONTENT-01','CONTENT-02'].includes(code);
+ const scheduleTask=code==='LIST-01'&&!!detail?.schedule;
+ const dirty=activityDirty||contentDirty||evidenceDirty||!!(selectedTask&&(reason.trim()||note.trim()||decision||code==='LAUNCH-01'&&actualLaunch!==text(detail?.campaign.payload.actualLaunchDate)));
  useEffect(()=>{onNavigationLockChange?.(dirty||busy||contentBusy||evidenceBusy||activityBusy)},[dirty,busy,contentBusy,evidenceBusy,activityBusy,onNavigationLockChange]);
  const requestClose=()=>{
   if(busy||contentBusy||evidenceBusy||activityBusy)return;
@@ -206,21 +207,21 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  const pickTask=(t:CampaignRecord)=>{
   if(busy||contentBusy||evidenceBusy||activityBusy||detailLoading)return;
   if(dirty&&!window.confirm('Discard unsaved campaign edits?'))return;
-  setContentDirty(false);setEvidenceDirty(false);if(pageMode&&pageTab!=='overview'&&pageTab!=='execution')setPageTab('execution');setSelectedTaskId(t.record_id);setTaskStatus(t.status as TaskStatus);
+  setContentDirty(false);setEvidenceDirty(false);if(pageMode&&pageTab!=='overview'&&pageTab!=='execution')setPageTab('execution');setSelectedTaskId(t.record_id);
   setReason('');setNote('');setActualLaunch(text(detail?.campaign.payload.actualLaunchDate));setDecision('');setNotice('');
  };
- const changeTask=async(e:FormEvent)=>{
-  e.preventDefault();if(!detail||!selectedTask||busy||detailLoading)return;
+ const changeTask=async(e:FormEvent,status:TaskStatus='COMPLETED')=>{
+  e.preventDefault();if(!detail||!selectedTask||!canEditTask||busy||contentBusy||evidenceBusy||detailLoading)return;
   setBusy(true);setNotice('');
   try{
-   await updateCampaignTask(campaignId,selectedTask,taskStatus,reason,completing?{...(code==='LAUNCH-01'?{actualLaunchDate:actualLaunch}:{}),...(code==='REVIEW-02'&&decision?{decision}: {})}:undefined);
-   setReason('');await loadDetail();onChanged();
-   setNotice('Task status saved. The original state and actor are preserved in the activity history.');
+   await updateCampaignTask(campaignId,selectedTask,status,reason,status==='COMPLETED'?{...(code==='LAUNCH-01'?{actualLaunchDate:actualLaunch}:{}),...(code==='REVIEW-02'&&decision?{decision}: {})}:undefined);
+   setReason('');setDecision('');await loadDetail();onChanged();
+   setNotice(status==='COMPLETED'?'Deliverable submitted. Responsibility completed.':status==='BLOCKED'?'Blocker recorded.':'Responsibility reopened for work.');
   }catch(err){setNotice(err instanceof Error?err.message:'Task update failed')}
   finally{setBusy(false)}
  };
  const saveNote=async(e:FormEvent)=>{
-  e.preventDefault();if(!detail||!selectedTask||busy||detailLoading||note.trim().length<3)return;
+  e.preventDefault();if(!detail||!selectedTask||!canEditTask||busy||detailLoading||note.trim().length<3)return;
   setBusy(true);setNotice('');
   try{
    await addCampaignNote(campaignId,selectedTask.record_id,note.trim());
@@ -233,7 +234,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  const studioDisabled=busy||contentBusy||evidenceBusy||activityBusy||detailLoading;
  const taskWorkspace=detail&&selectedTask?<section className={panel+' space-y-4'+(pageMode?' cs-task-form':'')}>
        <div className="flex flex-wrap justify-between gap-2">
-        <div><button type="button" className="mb-2 text-xs font-semibold underline underline-offset-4" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Discard unsaved task edits?')){setSelectedTaskId(null);setReason('');setNote('')}}}>Back to tasks</button>
+        <div><button type="button" className="mb-2 text-xs font-semibold underline underline-offset-4" disabled={studioDisabled} onClick={()=>{if(!dirty||window.confirm('Discard unsaved task edits?')){setSelectedTaskId(null);setReason('');setNote('');setDecision('');setContentDirty(false);setEvidenceDirty(false)}}}>Close responsibility</button>
          <h4 className="text-base font-semibold">{selectedTask.title}</h4>
          <p className="mt-1 text-xs text-muted-foreground">{text(selectedTask.payload.stage)} · {selectedTask.owner_name||'Unassigned'} · Due {fmtDate(selectedTask.due_date)}</p>
         </div>{shortStatus(selectedTask.status)}
@@ -241,27 +242,25 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
        <div className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
         Responsible role: {text(selectedTask.payload.responsibility)} · {selectedTask.payload.requiresApproval?'Reviewer confirmation required':'Task completion tracked'}
        </div>
-       {gate&&<section className="rounded-xl border border-border p-3 space-y-2"><h5 className="text-sm font-semibold">Required deliverable</h5>{gate.requirements.map(r=><p key={r} className="text-xs">• {r}</p>)}{gate.historicalGap&&<p className="text-xs font-semibold">Recorded completion retained; evidence is missing or has changed. Reopen with a reason to revalidate, or use audited administration.</p>}{gate.missing.length>0&&<div className="rounded-lg bg-muted/40 p-2 text-xs"><strong>Before completion</strong>{gate.missing.map(m=><p key={m} className="mt-1">• {m}</p>)}</div>}{pageMode&&['PLAN-01','PLAN-02','CONTENT-01','CONTENT-02','LAUNCH-01'].includes(code)&&<button type="button" className={button} onClick={()=>selectPageTab('content')}>Open strategy & content</button>}{pageMode&&['LIST-01','LIST-02','PREP-01','REVIEW-01','REVIEW-02'].includes(code)&&<button type="button" className={button} onClick={()=>selectPageTab('results')}>Open research & performance</button>}</section>}
-       <form onSubmit={e=>void changeTask(e)} className="space-y-3 rounded-xl border border-border p-3">
-        <h5 className="text-sm font-semibold">Update status</h5>
-        <label className="block text-xs font-semibold">Task status
-         <select aria-label="Task status" className={input+' mt-1'} value={taskStatus} onChange={e=>setTaskStatus(e.target.value as TaskStatus)}>
-          {states.map(s=><option key={s} value={s}>{statusText(s)}</option>)}
-         </select>
-        </label>
-        <label className="block text-xs font-semibold">{completing&&gate?.needsNote?'Confirmation / assessment (required)':'Reason / update note'} {selectedTask.status==='COMPLETED'&&taskStatus==='IN_PROGRESS'?'(required)':''}
-         <textarea className={input+' mt-1'} rows={2} maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Explain the update, particularly when reopening completed work"/>
-        </label>
-        {completing&&code==='LAUNCH-01'&&<label className="block text-xs font-semibold">Actual launch date<input required type="date" className={input+' mt-1'} value={actualLaunch} max={todayIST} onChange={e=>setActualLaunch(e.target.value)}/><span className="block mt-1 text-muted-foreground">Confirm a launch that actually occurred. Outstanding review deadlines will be scheduled 14 and 21 days from this date. This does not send email or initiate outreach.</span></label>}
-        {completing&&code==='REVIEW-02'&&<label className="block text-xs font-semibold">Review decision<select required className={input+' mt-1'} value={decision} onChange={e=>setDecision(e.target.value as ReviewDecision|'')}><option value="">Choose decision</option>{DECISIONS.map(d=><option key={d} value={d}>{statusText(d)}</option>)}</select></label>}
-        <button type="submit" className={primary} disabled={busy||detailLoading||['CLOSED','ARCHIVED'].includes(detail.campaign.status)||taskStatus===selectedTask.status||(completing&&(!gate||!!gate.missing.length||!!gate?.needsNote&&reason.trim().length<10||code==='LAUNCH-01'&&!actualLaunch||code==='REVIEW-02'&&!decision))}><Save className="size-4"/>{completing?'Confirm deliverable':'Save status'}</button>
-       </form>
-       <form onSubmit={e=>void saveNote(e)} className="space-y-3 rounded-xl border border-border p-3">
+       <p className="text-xs font-semibold">{canEditTask?'Your responsibility · edit and submit the deliverable':'Read-only · assigned employee must submit this responsibility'}</p>
+       {gate&&<section className="rounded-xl border border-border p-3 space-y-2"><h5 className="text-sm font-semibold">Required deliverable</h5>{gate.requirements.map(r=><p key={r} className="text-xs">• {r}</p>)}{gate.historicalGap&&<p className="text-xs font-semibold">Recorded completion retained; current evidence requires revalidation.</p>}{gate.missing.length>0&&<div className="rounded-lg bg-muted/40 p-2 text-xs"><strong>Before completion</strong>{gate.missing.map(m=><p key={m} className="mt-1">• {m}</p>)}</div>}</section>}
+       {contentTask&&<CampaignContentPanel key={selectedTask.record_id} campaign={detail.campaign} fixedKind={code==='CONTENT-01'?'EMAIL_SEQUENCE':code==='CONTENT-02'?'CALL_PLAYBOOK':'BRIEF'} briefScope={code==='PLAN-01'?'objective':code==='PLAN-02'?'targeting':undefined} readOnly={!canEditTask} studio onDirtyChange={setContentDirty} onBusyChange={setContentBusy} onSaved={()=>{void loadDetail();onChanged()}}/>}
+       {scheduleTask&&<CampaignSchedulePanel key={selectedTask.record_id} detail={detail} mode="coe" readOnly={!canEditTask} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onChanged={()=>{void loadDetail();onChanged()}}/>}
+       {!scheduleTask&&['LIST-01','LIST-02','PREP-01','REVIEW-01','REVIEW-02'].includes(code)&&<CampaignEvidencePanel key={selectedTask.record_id} campaign={detail.campaign} mode={code==='REVIEW-01'||code==='REVIEW-02'?'performance':'workbooks'} readOnly={!canEditTask||code!=='LIST-01'} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onChanged={()=>{void loadDetail();onChanged()}}/>}
+       {canEditTask&&!scheduleTask&&(!contentTask||selectedTask.status!=='COMPLETED'&&gate?.missing.length===0)&&selectedTask.status!=='COMPLETED'&&selectedTask.status!=='BLOCKED'&&<form onSubmit={e=>void changeTask(e)} className="space-y-3 rounded-xl border border-border p-3">
+        <h5 className="text-sm font-semibold">{contentTask?'Confirm existing submitted evidence':code==='LIST-02'?'Approve reviewed prospect list':code==='PREP-01'?'Confirm SDR training and readiness':code==='LAUNCH-01'?'Confirm actual campaign launch':code==='REVIEW-01'?'Submit performance assessment':code==='REVIEW-02'?'Submit continuation decision':'Submit verified prospect delivery'}</h5>
+        {gate?.needsNote&&<label className="block text-xs font-semibold">{code==='REVIEW-01'?'Performance assessment':code==='REVIEW-02'?'Decision rationale':'Confirmation / assessment'} (required)<textarea className={input+' mt-1'} rows={3} maxLength={1000} required minLength={10} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Record the actual confirmation and supporting rationale"/></label>}
+        {code==='LAUNCH-01'&&<label className="block text-xs font-semibold">Actual launch date<input required type="date" className={input+' mt-1'} value={actualLaunch} max={todayIST} onChange={e=>setActualLaunch(e.target.value)}/><span className="block mt-1 text-muted-foreground">Confirm a launch that actually occurred. This does not initiate outreach.</span></label>}
+        {code==='REVIEW-02'&&<label className="block text-xs font-semibold">Review decision<select required className={input+' mt-1'} value={decision} onChange={e=>setDecision(e.target.value as ReviewDecision|'')}><option value="">Choose decision</option>{DECISIONS.map(d=><option key={d} value={d}>{d==='RETAIN'?'Continue':statusText(d)}</option>)}</select></label>}
+        <button type="submit" className={primary} disabled={studioDisabled||!gate||!!gate.missing.length||!!gate.needsNote&&reason.trim().length<10||code==='LAUNCH-01'&&!actualLaunch||code==='REVIEW-02'&&!decision}><Save className="size-4"/>Submit deliverable</button>
+       </form>}
+       {canEditTask&&!scheduleTask&&<details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-xs font-semibold">Report a blocker or request revalidation</summary><label className="block text-xs font-semibold mt-2">Reason<textarea className={input+' mt-1'} rows={2} maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Explain the blocker or changed evidence"/></label><button type="button" className={button} disabled={studioDisabled||reason.trim().length<3} onClick={e=>void changeTask(e,selectedTask.status==='BLOCKED'||selectedTask.status==='COMPLETED'?'IN_PROGRESS':'BLOCKED')}>{selectedTask.status==='BLOCKED'?'Resume work':selectedTask.status==='COMPLETED'?'Reopen for revalidation':'Report blocked'}</button></details>}
+       {canEditTask&&<form onSubmit={e=>void saveNote(e)} className="space-y-3 rounded-xl border border-border p-3">
         <h5 className="flex items-center gap-2 text-sm font-semibold"><FileText className="size-4"/>Add task note</h5>
-        <p className="text-xs text-muted-foreground">Notes remain available even after the task has been completed. The original completion is not overwritten.</p>
+        <p className="text-xs text-muted-foreground">Notes remain available even after the task has been completed.</p>
         <textarea className={input} rows={3} maxLength={5000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Findings, evidence, corrections or next steps"/>
-        <button type="submit" className={button} disabled={busy||detailLoading||note.trim().length<3}>Add note</button>
-       </form>
+        <button type="submit" className={button} disabled={studioDisabled||note.trim().length<3}>Add note</button>
+       </form>}
        <div><h5 className="mb-2 text-sm font-semibold">Task notes and activity</h5>
         {[...detail.notes.filter(n=>text(n.payload.taskId)===selectedTask.record_id),
           ...detail.events.filter(v=>text(v.payload.taskId)===selectedTask.record_id)]
