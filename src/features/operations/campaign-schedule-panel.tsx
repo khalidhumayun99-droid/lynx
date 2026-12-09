@@ -12,7 +12,7 @@ const state=(s:string)=>s.replaceAll('_',' ').toLowerCase().replace(/^./,x=>x.to
 const day=(d:string|null|undefined)=>d?d.slice(0,10):'Unscheduled';
 type Change=Omit<ScheduleMutation,'expectedVersion'|'cycleNumber'|'requestId'|'reason'>;
 
-export function CampaignSchedulePanel({detail,mode,onChanged,onBusyChange,onDirtyChange}:{detail:CampaignDetail;mode:'coe'|'management';onChanged:()=>void;onBusyChange?:(v:boolean)=>void;onDirtyChange?:(v:boolean)=>void}){
+export function CampaignSchedulePanel({detail,mode,onChanged,onBusyChange,onDirtyChange,readOnly=false}:{detail:CampaignDetail;readOnly?:boolean;mode:'coe'|'management';onChanged:()=>void;onBusyChange?:(v:boolean)=>void;onDirtyChange?:(v:boolean)=>void}){
  const schedule=detail.schedule!;
  const [cycleNumber,setCycleNumber]=useState(schedule.cycles[0]?.cycle.cycleNumber??1);
  const [deliveryId,setDeliveryId]=useState('');
@@ -25,8 +25,8 @@ export function CampaignSchedulePanel({detail,mode,onChanged,onBusyChange,onDirt
  const selected=c?.deliveries.find(d=>d.id===deliveryId)||c?.deliveries.find(d=>d.status!=='COMPLETED')||c?.deliveries[0];
  const scheduleHeaders=['Delivery','Original date','Current date','Actual completion','Prepared rows','Status'];
  const columnFilters=useStoryColumnFilters(c?.deliveries||[],storyTextColumns(scheduleHeaders),(d,k)=>['Week '+d.week,d.originalDue?.date,d.forecastDue?.date,d.actualCompletedAtUtc?new Date(d.actualCompletedAtUtc).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):null,preparedRows(d),state(d.status)][Number(k)],useStoryFiltersEnabled());
- const canSubmit=!!c&&schedule.permissions.submit&&c.state==='ACTIVE'&&c.coeId!==null;
- const canManage=schedule.permissions.manage;
+ const canSubmit=!readOnly&&!!c&&schedule.permissions.submit&&c.state==='ACTIVE'&&c.coeId!==null;
+ const canManage=!readOnly&&schedule.permissions.manage;
  useEffect(()=>{onDirtyChange?.(!!reason.trim()||!!workbook)},[reason,workbook,onDirtyChange]);
  useEffect(()=>{onBusyChange?.(busy)},[busy,onBusyChange]);
  useEffect(()=>{return()=>{onBusyChange?.(false);onDirtyChange?.(false)}},[]);
@@ -35,7 +35,7 @@ export function CampaignSchedulePanel({detail,mode,onChanged,onBusyChange,onDirt
  const nextStart=shiftBusiness(last.startDate,last.durationWeeks*5);
  const extensionMin=businessDate(nextStart>schedule.today?nextStart:schedule.today);
  const change=async(input:Change,requireReason=false)=>{
-  if(busy)return;
+  if(busy||readOnly)return;
   if(requireReason&&reason.trim().length<3){setNotice('Record a specific reason first.');return}
   setBusy(true);setNotice('');
   try{
