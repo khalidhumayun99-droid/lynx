@@ -17,6 +17,7 @@ import type {OperationsPilotEnv} from './private-gateway.ts';
 import {parseScheduleConfig,prepareScheduledCreation,hasScheduleV2,getScheduleDetail,mutateSchedule,readCoeScheduleRegister,type FirstDeliveryGate} from './campaign-scheduling-api-v2.ts';
 import {businessDate,shiftBusiness,projectedTaskDates,type Cycle,type Delivery} from './campaign-schedule-v2.ts';
 import {storeCampaignDocument} from './campaign-documents-v2.ts';
+import {legacyMutation,legacyView,applyLegacy} from './campaign-continuation.ts';
 import type {ScheduleGate} from './campaign-schedule-store-v2.ts';
 export type CampaignEnv=OtpEnv&OperationsPilotEnv&{
  LYNX_CAMPAIGNS_ENABLED?:string;
@@ -590,6 +591,41 @@ async function reconcileContentSafely(db:D1Database,env:CampaignEnv,campaignId:s
  return {completed,pending};
 }
 
+async function legacyContinuation(db:D1Database,env:CampaignEnv,actor:Actor,root:BaseRow,req:Request){
+ if(hasScheduleV2(root))return fail('Use the versioned weekly schedule for this campaign',409);
+ const payload=json(root.payload_json),snapshot=await loadWorkflow(db,root,env),{state,rows}=snapshot;
+ const reviewTask=rows.find(r=>r.record_type==='TASK'&&json(r.payload_json).taskCode==='REVIEW-02');
+ const authority=reviewTask&&actor.role==='pm'?completionAuthority(actor,root,reviewTask,'REVIEW-02'):null;
+ const canManage=!!authority&&['LIVE','IN_REVIEW'].includes(root.status)&&!isSimulation(root)&&!!await activeClient(db,root.client_id)&&!!await db.prepare('SELECT 1 ok WHERE '+authority.sql).bind(...authority.args).first();
+ const receipt=reviewTask?objectRecord(json(reviewTask.payload_json).workflowReceipt):{};
+ const recorded=validatedCompletion('REVIEW-02',state)&&['RETAIN','REFINE','REPLACE','STOP'].includes(String(receipt.decision))&&Number.isSafeInteger(receipt.briefVersion)&&Number(receipt.briefVersion)>0?{decision:receipt.decision as ReviewDecision,briefVersion:Number(receipt.briefVersion)}:null;
+ const view=legacyView(payload,recorded,istDay(),root.record_version,canManage);
+ if(req.method==='GET')return output({ok:true,...view});
+ if(req.method!=='POST')return fail('Method not allowed',405);
+ if(!canManage||!authority)return fail('Responsible PM required',403);
+ const b=legacyMutation(await readBody(req,5000));
+ if(!b)return fail('Invalid continuation request; provide a specific rationale',400);
+ const eventId=root.campaign_id+':EVENT:CONTINUATION:'+b.requestId;
+ const fingerprint=JSON.stringify(Object.keys(b).sort().map(k=>[k,(b as unknown as Record<string,unknown>)[k]]));
+ const existing=await db.prepare("SELECT created_by_user_id,json_extract(payload_json,'$.fingerprint') fingerprint FROM campaign_records WHERE record_id=? AND record_type='EVENT'").bind(eventId).first<{created_by_user_id:number;fingerprint:string}>();
+ if(existing)return existing.created_by_user_id===actor.user_id&&existing.fingerprint===fingerprint?output({ok:true,already:true}):fail('Request ID already used',409);
+ if(b.expectedVersion!==root.record_version)return fail('Campaign changed; refresh before continuing',409);
+ let result:ReturnType<typeof applyLegacy>;
+ try{result=applyLegacy(view,b,actor.user_id,new Date().toISOString())}catch(e){return fail(e instanceof Error?e.message:'Continuation unavailable',409)}
+ const next=JSON.stringify({...payload,continuationV1:result.cycles,continuationV1InitialEnd:payload.continuationV1InitialEnd??view.plannedThrough,...(b.action==='REVIEW'?{decision:b.decision}:{})});
+ if(next.length>65536)return fail('Campaign row storage limit reached; no changes made',409);
+ const expected=JSON.stringify(rows.map(r=>[r.record_id,r.record_version]));
+ const guard="EXISTS(SELECT 1 FROM campaign_records c JOIN client_registry d ON d.client_id=c.client_id AND d.operational_active=1 WHERE c.record_id=? AND c.record_type='CAMPAIGN' AND c.record_version=? AND c.status IN ('LIVE','IN_REVIEW')) AND "+authority.sql+" AND (SELECT COUNT(*) FROM campaign_records WHERE campaign_id=? AND client_id=? AND "+workflowRows+")=? AND NOT EXISTS(SELECT 1 FROM json_each(?) j LEFT JOIN campaign_records x ON x.record_id=json_extract(j.value,'$[0]') AND x.record_version=json_extract(j.value,'$[1]') WHERE x.record_id IS NULL)";
+ const token=crypto.randomUUID(),event={action:'CAMPAIGN_CONTINUATION_'+b.action,decision:b.decision??view.decision,reason:b.reason.trim(),weeks:b.weeks??null,actorUserId:actor.user_id,fingerprint,attemptToken:token,cycleNumber:result.cycles.length};
+ const statements=[
+  db.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) SELECT ?,?,?,'EVENT','CAMPAIGN_CONTINUATION',?,'RECORDED',?,? WHERE "+guard).bind(eventId,root.campaign_id,root.client_id,actor.user_id,JSON.stringify(event),actor.user_id,root.record_id,root.record_version,...authority.args,root.campaign_id,root.client_id,rows.length,expected),
+  db.prepare("UPDATE campaign_records SET payload_json=?,status=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND json_extract(payload_json,'$.attemptToken')=?)").bind(next,result.status,actor.user_id,root.record_id,root.record_version,eventId,token)
+ ];
+ const saved=await db.batch(statements);
+ if(saved.some(r=>r.meta.changes!==1))return fail('Campaign, owner or review changed; refresh before continuing',409);
+ return output({ok:true,cycleNumber:result.cycles.length,status:result.status});
+}
+
 async function campaignActivity(db:D1Database,actor:Actor,root:BaseRow,req:Request){
  const p=json(root.payload_json),rows=readActivity(p.dailyActivity),today=istDay();
  const launch=validDate(p.actualLaunchDate)?p.actualLaunchDate:null;
@@ -722,6 +758,13 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    if(!root)return fail('Campaign not found',404);
    if(!await canReadCampaign(db,actor,root))return fail('Campaign access not assigned',403);
    return campaignActivity(db,actor,root,request);
+  }
+  const continuationMatch=/^\/api\/ops-campaigns\/([^/]+)\/continuation$/.exec(path);
+  if(continuationMatch&&pathPattern.test(continuationMatch[1])){
+   const root=await loadRoot(db,continuationMatch[1]);
+   if(!root)return fail('Campaign not found',404);
+   if(!await canReadCampaign(db,actor,root))return fail('Campaign access not assigned',403);
+   return legacyContinuation(db,env,actor,root,request);
   }
   const scheduleMatch=/^\/api\/ops-campaigns\/([^/]+)\/schedule$/.exec(path);
   if(scheduleMatch&&pathPattern.test(scheduleMatch[1])){
