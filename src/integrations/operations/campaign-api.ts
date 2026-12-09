@@ -403,10 +403,12 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
    "WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_type='EVENT')")
    .bind(newStatus,actor.user_id,taskId,root.campaign_id,row.record_version,eventId)
  ];
+ if(old==='COMPLETED'&&newStatus==='IN_PROGRESS'&&CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint)){
+  statements.push(db.prepare("UPDATE campaign_records SET payload_json=json_remove(payload_json,?),record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_type='EVENT')").bind('$.contentSubmissions."'+code+'"',actor.user_id,root.record_id,root.record_version,eventId));
+ }
  const results=await db.batch(statements);
- if(results[0].meta.changes!==1||results[1].meta.changes!==1)
-  return fail('Task changed; refresh before editing',409);
- if(newStatus==='IN_PROGRESS'&&CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint))await reconcileContentSafely(db,env,root.campaign_id);
+ if(results.some(r=>r.meta.changes!==1))return fail('Task changed; refresh before editing',409);
+ if(old==='BLOCKED'&&newStatus==='IN_PROGRESS'&&CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint))await reconcileContentSafely(db,env,root.campaign_id);
  return output({ok:true,status:newStatus,record_version:row.record_version+1});
 }
 export async function addTaskNote(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request):Promise<Response>{
@@ -496,7 +498,8 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
  const briefScope=kind==='BRIEF'?resolveBriefScope(permissions,b.briefScope):null;
  if(kind==='BRIEF'&&!briefScope)return fail('You cannot edit that brief responsibility',403);
  const eventId=root.campaign_id+':EVENT:CONTENT:'+b.requestId;
- const requestFingerprint=JSON.stringify([kind,b.expectedVersion,b.content,b.publish,briefScope]);
+ const fingerprintBytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([kind,b.expectedVersion,b.content,b.publish,briefScope])));
+ const requestFingerprint=Array.from(new Uint8Array(fingerprintBytes),v=>v.toString(16).padStart(2,'0')).join('');
  const existing=await db.prepare("SELECT created_by_user_id,payload_json FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='EVENT'").bind(eventId,root.campaign_id).first<{created_by_user_id:number;payload_json:string}>();
  if(existing){
   const p=json(existing.payload_json);
