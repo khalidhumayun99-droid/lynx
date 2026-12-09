@@ -176,6 +176,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selectedTaskId,setSelectedTaskId]=useState<string|null>(null);
  const [selectedOutcome,setSelectedOutcome]=useState<OutcomeSelection|null>(null);
+ const [outcomeOpenSequence,setOutcomeOpenSequence]=useState(0);
  const outcomeHeader=useRef<HTMLDivElement>(null);
  useEffect(()=>{if(pageMode&&selectedOutcome)outcomeHeader.current?.scrollIntoView({block:'nearest',behavior:'auto'})},[pageMode,selectedOutcome]);
  const [reason,setReason]=useState(''),[note,setNote]=useState('');
@@ -232,7 +233,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
   if(busy||contentBusy||evidenceBusy||activityBusy||continuationBusy||detailLoading)return;
   if(dirty&&!window.confirm('Discard unsaved campaign edits?'))return;
   setSelectedTaskId(null);setContentDirty(false);setEvidenceDirty(false);setActivityDirty(false);setContinuationDirty(false);
-  setReason('');setNote('');setDecision('');setNotice('');setSelectedOutcome({...selection});
+  setReason('');setNote('');setDecision('');setNotice('');setOutcomeOpenSequence(n=>n+1);setSelectedOutcome({...selection});
  };
  const changeTask=async(e:FormEvent,status:TaskStatus='COMPLETED')=>{
   e.preventDefault();if(!detail||!selectedTask||!canEditTask||busy||contentBusy||evidenceBusy||continuationBusy||detailLoading)return;
@@ -258,7 +259,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
  const studioDisabled=busy||contentBusy||evidenceBusy||activityBusy||continuationBusy||detailLoading;
  const outcomeWorkspace=detail&&selectedOutcome?<section className={panel+' space-y-4 cs-task-form'} aria-label="Selected campaign outcome workspace">
   <div className="cs-workspace-header" ref={outcomeHeader}><div className="cs-workspace-heading"><span className="cs-kicker">Outcome evidence · source attribution</span><h4>{selectedOutcome.map?'Map QBO to campaign':selectedOutcome.date===undefined?'Campaign outcomes':selectedOutcome.date===null?'Mapped outcomes · unknown achievement date':'Mapped achievements · '+fmtDate(selectedOutcome.date)}</h4></div><button type="button" className={button} disabled={studioDisabled} onClick={()=>{if(!dirty||window.confirm('Discard unsaved campaign edits?')){setSelectedOutcome(null);setEvidenceDirty(false)}}}><X className="size-3.5"/>Close outcomes</button></div>
-  <CampaignEvidencePanel key={detail.campaign.campaign_id+':'+String(selectedOutcome.date)+':'+selectedOutcome.map} campaign={detail.campaign} mode="performance" focusedQboDate={selectedOutcome.date} openQboPicker={selectedOutcome.map} compactBeforeLaunch={!studioDate(detail.campaign.payload.actualLaunchDate)} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onChanged={()=>{void loadDetail();onChanged()}}/>
+  <CampaignEvidencePanel key={detail.campaign.campaign_id+':'+String(selectedOutcome.date)+':'+selectedOutcome.map+':'+outcomeOpenSequence} campaign={detail.campaign} mode="performance" focusedQboDate={selectedOutcome.date} openQboPicker={selectedOutcome.map} compactBeforeLaunch={!studioDate(detail.campaign.payload.actualLaunchDate)} onBusyChange={setEvidenceBusy} onDirtyChange={setEvidenceDirty} onChanged={()=>{void loadDetail();onChanged()}}/>
  </section>:null;
  const taskWorkspace=detail&&selectedTask?<section className={panel+' space-y-4'+(pageMode?' cs-task-form':'')} aria-label="Selected responsibility workspace">
        <div className="cs-workspace-header" ref={responsibilityHeader}>
