@@ -87,7 +87,16 @@ test('extension preserves campaign identity; stale schedule guard rejects concur
   assert.equal((await f.change(id,COE,{action:'SUBMIT',deliveryId:d.id,workbookId:1045,complete:true})).status,200);
   f.sql.prepare("UPDATE campaign_records SET payload_json=json_set(payload_json,'$.actualLaunchDate',?),record_version=record_version+1,status='LIVE' WHERE record_id=?").run(today,id);
   const c=(await f.detail(id)).cycles[0].cycle;
-  assert.equal((await f.change(id,PM,{action:'EXTEND',durationWeeks:2,startDate:shiftBusiness(c.startDate,10)})).status,200);
+  const extension={action:'EXTEND',durationWeeks:2,startDate:shiftBusiness(c.startDate,10)};
+  assert.equal((await f.change(id,PM,extension)).status,409);
+  const payload=JSON.parse(f.root(id).payload_json);
+  payload.briefVersion=1;
+  const r=payload.scheduleV2.reviews.find(r=>r.id.endsWith('REVIEW-02'));
+  Object.assign(r,{status:'COMPLETED',decision:'RETAIN',briefVersion:1,actualCompletedAtUtc:now,reason:'Reviewed results'});
+  f.sql.prepare("UPDATE campaign_records SET payload_json=?,record_version=record_version+1,status='IN_REVIEW' WHERE record_id=?").run(JSON.stringify(payload),id);
+  assert.equal((await f.change(id,PM,extension)).status,200);
+  assert.equal(f.root(id).status,'LIVE');
+  assert.equal((await f.change(id,PM,extension)).status,409);
   const full=await f.detail(id);
   assert.equal(full.cycles.length,2);assert.equal(full.cycles[1].cycle.campaignId,id);
   assert.equal(full.cycles[1].cycle.coeId,101);
@@ -118,15 +127,33 @@ test('pilot creation fails closed for missing or conflicting COE and ATL assignm
  }finally{f.sql.close()}
 });
 
-test('SDR ATL and TL share scheduled campaign management without taking COE identity',async()=>{
+test('portfolio visibility does not grant unassigned scheduled campaign management',async()=>{
  const f=fixture();try{
   f.sql.exec("INSERT INTO user_registry VALUES(202,'ATL',1,'Another ATL'),(203,'TL',1,'TL')");
   const atl={role:'atl',user_id:202},tl={role:'tl',user_id:203};
-  const id=await f.create(2001,{},atl);
+  const id=await f.create(2001);
   for(const actor of [atl,tl]){
-   const d=await f.detail(id,actor);assert.equal(d.permissions.manage,true);assert.equal(d.permissions.submit,false);assert.equal(d.cycles[0].cycle.coeId,101);assert.equal(d.cycles[0].cycle.atlId,201);
-   assert.equal((await f.change(id,actor,{action:'PRIORITY',priority:'URGENT'})).status,200);
+   const d=await f.detail(id,actor);assert.equal(d.permissions.manage,false);assert.equal(d.permissions.submit,false);assert.equal(d.cycles[0].cycle.coeId,101);assert.equal(d.cycles[0].cycle.atlId,201);
+   assert.equal((await f.change(id,actor,{action:'PRIORITY',priority:'URGENT'})).status,403);
   }
+  assert.equal((await f.detail(id,PM)).permissions.manage,true);
+  assert.equal((await f.change(id,PM,{action:'PRIORITY',priority:'URGENT'})).status,200);
   const d=(await f.detail(id)).cycles[0].cycle.deliveries[0];assert.equal((await f.change(id,tl,{action:'SUBMIT',deliveryId:d.id,workbookId:1045,complete:true})).status,403);
+ }finally{f.sql.close()}
+});
+
+test('stop closes the campaign, cancels unfinished weekly deliveries and preserves completed evidence',async()=>{
+ const f=fixture();try{
+  const id=await f.create(2001),d=(await f.detail(id)).cycles[0].cycle.deliveries[0];
+  assert.equal((await f.change(id,COE,{action:'SUBMIT',deliveryId:d.id,workbookId:1045,complete:true})).status,200);
+  assert.equal((await f.change(id,PM,{action:'END'})).status,409);
+  const payload=JSON.parse(f.root(id).payload_json);payload.actualLaunchDate=today;payload.briefVersion=1;
+  const r=payload.scheduleV2.reviews.find(r=>r.id.endsWith('REVIEW-02'));Object.assign(r,{status:'COMPLETED',decision:'STOP',briefVersion:1,actualCompletedAtUtc:now,reason:'Reviewed commercial results'});
+  f.sql.prepare("UPDATE campaign_records SET payload_json=?,record_version=record_version+1,status='IN_REVIEW' WHERE record_id=?").run(JSON.stringify(payload),id);
+  assert.equal((await f.change(id,PM,{action:'END'})).status,200);
+  assert.equal(f.root(id).status,'CLOSED');
+  const c=(await f.detail(id)).cycles[0].cycle;assert.equal(c.deliveries[0].status,'COMPLETED');assert.equal(c.deliveries[0].submissions.length,1);assert.equal(c.deliveries[1].status,'CANCELLED');assert.equal(c.deliveries[1].forecastDue,null);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE record_type='METRIC'").get().n,1);
+  assert.equal((await f.detail(id,PM)).permissions.manage,false);
  }finally{f.sql.close()}
 });
