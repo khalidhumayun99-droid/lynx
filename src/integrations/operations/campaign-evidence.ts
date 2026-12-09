@@ -63,15 +63,24 @@ export async function verifiedScheduleWorkbooks(env:OperationsPilotEnv,clientId:
 }
 export async function verifiedScheduleWorkbook(env:OperationsPilotEnv,clientId:number,id:number){return (await verifiedScheduleWorkbooks(env,clientId)).get(id)||null}
 const scheduled=(root:EvidenceRoot)=>{try{return JSON.parse(root.payload_json||'{}').scheduleV2?.version===2}catch{return false}};
+/** V1 research handoff may only be attributed by the recorded, verified COE owner.
+ * V2 uses its separately guarded cycle submission path (not manual mapping). */
+function workbookOwnerGuard(actor:EvidenceActor,campaignId:string,clientId:number){
+ return {sql:"EXISTS(SELECT 1 FROM campaign_records t JOIN user_registry u ON u.user_id=t.owner_user_id AND u.operational_active=1 WHERE t.campaign_id=? AND t.client_id=? AND t.record_type='TASK' AND json_extract(t.payload_json,'$.taskCode')='LIST-01' AND json_extract(t.payload_json,'$.responsibility')='COE' AND t.owner_user_id=? AND u.primary_role_code=?) AND (SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=? AND t.record_type='TASK' AND json_extract(t.payload_json,'$.taskCode')='LIST-01')=1 AND (SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? AND SUM(CASE WHEN a.evidence_status IS NULL OR a.evidence_status='CONFLICT_REVIEW' OR coalesce(u.operational_active,0)<>1 OR coalesce(u.primary_role_code,'') NOT IN ('COE','COE_ATL','COE_TL') THEN 1 ELSE 0 END)=0 THEN 1 ELSE 0 END FROM v_client_team_assignment_rows a LEFT JOIN user_registry u ON u.user_id=a.user_id WHERE a.client_id=? AND a.responsibility='COE' AND a.effective_to_utc IS NULL)=1",params:[campaignId,clientId,actor.user_id,actor.role.toUpperCase(),campaignId,actor.user_id,clientId]};
+}
 export async function evidencePermissions(db:D1Database,actor:EvidenceActor,root:EvidenceRoot):Promise<EvidencePermissions>{
  const denied={qbo:false,workbook:false,correct:false};
  if(root.status==='ARCHIVED'||root.status==='CLOSED'&&actor.role!=='super_admin'||isSimulation(root)&&actor.role!=='super_admin'||!(await db.prepare("SELECT 1 ok FROM client_registry WHERE client_id=? AND operational_active=1").bind(root.client_id).first()))return denied;
  if(actor.role==='super_admin')return {qbo:true,workbook:true,correct:true};
  if(isPortfolioManager(actor.role)){
   const verified=await db.prepare("SELECT 1 ok FROM user_registry WHERE user_id=? AND operational_active=1 AND primary_role_code=?").bind(actor.user_id,actor.role.toUpperCase()).first();
-  return verified?{qbo:true,workbook:true,correct:true}:denied;
+  return verified?{qbo:true,workbook:false,correct:true}:denied;
  }
- if(isResearchRole(actor.role))return {qbo:false,workbook:await researchScopeIncludes(db,actor,root.client_id),correct:false};
+ if(isResearchRole(actor.role)){
+  const guard=workbookOwnerGuard(actor,root.campaign_id,root.client_id);
+  const scoped=await researchScopeIncludes(db,actor,root.client_id);
+  return {qbo:false,workbook:scoped&&(scheduled(root)||!!await db.prepare('SELECT 1 ok WHERE '+guard.sql).bind(...guard.params).first()),correct:false};
+ }
  return denied;
 }
 const allowed=(p:EvidencePermissions,kind:EvidenceKind)=>kind==='QBO'?p.qbo:p.workbook;
@@ -156,13 +165,16 @@ async function change(db:D1Database,env:OperationsPilotEnv,actor:EvidenceActor,r
  const researchScope=isResearchRole(actor.role)?researchClientScope(actor):null;
  const rootGuard="EXISTS(SELECT 1 FROM campaign_records c JOIN client_registry d ON d.client_id=c.client_id AND d.operational_active=1 WHERE c.record_id=? AND c.record_type='CAMPAIGN' AND c.client_id=? AND c.status<>'ARCHIVED'"+(actor.role==='super_admin'?"":" AND c.status<>'CLOSED' AND coalesce(json_extract(c.payload_json,'$.simulation'),0)=0")+(researchScope?" AND c.client_id IN ("+researchScope.sql+")":"")+")";
  const researchArgs=researchScope?.params||[];
+ const ownerGuard=x.kind==='WORKBOOK'&&actor.role!=='super_admin'?workbookOwnerGuard(actor,root.campaign_id,root.client_id):null;
+ const writeRootGuard=rootGuard+(ownerGuard?' AND '+ownerGuard.sql:'');
+ const writeRootArgs=[...researchArgs,...(ownerGuard?.params||[])];
  const sourceGuard=x.action==='MAP'&&x.kind==='QBO'?" AND EXISTS(SELECT 1 FROM qbo_records q WHERE q.client_id=? AND q.id=? AND "+qboSafe+")":"";
  const sourceArgs=sourceGuard?[root.client_id,x.sourceId]:[];
  const statements:D1PreparedStatement[]=[];
  if(old)statements.push(db.prepare("UPDATE campaign_records SET status='UNLINKED',payload_json=json_set(payload_json,'$.releasedByRequest',?),record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_version=? AND status='LINKED' AND "+rootGuard+" AND "+rootGuard+sourceGuard).bind(x.requestId,actor.user_id,old.record_id,old.record_version,root.campaign_id,root.client_id,...researchArgs,old.campaign_id,root.client_id,...researchArgs,...sourceArgs));
  const releasedGuard="EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND status='UNLINKED' AND json_extract(payload_json,'$.releasedByRequest')=?)";
  const insert="INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) ";
- if(x.action==='MAP')statements.push(db.prepare(insert+"SELECT ?,?,?,'METRIC',?,?,'LINKED',?,? WHERE "+rootGuard+sourceGuard+(old?" AND "+releasedGuard:"")).bind(newId,root.campaign_id,root.client_id,x.kind+' attribution',actor.user_id,JSON.stringify(payload),actor.user_id,root.campaign_id,root.client_id,...researchArgs,...sourceArgs,...(old?[old.record_id,x.requestId]:[])));
+ if(x.action==='MAP')statements.push(db.prepare(insert+"SELECT ?,?,?,'METRIC',?,?,'LINKED',?,? WHERE "+writeRootGuard+sourceGuard+(old?" AND "+releasedGuard:"")).bind(newId,root.campaign_id,root.client_id,x.kind+' attribution',actor.user_id,JSON.stringify(payload),actor.user_id,root.campaign_id,root.client_id,...writeRootArgs,...sourceArgs,...(old?[old.record_id,x.requestId]:[])));
  const auditGuard=x.action==='MAP'?"EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND status='LINKED')":releasedGuard;
  const auditArgs=x.action==='MAP'?[newId]:[old!.record_id,x.requestId];
  const audit=(id:string,campaign:string)=>db.prepare(insert+"SELECT ?,?,?,'EVENT',?,?,'RECORDED',?,? WHERE "+auditGuard).bind(id,campaign,root.client_id,event.action,actor.user_id,JSON.stringify(event),actor.user_id,...auditArgs);

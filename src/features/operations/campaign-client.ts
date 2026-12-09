@@ -1,5 +1,6 @@
 import type {CompletionGate,ReviewDecision} from '../../integrations/operations/campaign-workflow.ts';
 import type {Brief,ScriptKind,ScriptContent} from '../../integrations/operations/campaign-content.ts';
+import type {BriefScope,ContentRights} from '../../integrations/operations/campaign-collaboration.ts';
 import type {Cycle,CapacityAlert} from '../../integrations/operations/campaign-schedule-v2.ts';
 import type {ScheduleConfig,ScheduleMutation} from '../../integrations/operations/campaign-scheduling-api-v2.ts';
 export type {ScheduleConfig,ScheduleMutation};
@@ -19,6 +20,7 @@ export type CampaignRecord={
 export type CampaignDetail={
  campaign:CampaignRecord;tasks:CampaignRecord[];notes:CampaignRecord[];events:CampaignRecord[];canAdmin?:boolean;
  metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;initialBrief?:Brief;schedule?:ScheduleDetail;
+ taskPermissions?:Record<string,boolean>;
  workflow?:Record<string,CompletionGate&{validated:boolean;historicalGap:boolean}>|null;
 };
 async function campaignCall<T>(route:string,init?:RequestInit):Promise<T>{
@@ -72,12 +74,13 @@ export async function addCampaignNote(campaignId:string,taskId:string,text:strin
 
 export type ContentVersion=CampaignRecord&{payload:{kind:ScriptKind;revision:number;briefVersion:number;content:ScriptContent}};
 export type ScriptState={kind:ScriptKind;editable:boolean;published:ContentVersion|null;latest:ContentVersion|null;history:ContentVersion[];historyTruncated:boolean};
-export type CampaignContent={campaignId:string;expectedVersion:number;brief:Brief;briefVersion:number;permissions:{brief:boolean;call:boolean;email:boolean};scripts:ScriptState[]};
+export type CampaignContent={campaignId:string;expectedVersion:number;brief:Brief;briefVersion:number;permissions:ContentRights;scripts:ScriptState[]};
 export async function getCampaignContent(id:string):Promise<CampaignContent>{
  return campaignCall('/'+encodeURIComponent(id)+'/content');
 }
-export async function saveCampaignContent(id:string,kind:ScriptKind|'BRIEF',expectedVersion:number,content:Brief|ScriptContent,publish:boolean,requestId:string):Promise<void>{
- await campaignCall('/'+encodeURIComponent(id)+'/content/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion,requestId,content,publish})});
+export type ContentSaveResult={automatic?:{completed:string[];pending:string[];reconciliationUnavailable?:boolean}|null};
+export async function saveCampaignContent(id:string,kind:ScriptKind|'BRIEF',expectedVersion:number,content:Brief|ScriptContent,publish:boolean,requestId:string,briefScope?:BriefScope):Promise<ContentSaveResult>{
+ return campaignCall('/'+encodeURIComponent(id)+'/content/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion,requestId,content,publish,...(briefScope?{briefScope}:{})})});
 }
 
 export type CampaignChoice={campaign_id:string;title:string};
@@ -114,3 +117,11 @@ export async function getResearchRegister(filters:{after?:string;clientId?:numbe
 export async function getCoeScheduleRegister(signal?:AbortSignal):Promise<CoeScheduleRegister>{return campaignCall('/schedule-register',{signal})}
 export async function getCampaignSchedule(id:string,signal?:AbortSignal):Promise<ScheduleDetail>{return campaignCall('/'+encodeURIComponent(id)+'/schedule',{signal})}
 export async function changeCampaignSchedule(id:string,value:ScheduleMutation):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
+
+export type CampaignActivitySnapshot={rows:import('../../integrations/operations/campaign-activity.ts').ActivityLedger;totals:import('../../integrations/operations/campaign-activity.ts').ActivityCounts;editable:boolean;launch:string|null;today:string;expectedVersion:number};
+export async function getCampaignActivity(id:string,signal?:AbortSignal):Promise<CampaignActivitySnapshot>{return campaignCall('/'+encodeURIComponent(id)+'/activity-metrics',{signal})}
+export async function saveCampaignActivity(id:string,value:import('../../integrations/operations/campaign-activity.ts').ActivityInput):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/activity-metrics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
+
+export type {LegacyContinuation,LegacyMutation} from '../../integrations/operations/campaign-continuation.ts';
+export async function getCampaignContinuation(id:string,signal?:AbortSignal):Promise<import('../../integrations/operations/campaign-continuation.ts').LegacyContinuation>{return campaignCall('/'+encodeURIComponent(id)+'/continuation',{signal})}
+export async function changeCampaignContinuation(id:string,value:import('../../integrations/operations/campaign-continuation.ts').LegacyMutation):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/continuation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}

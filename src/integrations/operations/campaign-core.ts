@@ -14,7 +14,7 @@ export const CAMPAIGN_TASKS:readonly CampaignTaskTemplate[]=[
  {code:'CONTENT-01',stage:'Content',title:'Prepare campaign email copy',responsibility:'OWNER',daysFromLaunch:-5,requiresApproval:false},
  {code:'CONTENT-02',stage:'Content',title:'Prepare calling script',responsibility:'ATL',daysFromLaunch:-5,requiresApproval:false},
  {code:'PREP-01',stage:'Preparation',title:'Confirm SDR training and readiness',responsibility:'ATL',daysFromLaunch:-2,requiresApproval:false},
- {code:'LAUNCH-01',stage:'Launch',title:'Confirm campaign launch',responsibility:'ATL',daysFromLaunch:0,requiresApproval:true},
+ {code:'LAUNCH-01',stage:'Launch',title:'Confirm campaign launch',responsibility:'OWNER',daysFromLaunch:0,requiresApproval:true},
  {code:'REVIEW-01',stage:'Review',title:'Review day-14 campaign performance',responsibility:'OWNER',daysFromLaunch:14,requiresApproval:false},
  {code:'REVIEW-02',stage:'Review',title:'Record day-21 continue, change or stop decision',responsibility:'OWNER',daysFromLaunch:21,requiresApproval:true}
 ] as const;
