@@ -739,7 +739,23 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    const root=await loadRoot(db,evidenceMatch[1]);
    if(!root)return fail('Campaign not found',404);
    if(!await canReadCampaign(db,actor,root))return fail('Campaign access not assigned',403);
-   return await handleCampaignEvidence(request,env,db,actor,root,!!evidenceMatch[2]);
+   const submission=request.method==='POST'&&!evidenceMatch[2]&&!hasScheduleV2(root)?await readBody(request.clone(),5000):null;
+   const response=await handleCampaignEvidence(request,env,db,actor,root,!!evidenceMatch[2]);
+   if(response.ok&&submission?.kind==='WORKBOOK'&&submission.action==='MAP'&&actor.role!=='super_admin'){
+    try{
+     const fresh=await loadRoot(db,root.campaign_id);
+     if(fresh){
+      const {state,rows}=await loadWorkflow(db,fresh,env,true);
+      const task=rows.find(r=>r.record_type==='TASK'&&json(r.payload_json).taskCode==='LIST-01'&&r.owner_user_id===actor.user_id);
+      const link=rows.find(r=>r.record_type==='METRIC'&&r.created_by_user_id===actor.user_id&&json(r.payload_json).sourceId===submission.sourceId);
+      if(task&&link&&state.workbooks.some(w=>w.id===link.record_id)&&!validatedCompletion('LIST-01',state)&&task.status!=='BLOCKED'&&task.status!=='COMPLETED'&&!completionGate('LIST-01',state,{reason:'Verified prospect workbook submitted'}).missing.length){
+       const internal=new Request('https://internal.invalid/workbook-submission',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'COMPLETED',reason:'Verified prospect workbook submitted',expectedVersion:task.record_version})});
+       await updateTask(db,actor,fresh,task.record_id,internal,env);
+      }
+     }
+    }catch{/* Mapping saved; pending validation stays visible, never fabricate completion. */}
+   }
+   return response;
   }
   const contentMatch=/^\/api\/ops-campaigns\/([^/]+)\/content(?:\/(BRIEF|CALL_PLAYBOOK|EMAIL_SEQUENCE))?$/.exec(path);
   if(contentMatch&&pathPattern.test(contentMatch[1])){
