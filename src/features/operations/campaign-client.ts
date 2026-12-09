@@ -121,3 +121,7 @@ export async function changeCampaignSchedule(id:string,value:ScheduleMutation):P
 export type CampaignActivitySnapshot={rows:import('../../integrations/operations/campaign-activity.ts').ActivityLedger;totals:import('../../integrations/operations/campaign-activity.ts').ActivityCounts;editable:boolean;launch:string|null;today:string;expectedVersion:number};
 export async function getCampaignActivity(id:string,signal?:AbortSignal):Promise<CampaignActivitySnapshot>{return campaignCall('/'+encodeURIComponent(id)+'/activity-metrics',{signal})}
 export async function saveCampaignActivity(id:string,value:import('../../integrations/operations/campaign-activity.ts').ActivityInput):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/activity-metrics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
+
+export type {LegacyContinuation,LegacyMutation} from '../../integrations/operations/campaign-continuation.ts';
+export async function getCampaignContinuation(id:string,signal?:AbortSignal):Promise<import('../../integrations/operations/campaign-continuation.ts').LegacyContinuation>{return campaignCall('/'+encodeURIComponent(id)+'/continuation',{signal})}
+export async function changeCampaignContinuation(id:string,value:import('../../integrations/operations/campaign-continuation.ts').LegacyMutation):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/continuation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
