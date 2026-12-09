@@ -20,7 +20,9 @@ export function meetingRegisterValue(r:RegisterRow,c:Column){
 type Rights={canAssignPm:boolean;canReassignPm:boolean}
 type Option={value:string;label:string}
 type BulkResult={id:string;status:'Saved'|'Unchanged'|'Rejected'|'Unverified'|'Not attempted';detail:string}
-const LIMIT=20
+// The existing authenticated PM write limiter allows 10 requests per 60 seconds.
+// Keep the batch within that limit; earlier individual writes may still yield a safe partial result.
+const LIMIT=10
 const isEligible=(row:RegisterRow,rights:Rights)=>row.approval==='Approved'&&['Pending / other','Rescheduled'].includes(String(row.outcome))&&Number.isSafeInteger(row.assignment_version)&&Number(row.assignment_version)>0&&typeof row.assignment_updated_at==='string'&&!!row.assignment_updated_at&& (row.assigned===0||row.assigned===1&&rights.canReassignPm)
 const safeError=(e:unknown)=>e instanceof Error?e.message:'Request unavailable'
 async function request(url:string,options?:RequestInit){
@@ -49,7 +51,7 @@ function BulkAssignment({rows,options,rights,locked,onClose,onChanged}:{rows:Reg
      outcome.push({id:r.id,status:unchanged?'Unchanged':'Saved',detail:unchanged?'Assignment unchanged':b.notification==='SENT'?'Slack DM sent':'Assignment saved; notification pending or unverified'})
     }else{
      const uncertain=response.status>=500||response.ok
-     outcome.push({id:r.id,status:uncertain?'Unverified':'Rejected',detail:uncertain?'Refresh to verify before retrying.':typeof b.error==='string'?b.error:'Assignment rejected'})
+     outcome.push({id:r.id,status:uncertain?'Unverified':'Rejected',detail:uncertain?'Refresh to verify before retrying.':response.status===429?'Assignment rate limit reached. Refresh and review before retrying after the rate limit clears.':typeof b.error==='string'?b.error:'Assignment rejected'})
      if(uncertain||[401,403,429].includes(response.status))stop=true
     }
    }catch(e){outcome.push({id:r.id,status:'Unverified',detail:safeError(e)+'. Refresh before retrying.'});stop=true}
