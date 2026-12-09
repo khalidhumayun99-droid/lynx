@@ -23,14 +23,25 @@ const dayShift=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOStrin
 const priorPeriod=(from,to)=>({from:dayShift(from,-(Math.round((Date.parse(to)-Date.parse(from))/86400000)+1)),to:dayShift(from,-1)})
 const q={response_id:101,client_id:2001,client_name:'Example Client',company:'Example Prospect',qbo:'Meeting',booked_date:today,achievement_date:today,eligible:1,approval:'Approved',approval_status:'APPROVED',sdr_user_id:1,sdr_evidence:'RECORDED'}
 const data={ok:true,from:today,to:today,today,generated_at:new Date().toISOString(),read_only:true,viewer_user_id:1,people,lines:[line(1,2,'SDR_ATL'),line(2,3,'ATL_TL'),line(4,5,'ORG_MANAGER'),line(5,6,'ORG_MANAGER')],clients:[{client_id:2001,client_name:'Example Client'}],assignments:[assign(2,'ATL'),assign(4,'COE'),assign(8,'APM')],campaigns:[{client_id:2001,campaign_id:'2001-01-12-2026',title:'Example campaign',status:'DRAFT',due_date:today,owner:'Example PM',hypothesis:'Example hypothesis',objective:'Example objective',industry:'Industry',geography:'Region'}],tasks:[{client_id:2001,campaign_id:'2001-01-12-2026',record_id:'task',title:'Example task',status:'PENDING',due_date:today,stage:'Planning',owner_user_id:7,owner:'Example PM',requires_approval:1}],qbos:[q,{...q,response_id:102,eligible:0,approval:'Pending / unverified',approval_status:'PENDING',sdr_evidence:'CURRENT_DIRECTORY'}],followups:[{response_id:101,client_id:2001,client_name:'Example Client',company:'Example Prospect',owner_user_id:1,due_at:today+'T00:00:00Z'}],meetings:[{response_id:101,client_id:2001,client_name:'Example Client',company:'Example Prospect',date_ct:today,time_ct:'09:30',pm_user_id:7,pm:'Example PM',approval:'Approved',outcome:'Show',outcome_source:'PM recorded',rating:8}],workbooks:[{workbook_id:2001261201001,client_id:2001,client_name:'Example Client',workbook_name:'Example workbook.xlsx',processed_at:today+'T00:00:00Z',total_rows:200,sharing_status:'SHARED',verification_status:'APPROVED'}],delivery:[{client_id:2001,client_name:'Example Client',next_due:today}],verifications:[],qbo_truncated:false,followup_truncated:false,meeting_truncated:false}
-const campaignVersions=new Map(),campaignRevision=new Map(),campaignBriefs=new Map(),campaignTaskState=new Map(),campaignEvidence=new Map();
+const campaignVersions=new Map(),campaignRevision=new Map(),campaignBriefs=new Map(),campaignTaskState=new Map(),campaignEvidence=new Map(),deliverableStates=new Map(),briefVersions=new Map();
+const taskWrites=[];
 const fixtureBrief=c=>({type:'NEW',angle:'INDUSTRY',executionMonth:c.due_date.slice(0,7),slot:1,previousCampaignId:'',objective:c.objective||'',hypothesis:c.hypothesis||'',products:[],industries:[],subIndustries:[],geographies:[],companyTypes:[],companySize:'',applications:[],buyerFunctions:[],designations:[],qualification:'',exclusions:'',clientInstructions:'',references:[],targetCompanies:null,targetContacts:null,targetQbos:null,minimumRunDays:21})
 const allCampaigns=()=>newCampaign?[...data.campaigns,newCampaign]:data.campaigns
-const briefVersion=c=>c===newCampaign&&!campaignBriefs.has(c.campaign_id)?0:1
+const briefVersion=c=>briefVersions.get(c.campaign_id)??(c===newCampaign?0:1)
 const currentBrief=c=>campaignBriefs.get(c.campaign_id)||(briefVersion(c)?fixtureBrief(c):{...fixtureBrief(c),type:'',angle:'',slot:null})
-const campaignRecord=c=>({record_id:c.campaign_id,campaign_id:c.campaign_id,client_id:c.client_id,client_name:'Example Client',record_type:'CAMPAIGN',title:c.title,status:c.status,owner_user_id:7,owner_name:c.owner,due_date:c.due_date,record_version:campaignRevision.get(c.campaign_id)||0,created_by_user_id:7,updated_by_user_id:null,created_at_utc:today+'T00:00:00Z',updated_at_utc:today+'T00:00:00Z',tasks_total:1,tasks_completed:campaignTaskState.get(c.campaign_id)==='COMPLETED'?1:0,payload:{objective:c.objective,hypothesis:c.hypothesis,industry:c.industry,geography:c.geography,brief:currentBrief(c),briefVersion:briefVersion(c),storagePrefix:'clients/2001/'+c.campaign_id+'/'}})
-const campaignTask=c=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:PLAN-01',record_type:'TASK',title:'Example task',status:campaignTaskState.get(c.campaign_id)||'PENDING',record_version:campaignTaskState.has(c.campaign_id)?1:0,payload:{stage:'Planning',taskCode:'PLAN-01',responsibility:'OWNER',requiresApproval:false}})
-const campaignPermissions=()=>{const manage=['pm','atl','tl'].includes(sessionRole);return {brief:manage,email:manage,call:manage}}
+const campaignRecord=c=>({record_id:c.campaign_id,campaign_id:c.campaign_id,client_id:c.client_id,client_name:'Example Client',record_type:'CAMPAIGN',title:c.title,status:c.status,owner_user_id:7,owner_name:c.owner,due_date:c.due_date,record_version:campaignRevision.get(c.campaign_id)||0,created_by_user_id:7,updated_by_user_id:null,created_at_utc:today+'T00:00:00Z',updated_at_utc:today+'T00:00:00Z',tasks_total:10,tasks_completed:['PLAN-01',...fixtureDefinitions.map(d=>d[0])].filter(code=>taskState(c,code)==='COMPLETED').length,payload:{objective:currentBrief(c).objective,hypothesis:currentBrief(c).hypothesis,industry:c.industry,geography:c.geography,brief:currentBrief(c),briefVersion:briefVersion(c),storagePrefix:'clients/2001/'+c.campaign_id+'/'}})
+const campaignTask=c=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:PLAN-01',record_type:'TASK',title:'Example task',status:taskState(c,'PLAN-01'),record_version:campaignTaskState.has(c.campaign_id)?1:0,payload:{stage:'Planning',taskCode:'PLAN-01',responsibility:'OWNER',requiresApproval:false}})
+const fixtureDefinitions=[['PLAN-02','Define ideal customer profile',2,'ATL','Planning'],['LIST-01','Prepare prospect list',4,'COE','Prospect List'],['LIST-02','Review prospect list',2,'ATL','Prospect List'],['CONTENT-01','Prepare email drafts',7,'OWNER','Content'],['CONTENT-02','Publish calling playbook',2,'ATL','Content'],['PREP-01','Confirm SDR readiness',2,'ATL','Preparation'],['LAUNCH-01','Confirm campaign launch',7,'OWNER','Launch'],['REVIEW-01','Review performance',7,'OWNER','Review'],['REVIEW-02','Record continuation decision',7,'OWNER','Review']];
+const taskState=(c,code)=>(code==='PLAN-01'?campaignTaskState.get(c.campaign_id):deliverableStates.get(c.campaign_id+':'+code))??(c!==newCampaign&&['PLAN-01','PLAN-02'].includes(code)?'COMPLETED':'PENDING');
+const recordState=(c,code,status)=>code==='PLAN-01'?campaignTaskState.set(c.campaign_id,status):deliverableStates.set(c.campaign_id+':'+code,status);
+const fixtureTasks=c=>[campaignTask(c),...fixtureDefinitions.map(([code,title,owner_user_id,responsibility,stage])=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:'+code,record_type:'TASK',title,owner_user_id,owner_name:people.find(p=>p.user_id===owner_user_id).display_name,status:taskState(c,code),record_version:deliverableStates.has(c.campaign_id+':'+code)?1:0,payload:{taskCode:code,responsibility,stage,requiresApproval:code==='LIST-02'}}))];
+const viewerId=()=>people.find(p=>p.role.toLowerCase()===sessionRole)?.user_id;
+const fixtureTaskRights=tasks=>Object.fromEntries(tasks.map(t=>[t.record_id,!mockSuperAdmin&&t.owner_user_id===viewerId()]));
+const fixtureWorkflow=c=>Object.fromEntries(fixtureTasks(c).map(t=>{
+ const code=t.payload.taskCode,complete=t.status==='COMPLETED';
+ return [t.record_id,{code,requirements:code==='PLAN-01'?['Saved structured brief','Objective','Hypothesis']:['Submitted '+t.title],missing:complete?[]:code==='PLAN-01'?['Record hypothesis']:['Deliverable not submitted'],dependencies:code==='PLAN-02'||code==='CONTENT-01'?['PLAN-01']:code==='CONTENT-02'?['PLAN-02']:[],needsNote:['LIST-02','PREP-01','LAUNCH-01','REVIEW-01','REVIEW-02'].includes(code),needsLaunchDate:code==='LAUNCH-01',needsDecision:code==='REVIEW-02',validated:complete,historicalGap:false}];
+}));
+const campaignPermissions=()=>{const objective=mockSuperAdmin||sessionRole==='pm',targeting=mockSuperAdmin||sessionRole==='atl';return {brief:objective||targeting,objective,targeting,email:objective,call:targeting}}
 const researchRole=()=>['coe','coe_atl','coe_tl'].includes(sessionRole)||mockSuperAdmin;
 const researchTask=(c,review=false)=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:'+(review?'LIST-02':'LIST-01'),record_type:'TASK',title:review?'Review and approve prospect list':'Prepare prospect list',status:review?'PENDING':researchStatus,owner_user_id:review?2:researchOwner,owner_name:people.find(p=>p.user_id===(review?2:researchOwner))?.display_name,record_version:review?0:researchVersion,payload:{stage:'Prospect List',taskCode:review?'LIST-02':'LIST-01',responsibility:review?'ATL':'COE',requiresApproval:review}});
 const researchGate=c=>({[researchTask(c).record_id]:{code:'LIST-01',requirements:['Verified workbook'],missing:researchBook?[]:['Map verified prospect workbook evidence'],dependencies:['PLAN-02'],needsNote:false,needsLaunchDate:false,needsDecision:false,validated:researchStatus==='COMPLETED',historicalGap:false},[researchTask(c,true).record_id]:{code:'LIST-02',requirements:['ATL review'],missing:researchStatus==='COMPLETED'?[]:['Complete LIST-01'],dependencies:['LIST-01'],needsNote:true,needsLaunchDate:false,needsDecision:false,validated:false,historicalGap:false}});
@@ -93,13 +104,13 @@ await page.route(base+'/**',async route=>{
   const rows=allCampaigns().map(c=>({campaign_id:c.campaign_id,client_id:c.client_id,title:c.title,status:c.status,launch_date:c.due_date,created_at_utc:today+'T00:00:00Z',client_active:1,client_name:'Example Client',campaign_owner:c.owner,simulation:0,research_id:researchTask(c).record_id,research_status:researchStatus,research_owner_id:researchOwner,research_owner:researchTask(c).owner_name,research_due:today,review_id:researchTask(c,true).record_id,review_status:'PENDING',review_owner:'Example ATL',review_due:today,mapped_workbooks:researchBook?.link.campaign_id===c.campaign_id?1:0}));
   return respond({ok:true,rows,total:rows.length,next:null,today,viewerUserId:mockSuperAdmin?7:people.find(p=>p.role.toLowerCase()===sessionRole).user_id,canAdmin:mockSuperAdmin})
  }
- if(url.pathname==='/api/ops-campaigns/client-register'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole));const total=allCampaigns().length,done=allCampaigns().filter(c=>campaignTaskState.get(c.campaign_id)==='COMPLETED').length;return respond({ok:true,today,clients:[{client_id:2001,client_name:'Example Client',open_campaigns:total,live_campaigns:0,draft_campaigns:total,other_campaigns:0,closed_campaigns:0,archived_campaigns:0,simulations:0,total_tasks:total,completed_tasks:done,pending_tasks:total-done,blocked_tasks:0,overdue_tasks:0,unassigned_tasks:0,my_open_tasks:total-done}]})}
+ if(url.pathname==='/api/ops-campaigns/client-register'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole));const total=allCampaigns().length,done=allCampaigns().flatMap(fixtureTasks).filter(t=>t.status==='COMPLETED').length;return respond({ok:true,today,clients:[{client_id:2001,client_name:'Example Client',open_campaigns:total,live_campaigns:0,draft_campaigns:total,other_campaigns:0,closed_campaigns:0,archived_campaigns:0,simulations:0,total_tasks:total*10,completed_tasks:done,pending_tasks:total*10-done,blocked_tasks:0,overdue_tasks:0,unassigned_tasks:0,my_open_tasks:allCampaigns().flatMap(fixtureTasks).filter(t=>t.owner_user_id===viewerId()&&t.status!=='COMPLETED').length}]})}
  if(url.pathname==='/api/ops-campaigns'&&route.request().method()==='GET'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole));const selected=url.searchParams.get('clientId');assert.ok(selected===null||selected==='2001');return respond({ok:true,client:selected?data.clients[0]:null,campaigns:allCampaigns().map(campaignRecord),scan_truncated:false})}
  if(url.pathname==='/api/ops-campaigns/choices'){assert.equal(url.searchParams.get('clientId'),'2001');return respond({ok:true,campaigns:allCampaigns().map(c=>({campaign_id:c.campaign_id,title:c.title})),scan_truncated:false})}
  if(url.pathname.startsWith('/api/ops-campaigns/')){
   assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole),'No write or private read from unrelated preview roles');
   const [, , , id,...rest]=url.pathname.split('/'),c=allCampaigns().find(c=>c.campaign_id===id);assert.ok(c,'Must open a canonical fixture campaign');
-  if(researchRole()&&!rest.length)return respond({ok:true,campaign:campaignRecord(c),initialBrief:fixtureBrief(c),tasks:[researchTask(c),researchTask(c,true)],notes:researchNotes,events:[],metrics:[],documents:[],workflow:researchGate(c),scan_truncated:false,canAdmin:mockSuperAdmin});
+  if(researchRole()&&!rest.length)return respond({ok:true,campaign:campaignRecord(c),initialBrief:fixtureBrief(c),tasks:[researchTask(c),researchTask(c,true)],notes:researchNotes,events:[],metrics:[],documents:[],workflow:researchGate(c),taskPermissions:fixtureTaskRights([researchTask(c),researchTask(c,true)]),scan_truncated:false,canAdmin:mockSuperAdmin});
   if(researchRole()&&rest[0]==='evidence'){
    const permissions={workbook:true,qbo:mockSuperAdmin,correct:mockSuperAdmin};
    if(rest[1]==='choices'){assert.equal(url.searchParams.get('kind'),'WORKBOOK');return respond({ok:true,choices:[{source:workbookSource,mapping:researchBook?.link||null,unavailable:false}],truncated:false})}
@@ -116,9 +127,17 @@ await page.route(base+'/**',async route=>{
    if(route.request().method()==='GET')return respond({ok:true,people:people.map(p=>({user_id:p.user_id,display_name:p.display_name,role:p.role})),truncated:false});
    const x=route.request().postDataJSON();assert.equal(x.action,'UPDATE_TASK');assert.equal(x.taskId,researchTask(c).record_id);assert.equal(x.expectedVersion,researchVersion);assert.equal(x.reason,'Correct research assignment');researchOwner=x.ownerUserId;researchStatus=x.status;researchVersion++;researchAdminWrites++;return respond({ok:true})
   }
-  if(!rest.length)return respond({ok:true,campaign:campaignRecord(c),initialBrief:fixtureBrief(c),tasks:[campaignTask(c)],notes:[],events:[],metrics:[],documents:[],workflow:{[campaignTask(c).record_id]:{code:'PLAN-01',requirements:['Saved structured brief','Objective','Hypothesis'],missing:['Record hypothesis'],dependencies:[],needsNote:false,needsLaunchDate:false,needsDecision:false,validated:false,historicalGap:false}},scan_truncated:false});
+  if(!rest.length){const tasks=fixtureTasks(c);return respond({ok:true,campaign:campaignRecord(c),initialBrief:fixtureBrief(c),tasks,notes:[],events:[],metrics:[],documents:[],workflow:fixtureWorkflow(c),taskPermissions:fixtureTaskRights(tasks),scan_truncated:false,canAdmin:mockSuperAdmin})}
+  if(rest[0]==='activity-metrics'){
+   assert.equal(route.request().method(),'GET','Unlaunched fixture activity must be read-only');
+   return respond({ok:true,rows:{},totals:{callsMade:0,callsConnected:0,emailsSent:0,repliesReceived:0},editable:false,launch:null,today,expectedVersion:campaignRevision.get(id)||0});
+  }
+  if(rest[0]==='continuation'){
+   assert.equal(route.request().method(),'GET','Unlaunched fixture cannot extend');
+   return respond({ok:true,cycles:[],plannedThrough:null,decision:null,reviewVersion:null,reviewDue:null,canManage:false,expectedVersion:campaignRevision.get(id)||0,today,briefVersion:briefVersion(c)});
+  }
    if(rest[0]==='evidence'){
-    const manager=['pm','atl','tl'].includes(sessionRole),permissions={qbo:manager,workbook:manager||sessionRole==='coe',correct:manager},source={id:101,kind:'QBO',label:'Example Prospect',date:today,owner:'Example SDR',qboType:'Meeting',approval:'Approved',outcome:'Show',eligible:true};
+    const manager=['pm','atl','tl'].includes(sessionRole),permissions={qbo:manager,workbook:sessionRole==='coe',correct:manager},source={id:101,kind:'QBO',label:'Example Prospect',date:today,owner:'Example SDR',qboType:'Meeting',approval:'Approved',outcome:'Show',eligible:true};
     if(rest[1]==='choices'){assert.ok(manager);return respond({ok:true,choices:[{source,mapping:campaignEvidence.get(101)?.link||null,unavailable:false}],truncated:false})}
     if(route.request().method()==='POST'){
      assert.ok(manager);const x=route.request().postDataJSON();assert.equal(x.sourceId,101);assert.equal(x.kind,'QBO');
@@ -135,11 +154,28 @@ await page.route(base+'/**',async route=>{
    assert.equal(kind==='BRIEF'?p.brief:kind==='EMAIL_SEQUENCE'?p.email:p.call,true);
    assert.equal(x.expectedVersion,campaignRevision.get(id)||0);
    const revision=x.expectedVersion+1;campaignRevision.set(id,revision);
-   if(kind==='BRIEF')campaignBriefs.set(id,x.content);
-   else campaignVersions.set(id,[{...campaignRecord(c),record_id:id+':DOCUMENT:CONTENT:'+kind+':'+revision,record_type:'DOCUMENT',status:x.publish?'PUBLISHED':'DRAFT',payload:{kind,revision,briefVersion:1,content:x.content}},...(campaignVersions.get(id)||[])]);
-   return respond({ok:true,revision,briefVersion:1});
+   const completed=[],pending=[];
+   if(kind==='BRIEF'){
+    assert.equal(x.briefScope,sessionRole==='pm'?'objective':'targeting');
+    if(sessionRole==='pm'){
+     for(const k of ['products','industries','subIndustries','geographies','companyTypes','companySize','applications','buyerFunctions','designations','qualification','exclusions','clientInstructions','references'])assert.deepEqual(x.content[k],currentBrief(c)[k],'Other owner field must be unchanged: '+k);
+    }
+    campaignBriefs.set(id,x.content);briefVersions.set(id,briefVersion(c)+1);
+    const code=x.briefScope==='objective'?'PLAN-01':'PLAN-02';
+    if(code==='PLAN-01'&&x.content.objective&&x.content.hypothesis||code==='PLAN-02'&&x.content.products.length&&x.content.industries.length&&x.content.geographies.length&&x.content.qualification&&x.content.exclusions&&taskState(c,'PLAN-01')==='COMPLETED'){recordState(c,code,'COMPLETED');completed.push(code)}else pending.push(code);
+   }else{
+    assert.ok(briefVersion(c)>0,'Structured brief must exist before script submission');
+    campaignVersions.set(id,[{...campaignRecord(c),record_id:id+':DOCUMENT:CONTENT:'+kind+':'+revision,record_type:'DOCUMENT',status:x.publish?'PUBLISHED':'DRAFT',payload:{kind,revision,briefVersion:briefVersion(c),content:x.content}},...(campaignVersions.get(id)||[])]);
+    if(x.publish){
+     const code=kind==='EMAIL_SEQUENCE'?'CONTENT-01':'CONTENT-02',pre=kind==='EMAIL_SEQUENCE'?'PLAN-01':'PLAN-02';
+     if(taskState(c,pre)==='COMPLETED'){recordState(c,code,'COMPLETED');completed.push(code)}else pending.push(code);
+    }
+   }
+   return respond({ok:true,revision,briefVersion:briefVersion(c),automatic:{completed,pending}});
   }
-  if(rest[0]==='tasks'&&route.request().method()==='PATCH'){assert.equal(decodeURIComponent(rest[1]),campaignTask(c).record_id);const x=route.request().postDataJSON();assert.equal(x.expectedVersion,campaignTask(c).record_version);campaignTaskState.set(id,x.status);return respond({ok:true,status:x.status,record_version:1})}
+  if(rest[0]==='tasks'&&route.request().method()==='PATCH'){
+   const task=fixtureTasks(c).find(t=>t.record_id===decodeURIComponent(rest[1])),x=route.request().postDataJSON();assert.ok(task);assert.equal(fixtureTaskRights([task])[task.record_id],true);assert.equal(x.expectedVersion,task.record_version);assert.ok(['BLOCKED','IN_PROGRESS','COMPLETED'].includes(x.status));assert.ok(x.reason);taskWrites.push({id,code:task.payload.taskCode,status:x.status});recordState(c,task.payload.taskCode,x.status);return respond({ok:true,status:x.status,record_version:task.record_version+1})
+  }
   assert.fail('Unexpected campaign fixture request '+url.pathname);
  }
  if(url.pathname==='/api/prototype/data'&&url.searchParams.get('view')==='organization-trend'){
