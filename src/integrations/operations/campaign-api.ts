@@ -9,7 +9,7 @@ import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,type Brief,type 
 
 import {handleCampaignEvidence,verifiedWorkflowWorkbooks} from './campaign-evidence.ts';
 import {activityEditorGuard,activityTotals,parseActivityInput,readActivity} from './campaign-activity.ts';
-import {CONTENT_CHECKPOINTS,ownsResponsibility,contentRights,resolveBriefScope,respectsBriefScope,checkpointCodes,type ContentCheckpoint,type BriefScope} from './campaign-collaboration.ts';
+import {CONTENT_CHECKPOINTS,ownsResponsibility,contentRights,resolveBriefScope,respectsBriefScope,checkpointCodes,type ContentCheckpoint} from './campaign-collaboration.ts';
 import {completionGate,validatedCompletion,workflowOverview,workflowDigest,signWorkflow,type WorkflowInput,type CompletionInput,type ReviewDecision} from './campaign-workflow.ts';
 import {handleCampaignAdmin,isSimulation} from './campaign-admin.ts';
 import {isResearchRole,canUseResearchRegister,researchClientScope,researchScopeIncludes,parseResearchQuery,researchRegisterQuery,RESEARCH_PAGE_SIZE} from './campaign-research.ts';
@@ -538,7 +538,7 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
   statements.push(db.prepare(insert+"SELECT ?,r.campaign_id,r.client_id,'DOCUMENT',?,?,?,?,?"+guard)
    .bind(id,title,actor.user_id,b.publish?'PUBLISHED':'DRAFT',JSON.stringify({kind,revision,briefVersion,content:value,...(documentRef?{documentRef}:{})}),actor.user_id,root.record_id,root.record_version,...contentArgs));
  }
- let next={...p,contentSubmissions:proofs};
+ let next:Record<string,unknown>={...p,contentSubmissions:proofs};
  if(kind==='BRIEF'){
   const brief=value as Brief;
   next={...next,brief,briefVersion,...(documentRef?{documentRefs:{...(typeof p.documentRefs==='object'&&p.documentRefs?p.documentRefs:{}),strategy:documentRef}}:{}),objective:brief.objective,hypothesis:brief.hypothesis,industry:brief.industries.join(', '),geography:brief.geographies.join(', ')};
