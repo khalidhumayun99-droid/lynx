@@ -8,6 +8,8 @@ import {ResizableCanvas} from '../prototype/resizable-canvas';
 import {useStoryColumnFilters,useStoryFiltersEnabled,storyTextColumns} from '../prototype/story-column-filters';
 import './campaign-studio.css';
 import {collaborativeGroups,additionalCheckpoints} from './campaign-task-groups.ts';
+import {CampaignTimeline} from './campaign-timeline';
+import {timelineTone} from './campaign-timeline-model.ts';
 
 export type StudioTab='overview'|'content'|'execution'|'results'|'activity'|'admin';
 type Point={x:number;y:number};
@@ -33,41 +35,32 @@ export function StudioMetrics({detail,today}:{detail:CampaignDetail;today:string
  const s=studioSummary(detail,today);
  return <div className="cs-metrics" aria-label="Campaign delivery status">{[{label:'Execution progress',value:s.completed.length+' / '+s.rows.length,icon:Check,note:'Recorded completion',tone:'neutral'},{label:'Overdue',value:s.late.length,icon:Clock,note:'Recorded deadlines',tone:s.late.length?'bad':'neutral'},{label:'Unassigned',value:s.unassigned.length,icon:Users,note:'Open tasks without owner',tone:s.unassigned.length?'wait':'neutral'},{label:'Explicitly blocked',value:s.blocked.length,icon:Flag,note:s.waiting.length+' with prerequisite gaps',tone:s.blocked.length?'bad':'neutral'}].map((m,i)=><div className="cs-surface cs-metric" key={m.label}><span><m.icon size={15}/>{m.label}</span><strong data-tone={m.tone}>{m.value}</strong>{i===0&&<div className="cs-progress" role="progressbar" aria-label="Recorded task completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={s.rows.length?Math.round(s.completed.length/s.rows.length*100):0}><i style={{width:(s.rows.length?s.completed.length/s.rows.length*100:0)+'%'}}/></div>}<small>{m.note}</small></div>)}</div>
 }
-type AttentionFilter='all'|'completed'|'overdue'|'unassigned'|'blocked'|'waiting'|'gaps';
+type AttentionFilter='all'|'completed'|'overdue'|'unassigned'|'blocked'|'waiting'|'gaps'|'mine'|'progress'|'pending'|'approval'|'evidence';
 export function StudioCollaborativeExecution({detail,today,onOpenTask,disabled,selectedTaskId,workspace,briefing}:Shared&{selectedTaskId?:string|null;workspace?:ReactNode;briefing?:ReactNode}){
- const [filter,setFilter]=useState<AttentionFilter>('all'),[query,setQuery]=useState(''),[owner,setOwner]=useState('all');
+ const [filter,setFilter]=useState<AttentionFilter>('all'),[query,setQuery]=useState(''),[owner,setOwner]=useState('all'),[mine,setMine]=useState(false);
  const s=studioSummary(detail,today),groups=collaborativeGroups(detail),unknown=additionalCheckpoints(detail.tasks);
  const owners=[...new Set(detail.tasks.map(studioOwner))].sort();
- const q=query.trim().toLowerCase();
- const match=(t:CampaignRecord)=>filter==='all'||filter==='overdue'&&s.late.includes(t)||filter==='unassigned'&&s.unassigned.includes(t)||filter==='blocked'&&s.blocked.includes(t)||filter==='waiting'&&s.waiting.includes(t)||filter==='gaps'&&s.gaps.includes(t);
- const visible=groups.filter(g=>{
-  const tasks=g.responsibilities.flatMap(r=>r.rows);
-  return (filter==='completed'?g.validatedComplete:filter==='all'||tasks.some(match))&&(owner==='all'||tasks.some(t=>studioOwner(t)===owner))&&(!q||[g.title,...g.responsibilities.map(r=>r.label),...tasks.map(t=>studioOwner(t)+' '+t.title)].join(' ').toLowerCase().includes(q));
- });
+ const q=query.trim().toLowerCase(),isMine=(t:CampaignRecord)=>detail.taskPermissions?.[t.record_id]===true;
+ const match=(t:CampaignRecord)=>filter==='all'||filter==='completed'&&timelineTone(detail,t,today)==='complete'||filter==='overdue'&&s.late.includes(t)||filter==='unassigned'&&s.unassigned.includes(t)||filter==='blocked'&&s.blocked.includes(t)||filter==='waiting'&&s.waiting.includes(t)||filter==='gaps'&&s.gaps.includes(t)||filter==='mine'&&isMine(t)&&s.open.includes(t)||['progress','pending','approval','evidence'].includes(filter)&&timelineTone(detail,t,today)===filter;
+ const visible=groups.flatMap(g=>g.responsibilities.flatMap(r=>r.rows.filter(t=>match(t)&&(owner==='all'||studioOwner(t)===owner)&&(!mine||isMine(t))&&(!q||[g.title,r.label,t.title,studioOwner(t),r.code,t.status].join(' ').toLowerCase().includes(q)))));
+ const visibleIds=new Set(visible.map(t=>t.record_id)),total=groups.flatMap(g=>g.responsibilities.flatMap(r=>r.rows)).length;
  const recorded=groups.filter(g=>g.recordedComplete).length,complete=groups.filter(g=>g.validatedComplete).length;
- const metrics:{key:AttentionFilter;label:string;value:string;note:string}[]=[
-  {key:'completed',label:'Execution progress',value:detail.workflow?complete+' / 5':'— / 5',note:recorded+' recorded complete · '+s.completed.length+' / '+s.rows.length+' checkpoints'},
-  {key:'overdue',label:'Overdue',value:String(s.late.length),note:'Checkpoints past deadline'},
-  {key:'unassigned',label:'Unassigned',value:String(s.unassigned.length),note:'Open checkpoints without owner'},
-  {key:'blocked',label:'Explicitly blocked',value:String(s.blocked.length),note:'Recorded blocked checkpoints'},
-  {key:'waiting',label:'Unmet requirements',value:detail.workflow?String(s.waiting.length):'—',note:'Checkpoints with prerequisites'}
+ const metrics:{key:AttentionFilter;label:string;value:string;note:string;tone:string}[]=[
+  {key:'completed',label:'Execution progress',value:detail.workflow?complete+' / 5':'— / 5',note:recorded+' objectives recorded complete',tone:'complete'},
+  {key:'overdue',label:'Overdue',value:String(s.late.length),note:'Past deadline',tone:'overdue'},
+  {key:'unassigned',label:'Unassigned',value:String(s.unassigned.length),note:'No recorded owner',tone:'pending'},
+  {key:'blocked',label:'Explicitly blocked',value:String(s.blocked.length),note:'Recorded blockers',tone:'blocked'},
+  {key:'waiting',label:'Unmet requirements',value:detail.workflow?String(s.waiting.length):'—',note:'Awaiting prerequisites',tone:'evidence'},
+  {key:'mine',label:'Your open tasks',value:String(s.open.filter(isMine).length),note:'Editable by you',tone:'progress'}
  ];
  const choose=(f:AttentionFilter)=>setFilter(x=>x===f?'all':f);
- const attention=<article className="cs-surface cs-attention cs-attention-compact"><div className="cs-section-head"><h3>Requires attention</h3><button type="button" className="cs-btn" onClick={()=>{setFilter('all');setQuery('');setOwner('all')}}>Clear filters</button></div><div className="cs-attention-grid">{metrics.map(m=><button type="button" key={m.key} aria-pressed={filter===m.key} onClick={()=>choose(m.key)}><span><small>{m.label}</small><strong>{m.value}</strong><small>{m.note}</small></span></button>)}</div>{s.gaps.length>0&&<button type="button" aria-pressed={filter==='gaps'} onClick={()=>choose('gaps')}><Flag size={16}/><span><b>{s.gaps.length} historical evidence gaps</b><small>Recorded history retained; review current evidence.</small></span></button>}{!detail.workflow&&<p className="cs-note">Workflow validation unavailable; completion is not inferred.</p>}</article>;
+ const clear=()=>{setFilter('all');setQuery('');setOwner('all');setMine(false)};
+ const attention=<article className="cs-surface cs-attention cs-attention-compact ct-attention"><div className="cs-section-head"><h3>Requires attention</h3><button type="button" className="cs-btn" onClick={clear}>Clear filters</button></div><div className="cs-attention-grid">{metrics.map(m=><button type="button" key={m.key} data-tone={m.tone} aria-pressed={filter===m.key} onClick={()=>choose(m.key)}><span><small>{m.label}</small><strong>{m.value}</strong><small>{m.note}</small></span></button>)}</div>{s.gaps.length>0&&<button type="button" aria-pressed={filter==='gaps'} onClick={()=>choose('gaps')}><Flag size={16}/><span><b>{s.gaps.length} historical evidence gaps</b><small>Recorded history retained; review current evidence.</small></span></button>}{!detail.workflow&&<p className="cs-note">Workflow validation unavailable; completion is not inferred.</p>}</article>;
+ const toolbar=<div className="cs-explorer-tools ct-filter-tools"><label className="ic-search"><Search size={15}/><input aria-label="Search campaign responsibilities" value={query} placeholder="Find task or owner…" onChange={e=>setQuery(e.target.value)}/></label><select className="cs-select" aria-label="Filter campaign responsibilities by owner" value={owner} onChange={e=>setOwner(e.target.value)}><option value="all">All owners</option>{owners.map(n=><option key={n}>{n}</option>)}</select><select className="cs-select" aria-label="Filter campaign responsibilities by status" value={filter} onChange={e=>setFilter(e.target.value as AttentionFilter)}>{([['all','All statuses'],['completed','Validated complete'],['progress','In progress'],['pending','Pending'],['approval','Awaiting approval'],['blocked','Blocked'],['overdue','Overdue'],['unassigned','Unassigned'],['waiting','Unmet requirements'],['evidence','Evidence review'],['gaps','Historical gaps'],['mine','Your open tasks']] as const).map(([k,label])=><option value={k} key={k}>{label}</option>)}</select><button type="button" className="cs-btn" aria-pressed={mine} onClick={()=>setMine(x=>!x)}>Mine only</button></div>;
  return <div className="cs-stack">
-  {briefing?<div className="cs-overview-grid">{briefing}{attention}</div>:attention}
-  <div className="cs-section-head"><div><span className="cs-kicker">Execution journey</span><h2>Campaign execution canvas</h2><p>Five shared objectives. Select an individual responsibility to work directly below the canvas.</p></div><span className="cs-count">{visible.length} / 5 tasks</span></div>
-  <ResizableCanvas preferenceKey="campaign-collaborative" desktopDefault={350} mobileDefault={430} mobileBreakpoint={600} boardClassName="cs-collaborative-board" toolbar={<div className="cs-explorer-tools"><label className="ic-search"><Search size={15}/><input aria-label="Search campaign responsibilities" value={query} placeholder="Find task or owner…" onChange={e=>setQuery(e.target.value)}/></label><select className="cs-select" aria-label="Filter campaign responsibilities by owner" value={owner} onChange={e=>setOwner(e.target.value)}><option value="all">All owners</option>{owners.map(n=><option key={n}>{n}</option>)}</select><span className="cs-count">{filter==='all'?'All statuses':studioStatus(filter)}</span></div>}>
-   <div className="cs-collaborative-scroll" role="region" aria-label="Collaborative campaign canvas" tabIndex={0}>
-    <div className="cs-collaborative-flow">{visible.map((g,i)=><article className="cs-surface cs-collaborative-card" key={g.id} data-selected={g.responsibilities.some(r=>r.rows.some(t=>t.record_id===selectedTaskId))}>
-     <div className="cs-section-head"><span className="cs-kicker">Task {String(groups.indexOf(g)+1).padStart(2,'0')}</span><span className="cs-chip" data-tone={g.validatedComplete?'good':g.ambiguous?'wait':'neutral'}>{g.validatedComplete?'Complete':g.ambiguous?'Assignment review':g.recordedComplete?'Evidence review':g.recordedCount+' / '+g.responsibilities.length}</span></div>
-     <h3>{g.title}</h3>{g.id==='review'&&(detail.schedule?.cycles.length??0)>1&&<p className="cs-note">Latest cycle {detail.schedule!.cycles.at(-1)!.cycle.cycleNumber} · {studioStatus(detail.schedule!.cycles.at(-1)!.cycle.state)}. Open continuation decision for its review.</p>}{g.id==='review'&&Array.isArray(detail.campaign.payload.continuationV1)&&detail.campaign.payload.continuationV1.length>0&&<p className="cs-note">{detail.campaign.payload.continuationV1.length} calendar extension(s). Open continuation decision for current review.</p>}<div className="cs-progress" aria-label="Recorded responsibility completion"><i style={{width:g.recordedCount/g.responsibilities.length*100+'%'}}/></div>
-     {g.responsibilities.map(r=><div key={r.code}>{r.rows.length===1?(()=>{const t=r.rows[0];return <button className="cs-responsibility" type="button" aria-pressed={selectedTaskId===t.record_id} disabled={disabled} onClick={()=>onOpenTask(t)}><span className="cs-kicker">{r.label}</span><Owner t={t}/><small className="cs-due">Due {date(t.due_date)}</small><TaskChip detail={detail} t={t} today={today}/></button>})():<div className="cs-responsibility"><b>{r.label}</b><p className="cs-note">{r.rows.length?'Duplicate checkpoint records':'Checkpoint unavailable'}</p></div>}</div>)}
-     {i<visible.length-1&&<ArrowRight className="cs-collaborative-arrow" size={17} aria-hidden="true"/>}
-    </article>)}</div>
-    {!visible.length&&<p className="cs-note p-4">No tasks match the selected attention filter.</p>}
-   </div>
-  </ResizableCanvas>
+  {briefing&&briefing}{attention}
+  <div className="cs-section-head"><div><span className="cs-kicker">Execution journey · calendar dates</span><h2>Campaign execution canvas</h2><p>Five objective swimlanes. Select a dated responsibility to work directly below the timeline.</p></div><span className="cs-count">{visible.length} / {total} responsibilities</span></div>
+  <CampaignTimeline detail={detail} today={today} disabled={disabled} selectedTaskId={selectedTaskId} visibleIds={visibleIds} onOpenTask={onOpenTask} toolbar={toolbar}/>
   {workspace}
   {unknown.length>0&&<div className="cs-surface"><h3>Additional recorded checkpoints</h3>{unknown.map(t=><button className="cs-btn" type="button" key={t.record_id} disabled={disabled} onClick={()=>onOpenTask(t)}>{t.title}</button>)}</div>}
   <details className="cs-history"><summary>Detailed checkpoint timeline and dependencies</summary><StudioTaskExplorer detail={detail} today={today} onOpenTask={onOpenTask} disabled={disabled}/></details>
