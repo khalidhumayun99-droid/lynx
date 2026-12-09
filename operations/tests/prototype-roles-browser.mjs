@@ -558,7 +558,8 @@ try{
  assert.equal(await inline.getByLabel('Day offset',{exact:true}).count(),0)
  await inline.getByRole('button',{name:'Paste structured text',exact:true}).click()
  const emailText='## Email 1 Type\nIntroduction\n\n## Email 1 Subject\nFixture subject\n\n## Email 1 Body\nFixture email body\n\n## Email 1 Additional instructions\n'
- await inline.getByLabel('Structured text',{exact:true}).fill(emailText)
+ await inline.getByRole('button',{name:'Close text import',exact:true}).waitFor()
+ await inline.getByRole('textbox',{name:'Structured text',exact:true}).fill(emailText)
  await inline.getByRole('button',{name:'Validate & preview',exact:true}).click()
  await inline.getByRole('heading',{name:'Validated field preview',exact:true}).waitFor()
  assert.equal((campaignVersions.get(newCampaign.campaign_id)||[]).length,0,'Text preview must not persist')
