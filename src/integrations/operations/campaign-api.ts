@@ -9,7 +9,7 @@ import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,type Brief,type 
 
 import {handleCampaignEvidence,verifiedWorkflowWorkbooks} from './campaign-evidence.ts';
 import {activityEditorGuard,activityTotals,parseActivityInput,readActivity} from './campaign-activity.ts';
-import {CONTENT_CHECKPOINTS,ownsResponsibility,contentRights,resolveBriefScope,respectsBriefScope,checkpointCodes,type ContentCheckpoint} from './campaign-collaboration.ts';
+import {CONTENT_CHECKPOINTS,ownsResponsibility,sharedTargetingPmGuard,contentRights,resolveBriefScope,respectsBriefScope,checkpointCodes,type ContentCheckpoint} from './campaign-collaboration.ts';
 import {completionGate,validatedCompletion,workflowOverview,workflowDigest,signWorkflow,type WorkflowInput,type CompletionInput,type ReviewDecision} from './campaign-workflow.ts';
 import {handleCampaignAdmin,isSimulation} from './campaign-admin.ts';
 import {isResearchRole,canUseResearchRegister,researchClientScope,researchScopeIncludes,parseResearchQuery,researchRegisterQuery,RESEARCH_PAGE_SIZE} from './campaign-research.ts';
@@ -175,6 +175,7 @@ async function loadWorkflow(db:D1Database,root:BaseRow,env:CampaignEnv,verifyWor
  * and current ATL/COE relationship. Portfolio visibility is not write authority. */
 function completionAuthority(actor:Actor,root:BaseRow,row:BaseRow,code:string){
  const task=CAMPAIGN_TASKS.find(t=>t.code===code),role=json(row.payload_json).responsibility;
+ if(task&&code==='PLAN-02'&&actor.role==='pm')return sharedTargetingPmGuard({actorId:actor.user_id,role:actor.role,taskId:row.record_id,campaignId:root.campaign_id,clientId:root.client_id,taskVersion:row.record_version,taskCode:code,responsibility:role});
  if(!task||!ownsResponsibility({actorId:actor.user_id,role:actor.role,ownerId:row.owner_user_id,responsibility:role}))return null;
  const own="EXISTS(SELECT 1 FROM campaign_records t JOIN user_registry u ON u.user_id=t.owner_user_id AND u.operational_active=1 WHERE t.record_id=? AND t.campaign_id=? AND t.record_type='TASK' AND t.record_version=? AND t.owner_user_id=? AND u.primary_role_code=?)";
  const args=[row.record_id,root.campaign_id,row.record_version,actor.user_id,actor.role.toUpperCase()];
@@ -188,7 +189,7 @@ async function taskAuthorities(db:D1Database,actor:Actor,root:BaseRow,source?:Ba
  if(['CLOSED','ARCHIVED'].includes(root.status)||isSimulation(root)||!await activeClient(db,root.client_id))return new Map<string,TaskAuthority>();
  const rows=source??(await db.prepare("SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='TASK'").bind(root.campaign_id,root.client_id).all<BaseRow>()).results;
  const found=new Map<string,TaskAuthority>();
- await Promise.all(rows.filter(r=>r.record_type==='TASK'&&r.owner_user_id===actor.user_id).map(async r=>{
+ await Promise.all(rows.filter(r=>r.record_type==='TASK'&&(r.owner_user_id===actor.user_id||actor.role==='pm'&&json(r.payload_json).taskCode==='PLAN-02')).map(async r=>{
   const code=String(json(r.payload_json).taskCode||'');
   if(rows.filter(t=>t.record_type==='TASK'&&json(t.payload_json).taskCode===code).length!==1)return;
   const auth=completionAuthority(actor,root,r,code);
@@ -414,24 +415,27 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
 }
 export async function addTaskNote(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request):Promise<Response>{
  const task=await db.prepare(
-  "SELECT record_id,owner_user_id FROM campaign_records WHERE campaign_id=? AND record_id=? AND record_type='TASK'"
- ).bind(root.campaign_id,taskId).first<{record_id:string;owner_user_id:number|null}>();
+  "SELECT * FROM campaign_records WHERE campaign_id=? AND record_id=? AND record_type='TASK'"
+ ).bind(root.campaign_id,taskId).first<BaseRow>();
  if(!task)return fail('Task not found',404);
  const scope=isResearchRole(actor.role)?researchClientScope(actor):null;
  const inScope=!scope||await researchScopeIncludes(db,actor,root.client_id);
  if(!inScope)return fail('Current COE assignment required',403);
  const researchNote=!!scope&&['LIST-01','LIST-02'].some(code=>taskId===root.campaign_id+':TASK:'+code);
- if(actor.role!=='super_admin'&&!researchNote&&task.owner_user_id!==actor.user_id)return fail('Current responsible task owner required',403);
+ const targetingNote=json(task.payload_json).taskCode==='PLAN-02'&&actor.role!=='super_admin';
+ const targetingAuthority=targetingNote?completionAuthority(actor,root,task,'PLAN-02'):null;
+ if(targetingNote&&(!targetingAuthority||['CLOSED','ARCHIVED'].includes(root.status)||isSimulation(root)||!await activeClient(db,root.client_id)||!await db.prepare('SELECT 1 ok WHERE '+targetingAuthority.sql).bind(...targetingAuthority.args).first()))return fail('Current authorized AM or ATL required',403);
+ if(actor.role!=='super_admin'&&!researchNote&&!targetingNote&&task.owner_user_id!==actor.user_id)return fail('Current responsible task owner required',403);
  const b=await readBody(req);
  const categories=['CLARIFICATION_REQUEST','MAPPING_CORRECTION_REQUEST','RESEARCH_UPDATE','REVIEW_FEEDBACK'];
  if(!b||Object.keys(b).some(k=>!['text','category'].includes(k))||!isText(b.text,5000,3)||b.category!==undefined&&((typeof b.category!=='string'||!categories.includes(b.category))||!['LIST-01','LIST-02'].some(code=>taskId===root.campaign_id+':TASK:'+code)))return fail('Invalid note',400);
  if(b.category!==undefined&&actor.role!=='super_admin'&&root.status==='CLOSED')return fail('Closed campaigns are read-only for research feedback',409);
- const guard=(scope?' AND client_id IN ('+scope.sql+')':'')+(b.category!==undefined&&actor.role!=='super_admin'?" AND status<>'CLOSED' AND coalesce(json_extract(payload_json,'$.simulation'),0)=0":'');
+ const guard=(scope?' AND client_id IN ('+scope.sql+')':'')+(b.category!==undefined&&actor.role!=='super_admin'?" AND status<>'CLOSED' AND coalesce(json_extract(payload_json,'$.simulation'),0)=0":'')+(targetingAuthority?" AND status NOT IN ('CLOSED','ARCHIVED') AND coalesce(json_extract(payload_json,'$.simulation'),0)=0 AND EXISTS(SELECT 1 FROM client_registry c WHERE c.client_id=? AND c.operational_active=1) AND ("+targetingAuthority.sql+")":'');
  const noteId=root.campaign_id+':NOTE:'+crypto.randomUUID();
  const added=await db.prepare("INSERT INTO campaign_records"+
   "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
   "SELECT ?,campaign_id,client_id,'NOTE','Task note',?,'RECORDED',?,? FROM campaign_records WHERE record_id=? AND record_type='CAMPAIGN' AND status<>'ARCHIVED'"+guard
- ).bind(noteId,actor.user_id,JSON.stringify({taskId,text:b.text.trim(),...(b.category!==undefined?{category:b.category}:{})}),actor.user_id,root.campaign_id,...(scope?.params||[])).run();
+ ).bind(noteId,actor.user_id,JSON.stringify({taskId,text:b.text.trim(),...(b.category!==undefined?{category:b.category}:{})}),actor.user_id,root.campaign_id,...(scope?.params||[]),...(targetingAuthority?[root.client_id,...targetingAuthority.args]:[])).run();
  if(added.meta.changes!==1)return fail('Campaign or assignment changed; refresh before recording feedback',409);
  return output({ok:true,note_id:noteId},201);
 }
