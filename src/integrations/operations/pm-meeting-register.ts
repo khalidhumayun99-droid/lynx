@@ -1,3 +1,4 @@
+import {storyFollowupIndicator} from './story-sdr-workbench.ts'
 /** Read-only PM register projection. Only current-attempt, identity-matched evidence
  * drives call confirmation and RSVP. Raw journey/participant data never leaves this module. */
 type Row=Record<string,unknown>
@@ -61,4 +62,34 @@ export function projectPmMeetingRegister(row:Row){
   reschedule_reason:bounded(lastReschedule.reason??lastReschedule.notes,1000),
   prospect_attendance:attendance(_prospect_showed),client_attendance:attendance(_client_showed),
   legacy_confirmation:_legacy_confirmation===1?'Confirmed':null}
+}
+
+
+/** Shared manager/AM projection: canonical current-attempt evidence and actionable
+ * SDR task state, derived together. Never return raw task payloads or owner IDs. */
+export function projectUniversalMeetingRegister(row:Row,now=Date.now()):Row{
+ const {_scheduled_actions_json,_owner_member_id,...source}=row
+ const meeting=projectPmMeetingRegister(source)
+ const owner=clean(_owner_member_id)
+ const task=storyFollowupIndicator({approval:meeting.approval,outcome:meeting.outcome,followups:meeting.followup_count,_schedule_ist:source._schedule_ist,_scheduled_actions_json:owner?_scheduled_actions_json:null},owner||'__unresolved__',now)
+ const confirmed=meeting.call_confirmation==='Confirmed'
+ const adverse=['Declined','Cancelled','Reschedule requested','Cannot attend','Cancellation requested'].includes(meeting.call_confirmation)
+ const open=meeting.approval==='Approved'&&['Pending / other','Rescheduled'].includes(clean(meeting.outcome))
+ return {...meeting,
+  followup_state:confirmed&&open&&task.followup_state!=='Meeting date passed'?'Call confirmed':task.followup_state,
+  next_followup:confirmed||adverse||!owner?null:task.next_followup,
+  due_today:confirmed||adverse||!owner?0:task.due_today,
+  overdue:confirmed||adverse||!owner?0:task.overdue,
+  upcoming_callback:confirmed||adverse||!owner?0:task.upcoming_callback,
+  followup_exhausted:confirmed||adverse||!owner?0:task.followup_exhausted,
+  awaiting_confirmation:open&&!confirmed&&!adverse?task.awaiting_confirmation:0,
+  followup_unknown:owner?task.followup_unknown:1}
+}
+
+/** Structured operational facts are shared; private free-text fields remain AM-only
+ * on the register. This is not an additional write or session authorization grant. */
+export function restrictMeetingRegisterNotes(row:Row,includePrivateNotes:boolean):Row{
+ if(includePrivateNotes)return row
+ const {pm_notes,last_call_notes,reschedule_reason,...safe}=row
+ return safe
 }
