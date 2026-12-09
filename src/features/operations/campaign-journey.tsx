@@ -52,7 +52,8 @@ export function CampaignJourney({detail,today,disabled,selectedTaskId,visibleIds
  const overdue=detail.tasks.filter(t=>studioLate(t,today)).length,waiting=detail.tasks.filter(t=>studioWaiting(detail,t)).length;
  const history=journeyCycles(detail);
  const recordedDecision=review?.length===1&&detail.workflow?.[review[0].record_id]?.validated===true?detail.campaign.payload.decision:null;
- const next=review?.length===1?studioDate(review[0].due_date):null;
+ const latestCycle=history.cycles.at(-1),next=latestCycle&&!latestCycle.decision?latestCycle.through:recordedDecision?null:review?.length===1?studioDate(review[0].due_date):null;
+ const reviewEdges=studioEdges(detail,responsibilities.filter(r=>r.code.startsWith('REVIEW')).flatMap(r=>r.rows).filter(t=>visibleIds.has(t.record_id)));
  const edgeKey=visiblePre.map(t=>t.record_id).join('|');
  useLayoutEffect(()=>{
   const el=network.current;if(!el)return;
@@ -91,7 +92,7 @@ export function CampaignJourney({detail,today,disabled,selectedTaskId,visibleIds
  const outcomeButton=(g:OutcomeGroup)=><button key={g.date??'undated'} type="button" className="cj-outcome" data-outcome-date={g.date??''} data-qualified={g.qualifying>0} aria-pressed={!!selectedOutcome&&!selectedOutcome.map&&selectedOutcome.date===g.date} disabled={disabled} onClick={()=>onOpenOutcome({date:g.date,map:false})}><span className="cj-outcome-date">{shortDate(g.date)}</span><span><b>{g.entries.length===1?g.entries[0].source?.label||'Source not verified':g.entries.length+' mapped QBOs'}</b><small>{outcomeCountLabel(g)}{g.entries.length===1&&g.entries[0].source?.qboType?' · '+g.entries[0].source.qboType:''}</small></span><ArrowRight size={13}/></button>;
  const labels=[['complete','Validated complete'],['progress','In progress'],['pending','Pending'],['approval','Awaiting approval'],['blocked','Blocked'],['overdue','Overdue'],['evidence','Prerequisites / evidence review']];
  return <div className="ct-timeline cj-journey">
-  <div className="cj-metrics">{metric('Validated responsibilities',<>{detail.workflow?validated:'—'} <em>/ 10</em></>,detail.workflow?(10-validated)+' remaining · five objectives':'Validation unavailable',detail.workflow?validated*10:null)}{metric('Qualifying QBOs',<>{num(q)} <em>{goal?'/ '+goal+' target':'· target not set'}</em></>,num(m?.mappedQbos)+' mapped'+(ratio!==null?' · '+ratio+'% of target':''),ratio)}{metric('Campaign attention',<>{overdue} <em>overdue</em></>,detail.workflow?waiting+' with prerequisite gaps':'Workflow evidence unavailable')}{metric('Next decision',actual?shortDate(next):'Launch readiness',actual?'Continue, refine, replace or stop':'Planned launch · '+shortDate(planned))}</div>
+  <div className="cj-metrics">{metric('Validated responsibilities',<>{detail.workflow?validated:'—'} <em>/ 10</em></>,detail.workflow?(10-validated)+' remaining · five objectives':'Validation unavailable',detail.workflow?validated*10:null)}{metric('Qualifying QBOs',<>{num(q)} <em>{goal?'/ '+goal+' target':'· target not set'}</em></>,num(m?.mappedQbos)+' mapped'+(ratio!==null?' · '+ratio+'% of target':''),ratio)}{metric('Campaign attention',<>{overdue} <em>overdue</em></>,detail.workflow?waiting+' with prerequisite gaps':'Workflow evidence unavailable')}{metric('Next decision',actual?(next?shortDate(next):recordedDecision?'Decision recorded':'Not recorded'):'Launch readiness',actual?(latestCycle?.decision?'Latest cycle: '+decisionName(latestCycle.decision):recordedDecision&&!next?decisionName(recordedDecision):'Continue, refine, replace or stop'):'Planned launch · '+shortDate(planned))}</div>
   <div className="cj-toolbar">{toolbar}<div className="cj-toolbar-actions"><button type="button" className="cs-btn" aria-label="Change journey dependency visibility" onClick={()=>setLinks(v=>v==='focus'?'all':v==='all'?'off':'focus')}>Links: {links}</button><button type="button" className="cs-btn" disabled={live.loading||disabled} onClick={live.refresh}><RefreshCw size={13}/> Refresh evidence</button>{live.evidence?.permissions.qbo&&live.evidence.integrityReady&&<button type="button" className="cs-btn primary" disabled={disabled||live.loading} onClick={()=>onOpenOutcome({map:true})}><Plus size={14}/> Map QBO</button>}</div></div>
   <section className="cj-board" aria-label="Campaign journey canvas">
    <div className="cj-scroll"><div className="cj-phases">
@@ -105,7 +106,7 @@ export function CampaignJourney({detail,today,disabled,selectedTaskId,visibleIds
     </section>
     <section className="cj-phase cj-live"><header><span className="cj-phase-number">02</span><div><h3>Live execution</h3><small>Turn work into outcomes</small></div></header>
      <div className="cj-launch-event" data-confirmed={!!actual}><span className="cj-launch-dot"/><div><b>{actual?'Actual launch':'Awaiting launch confirmation'}</b><small>{actual?fmt(actual):'Planned · '+fmt(planned)}</small></div>{launchTask&&<button type="button" className="cs-btn" disabled={disabled} onClick={()=>onOpenTask(launchTask)}>Open <ArrowRight size={12}/></button>}</div>
-     <div className="cj-activity"><span>Qualifying QBOs <b>{num(q)}</b></span><span>Mapped <b>{num(m?.mappedQbos)}</b></span><span>Calls <b>{actual&&!live.activityError&&live.activity&&Object.keys(live.activity.rows).length?num(live.activity.totals.callsMade):'—'}</b></span></div>
+     <div className="cj-activity"><span>Qualifying QBOs <b>{num(q)}</b></span><span>Mapped <b>{num(m?.mappedQbos)}</b></span><span>Recorded calls <b>{actual&&!live.activityError&&live.activity&&Object.keys(live.activity.rows).length?num(live.activity.totals.callsMade):'—'}</b></span></div>
      <div className="cj-outcomes"><div className="cj-outcomes-head"><b>Mapped achievements</b><button type="button" className="cs-btn" disabled={disabled} onClick={openAll}>View all <ArrowRight size={12}/></button></div>
       {live.loading&&<small role="status">Refreshing evidence…</small>}
       {live.error&&<p role="alert" className="cj-warning">{live.error}</p>}
@@ -117,7 +118,7 @@ export function CampaignJourney({detail,today,disabled,selectedTaskId,visibleIds
      <footer>Chronological actual achievements · grouped by recorded date</footer>
     </section>
     <section className="cj-phase cj-review"><header><span className="cj-phase-number">03</span><div><h3>Review &amp; evolution</h3><small>Decide what follows</small></div></header>
-     <div className="cj-review-body">{card('REVIEW-01')}<div className="cj-review-line" aria-hidden="true"/>{card('REVIEW-02')}
+     <div className="cj-review-body">{card('REVIEW-01')}{links!=='off'&&reviewEdges.length>0&&<div className="cj-review-line" aria-hidden="true"/>}{card('REVIEW-02')}
       <div className="cj-decisions">{['RETAIN','REFINE','REPLACE','STOP'].map(v=><span key={v} data-selected={recordedDecision===v}>{decisionName(v)}</span>)}</div>
       <div className="cj-next"><RotateCcw size={15}/><div><b>Next cycle</b><small>{recordedDecision?'Recorded decision: '+decisionName(recordedDecision):'Continue or adapt only after a validated decision.'}</small></div></div>
       {history.unavailable&&<p className="cj-warning">Continuation history unavailable.</p>}
