@@ -121,3 +121,22 @@
 .cs-task-form{max-width:950px;margin-inline:auto;width:100%}
 @media(max-width:1100px){.cs-overview-grid,.cs-activity-grid{grid-template-columns:minmax(0,1fr)}.cs-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.cs-lower{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.cs-header{padding-top:0}.cs-surface{padding:14px;border-radius:14px}.cs-tabbar{gap:3px}.cs-tabbar button{padding:8px 9px;font-size:11px}.cs-tabbar .cs-admin-tab{margin-left:0}.cs-metrics{gap:7px}.cs-metric{padding:12px}.cs-metric>strong{font-size:23px}.cs-team-grid,.cs-inspector-grid,.cs-doc-group dl{grid-template-columns:minmax(0,1fr)}.cs-canvas.ic-board{height:365px}.cs-canvas.compact{height:310px}.cs-result-intro{flex-wrap:wrap}.cs-doc-group summary small{float:none;display:block;margin-top:4px}.cs-explorer-tools .ic-search{max-width:none;flex:1 1 100%}}
+
+/* Collaborative campaign execution retains the detailed checkpoint timeline. */
+.cs-attention-compact .cs-section-head>button{padding:5px 8px;border:1px solid var(--cs-line);border-radius:8px;font-size:11px}
+.cs-attention-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.cs-attention-grid>button{min-width:0;align-items:flex-start;padding:8px!important;border:1px solid var(--cs-line)!important;border-radius:10px}
+.cs-attention-grid>button[aria-pressed=true],.cs-responsibility[aria-pressed=true]{outline:2px solid currentColor;outline-offset:-2px}
+.cs-attention-grid strong{font-size:20px;line-height:1.1;font-weight:650;font-variant-numeric:tabular-nums}
+.cs-attention-grid small{overflow-wrap:anywhere}
+.cs-collaborative-board{background-image:radial-gradient(var(--cs-line) 1px,transparent 1px);background-size:20px 20px}
+.cs-collaborative-scroll{width:100%;height:100%;overflow:auto;padding:15px;box-sizing:border-box}
+.cs-collaborative-flow{display:flex;align-items:stretch;gap:25px;width:max-content;min-width:100%;padding:0 5px 12px}
+.cs-collaborative-card{position:relative;flex:1 0 240px;width:240px;max-width:300px;display:flex;flex-direction:column;gap:9px;padding:12px!important}
+.cs-collaborative-card[data-selected=true]{outline:2px solid currentColor;outline-offset:-2px}
+.cs-collaborative-card>h3{font-size:15px;font-weight:650;line-height:1.35;min-height:39px}
+.cs-collaborative-arrow{position:absolute;right:-22px;top:48%;color:var(--cs-muted)}
+.cs-responsibility{display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;width:100%;border:1px solid var(--cs-line);border-radius:10px;background:transparent;color:inherit;padding:9px;min-height:98px}
+button.cs-responsibility{cursor:pointer}button.cs-responsibility:hover{background:var(--cs-soft,transparent)}button.cs-responsibility:disabled{opacity:.55;cursor:default}
+.cs-responsibility .cs-person{max-width:100%}.cs-responsibility .cs-person b{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:600px){.cs-attention-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cs-collaborative-card{flex-basis:225px;width:225px}.cs-collaborative-scroll{padding:10px}}
