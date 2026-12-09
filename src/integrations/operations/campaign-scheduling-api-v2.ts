@@ -76,8 +76,11 @@ export async function prepareScheduledCreation(db:D1Database,env:ScheduleEnv,act
 export async function schedulePermissions(db:D1Database,actor:ScheduleActor,root:ScheduleRoot,cycles:Cycle[]){
  const active=!!await db.prepare('SELECT 1 ok FROM client_registry WHERE client_id=? AND operational_active=1').bind(root.client_id).first();
  if(!active||!open(root)||isSimulation(root)&&actor.role!=='super_admin')return {manage:false,submit:false};
- const manage=actor.role==='super_admin'||isPortfolioManager(actor.role);
- const submit=actor.role==='super_admin'||isResearchRole(actor.role)&&cycles.some(c=>c.coeId===actor.user_id)&&await researchScopeIncludes(db,actor,root.client_id);
+ const verified=!!await db.prepare('SELECT 1 ok WHERE '+actorGuard(actor).sql).bind(...actorGuard(actor).params).first();
+ const latest=cycles[cycles.length-1];
+ const manage=verified&&(actor.role==='super_admin'||actor.role==='pm'&&latest?.pmId===actor.user_id);
+ const team=await assignmentSnapshot(db,root.client_id);
+ const submit=verified&&(actor.role==='super_admin'||isResearchRole(actor.role)&&assigned(team.rows,'COE')===actor.user_id&&cycles.some(c=>c.coeId===actor.user_id)&&await researchScopeIncludes(db,actor,root.client_id));
  return {manage,submit};
 }
 export async function getScheduleDetail(db:D1Database,actor:ScheduleActor,root:ScheduleRoot){
@@ -100,8 +103,8 @@ export async function readCoeScheduleRegister(db:D1Database,actor:ScheduleActor)
 
 export type FirstDeliveryGate={guard:ScheduleGate;writes:(gate:ScheduleGate)=>D1PreparedStatement[]};
 export type VerifyFirstDelivery=(root:ScheduleRoot,actor:ScheduleActor,delivery:Delivery,newLinkId:string|null,reason:string)=>Promise<FirstDeliveryGate>;
-export type ScheduleMutation={action:'EXTEND'|'PRIORITY'|'STATUS'|'SUBMIT'|'COMPLETE'|'REPLAN'|'REVIEW';expectedVersion:number;cycleNumber:number;requestId:string;reason:string;durationWeeks?:number;startDate?:string;priority?:'NORMAL'|'URGENT';deliveryId?:string;status?:'IN_PROGRESS'|'BLOCKED'|'PENDING';workbookId?:number;complete?:boolean;reviewId?:string;decision?:'RETAIN'|'REFINE'|'REPLACE'|'STOP'};
-const fields:Record<ScheduleMutation['action'],string[]>={EXTEND:['durationWeeks','startDate'],PRIORITY:['priority'],STATUS:['deliveryId','status'],SUBMIT:['deliveryId','workbookId','complete'],COMPLETE:['deliveryId'],REPLAN:[],REVIEW:['reviewId','decision']};
+export type ScheduleMutation={action:'EXTEND'|'END'|'PRIORITY'|'STATUS'|'SUBMIT'|'COMPLETE'|'REPLAN'|'REVIEW';expectedVersion:number;cycleNumber:number;requestId:string;reason:string;durationWeeks?:number;startDate?:string;priority?:'NORMAL'|'URGENT';deliveryId?:string;status?:'IN_PROGRESS'|'BLOCKED'|'PENDING';workbookId?:number;complete?:boolean;reviewId?:string;decision?:'RETAIN'|'REFINE'|'REPLACE'|'STOP'};
+const fields:Record<ScheduleMutation['action'],string[]>={EXTEND:['durationWeeks','startDate'],END:[],PRIORITY:['priority'],STATUS:['deliveryId','status'],SUBMIT:['deliveryId','workbookId','complete'],COMPLETE:['deliveryId'],REPLAN:[],REVIEW:['reviewId','decision']};
 export function parseScheduleMutation(v:unknown):ScheduleMutation|null{
  if(!object(v)||typeof v.action!=='string'||!Object.hasOwn(fields,v.action)||!uuid(v.requestId)||!integer(v.expectedVersion,0,1000000000)||!integer(v.cycleNumber,1,9999)||typeof v.reason!=='string'||v.reason.length>1000)return null;
  const action=v.action as ScheduleMutation['action'];
@@ -136,10 +139,12 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
  const cycle=cycles[idx],row=rows[idx];
  if(row.record_version!==b.expectedVersion)return fail('Schedule changed; refresh before retrying');
  const p=await schedulePermissions(db,actor,root,cycles);
- const manage=['EXTEND','PRIORITY','REVIEW','REPLAN'].includes(b.action);
+ const manage=['EXTEND','END','PRIORITY','REVIEW','REPLAN'].includes(b.action);
  if(manage?!p.manage:!p.submit||actor.role!=='super_admin'&&cycle.coeId!==actor.user_id)return fail('Current authorized schedule owner required',403);
  if((manage||b.action==='STATUS'&&b.status==='BLOCKED'||actor.role==='super_admin')&&b.reason.trim().length<3)return fail('Record a specific reason',400);
  const team=await assignmentSnapshot(db,root.client_id);
+ if(manage&&actor.role!=='super_admin'&&(actor.role!=='pm'||cycle.pmId!==actor.user_id))return fail('Responsible cycle PM required',403);
+ if(!manage&&actor.role!=='super_admin'&&assigned(team.rows,'COE')!==actor.user_id)return fail('Current assigned COE required',403);
  const scope=isResearchRole(actor.role)?researchClientScope(actor,true):null;
  const authority=and(actorGuard(actor),team.guard,...(scope?[{sql:'? IN ('+scope.sql+')',params:[root.client_id,...scope.params]}]:[]));
  // An unassigned cycle is visible but cannot reserve capacity or accept work.
@@ -149,6 +154,12 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
  if(index<0||snap.rows[index].record_version!==row.record_version||snap.rows[index].parent_version!==root.record_version)return fail('Schedule changed; refresh');
  const at=new Date().toISOString(),today=localDate(at);
  let next=structuredClone(cycle),extension:Cycle|null=null,receipt:WorkbookReceipt|null=null,firstGate:FirstDeliveryGate|null=null;
+ let lifecycle:'LIVE'|'IN_REVIEW'|'CLOSED'|null=null;
+ const rootPayload=JSON.parse(root.payload_json) as Record<string,unknown>;
+ const strategyVersion=Number(rootPayload.briefVersion)||0;
+ const finalReview=cycle.reviews.find(r=>r.id.endsWith(cycle.cycleNumber===1?':REVIEW:REVIEW-02':':REVIEW:EXTENSION'));
+ const reviewVersion=finalReview?.briefVersion;
+ let terminalDecision:string|null=null;
  let newLinkId:string|null=null,firstHandoff=false;
  const receiptIds=new Set(cycles.flatMap(c=>c.deliveries.flatMap(d=>d.submissions.map(s=>s.workbookId))));
  const guards:ScheduleGate[]=[currentRoot(root),authority,ownerSnapshotGuard(snap)];
@@ -156,15 +167,27 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
   if(b.action==='EXTEND'){
    if(idx!==cycles.length-1||!b.startDate||!b.durationWeeks||b.startDate<today)throw Error('Extend the latest cycle with a future or current working start');
    if(!cycles[0].deliveries[0].actualCompletedAtUtc||!validDate(JSON.parse(root.payload_json).actualLaunchDate))throw Error('Complete initial research and confirm campaign launch before extending');
-   extension=extendCycle(cycle,{createdAtUtc:at,startDate:b.startDate,durationWeeks:b.durationWeeks,strategyVersion:Number(JSON.parse(root.payload_json).briefVersion)||cycle.strategyVersion,reviews:[{key:'EXTENSION',week:b.durationWeeks,due:shiftBusiness(b.startDate,b.durationWeeks*5-1)}]});
+   if(finalReview?.status!=='COMPLETED'||!['RETAIN','REFINE'].includes(finalReview.decision||''))throw Error('Record a Continue or Refine decision in the latest cycle review first');
+   if(!Number.isSafeInteger(reviewVersion)||!strategyVersion)throw Error('A versioned review and structured brief are required; historical reviews need audited revalidation');
+   if(finalReview.decision==='RETAIN'&&strategyVersion!==reviewVersion)throw Error('Strategy changed since the Continue decision; audited review correction required');
+   if(finalReview.decision==='REFINE'&&strategyVersion<=reviewVersion!)throw Error('Submit the refined strategy before extending');
+   if(assigned(team.rows,'COE')!==cycle.coeId||assigned(team.rows,'ATL')!==cycle.atlId)throw Error('Frozen cycle team differs from current assignments; audited reassignment required');
+   extension=extendCycle(cycle,{createdAtUtc:at,startDate:b.startDate,durationWeeks:b.durationWeeks,strategyVersion,reviews:[{key:'EXTENSION',week:b.durationWeeks,due:shiftBusiness(b.startDate,b.durationWeeks*5-1)}]});
+   lifecycle='LIVE';
+  }else if(b.action==='END'){
+   if(idx!==cycles.length-1||finalReview?.status!=='COMPLETED'||!['STOP','REPLACE'].includes(finalReview.decision||''))throw Error('Record a Stop or Replace decision in the latest cycle review first');
+   if(cycles.some(c=>c.coeId!==cycle.coeId))throw Error('Campaign cycles have different frozen owners; audited closure required');
+   terminalDecision=finalReview.decision!;lifecycle='CLOSED';
   }else if(b.action==='PRIORITY'){
    if(next.state!=='ACTIVE')throw Error('Only active cycles may change priority');
    next.priority=b.priority!;
   }else if(b.action==='REVIEW'){
    if(cycle.cycleNumber===1)throw Error('Use the existing campaign review workflow for the original cycle');
+   if(idx!==cycles.length-1)throw Error('Review the latest extension cycle');
+   if(b.reason.trim().length<10)throw Error('Record a specific review rationale (at least 10 characters)');
    const r=next.reviews.find(r=>r.id===b!.reviewId);
    if(!r||r.status!=='PENDING'||today<r.forecastDue||next.deliveries.some(d=>d.status!=='COMPLETED'))throw Error('Review requires all weekly deliveries and the scheduled review date');
-   r.status='COMPLETED';r.actualCompletedAtUtc=at;r.reason=b.reason.trim();r.decision=b.decision;
+   r.status='COMPLETED';r.actualCompletedAtUtc=at;r.reason=b.reason.trim();r.decision=b.decision;r.briefVersion=strategyVersion;lifecycle='IN_REVIEW';
   }else if(b.action!=='REPLAN'){
    if(next.state!=='ACTIVE')throw Error('Cycle is not active');
    const d=next.deliveries.find(x=>x.id===b!.deliveryId);
@@ -204,12 +227,20 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
   }
  }catch(e){return fail(e instanceof Error?e.message:'Schedule request rejected')}
  if(allComplete(next))next.state='COMPLETED';
- const proposed=snap.cycles.map((c,i)=>i===index?next:c);if(extension)proposed.push(extension);
+ const proposed=snap.cycles.map((c,i)=>{
+  const value=i===index?next:c;
+  if(!terminalDecision||value.campaignId!==root.campaign_id)return value;
+  const stopped=structuredClone(value);
+  for(const d of stopped.deliveries)if(d.status!=='COMPLETED'&&d.status!=='CANCELLED'){d.status='CANCELLED';d.reason=b!.reason.trim();d.forecastStart=null;d.forecastDue=null}
+  for(const r of stopped.reviews)if(r.status==='PENDING'){r.status='CANCELLED';r.reason=b!.reason.trim()}
+  if(stopped.state!=='COMPLETED')stopped.state='CANCELLED';
+  return stopped;
+ });if(extension)proposed.push(extension);
  const plan=planCycles(proposed,today);
  const token=crypto.randomUUID(),gate:ScheduleGate={sql:"EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_type='EVENT' AND json_extract(payload_json,'$.attemptToken')=?)",params:[eventId,token]};
  const guard=and(...guards);
  const insert="INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) ";
- const statements:D1PreparedStatement[]=[db.prepare(insert+"SELECT ?,?,?,'EVENT','CAMPAIGN_SCHEDULE_OPERATION',?,'RECORDED',?,? WHERE "+guard.sql).bind(eventId,root.campaign_id,root.client_id,actor.user_id,JSON.stringify({action:'CAMPAIGN_SCHEDULE_'+b.action,cycleNumber:cycle.cycleNumber,requestId:b.requestId,attemptToken:token,fingerprint,reason:b.reason.trim(),actorId:actor.user_id,at,receipt,deliveryId:b.deliveryId??null,reviewId:b.reviewId??null,decision:b.decision??null,extension:extension?.cycleNumber??null}),actor.user_id,...guard.params)];
+ const statements:D1PreparedStatement[]=[db.prepare(insert+"SELECT ?,?,?,'EVENT','CAMPAIGN_SCHEDULE_OPERATION',?,'RECORDED',?,? WHERE "+guard.sql).bind(eventId,root.campaign_id,root.client_id,actor.user_id,JSON.stringify({action:'CAMPAIGN_SCHEDULE_'+b.action,cycleNumber:cycle.cycleNumber,requestId:b.requestId,attemptToken:token,fingerprint,reason:b.reason.trim(),actorId:actor.user_id,at,receipt,deliveryId:b.deliveryId??null,reviewId:b.reviewId??null,decision:b.decision??terminalDecision??finalReview?.decision??null,extension:extension?.cycleNumber??null,lifecycle}),actor.user_id,...guard.params)];
  if(extension){
   const added=plan.cycles.find(c=>c.campaignId===root.campaign_id&&c.cycleNumber===extension!.cycleNumber)!;
   statements.push(db.prepare(insert+"SELECT ?,?,?,'DOCUMENT','Campaign extension',?,'ACTIVE',?,? WHERE "+gate.sql).bind(cycleRecordId(added),root.campaign_id,root.client_id,cycle.coeId,cyclePayload(added),actor.user_id,...gate.params));
@@ -217,6 +248,7 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
  if(receipt)statements.push(db.prepare(insert+"SELECT ?,?,?,'METRIC','WORKBOOK attribution',?,'LINKED',?,? WHERE "+gate.sql).bind(newLinkId,root.campaign_id,root.client_id,actor.user_id,JSON.stringify({evidenceKind:'WORKBOOK',sourceId:receipt.workbookId,simulation:isSimulation(root),requestId:b.requestId,cycleNumber:cycle.cycleNumber,deliveryId:b.deliveryId,initialHandoff:firstHandoff,preparedRows:receipt.preparedRows,processedAtUtc:receipt.sourceCreatedAtUtc}),actor.user_id,...gate.params));
  const writes=preparePortfolioWrites(db,snap,plan.cycles,{actorId:actor.user_id,requestId:b.requestId,reason:b.reason.trim()||'Workbook delivery',today,action:'CAMPAIGN_SCHEDULE_REPLANNED'},gate);
  statements.push(...writes.statements,...(firstGate?firstGate.writes(gate):[]));
+ if(lifecycle)statements.push(db.prepare("UPDATE campaign_records SET status=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND "+gate.sql).bind(lifecycle,actor.user_id,root.record_id,...gate.params));
  try{
   const required=statements.length;
   const result=await db.batch([...statements,...writes.projections]);
