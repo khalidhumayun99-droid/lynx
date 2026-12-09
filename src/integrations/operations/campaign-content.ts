@@ -1,5 +1,5 @@
 // Shared, JSON-only authoring contract. No executable HTML, new table or AI.
-import {validDate,isPortfolioManager} from './campaign-core.ts';
+import {validDate} from './campaign-core.ts';
 export const CAMPAIGN_TYPES=['NEW','RETAINED','REFINED'] as const;
 export const CAMPAIGN_ANGLES=['INDUSTRY','PRODUCT','TRIGGER','EVENT'] as const;
 export const REFERENCE_PURPOSES=['REFERENCE','DIRECT_TARGET','EXCLUSION'] as const;
@@ -123,17 +123,6 @@ export function normalizeEmail(value:unknown,publish:boolean):EmailSequence{
 }
 export function normalizeScript(kind:ScriptKind,value:unknown,publish:boolean):ScriptContent{
  return kind==='CALL_PLAYBOOK'?normalizeCall(value,publish):value&&typeof value==='object'&&Object.hasOwn(value,'drafts')?normalizeEmailDrafts(value,publish):normalizeEmail(value,publish);
-}
-
-/** Called only after server-side verified active employee authentication.
- * Recorded campaign ownership is sufficient for brief/email, even when the
- * client directory does not contain a PM relationship. ATL authority is separate.
- */
-export function contentAuthorPermissions(input:{activeClient:boolean;closed:boolean;role:string;actorId:number;ownerId:number|null;eligibleCreator:boolean;uniqueAssignedAtl:boolean}){
- if(!input.activeClient||input.closed)return {brief:false,call:false,email:false};
- const admin=input.role==='super_admin';
- const owner=input.eligibleCreator&&input.actorId===input.ownerId;
- return {brief:admin||isPortfolioManager(input.role)||owner,email:admin||isPortfolioManager(input.role)||owner,call:admin||isPortfolioManager(input.role)||(input.role==='atl'&&input.uniqueAssignedAtl)};
 }
 
 export const emptyEmailDraft=():EmailDraft=>({type:'',subject:'',body:'',instructions:''});
