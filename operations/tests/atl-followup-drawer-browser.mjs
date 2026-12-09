@@ -5,9 +5,9 @@ const browser=await chromium.launch({headless:true})
 const base='https://lynx-atl-drawer.test:4173'
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 const people=[{user_id:1,display_name:'Example SDR',role:'SDR',team:'SDR'},{user_id:2,display_name:'Example ATL',role:'ATL',team:'SDR'},{user_id:3,display_name:'Example TL',role:'TL',team:'SDR'},{user_id:4,display_name:'Other ATL',role:'ATL',team:'SDR'},{user_id:5,display_name:'Other SDR',role:'SDR',team:'SDR'}]
-const record={id:'101',client:'Example Client',client_id:2001,sdr_user_id:1,meeting_date:today,meeting_time:'09:30',approval:'Approved',company:'Example Prospect',prospect:'Example Buyer',contact_number:'+1 202-555-0101',outcome:'Pending / other',pm:'Unassigned',followups:0,due_today:1,overdue:0}
+const record={id:'101',response_id:101,client_name:'Example Client',date_ct:today,time_ct:'09:30',prospect_name:'Example Buyer',sdr_name:'Example SDR',recorded_atl:'Example ATL',prospect_rsvp:'Accepted',client_rsvp:'No response',call_confirmation:'Not recorded',followup_count:0,followup_state:'Due today',client:'Example Client',client_id:2001,sdr_user_id:1,meeting_date:today,meeting_time:'09:30',approval:'Approved',company:'Example Prospect',prospect:'Example Buyer',contact_number:'+1 202-555-0101',outcome:'Pending / other',pm:'Unassigned',followups:0,due_today:1,overdue:0}
 const meeting={id:'101',account:'Example Client',company:'Example Prospect',prospect:'Example Buyer',prospectEmail:'buyer@example.test',prospectPhone:'+1 202-555-0101',sdrEmail:'sdr@example.test',atl:'Example ATL',assignedPmMemberId:'',assignedPmName:'Unassigned',clientInvited:true,inviteAccepted:null,inviteAcceptedSource:'QFR_SOURCE',inviteAcceptedUpdatedAt:'',inviteAcceptedUpdatedBy:'',inviteAcceptedReason:'',meetingDateCt:today,meetingDateLocal:today,meetingTimeCt:'09:30',meetingTimeLocal:'9:30 AM',meetingTimezone:'America/Chicago',meetingDatetimeIst:'',approved:true,approval:'Approved',status:'Pending',origin:'QFR',writable:true,rescheduleAllowed:true,proposal:null,followupCount:0,latestFollowup:null,followupConfirmed:false,rescheduleCount:0,pmOutcome:null,activityVersion:1,masterUpdatedAt:'2026-12-02T10:00:00Z'}
-const peerRecord={...record,id:'102',sdr_user_id:5,atl_user_id:4,sdr:'Other SDR',atl:'Other ATL',contact_number:'+1 202-555-0102',meeting_time:'11:30'}
+const peerRecord={...record,id:'102',response_id:102,time_ct:'11:30',sdr_name:'Other SDR',recorded_atl:'Other ATL',sdr_user_id:5,atl_user_id:4,sdr:'Other SDR',atl:'Other ATL',contact_number:'+1 202-555-0102',meeting_time:'11:30'}
 let writes=0
 async function contrast(locator){
  return locator.evaluate(el=>{
@@ -87,19 +87,19 @@ try{
   const main=page.locator('main[data-story-section="sdr-management"]')
   await main.getByRole('button',{name:'Meeting Register',exact:true}).click()
   const register=main.getByRole('region',{name:'Management Meeting Register',exact:true})
-  await register.getByRole('button',{name:'Open',exact:true}).waitFor()
+  await register.getByRole('button',{name:'Manage meeting 101',exact:true}).waitFor()
    await register.getByRole('columnheader',{name:'Mobile / contact number',exact:false}).waitFor()
    await register.getByRole('cell',{name:'+1 202-555-0101',exact:true}).waitFor()
    if(role==='atl'){
     const filter=main.getByRole('combobox',{name:'ATL',exact:true});assert.equal(await filter.inputValue(),'2');assert.equal(await register.getByText('102',{exact:true}).count(),0);assert.equal(await register.getByText('101',{exact:true}).count(),1);
     await filter.selectOption('4');await register.getByText('102',{exact:true}).waitFor();await register.getByRole('cell',{name:'+1 202-555-0102',exact:true}).waitFor();assert.equal(await register.getByText('101',{exact:true}).count(),0);
-    await filter.selectOption('');await register.getByText('101',{exact:true}).waitFor();assert.equal(await register.getByRole('button',{name:'Open',exact:true}).count(),2);
+    await filter.selectOption('');await register.getByText('101',{exact:true}).waitFor();assert.equal(await register.getByRole('button',{name:/^Manage meeting (101|102)$/}).count(),2);
     await filter.selectOption('4');await register.getByText('102',{exact:true}).waitFor();
     assert.equal(await register.getByRole('button',{name:'Follow-up Update',exact:true}).count(),0);assert.equal(await register.getByRole('button',{name:'Edit / audio',exact:true}).count(),0);
    }
   // Recreate the reported dark shell / light portal combination.
   await page.evaluate(()=>{const shell=document.querySelector('.og-shell');shell.style.color='rgb(248,250,252)'})
-  await register.getByRole('button',{name:'Open',exact:true}).click()
+  await register.getByRole('button',{name:'Manage meeting '+selectedId,exact:true}).click()
   const native=page.getByRole('dialog',{name:'Meeting details and PM actions'})
   await native.getByRole('button',{name:'Update Invite Accepted',exact:true}).waitFor()
    await native.getByText(role==='atl'?'+1 202-555-0102':'+1 202-555-0101',{exact:true}).waitFor()
