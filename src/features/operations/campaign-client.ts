@@ -114,3 +114,7 @@ export async function getResearchRegister(filters:{after?:string;clientId?:numbe
 export async function getCoeScheduleRegister(signal?:AbortSignal):Promise<CoeScheduleRegister>{return campaignCall('/schedule-register',{signal})}
 export async function getCampaignSchedule(id:string,signal?:AbortSignal):Promise<ScheduleDetail>{return campaignCall('/'+encodeURIComponent(id)+'/schedule',{signal})}
 export async function changeCampaignSchedule(id:string,value:ScheduleMutation):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
+
+export type CampaignActivitySnapshot={rows:import('../../integrations/operations/campaign-activity.ts').ActivityLedger;totals:import('../../integrations/operations/campaign-activity.ts').ActivityCounts;editable:boolean;launch:string|null;today:string;expectedVersion:number};
+export async function getCampaignActivity(id:string,signal?:AbortSignal):Promise<CampaignActivitySnapshot>{return campaignCall('/'+encodeURIComponent(id)+'/activity-metrics',{signal})}
+export async function saveCampaignActivity(id:string,value:import('../../integrations/operations/campaign-activity.ts').ActivityInput):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/activity-metrics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
