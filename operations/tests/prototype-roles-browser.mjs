@@ -30,11 +30,12 @@ const allCampaigns=()=>newCampaign?[...data.campaigns,newCampaign]:data.campaign
 const briefVersion=c=>briefVersions.get(c.campaign_id)??(c===newCampaign?0:1)
 const currentBrief=c=>campaignBriefs.get(c.campaign_id)||(briefVersion(c)?fixtureBrief(c):{...fixtureBrief(c),type:'',angle:'',slot:null})
 const campaignRecord=c=>({record_id:c.campaign_id,campaign_id:c.campaign_id,client_id:c.client_id,client_name:'Example Client',record_type:'CAMPAIGN',title:c.title,status:c.status,owner_user_id:7,owner_name:c.owner,due_date:c.due_date,record_version:campaignRevision.get(c.campaign_id)||0,created_by_user_id:7,updated_by_user_id:null,created_at_utc:today+'T00:00:00Z',updated_at_utc:today+'T00:00:00Z',tasks_total:10,tasks_completed:['PLAN-01',...fixtureDefinitions.map(d=>d[0])].filter(code=>taskState(c,code)==='COMPLETED').length,payload:{objective:currentBrief(c).objective,hypothesis:currentBrief(c).hypothesis,industry:c.industry,geography:c.geography,brief:currentBrief(c),briefVersion:briefVersion(c),storagePrefix:'clients/2001/'+c.campaign_id+'/'}})
-const campaignTask=c=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:PLAN-01',record_type:'TASK',title:'Example task',status:taskState(c,'PLAN-01'),record_version:campaignTaskState.has(c.campaign_id)?1:0,payload:{stage:'Planning',taskCode:'PLAN-01',responsibility:'OWNER',requiresApproval:false}})
+const fixtureOffsets={'PLAN-01':-10,'PLAN-02':-9,'LIST-01':-7,'LIST-02':-5,'CONTENT-01':-5,'CONTENT-02':-5,'PREP-01':-2,'LAUNCH-01':0,'REVIEW-01':14,'REVIEW-02':21};
+const campaignTask=c=>({...campaignRecord(c),due_date:dayShift(c.due_date,fixtureOffsets['PLAN-01']),record_id:c.campaign_id+':TASK:PLAN-01',record_type:'TASK',title:'Example task',status:taskState(c,'PLAN-01'),record_version:campaignTaskState.has(c.campaign_id)?1:0,payload:{stage:'Planning',taskCode:'PLAN-01',responsibility:'OWNER',requiresApproval:false}})
 const fixtureDefinitions=[['PLAN-02','Define ideal customer profile',2,'ATL','Planning'],['LIST-01','Prepare prospect list',4,'COE','Prospect List'],['LIST-02','Review prospect list',2,'ATL','Prospect List'],['CONTENT-01','Prepare email drafts',7,'OWNER','Content'],['CONTENT-02','Publish calling playbook',2,'ATL','Content'],['PREP-01','Confirm SDR readiness',2,'ATL','Preparation'],['LAUNCH-01','Confirm campaign launch',7,'OWNER','Launch'],['REVIEW-01','Review performance',7,'OWNER','Review'],['REVIEW-02','Record continuation decision',7,'OWNER','Review']];
 const taskState=(c,code)=>(code==='PLAN-01'?campaignTaskState.get(c.campaign_id):deliverableStates.get(c.campaign_id+':'+code))??(c!==newCampaign&&['PLAN-01','PLAN-02'].includes(code)?'COMPLETED':'PENDING');
 const recordState=(c,code,status)=>code==='PLAN-01'?campaignTaskState.set(c.campaign_id,status):deliverableStates.set(c.campaign_id+':'+code,status);
-const fixtureTasks=c=>[campaignTask(c),...fixtureDefinitions.map(([code,title,owner_user_id,responsibility,stage])=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:'+code,record_type:'TASK',title,owner_user_id,owner_name:people.find(p=>p.user_id===owner_user_id).display_name,status:taskState(c,code),record_version:deliverableStates.has(c.campaign_id+':'+code)?1:0,payload:{taskCode:code,responsibility,stage,requiresApproval:code==='LIST-02'}}))];
+const fixtureTasks=c=>[campaignTask(c),...fixtureDefinitions.map(([code,title,owner_user_id,responsibility,stage])=>({...campaignRecord(c),due_date:dayShift(c.due_date,fixtureOffsets[code]),record_id:c.campaign_id+':TASK:'+code,record_type:'TASK',title,owner_user_id,owner_name:people.find(p=>p.user_id===owner_user_id).display_name,status:taskState(c,code),record_version:deliverableStates.has(c.campaign_id+':'+code)?1:0,payload:{taskCode:code,responsibility,stage,requiresApproval:code==='LIST-02'}}))];
 const viewerId=()=>people.find(p=>p.role.toLowerCase()===sessionRole)?.user_id;
 const fixtureTaskRights=tasks=>Object.fromEntries(tasks.map(t=>[t.record_id,!mockSuperAdmin&&t.owner_user_id===viewerId()]));
 const fixtureWorkflow=c=>Object.fromEntries(fixtureTasks(c).map(t=>{
@@ -534,12 +535,26 @@ try{
  await page.waitForURL(url=>url.pathname==='/story/client/2001'&&url.searchParams.get('campaign')===newCampaign.campaign_id)
  const campaignCanvas=campaignDrawer.getByRole('region',{name:'Collaborative campaign canvas',exact:true});
  await campaignCanvas.waitFor()
- assert.equal(await campaignCanvas.locator('.cs-collaborative-card').count(),5)
- assert.equal(await campaignCanvas.locator('button.cs-responsibility').count(),10)
- assert.equal(await campaignDrawer.locator('.cs-attention-grid > button').count(),5)
+ assert.equal(await campaignCanvas.locator('.ct-lane').count(),5)
+ assert.equal(await campaignCanvas.locator('button.ct-node').count(),10)
+ assert.equal(await campaignDrawer.locator('.cs-attention-grid > button').count(),6)
+ const timelineGeometry=await campaignCanvas.locator('.ct-node').evaluateAll(nodes=>Object.fromEntries(nodes.map(n=>[n.dataset.checkpoint,{x:parseFloat(n.style.left),date:n.dataset.due,tone:n.dataset.tone,y:parseFloat(n.style.top)}])))
+ assert.ok(timelineGeometry['PLAN-02'].x>timelineGeometry['PLAN-01'].x,'Later dates must be to the right')
+ assert.ok(Math.abs((timelineGeometry['REVIEW-02'].x-timelineGeometry['PLAN-01'].x)/(timelineGeometry['PLAN-02'].x-timelineGeometry['PLAN-01'].x)-31)<0.001,'Date positions must use actual elapsed calendar days')
+ assert.equal(timelineGeometry['CONTENT-01'].x,timelineGeometry['CONTENT-02'].x,'Same-day nodes share an exact date position')
+ assert.notEqual(timelineGeometry['CONTENT-01'].y,timelineGeometry['CONTENT-02'].y,'Same-day nodes are stacked')
+ assert.equal(await campaignCanvas.locator('.ct-edge').count(),3,'Only recorded dependencies are drawn')
+ await campaignDrawer.getByRole('button',{name:'Mine only',exact:true}).click()
+ assert.equal(await campaignCanvas.locator('.ct-node').count(),5)
+ assert.equal(await campaignCanvas.locator('.ct-node[data-editable=false]').count(),0)
+ await campaignDrawer.getByRole('button',{name:'Mine only',exact:true}).click()
  await campaignCanvas.getByRole('button',{name:/Objective & hypothesis/}).click()
  const inline=campaignDrawer.locator('.cs-task-form')
  await inline.getByRole('heading',{name:'Required deliverable',exact:true}).waitFor()
+ await inline.getByRole('heading',{name:'Before completion',exact:true}).waitFor()
+ const workspaceWidth=await inline.boundingBox(),canvasWidth=await campaignCanvas.boundingBox()
+ assert.ok(workspaceWidth&&canvasWidth&&workspaceWidth.width>=canvasWidth.width-2,'Selected responsibility must fill the canvas width')
+ assert.equal(await inline.getByRole('heading',{name:'Campaign performance',exact:true}).count(),0,'Strategy must not render an unrelated performance panel')
  await inline.getByText('• Record hypothesis',{exact:true}).waitFor()
  assert.equal(await inline.getByLabel('Task status',{exact:true}).count(),0)
  await inline.getByRole('button',{name:'Edit brief',exact:true}).click()
@@ -551,6 +566,7 @@ try{
  await inline.getByRole('button',{name:'Submit strategy deliverable',exact:true}).click()
  await inline.getByText('Deliverable submitted and responsibility completed automatically.',{exact:true}).waitFor()
  assert.equal(taskState(newCampaign,'PLAN-01'),'COMPLETED')
+ await campaignCanvas.locator('.ct-node[data-checkpoint="PLAN-01"][data-tone="complete"]').waitFor()
  assert.equal(await campaignCanvas.getByRole('button',{name:/Objective & hypothesis/}).getAttribute('aria-pressed'),'true')
  await inline.getByRole('button',{name:'Close responsibility',exact:true}).click()
  await campaignCanvas.getByRole('button',{name:/Email drafts/}).click()
@@ -595,12 +611,16 @@ try{
  await campaignDrawer.getByRole('button',{name:'Execution',exact:true}).click()
  const collaborative=campaignDrawer.getByRole('region',{name:'Collaborative campaign canvas',exact:true})
  await collaborative.waitFor()
- assert.equal(await collaborative.locator('.cs-collaborative-card').count(),5)
+ assert.equal(await collaborative.locator('.ct-lane').count(),5)
  const campaignSearch=campaignDrawer.getByRole('textbox',{name:'Search campaign responsibilities',exact:true})
  await campaignSearch.fill('unmatched fixture')
  await collaborative.getByText('No tasks match the selected attention filter.',{exact:true}).waitFor()
  await campaignSearch.fill('')
- await collaborative.locator('.cs-collaborative-card').first().waitFor()
+ await collaborative.locator('.ct-node').first().waitFor()
+ const beforeZoom=await collaborative.locator('.ct-node[data-checkpoint="PLAN-02"]').evaluate(n=>parseFloat(n.style.left))
+ await campaignDrawer.getByRole('button',{name:'Zoom in timeline',exact:true}).click()
+ assert.ok(await collaborative.locator('.ct-node[data-checkpoint="PLAN-02"]').evaluate(n=>parseFloat(n.style.left))>beforeZoom)
+ await campaignDrawer.getByRole('button',{name:'Fit campaign timeline',exact:true}).click()
  await campaignDrawer.getByText('Detailed checkpoint timeline and dependencies',{exact:true}).click()
  const studio=campaignDrawer.getByRole('region',{name:'Campaign task explorer',exact:true})
  await studio.getByRole('region',{name:'Campaign task whiteboard',exact:true}).waitFor()
