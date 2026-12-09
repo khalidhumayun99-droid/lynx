@@ -109,7 +109,7 @@ const allowedOrigin=(req:Request)=>{
  return u.protocol==='https:'&&origin===u.origin&&
   req.headers.get('Sec-Fetch-Site')!=='cross-site'&&req.headers.get('Sec-Fetch-Site')!=='same-site';
 };
-async function readBody(req:Request,maxLength=12000):Promise<Record<string,unknown>|null>{
+async function readBody(req:Pick<Request,'headers'|'text'>,maxLength=12000):Promise<Record<string,unknown>|null>{
  if(!(req.headers.get('Content-Type')||'').toLowerCase().startsWith('application/json'))return null;
  const len=Number(req.headers.get('Content-Length')||0);
  if(len>maxLength*4)return null;
