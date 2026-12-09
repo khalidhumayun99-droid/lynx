@@ -5,11 +5,12 @@
 import {currentLynxInsightsSession,currentLynxOrgRole,currentLynxCampaignSuperAdmin,type OtpEnv} from '../lynx-otp/gateway.ts';
 import {CAMPAIGN_TASKS,isPortfolioManager,campaignBaseId,campaignCandidate,dateShift,numericId,storagePrefix,taskTransition,validDate,istParts,campaignVisibility,campaignClientRegisterQuery,type TaskState} from './campaign-core.ts';
 
-import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,contentAuthorPermissions,type Brief,type ScriptKind} from './campaign-content.ts';
+import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,type Brief,type ScriptKind} from './campaign-content.ts';
 
 import {handleCampaignEvidence,verifiedWorkflowWorkbooks} from './campaign-evidence.ts';
 import {activityEditorGuard,activityTotals,parseActivityInput,readActivity} from './campaign-activity.ts';
-import {completionGate,workflowOverview,workflowDigest,signWorkflow,type WorkflowInput,type CompletionInput,type ReviewDecision} from './campaign-workflow.ts';
+import {CONTENT_CHECKPOINTS,ownsResponsibility,contentRights,resolveBriefScope,respectsBriefScope,checkpointCodes,type ContentCheckpoint,type BriefScope} from './campaign-collaboration.ts';
+import {completionGate,validatedCompletion,workflowOverview,workflowDigest,signWorkflow,type WorkflowInput,type CompletionInput,type ReviewDecision} from './campaign-workflow.ts';
 import {handleCampaignAdmin,isSimulation} from './campaign-admin.ts';
 import {isResearchRole,canUseResearchRegister,researchClientScope,researchScopeIncludes,parseResearchQuery,researchRegisterQuery,RESEARCH_PAGE_SIZE} from './campaign-research.ts';
 import type {OperationsPilotEnv} from './private-gateway.ts';
@@ -32,7 +33,7 @@ type BaseRow={
  created_at_utc:string;updated_at_utc:string;owner_name?:string|null;client_name?:string|null;
  tasks_total?:number;tasks_completed?:number;tasks_pending?:number;tasks_overdue?:number;tasks_blocked?:number;tasks_unassigned?:number;
 };
-type TeamRow={responsibility:string;user_id:number};
+type TeamRow={responsibility:string;user_id:number;role:string|null;evidence_status:string|null};
 type ClientRow={client_id:number;client_name:string;coe_name?:string|null;atl_name?:string|null};
 const roles=new Set(['coe','coe_atl','coe_tl','atl','tl','pm','apm']);
 const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm','super_admin']);
@@ -169,18 +170,32 @@ async function loadWorkflow(db:D1Database,root:BaseRow,env:CampaignEnv,verifyWor
  const state:WorkflowInput={brief,briefVersion,tasks,workbooks,email:script('EMAIL_SEQUENCE'),call:script('CALL_PLAYBOOK'),actualLaunchDate:validDate(p.actualLaunchDate)?p.actualLaunchDate:null,today:istDay(),...(hasScheduleV2(root)?{reviewDates:Object.fromEntries((p.scheduleV2 as Cycle).reviews.map(r=>[r.id.endsWith(':REVIEW:REVIEW-01')?'REVIEW-01':'REVIEW-02',r.forecastDue]))}:{})};
  return {state:await signWorkflow(state),rows:rows.results};
 }
-/** PMs may attest to any operational campaign deliverable without a client or task assignment.
- * Evidence, prerequisites, actor audit, concurrency and Super Admin exception controls remain mandatory. */
+/** Ordinary task writes are scoped to the recorded employee, verified role
+ * and current ATL/COE relationship. Portfolio visibility is not write authority. */
 function completionAuthority(actor:Actor,root:BaseRow,row:BaseRow,code:string){
- const task=CAMPAIGN_TASKS.find(t=>t.code===code);
- if(!task||actor.role==='super_admin')return null;
- if(isPortfolioManager(actor.role))return {sql:"EXISTS(SELECT 1 FROM user_registry WHERE user_id=? AND operational_active=1 AND primary_role_code=?)",args:[actor.user_id,actor.role.toUpperCase()]};
- if(task.responsibility==='OWNER')return campaignCreatorRoles.has(actor.role)&&root.owner_user_id===actor.user_id?{sql:"1=1",args:[]}:null;
- const role=task.responsibility;
- if(row.owner_user_id!==actor.user_id||(role==='ATL'?actor.role!=='atl':!['coe','coe_atl','coe_tl'].includes(actor.role)))return null;
- return {sql:"(SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? AND SUM(CASE WHEN a.evidence_status='CONFLICT_REVIEW' OR NOT ("+(role==='ATL'?"coalesce(u.primary_role_code,'')='ATL'":"coalesce(u.primary_role_code,'') IN ('COE','COE_ATL','COE_TL')")+") THEN 1 ELSE 0 END)=0 THEN 1 ELSE 0 END FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 WHERE a.client_id=? AND a.responsibility=? AND a.effective_to_utc IS NULL)=1",args:[actor.user_id,root.client_id,role]};
+ const task=CAMPAIGN_TASKS.find(t=>t.code===code),role=json(row.payload_json).responsibility;
+ if(!task||!ownsResponsibility({actorId:actor.user_id,role:actor.role,ownerId:row.owner_user_id,responsibility:role}))return null;
+ const own="EXISTS(SELECT 1 FROM campaign_records t JOIN user_registry u ON u.user_id=t.owner_user_id AND u.operational_active=1 WHERE t.record_id=? AND t.campaign_id=? AND t.record_type='TASK' AND t.record_version=? AND t.owner_user_id=? AND u.primary_role_code=?)";
+ const args=[row.record_id,root.campaign_id,row.record_version,actor.user_id,actor.role.toUpperCase()];
+ if(role==='OWNER')return {sql:own,args};
+ const validRole=role==='ATL'?"coalesce(u.primary_role_code,'')='ATL'":"coalesce(u.primary_role_code,'') IN ('COE','COE_ATL','COE_TL')";
+ const assignment="(SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? AND SUM(CASE WHEN a.evidence_status IS NULL OR a.evidence_status='CONFLICT_REVIEW' OR coalesce(u.operational_active,0)<>1 OR NOT ("+validRole+") THEN 1 ELSE 0 END)=0 THEN 1 ELSE 0 END FROM v_client_team_assignment_rows a LEFT JOIN user_registry u ON u.user_id=a.user_id WHERE a.client_id=? AND a.responsibility=? AND a.effective_to_utc IS NULL)=1";
+ return {sql:own+' AND '+assignment,args:[...args,actor.user_id,root.client_id,String(role)]};
 }
-async function asJson(db:D1Database,root:BaseRow,env:CampaignEnv){
+type TaskAuthority=NonNullable<ReturnType<typeof completionAuthority>>;
+async function taskAuthorities(db:D1Database,actor:Actor,root:BaseRow,source?:BaseRow[]){
+ if(['CLOSED','ARCHIVED'].includes(root.status)||isSimulation(root)||!await activeClient(db,root.client_id))return new Map<string,TaskAuthority>();
+ const rows=source??(await db.prepare("SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='TASK'").bind(root.campaign_id,root.client_id).all<BaseRow>()).results;
+ const found=new Map<string,TaskAuthority>();
+ await Promise.all(rows.filter(r=>r.record_type==='TASK'&&r.owner_user_id===actor.user_id).map(async r=>{
+  const code=String(json(r.payload_json).taskCode||'');
+  if(rows.filter(t=>t.record_type==='TASK'&&json(t.payload_json).taskCode===code).length!==1)return;
+  const auth=completionAuthority(actor,root,r,code);
+  if(auth&&await db.prepare('SELECT 1 ok WHERE '+auth.sql).bind(...auth.args).first())found.set(code,auth);
+ }));
+ return found;
+}
+async function asJson(db:D1Database,root:BaseRow,env:CampaignEnv,actor:Actor){
  const rows=(await db.prepare(
   'SELECT r.*,u.display_name AS owner_name,creator.display_name AS created_by_name FROM campaign_records r '+
   'LEFT JOIN user_registry u ON u.user_id=r.owner_user_id LEFT JOIN user_registry creator ON creator.user_id=r.created_by_user_id '+
@@ -190,12 +205,14 @@ async function asJson(db:D1Database,root:BaseRow,env:CampaignEnv){
  const first=await db.prepare("SELECT payload_json FROM campaign_records WHERE campaign_id=? AND record_type='EVENT' AND title='CAMPAIGN_BRIEF_REVISED' ORDER BY CAST(json_extract(payload_json,'$.briefVersion') AS INTEGER),created_at_utc,record_id LIMIT 1").bind(root.campaign_id).first<{payload_json:string}>();
  const initialBrief=first?json(first.payload_json).previous:currentBrief(root).brief;
  const selected=rows.slice(0,500);
+ const taskRights=await taskAuthorities(db,actor,root,selected);
+ const taskPermissions=Object.fromEntries(selected.filter(r=>r.record_type==='TASK').map(r=>[r.record_id,taskRights.has(String(json(r.payload_json).taskCode||''))]));
  let workflow:ReturnType<typeof workflowOverview>|null=null;
  try{workflow=workflowOverview((await loadWorkflow(db,root,env)).state)}catch{/* UI must distinguish unavailable workflow evidence */}
  const byType=(kind:string)=>selected.filter(r=>r.record_type===kind).sort((a,b)=>a.created_at_utc.localeCompare(b.created_at_utc)||a.record_id.localeCompare(b.record_id)).map(display);
  return {campaign:display(root),initialBrief,tasks:selected.filter(r=>r.record_type==='TASK')
   .sort((a,b)=>(a.due_date||'').localeCompare(b.due_date||'')||a.record_id.localeCompare(b.record_id)).map(display),
-  notes:byType('NOTE'),events:byType('EVENT'),metrics:byType('METRIC'),documents:byType('DOCUMENT'),workflow,scan_truncated:rows.length>500};
+  notes:byType('NOTE'),events:byType('EVENT'),metrics:byType('METRIC'),documents:byType('DOCUMENT'),workflow,taskPermissions,scan_truncated:rows.length>500};
 }
 async function createCampaign(db:D1Database,actor:Actor,req:Request,env:CampaignEnv):Promise<Response>{
  const body=await readBody(req,40000);
@@ -229,14 +246,15 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
   if(brief.executionMonth!==String(launchDate).slice(0,7))return fail('Planned launch must be in the selected execution month',400);
  }
  const team=(await db.prepare(
-  "SELECT a.responsibility,a.user_id FROM v_client_team_assignment_rows a "+
+  "SELECT a.responsibility,a.user_id,a.evidence_status,u.primary_role_code role FROM v_client_team_assignment_rows a "+
   "JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 "+
   "WHERE a.client_id=? AND a.effective_to_utc IS NULL "+
   "AND a.responsibility IN ('COE','ATL','PM')"
  ).bind(clientId).all<TeamRow>()).results;
  const assigned=(responsibility:string)=>{
   const all=team.filter(t=>t.responsibility===responsibility);
-  return all.length===1?all[0].user_id:null;
+  const allowed=responsibility==='COE'?['COE','COE_ATL','COE_TL']:[responsibility];
+  return all.length===1&&all[0].evidence_status&&all[0].evidence_status!=='CONFLICT_REVIEW'&&allowed.includes(all[0].role||'')?all[0].user_id:null;
  };
  const base=campaignBaseId(clientId,new Date());
  const stamp=new Date().toISOString();
@@ -244,12 +262,13 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
  for(let sequence=1;sequence<=99;sequence++){
   const candidate=campaignCandidate(base,sequence);
   const prefix=storagePrefix(clientId,candidate);
+  const initialPm=assigned('PM');
   const payload={requestId,simulation,objective:objective.trim(),hypothesis:hypothesis.trim(),
    industry:industry.trim(),geography:geography.trim(),launchDate,
    storagePrefix:prefix,weekRule:'MONDAY_START_ASIA_KOLKATA',
    scheduleRule:'CALENDAR_DAYS_FROM_LAUNCH_V1',taskTemplateVersion:1,
     ...(brief?{brief,briefVersion:1,objective:brief.objective,hypothesis:brief.hypothesis,
-     industry:brief.industries.join(', '),geography:brief.geographies.join(', ')}:{})};
+     industry:brief.industries.join(', '),geography:brief.geographies.join(', '),...(!simulation&&actor.role==='pm'&&initialPm===actor.user_id?{contentSubmissions:{'PLAN-01':{actorUserId:actor.user_id,actorRole:actor.role,submittedAtUtc:stamp,fingerprint:await workflowDigest('PLAN-01',{brief:brief as unknown as Record<string,unknown>,briefVersion:1,tasks:[],email:null,call:null,workbooks:[],actualLaunchDate:null,today:istDay()}),sourceId:null}}}: {})}:{})};
   const scheduled=schedule?await prepareScheduledCreation(db,env,actor,{clientId,campaignId:candidate,launchDate,requestId,createdAtUtc:stamp,simulation,config:schedule,payload}):null;
   const statements=[
    db.prepare("INSERT INTO campaign_records"+
@@ -258,7 +277,7 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
     .bind(candidate,candidate,clientId,name.trim(),actor.user_id,launchDate,scheduled?.payload??JSON.stringify(payload),actor.user_id,...(scheduled?.guard.params||[]))
   ];
   for(const task of CAMPAIGN_TASKS){
-   const user=task.responsibility==='OWNER'?actor.user_id:scheduled?(task.responsibility==='COE'?scheduled.cycle.coeId:scheduled.cycle.atlId):assigned(task.responsibility);
+   const user=task.responsibility==='OWNER'?(scheduled?.cycle.pmId??initialPm):scheduled?(task.responsibility==='COE'?scheduled.cycle.coeId:scheduled.cycle.atlId):assigned(task.responsibility);
    const projected=scheduled?projectedTaskDates(scheduled.cycle):{};
    const due=scheduled?(Object.hasOwn(projected,task.code)?projected[task.code]:shiftBusiness(businessDate(launchDate),task.daysFromLaunch)):dateShift(launchDate,task.daysFromLaunch);
    statements.push(db.prepare("INSERT INTO campaign_records"+
@@ -299,45 +318,39 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
    storage='INITIALIZED';
   }catch{storage='PENDING_RETRY'}
  }
+ await reconcileContentSafely(db,env,id);
  return output({ok:true,campaign_id:id,client_id:clientId,storage_prefix:prefix,
   storage_status:storage},201);
 }
 /** Internal task mutation called only after the route verifies the OTP actor and campaign scope. */
-export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request,env:CampaignEnv):Promise<Response>{
+export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request,env:CampaignEnv,automatic?:{fingerprint:string;submittedAtUtc:string}):Promise<Response>{
  const row=await db.prepare(
   "SELECT * FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='TASK' LIMIT 1"
  ).bind(taskId,root.campaign_id).first<BaseRow>();
  if(!row)return fail('Task not found',404);
- // COE may update their current research deliverable, not another role's approval.
- const responsibility=String(json(row.payload_json).responsibility||'');
- const researchWriteScope=isResearchRole(actor.role)?researchClientScope(actor,responsibility==='COE'):null;
- if(researchWriteScope&&(!(await db.prepare('SELECT 1 ok WHERE ? IN ('+researchWriteScope.sql+')').bind(root.client_id,...researchWriteScope.params).first())||!(responsibility==='COE'&&row.owner_user_id===actor.user_id||responsibility==='OWNER'&&root.owner_user_id===actor.user_id&&campaignCreatorRoles.has(actor.role))))return fail('Current responsible COE or campaign owner required',403);
- if(row.owner_user_id!==actor.user_id&&root.owner_user_id!==actor.user_id&&
-  !await isCampaignTeamManager(db,actor,root.client_id))
-  return fail('Task owner or campaign manager required',403);
+ const code=String(json(row.payload_json).taskCode||'');
+ const authority=completionAuthority(actor,root,row,code);
+ if(!authority||isSimulation(root)||!await activeClient(db,root.client_id)||!await db.prepare("SELECT 1 AS ok WHERE "+authority.sql).bind(...authority.args).first())return fail('Current responsible task owner required; Super Admin exceptions use audited administration',403);
  const b=await readBody(req);
  if(!b||Object.keys(b).some(k=>!['status','reason','expectedVersion','actualLaunchDate','decision'].includes(k))||
   !isText(b.status,32,3)||!Number.isInteger(b.expectedVersion)||
   !isText(b.reason,1000))return fail('Invalid task change',400);
  const reason=b.reason as string,old=row.status as TaskState,newStatus=b.status as TaskState;
- if(!taskTransition(old,newStatus,reason))return fail('Invalid task transition; reopening requires a reason',409);
+ if(!taskTransition(old,newStatus,reason)&&!(automatic&&old==='COMPLETED'&&newStatus==='COMPLETED'&&CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint)))return fail('Invalid task transition; reopening requires a reason',409);
  if(b.expectedVersion!==row.record_version)return fail('Task changed; refresh before editing',409);
  if(root.status==='CLOSED'||root.status==='ARCHIVED')return fail('Closed or archived campaigns cannot be edited through ordinary tasks',409);
  if(newStatus!=='COMPLETED'&&(b.actualLaunchDate!==undefined||b.decision!==undefined))return fail('Launch date or decision is valid only on the corresponding completion',400);
  if(hasScheduleV2(root)&&json(row.payload_json).taskCode==='LIST-01')return fail('Use the weekly delivery controls for scheduled research',409);
  if(hasScheduleV2(root)&&old==='COMPLETED'&&['LAUNCH-01','REVIEW-01','REVIEW-02'].includes(String(json(row.payload_json).taskCode)))return fail('Completed scheduled milestones require an audited schedule correction',409);
  if(newStatus==='COMPLETED'){
-  const code=String(json(row.payload_json).taskCode||'');
-  const authority=completionAuthority(actor,root,row,code);
-  if(!authority)return fail('An authorized PM or the current responsible campaign owner, ATL or COE must confirm this deliverable. Super Admin exceptions use the audited admin panel.',403);
   if((b.actualLaunchDate!==undefined&&code!=='LAUNCH-01')||(b.decision!==undefined&&code!=='REVIEW-02'))return fail('Unexpected deliverable field',400);
-  if(!(await db.prepare("SELECT 1 AS ok WHERE "+authority.sql).bind(...authority.args).first()))return fail('Current verified PM identity or task assignment required',403);
   const verify=['LIST-01','LIST-02','PREP-01','LAUNCH-01'].includes(code);
   let snapshot:Awaited<ReturnType<typeof loadWorkflow>>;
   try{snapshot=await loadWorkflow(db,root,env,verify)}catch{return fail('Workflow evidence unavailable; refresh or restore the Cleaner source before completion',503)}
   const {state,rows}=snapshot;
   if(state.tasks.filter(t=>t.code===code).length!==1||!state.tasks.some(t=>t.id===row.record_id&&t.version===row.record_version))return fail('Task template or revision changed; refresh',409);
   const submitted:CompletionInput={reason:reason.trim(),...(typeof b.actualLaunchDate==='string'?{actualLaunchDate:b.actualLaunchDate}:{}),...(typeof b.decision==='string'?{decision:b.decision as ReviewDecision}:{})};
+  if(automatic&&automatic.fingerprint!==await workflowDigest(code,state))return fail('Submitted content changed; resubmit current evidence',409);
   const gate=completionGate(code,state,submitted);
   if(code==='LAUNCH-01'&&state.actualLaunchDate&&state.actualLaunchDate!==submitted.actualLaunchDate)gate.missing.push('Recorded actual launch date cannot be changed through task completion; use audited administration');
   if(code==='LAUNCH-01'&&root.status==='IN_REVIEW')gate.missing.push('Campaign is already in review; use audited administration for launch correction');
@@ -348,7 +361,7 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
   if(v2&&code==='LAUNCH-01'){v2.actualLaunchDate=submitted.actualLaunchDate!;for(const r of v2.reviews){if(r.status==='PENDING'){r.actualLaunchDue=shiftBusiness(submitted.actualLaunchDate!,r.id.endsWith(':REVIEW:REVIEW-01')?14:21);r.forecastDue=r.actualLaunchDue}}}
   if(v2&&['REVIEW-01','REVIEW-02'].includes(code)){const r=v2.reviews.find(r=>r.id.endsWith(':REVIEW:'+code));if(r&&r.status==='PENDING'){r.status='COMPLETED';r.actualCompletedAtUtc=new Date().toISOString();r.reason=submitted.reason;r.decision=submitted.decision;if(v2.deliveries.every(d=>d.status==='COMPLETED')&&v2.reviews.every(r=>r.status==='COMPLETED'))v2.state='COMPLETED'}}
   const reviewSchedule=code==='LAUNCH-01'?rows.filter(r=>r.record_type==='TASK'&&r.status!=='COMPLETED'&&['REVIEW-01','REVIEW-02'].includes(String(json(r.payload_json).taskCode))).map(r=>({id:r.record_id,version:r.record_version,previous:r.due_date,next:v2?.reviews.find(x=>x.id.endsWith(':REVIEW:'+String(json(r.payload_json).taskCode)))?.forecastDue??dateShift(submitted.actualLaunchDate!,json(r.payload_json).taskCode==='REVIEW-01'?14:21)})).filter(r=>r.previous!==r.next):[];
-  const receipt={policyVersion:1,fingerprint:await workflowDigest(code,completeState),completedVersion:row.record_version+1,actorUserId:actor.user_id,confirmedAt:new Date().toISOString(),confirmation:submitted.reason,briefVersion:state.briefVersion,...(submitted.actualLaunchDate?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(submitted.decision?{decision:submitted.decision}:{})};
+  const receipt={policyVersion:1,fingerprint:await workflowDigest(code,completeState),completedVersion:row.record_version+1,actorUserId:actor.user_id,confirmedAt:new Date().toISOString(),confirmation:submitted.reason,briefVersion:state.briefVersion,...(automatic?{completionSource:'CONTENT_SUBMISSION',submittedAtUtc:automatic.submittedAtUtc}:{}),...(submitted.actualLaunchDate?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(submitted.decision?{decision:submitted.decision}:{})};
   const eventId=root.campaign_id+':EVENT:'+crypto.randomUUID();
   const event=JSON.stringify({action:'TASK_DELIVERABLE_CONFIRMED',taskId,previousStatus:old,nextStatus:newStatus,reason:reason.trim(),actorUserId:actor.user_id,receipt,...(reviewSchedule.length?{reviewSchedule}: {})});
   const expectedRows=JSON.stringify(rows.map(r=>[r.record_id,r.record_version]));
@@ -373,8 +386,8 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
   return output({ok:true,status:newStatus,record_version:row.record_version+1});
  }
 
- const researchGuard=researchWriteScope?' AND ? IN ('+researchWriteScope.sql+')':'';
- const researchArgs=researchWriteScope?[root.client_id,...researchWriteScope.params]:[];
+ const researchGuard=' AND '+authority.sql;
+ const researchArgs=authority.args;
  const payload=JSON.stringify({action:'TASK_STATUS_CHANGED',taskId,previousStatus:old,
   nextStatus:newStatus,reason:reason.trim(),actorUserId:actor.user_id});
  const eventId=root.campaign_id+':EVENT:'+crypto.randomUUID();
@@ -386,8 +399,8 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
    .bind(eventId,actor.user_id,payload,actor.user_id,taskId,root.campaign_id,row.record_version,root.campaign_id,...researchArgs),
   db.prepare("UPDATE campaign_records SET status=?,record_version=record_version+1,"+
    "updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') "+
-   "WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records p WHERE p.record_id=? AND p.status NOT IN ('ARCHIVED','CLOSED'))"+researchGuard)
-   .bind(newStatus,actor.user_id,taskId,root.campaign_id,row.record_version,root.campaign_id,...researchArgs)
+   "WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_type='EVENT')")
+   .bind(newStatus,actor.user_id,taskId,root.campaign_id,row.record_version,eventId)
  ];
  const results=await db.batch(statements);
  if(results[0].meta.changes!==1||results[1].meta.changes!==1)
@@ -403,8 +416,7 @@ export async function addTaskNote(db:D1Database,actor:Actor,root:BaseRow,taskId:
  const inScope=!scope||await researchScopeIncludes(db,actor,root.client_id);
  if(!inScope)return fail('Current COE assignment required',403);
  const researchNote=!!scope&&['LIST-01','LIST-02'].some(code=>taskId===root.campaign_id+':TASK:'+code);
- if(actor.role!=='super_admin'&&!researchNote&&task.owner_user_id!==actor.user_id&&root.owner_user_id!==actor.user_id&&
-  !await isCampaignTeamManager(db,actor,root.client_id))return fail('Task owner or campaign manager required',403);
+ if(actor.role!=='super_admin'&&!researchNote&&task.owner_user_id!==actor.user_id)return fail('Current responsible task owner required',403);
  const b=await readBody(req);
  const categories=['CLARIFICATION_REQUEST','MAPPING_CORRECTION_REQUEST','RESEARCH_UPDATE','REVIEW_FEEDBACK'];
  if(!b||Object.keys(b).some(k=>!['text','category'].includes(k))||!isText(b.text,5000,3)||b.category!==undefined&&((typeof b.category!=='string'||!categories.includes(b.category))||!['LIST-01','LIST-02'].some(code=>taskId===root.campaign_id+':TASK:'+code)))return fail('Invalid note',400);
@@ -441,17 +453,13 @@ async function validPredecessor(db:D1Database,clientId:number,brief:Brief,self:s
  const row=await loadRoot(db,brief.previousCampaignId);
  return row?.client_id===clientId&&row.status!=='ARCHIVED'&&!isSimulation(row);
 }
-async function contentPermissions(db:D1Database,actor:Actor,root:BaseRow){
+async function contentPermissions(db:D1Database,actor:Actor,root:BaseRow,authorities?:Map<string,TaskAuthority>){
  const active=await activeClient(db,root.client_id);
- const closed=root.status==='ARCHIVED'||(root.status==='CLOSED'&&actor.role!=='super_admin')||isSimulation(root)&&actor.role!=='super_admin';
- if((!active&&actor.role!=='super_admin')||closed||isResearchRole(actor.role)&&!await researchScopeIncludes(db,actor,root.client_id))return {brief:false,call:false,email:false};
- const uniqueAssignedAtl=actor.role==='atl'&&(await db.prepare(
-  "SELECT CASE WHEN COUNT(DISTINCT a.user_id)=1 AND MIN(a.user_id)=? THEN 1 ELSE 0 END AS allowed "+
-  "FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id AND u.operational_active=1 "+
-  "WHERE a.client_id=? AND a.responsibility='ATL' AND a.effective_to_utc IS NULL AND u.primary_role_code='ATL'"
- ).bind(actor.user_id,root.client_id).first<{allowed:number}>())?.allowed===1;
- return contentAuthorPermissions({activeClient:true,closed,role:actor.role,actorId:actor.user_id,ownerId:root.owner_user_id,
-  eligibleCreator:campaignCreatorRoles.has(actor.role),uniqueAssignedAtl});
+ if(!active||['CLOSED','ARCHIVED'].includes(root.status)||isSimulation(root)&&actor.role!=='super_admin')return contentRights(new Set());
+ // Admin content revisions remain audited; they do not auto-attest an employee's task.
+ if(actor.role==='super_admin')return contentRights(new Set(),true);
+ const rights=authorities??await taskAuthorities(db,actor,root);
+ return contentRights(new Set(rights.keys()));
 }
 type ContentPermission=Awaited<ReturnType<typeof contentPermissions>>;
 const canEditKind=(permissions:ContentPermission,kind:ScriptKind)=>kind==='CALL_PLAYBOOK'?permissions.call:permissions.email;
@@ -476,33 +484,48 @@ async function contentDetail(db:D1Database,actor:Actor,root:BaseRow){
   ...currentBrief(root),permissions,scripts});
 }
 async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,kind:ScriptKind|'BRIEF',env?:CampaignEnv){
- const permissions=await contentPermissions(db,actor,root);
+ const authorities=await taskAuthorities(db,actor,root);
+ const permissions=await contentPermissions(db,actor,root,authorities);
  if(kind==='BRIEF'?!permissions.brief:!canEditKind(permissions,kind))return fail('Current authorized content owner required',403);
  const b=await readBody(req,30000);
- if(!b||Object.keys(b).some(k=>!['expectedVersion','requestId','content','publish'].includes(k))||
+ if(!b||Object.keys(b).some(k=>!['expectedVersion','requestId','content','publish','briefScope'].includes(k))||
   !Number.isInteger(b.expectedVersion)||typeof b.requestId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(b.requestId)||
-  typeof b.publish!=='boolean'||(kind==='BRIEF'&&b.publish))return fail('Invalid campaign content request',400);
+  typeof b.publish!=='boolean'||(kind==='BRIEF'&&b.publish)||kind!=='BRIEF'&&b.briefScope!==undefined)return fail('Invalid campaign content request',400);
+ const briefScope=kind==='BRIEF'?resolveBriefScope(permissions,b.briefScope):null;
+ if(kind==='BRIEF'&&!briefScope)return fail('You cannot edit that brief responsibility',403);
  const eventId=root.campaign_id+':EVENT:CONTENT:'+b.requestId;
  const existing=await db.prepare("SELECT created_by_user_id,payload_json FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='EVENT'").bind(eventId,root.campaign_id).first<{created_by_user_id:number;payload_json:string}>();
  if(existing){
   const p=json(existing.payload_json);
-  return existing.created_by_user_id===actor.user_id&&p.kind===kind?output({ok:true,already:true}):fail('Request ID already used',409);
+  return existing.created_by_user_id===actor.user_id&&p.kind===kind?output({ok:true,already:true,automatic:env?await reconcileContentSafely(db,env,root.campaign_id):null}):fail('Request ID already used',409);
  }
  if(b.expectedVersion!==root.record_version)return fail('Campaign changed; refresh before editing',409);
  let value:unknown;
  try{value=kind==='BRIEF'?normalizeBrief(b.content):normalizeScript(kind,b.content,b.publish)}catch(e){return fail(e instanceof Error?e.message:'Invalid content',400)}
+ if(kind==='BRIEF'&&!respectsBriefScope(currentBrief(root).brief as Brief,value as Brief,briefScope!))return fail('Fields belonging to another responsibility are read-only',403);
  if(kind==='BRIEF'&&!await validPredecessor(db,root.client_id,value as Brief,root.campaign_id))return fail('Previous campaign must belong to this client and cannot be itself',400);
  if(kind==='BRIEF'&&root.due_date&&(value as Brief).executionMonth!==root.due_date.slice(0,7))return fail('Execution month must match the recorded planned launch; rescheduling is a separate workflow',400);
  if(kind!=='BRIEF'&&b.publish&&!json(root.payload_json).briefVersion)return fail('Save the structured campaign brief before publishing scripts',409);
  const p=json(root.payload_json),revision=root.record_version+1;
- const briefVersion=kind==='BRIEF'?Number(p.briefVersion||0)+1:Number(p.briefVersion||0);
+ const briefVersion=kind==='BRIEF'?(p.briefVersion&&JSON.stringify(currentBrief(root).brief)===JSON.stringify(value)?Number(p.briefVersion):Number(p.briefVersion||0)+1):Number(p.briefVersion||0);
+ const codes=checkpointCodes(kind,briefScope,b.publish);
+ const guardCodes=kind==='BRIEF'?codes:[kind==='CALL_PLAYBOOK'?'CONTENT-02':'CONTENT-01'];
+ const writeAuth=guardCodes.map(code=>authorities.get(code));
+ if(actor.role!=='super_admin'&&writeAuth.some(auth=>!auth))return fail('Current responsible content owner required',403);
+ const submittedAtUtc=new Date().toISOString(),proofs={...objectRecord(p.contentSubmissions)};
+ if(actor.role!=='super_admin')for(const code of codes){
+  const sourceId=kind==='BRIEF'?null:root.campaign_id+':DOCUMENT:CONTENT:'+kind+':'+revision;
+  const fingerprint=kind==='BRIEF'?await workflowDigest(code,{brief:value as Record<string,unknown>,briefVersion,tasks:[],email:null,call:null,workbooks:[],actualLaunchDate:null,today:istDay()}):null;
+  proofs[code]={actorUserId:actor.user_id,actorRole:actor.role,submittedAtUtc,fingerprint,sourceId};
+ }
+
  const documentRef=hasScheduleV2(root)?(env?.CAMPAIGN_ARCHIVE_BUCKET?await storeCampaignDocument(env.CAMPAIGN_ARCHIVE_BUCKET,{clientId:root.client_id,campaignId:root.campaign_id,kind,version:kind==='BRIEF'?briefVersion:revision},value):null):null;
  if(hasScheduleV2(root)&&!documentRef)return fail('Private campaign archive unavailable',503);
- const event={action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
+ const event={briefScope,submittedCheckpoints:codes,action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
   actorUserId:actor.user_id,...(documentRef?{documentRef}:{}),...(kind==='BRIEF'?{previous:currentBrief(root).brief,content:value}:{})};
- const scope=isResearchRole(actor.role)?researchClientScope(actor):null;
- const contentGuard=scope?' AND client_id IN ('+scope.sql+')':'';
- const contentArgs=scope?.params||[];
+ const validAuth=writeAuth.filter((a):a is TaskAuthority=>!!a);
+ const contentGuard=" AND status NOT IN ('CLOSED','ARCHIVED') AND EXISTS(SELECT 1 FROM client_registry d WHERE d.client_id=? AND d.operational_active=1)"+(actor.role==='super_admin'?" AND EXISTS(SELECT 1 FROM user_registry WHERE user_id=? AND operational_active=1)":" AND "+validAuth.map(a=>'('+a.sql+')').join(' AND '));
+ const contentArgs=[root.client_id,...(actor.role==='super_admin'?[actor.user_id]:validAuth.flatMap(a=>a.args))];
  const guard=" FROM campaign_records r WHERE r.record_id=? AND r.record_type='CAMPAIGN' AND r.record_version=? AND r.status<>'ARCHIVED'"+contentGuard;
  const insert="INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) ";
  const statements=[
@@ -515,17 +538,52 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
   statements.push(db.prepare(insert+"SELECT ?,r.campaign_id,r.client_id,'DOCUMENT',?,?,?,?,?"+guard)
    .bind(id,title,actor.user_id,b.publish?'PUBLISHED':'DRAFT',JSON.stringify({kind,revision,briefVersion,content:value,...(documentRef?{documentRef}:{})}),actor.user_id,root.record_id,root.record_version,...contentArgs));
  }
- let next=p;
+ let next={...p,contentSubmissions:proofs};
  if(kind==='BRIEF'){
   const brief=value as Brief;
-  next={...p,brief,briefVersion,...(documentRef?{documentRefs:{...(typeof p.documentRefs==='object'&&p.documentRefs?p.documentRefs:{}),strategy:documentRef}}:{}),objective:brief.objective,hypothesis:brief.hypothesis,industry:brief.industries.join(', '),geography:brief.geographies.join(', ')};
+  next={...next,brief,briefVersion,...(documentRef?{documentRefs:{...(typeof p.documentRefs==='object'&&p.documentRefs?p.documentRefs:{}),strategy:documentRef}}:{}),objective:brief.objective,hypothesis:brief.hypothesis,industry:brief.industries.join(', '),geography:brief.geographies.join(', ')};
  }
  statements.push(db.prepare("UPDATE campaign_records SET payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND status<>'ARCHIVED'"+contentGuard)
   .bind(JSON.stringify(next),actor.user_id,root.record_id,root.record_version,...contentArgs));
  const results=await db.batch(statements);
  if(results.some(r=>r.meta.changes!==1))return fail('Campaign changed; refresh before editing',409);
- return output({ok:true,revision,briefVersion});
+ const automatic=env?await reconcileContentSafely(db,env,root.campaign_id):{completed:[],pending:codes};
+ return output({ok:true,revision,briefVersion,automatic});
 }
+function objectRecord(v:unknown):Record<string,unknown>{return v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{}}
+const contentConfirmation:Record<ContentCheckpoint,string>={'PLAN-01':'Campaign objective and hypothesis submitted','PLAN-02':'ICP and targeting criteria submitted','CONTENT-01':'Email drafts submitted for the current brief','CONTENT-02':'Calling playbook published for the current brief'};
+/** A persisted submission is evidence, not an inferred attestation. Reconcile only
+ * its exact fingerprint/document and original verified owner. A different
+ * employee's submission or changed content cannot be credited to that owner. */
+async function reconcileContentSafely(db:D1Database,env:CampaignEnv,campaignId:string){
+ const completed:string[]=[],pending:string[]=[];
+ try{
+  const root=await loadRoot(db,campaignId);
+  if(!root||['CLOSED','ARCHIVED'].includes(root.status)||isSimulation(root))return {completed,pending};
+  const proofs=objectRecord(json(root.payload_json).contentSubmissions);
+  for(const code of CONTENT_CHECKPOINTS){
+   const proof=objectRecord(proofs[code]);
+   if(!numericId(proof.actorUserId)||typeof proof.actorRole!=='string'||typeof proof.submittedAtUtc!=='string')continue;
+   const {state,rows}=await loadWorkflow(db,root,env);
+   if(validatedCompletion(code,state))continue;
+   pending.push(code);
+   const matches=rows.filter(r=>r.record_type==='TASK'&&json(r.payload_json).taskCode===code);
+   if(matches.length!==1||matches[0].status==='BLOCKED')continue;
+   const row=matches[0],fingerprint=await workflowDigest(code,state);
+   const doc=code==='CONTENT-01'?state.email:code==='CONTENT-02'?state.call:null;
+   if(code.startsWith('PLAN')?proof.fingerprint!==fingerprint:!doc||proof.sourceId!==doc.id)continue;
+   const employee=await db.prepare("SELECT user_id,display_name,slack_member_id,primary_role_code FROM user_registry WHERE user_id=? AND operational_active=1").bind(proof.actorUserId).first<{user_id:number;display_name:string;slack_member_id:string;primary_role_code:string}>();
+   if(!employee||employee.primary_role_code!==proof.actorRole.toUpperCase())continue;
+   const actor:Actor={user_id:employee.user_id,display_name:employee.display_name,slack_member_id:employee.slack_member_id,role:proof.actorRole};
+   if(completionGate(code,state,{reason:contentConfirmation[code]}).missing.length)continue;
+   const req=new Request('https://internal.invalid/campaign-submission',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'COMPLETED',reason:contentConfirmation[code],expectedVersion:row.record_version})});
+   const result=await updateTask(db,actor,root,row.record_id,req,env,{fingerprint,submittedAtUtc:proof.submittedAtUtc});
+   if(result.ok){completed.push(code);pending.splice(pending.indexOf(code),1);}
+  }
+ }catch{/* Content is already saved. No fabricated completion on unavailable evidence. */return {completed,pending,reconciliationUnavailable:true};}
+ return {completed,pending};
+}
+
 async function campaignActivity(db:D1Database,actor:Actor,root:BaseRow,req:Request){
  const p=json(root.payload_json),rows=readActivity(p.dailyActivity),today=istDay();
  const launch=validDate(p.actualLaunchDate)?p.actualLaunchDate:null;
@@ -709,7 +767,7 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
    if(!match[3]&&request.method==='PATCH')return updateTask(db,actor,root,taskId,request,env);
    return fail('Method not allowed',405);
   }
-  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env),...(hasScheduleV2(root)?{schedule:await getScheduleDetail(db,actor,root).then(s=>env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?s:{...s,permissions:{manage:false,submit:false}})}:{})});
+  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env,actor),...(hasScheduleV2(root)?{schedule:await getScheduleDetail(db,actor,root).then(s=>env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?s:{...s,permissions:{manage:false,submit:false}})}:{})});
   return fail('Method not allowed',405);
  }catch{return fail('Campaign operation unavailable; refresh before retrying',503)}
 }
