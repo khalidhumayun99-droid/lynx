@@ -24,11 +24,12 @@ export function timelineStatus(detail:CampaignDetail,t:CampaignRecord,today:stri
  if(tone==='closed')return 'Cancelled';
  return {complete:'Completed',progress:'In progress',approval:'Awaiting approval',pending:'Pending',blocked:'Blocked'}[tone];
 }
-export function timelineDomain(detail:CampaignDetail,today:string){
+export function timelineDomain(detail:CampaignDetail,today:string,outcomeDates:readonly (string|null)[]=[]){
  const groups=collaborativeGroups(detail);
  const dates=groups.flatMap(g=>g.responsibilities.flatMap(r=>r.rows.map(t=>studioDate(t.due_date)))).filter((d):d is string=>!!d).map(day);
  const launch=studioDate(detail.campaign.payload.actualLaunchDate)||studioDate(detail.campaign.due_date);
  if(launch)dates.push(day(launch));
+ for(const d of outcomeDates)if(studioDate(d))dates.push(day(d!));
  const fallback=studioDate(today)||'2026-01-01';
  const min=dates.length?Math.min(...dates):day(fallback),max=dates.length?Math.max(...dates):day(fallback);
  // Keep long historical gaps honest. Today appears on the axis only when near the campaign's range.
@@ -38,10 +39,10 @@ export function timelineDomain(detail:CampaignDetail,today:string){
 export type TimelineNode={task:CampaignRecord;label:string;laneId:string;date:string|null;x:number;y:number;track:number};
 export type TimelineLane={id:string;title:string;top:number;height:number;nodes:TimelineNode[];validated:number;recorded:number;total:number;issues:string[]};
 export type TimelineLayout={lanes:TimelineLane[];nodes:TimelineNode[];axisWidth:number;height:number;scale:number;start:number;end:number;currentX:number|null;launchX:number|null;undatedX:number|null;ticks:{day:number;x:number;label:string}[];months:{day:number;x:number;label:string}[]};
-export function timelineLayout(detail:CampaignDetail,today:string,available:number,zoom:number):TimelineLayout{
- const domain=timelineDomain(detail,today),span=Math.max(1,domain.end-domain.start),groups=collaborativeGroups(detail);
+export function timelineLayout(detail:CampaignDetail,today:string,available:number,zoom:number,outcomeDates:readonly (string|null)[]=[]):TimelineLayout{
+ const domain=timelineDomain(detail,today,outcomeDates),span=Math.max(1,domain.end-domain.start),groups=collaborativeGroups(detail);
  const scale=Math.max(0.001,Math.min(120,Math.max(28,(available-NODE_WIDTH-2*AXIS_PADDING)/span)*zoom,40000/span));
- const undated=groups.some(g=>g.responsibilities.some(r=>r.rows.some(t=>!studioDate(t.due_date))));
+ const undated=outcomeDates.some(d=>!studioDate(d))||groups.some(g=>g.responsibilities.some(r=>r.rows.some(t=>!studioDate(t.due_date))));
  const axisEnd=AXIS_PADDING+span*scale,undatedX=undated?axisEnd+48:null;
  const axisWidth=Math.ceil(Math.max(available,(undatedX??axisEnd)+NODE_WIDTH+AXIS_PADDING));
  const xFor=(d:number)=>AXIS_PADDING+(d-domain.start)*scale;
@@ -79,4 +80,17 @@ export function timelineConnector(a:TimelineNode,b:TimelineNode){
  if(Math.abs(dx)<2)return 'M '+a.x+' '+a.y+' L '+b.x+' '+b.y;
  const points=Array.from({length:33},(_,i)=>{const t=i/32,s=t*t*t*(10+t*(-15+6*t));return (a.x+dx*t).toFixed(2)+' '+(a.y+dy*s).toFixed(2)});
  return 'M '+points.join(' L ');
+}
+
+/** Pack grouped outcome milestones on the existing date scale, independently
+ * from task tracks. Each dated group gets the exact same x as a task that day. */
+export function layoutTimelineOutcomes(layout:TimelineLayout,dates:readonly (string|null)[]){
+ const ends:number[]=[];
+ const nodes=dates.map(date=>{
+  const x=studioDate(date)?AXIS_PADDING+(day(date!)-layout.start)*layout.scale:layout.undatedX!;
+  let track=ends.findIndex(end=>end<=x-10);if(track<0)track=ends.length;
+  ends[track]=x+NODE_WIDTH;
+  return {date,x,y:LANE_PADDING+track*TRACK_HEIGHT+TRACK_HEIGHT/2,track};
+ });
+ return {nodes,height:Math.max(80,Math.max(1,ends.length)*TRACK_HEIGHT+LANE_PADDING*2)};
 }
