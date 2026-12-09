@@ -1,5 +1,6 @@
 import {useEffect,useState,type ReactNode} from 'react';
 import {CAMPAIGN_TYPES,CAMPAIGN_ANGLES,REFERENCE_PURPOSES,emptyCall,emptyEmailDrafts,emptyEmailDraft,emailDraftsFromStored,normalizeBrief,normalizeScript,type Brief,type CallPlaybook,type EmailSequence,type EmailDrafts,type EmailDraft,type ScriptKind,type ScriptContent} from '../../integrations/operations/campaign-content.ts';
+import {type BriefScope,resolveBriefScope} from '../../integrations/operations/campaign-collaboration.ts';
 import {getCampaignContent,getCampaignChoices,saveCampaignContent,type CampaignChoice,type CampaignContent,type CampaignRecord,type ContentVersion} from './campaign-client';
 const field='w-full rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:border-foreground/40';
 const btn='rounded-xl border border-border px-3 py-2 text-xs font-semibold hover:bg-muted disabled:opacity-50';
@@ -44,13 +45,13 @@ function useCampaignChoices(clientId:number,enabled:boolean,excludeId=''){
  const current=enabled&&state.clientId===clientId;
  return {rows:current?state.rows.filter(r=>r.campaign_id!==excludeId):[],loading:enabled&&!!clientId&&(!current||state.loading),error:current?state.error:'',truncated:current&&state.truncated,retry:()=>setAttempt(x=>x+1)};
 }
-export function BriefFields({value:b,onChange,clientId,excludeId,scheduleChanged}:{value:Brief;onChange:(v:Brief)=>void;clientId:number;excludeId?:string;scheduleChanged?:(month:string,slot:1|2|null)=>void}){
+export function BriefFields({value:b,onChange,clientId,excludeId,scheduleChanged,scope='all'}:{value:Brief;onChange:(v:Brief)=>void;clientId:number;excludeId?:string;scheduleChanged?:(month:string,slot:1|2|null)=>void;scope?:BriefScope}){
  const choices=useCampaignChoices(clientId,b.type==='RETAINED'||b.type==='REFINED',excludeId);
  const predecessors=choices.rows;
  const set=<K extends keyof Brief>(k:K,v:Brief[K])=>onChange({...b,[k]:v});
  const previous=b.previousCampaignId&&!predecessors.some(c=>c.campaign_id===b.previousCampaignId);
  return <div className="space-y-3">
- <Section title="Campaign classification" collapsible defaultOpen>
+ {scope!=='targeting'&&<><Section title="Campaign classification" collapsible defaultOpen>
  <Choice label="Campaign type *" value={b.type} choices={CAMPAIGN_TYPES} empty onChange={v=>onChange({...b,type:v,previousCampaignId:v==='NEW'?'':b.previousCampaignId})}/>
  <Choice label="Campaign angle *" value={b.angle} choices={CAMPAIGN_ANGLES} empty onChange={v=>set('angle',v)}/>
  <label className="block space-y-1 text-xs font-semibold">Execution month *<input className={field} type="month" required value={b.executionMonth} onChange={e=>{set('executionMonth',e.target.value);scheduleChanged?.(e.target.value,b.slot)}}/></label>
@@ -60,6 +61,8 @@ export function BriefFields({value:b,onChange,clientId,excludeId,scheduleChanged
  <Section title="Strategy" collapsible defaultOpen>
  <Text label="Objective" value={b.objective} onChange={v=>set('objective',v)} max={2000} long/>
  <Text label="Strategic reasoning / hypothesis" value={b.hypothesis} onChange={v=>set('hypothesis',v)} max={4000} long/>
+ </Section></>}
+ {scope!=='objective'&&<><Section title="Qualification & client instructions" collapsible defaultOpen>
  <Text label="Qualification criteria" value={b.qualification} onChange={v=>set('qualification',v)} max={3000} long/>
  <Text label="Exclusion criteria" value={b.exclusions} onChange={v=>set('exclusions',v)} max={3000} long/>
  <Text label="Client instructions" value={b.clientInstructions} onChange={v=>set('clientInstructions',v)} max={3000} long/>
@@ -67,13 +70,13 @@ export function BriefFields({value:b,onChange,clientId,excludeId,scheduleChanged
  <Section title="Ideal customer profile" collapsible>{briefLists.map(k=><Values key={k} label={labels[k]} values={b[k]} onChange={v=>set(k,v)}/>)}
  <Text label="Company size" value={b.companySize} onChange={v=>set('companySize',v)}/>
  <div className="space-y-2 sm:col-span-2"><p className="text-xs font-semibold">Reference companies and exclusions</p>{b.references.map((r,i)=><div key={i} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_auto]"><Text label="Company or domain" value={r.name} onChange={name=>set('references',b.references.map((x,j)=>i===j?{...x,name}:x))}/><Choice label="Purpose" value={r.purpose} choices={REFERENCE_PURPOSES} onChange={purpose=>{if(purpose)set('references',b.references.map((x,j)=>i===j?{...x,purpose}:x))}}/><button type="button" className={btn} onClick={()=>set('references',b.references.filter((_,j)=>i!==j))}>Remove</button></div>)}<button type="button" className={btn} disabled={b.references.length>=30} onClick={()=>set('references',[...b.references,{name:'',purpose:'REFERENCE'}])}>+ Add reference company</button></div>
- </Section>
- <Section title="Targets and duration" collapsible>
+ </Section></>}
+ {scope!=='targeting'&&<Section title="Targets and duration" collapsible>
  <NumberField label="Companies" value={b.targetCompanies} onChange={v=>set('targetCompanies',v)}/>
  <NumberField label="Contacts" value={b.targetContacts} onChange={v=>set('targetContacts',v)}/>
  <NumberField label="QBOs" value={b.targetQbos} onChange={v=>set('targetQbos',v)}/>
  <NumberField label="Minimum run days" value={b.minimumRunDays} min={1} max={366} required onChange={v=>set('minimumRunDays',v??21)}/>
- </Section></div>
+ </Section>}</div>
 }
 function StudioBriefRead({b}:{b:Brief}){
  const groups:{title:string;open?:boolean;fields:{label:string;value:string|string[];wide?:boolean}[]}[]=[
@@ -120,8 +123,8 @@ function cleanedScript(kind:ScriptKind,v:ScriptContent,publish:boolean){
  if(kind==='CALL_PLAYBOOK'){const c=v as CallPlaybook;return normalizeScript(kind,{...c,discoveryQuestions:c.discoveryQuestions.filter(q=>q.trim()),objections:c.objections.filter(o=>o.objection.trim()||o.response.trim())},publish)}
  return normalizeScript(kind,v,publish)
 }
-export function CampaignContentPanel({campaign,onSaved,onDirtyChange,onBusyChange,studio=false}:{campaign:CampaignRecord;studio?:boolean;onSaved?:()=>void;onDirtyChange?:(dirty:boolean)=>void;onBusyChange?:(busy:boolean)=>void}){
- const [data,setData]=useState<CampaignContent|null>(null),[tab,setTab]=useState<'BRIEF'|ScriptKind>('BRIEF');
+export function CampaignContentPanel({campaign,onSaved,onDirtyChange,onBusyChange,studio=false,fixedKind,briefScope:requestedScope,readOnly=false}:{campaign:CampaignRecord;studio?:boolean;onSaved?:()=>void;onDirtyChange?:(dirty:boolean)=>void;onBusyChange?:(busy:boolean)=>void;fixedKind?:'BRIEF'|ScriptKind;briefScope?:BriefScope;readOnly?:boolean}){
+ const [data,setData]=useState<CampaignContent|null>(null),[tab,setTab]=useState<'BRIEF'|ScriptKind>(fixedKind||'BRIEF');
  const [brief,setBrief]=useState<Brief|null>(null),[call,setCall]=useState(emptyCall),[email,setEmail]=useState(emptyEmailDrafts);
  const [reuseOpen,setReuseOpen]=useState(false),[source,setSource]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[edit,setEdit]=useState(false),[view,setView]=useState<ContentVersion|null>(null);
  const [retry,setRetry]=useState<{body:string;id:string}|null>(null);
@@ -132,20 +135,21 @@ export function CampaignContentPanel({campaign,onSaved,onDirtyChange,onBusyChang
   const c=d.scripts.find(s=>s.kind==='CALL_PLAYBOOK')?.latest,e=d.scripts.find(s=>s.kind==='EMAIL_SEQUENCE')?.latest;
   setCall(c?c.payload.content as CallPlaybook:emptyCall());setEmail(e?emailDraftsFromStored(e.payload.content as EmailSequence|EmailDrafts):emptyEmailDrafts());setEdit(false);setView(null);
  };
- useEffect(()=>{let live=true;setData(null);setError('');setNotice('');setEdit(false);setTab('BRIEF');setSource('');setReuseOpen(false);setRetry(null);
+ useEffect(()=>{let live=true;setData(null);setError('');setNotice('');setEdit(false);setTab(fixedKind||'BRIEF');setSource('');setReuseOpen(false);setRetry(null);
   void getCampaignContent(campaign.campaign_id).then(d=>{if(live)apply(d)}).catch(e=>{if(live)setError(e instanceof Error?e.message:'Content unavailable')});
   return()=>{live=false};
- },[campaign.campaign_id,campaign.client_id]);
+ },[campaign.campaign_id,campaign.client_id,fixedKind]);
  const refresh=async()=>{setBusy(true);setError('');try{apply(await getCampaignContent(campaign.campaign_id));setRetry(null)}catch(e){setError(e instanceof Error?e.message:'Unable to refresh')}finally{setBusy(false)}};
+ const scope=data?resolveBriefScope(data.permissions,requestedScope):null;
  const save=async(publish:boolean)=>{
-  if(!data||!brief||busy)return;setBusy(true);setError('');setNotice('');
+  if(!data||!brief||busy||readOnly||tab==='BRIEF'&&!scope)return;setBusy(true);setError('');setNotice('');
   try{
    const value=tab==='BRIEF'?cleanBrief(brief):cleanedScript(tab,tab==='CALL_PLAYBOOK'?call:email,publish);
    if(publish&&!window.confirm(tab==='EMAIL_SEQUENCE'?'Submit these email drafts to the campaign team? Previous versions remain in history.':'Publish this version for the campaign team? Previous versions remain in history.'))return;
-   const body=JSON.stringify([data.expectedVersion,tab,publish,value]);
+   const body=JSON.stringify([data.expectedVersion,tab,publish,value,scope]);
    const id=retry?.body===body?retry.id:crypto.randomUUID();setRetry({body,id});
-   await saveCampaignContent(campaign.campaign_id,tab,data.expectedVersion,value,publish,id);
-   apply(await getCampaignContent(campaign.campaign_id));setRetry(null);setNotice(tab==='BRIEF'?'Brief revision saved.':publish?(tab==='EMAIL_SEQUENCE'?'Email drafts submitted. Previous versions preserved.':'Published. Previous versions preserved.'):'Draft saved. Published content is unchanged.');onSaved?.();
+   const result=await saveCampaignContent(campaign.campaign_id,tab,data.expectedVersion,value,publish,id,tab==='BRIEF'?scope||undefined:undefined);
+   apply(await getCampaignContent(campaign.campaign_id));setRetry(null);const auto=result.automatic;setNotice(tab!=='BRIEF'&&!publish?'Draft saved. Published content is unchanged.':auto?.reconciliationUnavailable?'Deliverable saved. Completion validation unavailable; refresh before retrying.':auto?.pending.length?'Deliverable saved. Pending prerequisites or evidence revalidation: '+auto.pending.join(', ')+'.':auto?.completed.length?'Deliverable submitted and responsibility completed automatically.':'Deliverable saved. Existing completion history preserved.');onSaved?.();
   }catch(e){setError(e instanceof Error?e.message:'Unable to save content')}
   finally{setBusy(false)}
  };
@@ -158,7 +162,7 @@ export function CampaignContentPanel({campaign,onSaved,onDirtyChange,onBusyChang
   }catch(e){setError(e instanceof Error?e.message:'Could not reuse content')}finally{setBusy(false)}
  };
  const script=data?.scripts.find(s=>s.kind===tab);
- const editable=tab==='BRIEF'?data?.permissions.brief:script?.editable;
+ const editable=!readOnly&&(tab==='BRIEF'?!!scope:script?.editable===true);
  const active=script?.published;
  const reuseChoices=useCampaignChoices(campaign.client_id,reuseOpen&&tab!=='BRIEF'&&!!editable&&!edit,campaign.campaign_id);
  const previous=reuseChoices.rows;
@@ -166,16 +170,16 @@ export function CampaignContentPanel({campaign,onSaved,onDirtyChange,onBusyChang
  <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-base font-semibold">Campaign strategy & content</h3><p className="text-xs text-muted-foreground">{campaign.title} · {campaign.campaign_id}</p></div><button type="button" className={btn} disabled={busy} onClick={()=>{if(!edit||window.confirm('Discard unsaved changes and refresh?'))void refresh()}}>Refresh</button></div>
  {error&&<p role="alert" className="rounded-lg border border-red-300 p-2 text-xs">{error}</p>}{notice&&<p role="status" className="rounded-lg bg-muted p-2 text-xs">{notice}</p>}
  {!data&&!error&&<p className="text-sm">Loading campaign content…</p>}
- {data&&brief&&<><nav aria-label="Campaign content" className="flex flex-wrap gap-2">{(['BRIEF','CALL_PLAYBOOK','EMAIL_SEQUENCE'] as const).map(k=><button key={k} type="button" className={tab===k?primary:btn} aria-pressed={tab===k} disabled={busy} onClick={()=>{if(k!==tab&&(!edit||window.confirm('Discard unsaved changes?'))){apply(data);setTab(k);setNotice('');setError('');setSource('');setReuseOpen(false)}}}>{k==='BRIEF'?'Campaign Brief':k==='CALL_PLAYBOOK'?'Calling Playbook':'Email Drafts'}</button>)}</nav>
- {tab==='BRIEF'?<><p className="text-xs text-muted-foreground">{data.briefVersion?'Brief v'+data.briefVersion:'Structured brief not yet saved · complete before publishing content'} · Planned launch: {campaign.due_date||'Not set'}</p>{edit?<BriefFields value={brief} onChange={setBrief} clientId={campaign.client_id} excludeId={campaign.campaign_id}/>:<BriefRead b={data.brief} studio={studio}/>}</>:<>
+ {data&&brief&&<>{!fixedKind&&<nav aria-label="Campaign content" className="flex flex-wrap gap-2">{(['BRIEF','CALL_PLAYBOOK','EMAIL_SEQUENCE'] as const).map(k=><button key={k} type="button" className={tab===k?primary:btn} aria-pressed={tab===k} disabled={busy} onClick={()=>{if(k!==tab&&(!edit||window.confirm('Discard unsaved changes?'))){apply(data);setTab(k);setNotice('');setError('');setSource('');setReuseOpen(false)}}}>{k==='BRIEF'?'Campaign Brief':k==='CALL_PLAYBOOK'?'Calling Playbook':'Email Drafts'}</button>)}</nav>}
+ {tab==='BRIEF'?<><p className="text-xs text-muted-foreground">{data.briefVersion?'Brief v'+data.briefVersion:'Structured brief not yet saved · complete before publishing content'} · Planned launch: {campaign.due_date||'Not set'}</p>{edit&&editable&&scope?<BriefFields value={brief} onChange={setBrief} clientId={campaign.client_id} excludeId={campaign.campaign_id} scope={scope}/>:<BriefRead b={data.brief} studio={studio}/>}</>:<>
  <div className="rounded-lg bg-muted/40 p-3 text-xs space-y-1"><p><strong>Inherited from Campaign Brief v{data.briefVersion||0}</strong></p><p>Products: {brief.products.join(' · ')||'Not recorded'}</p><p>Audience: {[...brief.buyerFunctions,...brief.designations].join(' · ')||'Not recorded'}</p><p>Qualification: {brief.qualification||'Not recorded'}</p><p>Exclusions: {brief.exclusions||'Not recorded'}</p><p>Client instructions: {brief.clientInstructions||'Not recorded'}</p></div>
  {active&&<p className="text-xs">Published revision {active.payload.revision} · Brief v{active.payload.briefVersion}{active.payload.briefVersion!==data.briefVersion?' · Review against updated brief':''}</p>}
  {script?.editable&&script.latest?.status==='DRAFT'&&<p className="text-xs text-muted-foreground">Unpublished draft revision {script.latest.payload.revision} is available to edit.</p>}
- {edit?(tab==='CALL_PLAYBOOK'?<CallFields value={call} onChange={setCall}/>:<EmailFields value={email} onChange={setEmail}/>):(view||active)?<ScriptRead version={(view||active)!}/>:<p className="text-sm text-muted-foreground">No published content yet.</p>}
+ {edit&&editable?(tab==='CALL_PLAYBOOK'?<CallFields value={call} onChange={setCall}/>:<EmailFields value={email} onChange={setEmail}/>):(view||active)?<ScriptRead version={(view||active)!}/>:<p className="text-sm text-muted-foreground">No published content yet.</p>}
  {!edit&&script&&script.history.length>0&&<details className="space-y-2"><summary className="cursor-pointer text-xs font-semibold">Version history{script.historyTruncated?' (latest 30)':''}</summary>{script.history.map(v=><button key={v.record_id} type="button" className={btn+' mr-2 mt-2'} onClick={()=>setView(v)}>r{v.payload.revision} · {human(v.status)} · {v.created_at_utc.slice(0,10)}</button>)}{view&&<button type="button" className={btn} onClick={()=>setView(null)}>Current published</button>}{view&&<p className="text-xs">Viewing revision {view.payload.revision}, employee #{view.created_by_user_id}</p>}</details>}
  {editable&&!edit&&<div><button type="button" className={btn} disabled={busy} aria-expanded={reuseOpen} onClick={()=>{setReuseOpen(v=>!v);setSource('')}}>Reuse previous campaign</button>{reuseOpen&&<div className="flex flex-wrap gap-2 mt-2"><label className="min-w-[180px] flex-1 text-xs">Reuse published content<select className={field} value={source} onChange={e=>setSource(e.target.value)}><option value="">Choose prior campaign</option>{previous.map(p=><option key={p.campaign_id} value={p.campaign_id}>{p.title} · {p.campaign_id}</option>)}</select></label><button type="button" className={btn+' self-end'} disabled={!source||busy||reuseChoices.loading||!previous.some(p=>p.campaign_id===source)} onClick={()=>void reuse()}>Copy into draft</button>{reuseChoices.loading&&<p role="status" className="text-xs">Loading previous campaigns…</p>}{reuseChoices.error&&<p role="alert" className="text-xs">{reuseChoices.error} <button type="button" className={btn} onClick={reuseChoices.retry}>Retry</button></p>}{reuseChoices.truncated&&<p className="text-xs">Showing latest 200 campaigns.</p>}{!reuseChoices.loading&&!reuseChoices.error&&!previous.length&&<p className="text-xs">No previous campaign available.</p>}</div>}</div>}
  </>}
- {editable&&<div className="flex flex-wrap gap-2">{edit?<><button type="button" className={primary} disabled={busy} onClick={()=>void save(false)}>{tab==='BRIEF'?'Save revision':'Save draft'}</button>{tab!=='BRIEF'&&<button type="button" className={primary} disabled={busy} onClick={()=>void save(true)}>{tab==='EMAIL_SEQUENCE'?'Submit email drafts':'Publish version'}</button>}<button type="button" className={btn} disabled={busy} onClick={()=>apply(data)}>Cancel</button></>:<button type="button" className={primary} disabled={busy} onClick={()=>{setView(null);setEdit(true)}}>{tab==='BRIEF'?'Edit brief':script?.latest?'Edit latest version':'Write content'}</button>}</div>}
- {!editable&&<p className="text-xs text-muted-foreground">{tab==='BRIEF'?'An authorized portfolio manager or campaign owner can revise an open brief.':tab==='CALL_PLAYBOOK'?'An authorized portfolio manager can author an open calling playbook.':'An authorized portfolio manager or campaign owner can submit email drafts for open campaigns.'}</p>}</>}
+ {editable&&<div className="flex flex-wrap gap-2">{edit?<><button type="button" className={primary} disabled={busy} onClick={()=>void save(false)}>{tab==='BRIEF'?'Submit strategy deliverable':'Save draft'}</button>{tab!=='BRIEF'&&<button type="button" className={primary} disabled={busy} onClick={()=>void save(true)}>{tab==='EMAIL_SEQUENCE'?'Submit email drafts':'Publish version'}</button>}<button type="button" className={btn} disabled={busy} onClick={()=>apply(data)}>Cancel</button></>:<button type="button" className={primary} disabled={busy} onClick={()=>{setView(null);setEdit(true)}}>{tab==='BRIEF'?'Edit brief':script?.latest?'Edit latest version':'Write content'}</button>}</div>}
+ {!editable&&<p className="text-xs text-muted-foreground">Read-only. Only the assigned responsibility owner can submit this deliverable.</p>}</>}
  </section>
 }
