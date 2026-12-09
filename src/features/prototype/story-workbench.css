@@ -43,3 +43,20 @@
 .swb-custom-table .swb-action{z-index:5}
 .swb-custom-table th.swb-action{z-index:6}
 @media(max-width:640px){.swb-custom-table td[data-pinned=true]{position:relative;left:auto!important;z-index:auto}.swb-custom-table th[data-pinned=true]{left:auto!important;z-index:2}}
+
+/* Opt-in management meeting batch controls. SDR and other tables never render these. */
+.swb-table .swb-select-cell{width:44px;min-width:44px;text-align:center;padding:6px;position:sticky;left:0;z-index:3;background:var(--og-paper)}
+.swb-select-cell input{width:15px;height:15px;accent-color:var(--og-accent-read);cursor:pointer}
+.swb-select-cell input:disabled{cursor:not-allowed;opacity:.4}
+.story-meeting-bulk{margin:auto;width:min(780px,calc(100vw - 24px));max-height:calc(100dvh - 32px);overflow:auto;border:1px solid var(--og-line);border-radius:14px;padding:22px;background:var(--og-paper);color:var(--og-text);font:inherit;box-shadow:0 20px 80px #0004}
+.story-meeting-bulk::backdrop{background:#11182770}
+.story-meeting-bulk header,.story-meeting-bulk footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.story-meeting-bulk h2{font-size:20px;margin:0;letter-spacing:-.025em}.story-meeting-bulk p{font-size:13px;line-height:1.5;color:var(--og-muted);margin:12px 0}
+.story-meeting-bulk label{display:grid;gap:6px;font-size:12px;font-weight:650;margin:15px 0}
+.story-meeting-bulk select,.story-meeting-bulk button{background:var(--og-paper);color:var(--og-text);border:1px solid var(--og-line);border-radius:7px;padding:9px 12px;font:inherit;font-size:13px}
+.story-meeting-bulk button{cursor:pointer}.story-meeting-bulk button:disabled{opacity:.5;cursor:not-allowed}
+.story-meeting-bulk footer{margin-top:16px;justify-content:flex-end}
+.story-meeting-bulk-list{max-height:48vh;overflow:auto;border:1px solid var(--og-line);border-radius:9px}
+.story-meeting-bulk-list table{width:100%;border-collapse:collapse;font-size:12px;table-layout:auto}
+.story-meeting-bulk-list th,.story-meeting-bulk-list td{padding:10px;text-align:left;border-bottom:1px solid var(--og-line);overflow-wrap:anywhere}
+.story-meeting-bulk-list th{position:sticky;top:0;background:var(--og-paper);z-index:1}

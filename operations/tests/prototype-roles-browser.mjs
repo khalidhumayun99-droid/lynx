@@ -7,6 +7,9 @@ const errors=[],base='https://lynx-role-preview.test:4173'
 let mockSuperAdmin=false,researchStatus='PENDING',researchVersion=0,researchOwner=4,researchNotes=[],researchBook=null,researchAdminWrites=0;
 let signedIn=false,otpStarts=0,otpVerifies=0,sessionRole='sdr',targetQbos=8,targetVersion=1,targetWriteCalls=0,storyReschedules=0,storyFollowups=0,organizationReads=0,roleReads=0,lastRegisterQuery=null
 const pmQueries=[]
+let bulkScenario=false
+const bulkWrites=[],bulkSaved=new Set()
+const bulkStamp='2026-12-02T10:00:00Z'
 let pmVersion=1,pmOutcomes=0,pmReschedules=0,pmAssignments=0,pmCanReassign=true,pmOutcome=null,pmAssigned='',newCampaign=null
 const pmUpdatedAt=()=> '2026-12-02T10:00:'+String(pmVersion).padStart(2,'0')+'Z'
 const pmMeeting=()=>({id:'101',account:'Example Client',company:'Example Prospect',prospect:'Example Buyer',prospectEmail:'buyer@example.test',prospectPhone:'555-0123',sdrEmail:'sdr@example.test',atl:'Example ATL',assignedPmMemberId:pmAssigned,assignedPmName:pmAssigned?'Example PM':'Unassigned',clientInvited:true,inviteAccepted:null,inviteAcceptedSource:'QFR_SOURCE',inviteAcceptedUpdatedAt:'',inviteAcceptedUpdatedBy:'',inviteAcceptedReason:'',meetingDateCt:today,meetingDateLocal:today,meetingTimeCt:pmReschedules?'10:00':'09:30',meetingTimeLocal:pmReschedules?'10:00 AM':'9:30 AM',meetingTimezone:'America/Chicago',meetingDatetimeIst:'',approved:true,approval:'Approved',status:pmOutcome?'Show':'Pending',origin:'CHUCK',writable:true,rescheduleAllowed:true,proposal:null,followupCount:1,latestFollowup:null,followupConfirmed:false,rescheduleCount:pmReschedules,pmOutcome,activityVersion:pmVersion,masterUpdatedAt:pmUpdatedAt()})
@@ -34,6 +37,8 @@ const researchGate=c=>({[researchTask(c).record_id]:{code:'LIST-01',requirements
 const workbookSource={id:2001261201001,kind:'WORKBOOK',label:'Example workbook.xlsx',date:today,owner:null,preparedRows:200,sharing:'SHARED',verification:'APPROVED'};
 const contentSnapshot=c=>({ok:true,campaignId:c.campaign_id,expectedVersion:campaignRevision.get(c.campaign_id)||0,brief:currentBrief(c),briefVersion:briefVersion(c),permissions:campaignPermissions(),scripts:['CALL_PLAYBOOK','EMAIL_SEQUENCE'].map(kind=>{const editable=kind==='CALL_PLAYBOOK'?campaignPermissions().call:campaignPermissions().email;const history=(campaignVersions.get(c.campaign_id)||[]).filter(v=>v.payload.kind===kind&&(editable||v.status==='PUBLISHED'));return {kind,editable,history,published:history.find(v=>v.status==='PUBLISHED')||null,latest:history[0]||null,historyTruncated:false}})})
 const sdrRow=()=>({id:'101',is_own:1,sdr:'Example SDR',sdr_user_id:1,contact_number:'555-0123',prospect_email:'buyer@example.test',job_title:'Buyer',client:'Example Client',client_id:2001,company:'Example Prospect',prospect:'Example Buyer',type:'Meeting',booked:today,achievement:today,qualifying:1,meeting_date:today,meeting_time:storyReschedules?'10:00':'09:30',approval:'Approved',outcome:'Pending / other',pm:'Example PM',invite:'Yes',confirmation:'Confirmed',next_followup:null,followups:1,last_followup:'NO_ANSWER',followup_state:storyFollowups?'No pending task':'Due today',due_today:storyFollowups?0:1,overdue:0,upcoming_callback:0,awaiting_confirmation:1,call_confirmed:0,followup_exhausted:0,followup_unknown:0,reschedulable:1})
+const storyMeetingFixture=()=>({...data.meetings[0],contact_number:'555-0123',prospect_name:'Example Buyer',prospect_rsvp:'Accepted',client_rsvp:'No response',call_confirmation:'Confirmed',followup_count:1,followup_state:'Call confirmed',sdr_name:'Example SDR',recorded_atl:'Example ATL',time_ct:pmReschedules?'10:00':'09:30',pm:pmAssigned?'Example PM':'Unassigned',outcome:pmOutcome?'Show':'Pending / other',...(sessionRole==='pm'?{assigned:pmAssigned?1:0,assignment_version:pmVersion,assignment_updated_at:pmUpdatedAt()}: {})})
+const storyMeetingFixtures=()=>bulkScenario?[201,202,203].map(id=>({...storyMeetingFixture(),response_id:id,company:'Bulk prospect '+id,outcome:'Pending / other',approval:'Approved',pm:id===203||bulkSaved.has(id)?'Example PM':'Unassigned',assigned:id===203||bulkSaved.has(id)?1:0,assignment_version:bulkSaved.has(id)?2:1,assignment_updated_at:bulkStamp})): [storyMeetingFixture()]
 const payload=url=>{const view=url.searchParams.get('view');if(view==='portfolio')return {...data,qbos:[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],outcomes:[{client_id:2001,outcome:'Show',n:1}]};return data}
 await page.route(base+'/**',async route=>{
  const url=new URL(route.request().url())
@@ -69,7 +74,13 @@ await page.route(base+'/**',async route=>{
   if(action==='meeting'){assert.equal(url.searchParams.get('id'),'101');return respond({ok:true,meeting:pmMeeting(),timeline:[{eventId:'fixture-event',type:'APPROVED',at:pmUpdatedAt(),actor:'Example ATL',notes:'Original event',from:null,to:null,verdict:'',status:''}],followups:[{number:1,at:pmUpdatedAt(),status:'NO_ANSWER',notes:'Original follow-up',actor:'Example SDR'}]})}
   assert.ok(['assign','outcome','reschedule'].includes(action),'Story should not fetch a duplicate native meeting table')
   assert.equal(route.request().method(),'POST')
-  const x=route.request().postDataJSON();assert.equal(x.id,'101');assert.equal(x.expectedVersion,pmVersion);assert.equal(x.expectedUpdatedAt,pmUpdatedAt());assert.equal('actor' in x,false);assert.match(x.requestId,/^[0-9a-f-]{36}$/i)
+  const x=route.request().postDataJSON()
+  if(action==='assign'&&bulkScenario){
+   assert.ok(['201','202'].includes(x.id));assert.equal(x.expectedVersion,1);assert.equal(x.expectedUpdatedAt,bulkStamp);assert.equal(x.assignedPmMemberId,'U0000000007');assert.equal('actor' in x,false);assert.match(x.requestId,/^[0-9a-f-]{36}$/i);bulkWrites.push(x.id)
+   if(x.id==='202')return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({ok:false,error:'Meeting changed. Reload before saving.'})})
+   bulkSaved.add(Number(x.id));return respond({ok:true,saved:true,notification:'SENT'})
+  }
+  assert.equal(x.id,'101');assert.equal(x.expectedVersion,pmVersion);assert.equal(x.expectedUpdatedAt,pmUpdatedAt());assert.equal('actor' in x,false);assert.match(x.requestId,/^[0-9a-f-]{36}$/i)
   if(action==='assign'){assert.equal(x.assignedPmMemberId,'U0000000007');pmAssigned=x.assignedPmMemberId;pmAssignments++}
   if(action==='outcome'){assert.equal(x.prospectShowed,true);assert.equal(x.clientShowed,true);assert.equal(x.rating,8);assert.equal(x.notes,'Story outcome fixture');pmOutcomes++;pmOutcome={prospectShowed:true,clientShowed:true,rating:8,notes:x.notes,at:pmUpdatedAt(),actor:'Example PM'}}
   if(action==='reschedule'){assert.equal(x.newClock,'10:00');assert.equal(x.newZone,'America/Chicago');assert.equal(x.prospectEmail,'buyer@example.test');pmReschedules++}
@@ -138,13 +149,13 @@ await page.route(base+'/**',async route=>{
  }
  if(url.pathname==='/api/prototype/data'&&url.searchParams.get('view')==='sdr-management'){
   assert.ok(['atl','tl'].includes(sessionRole));const from=url.searchParams.get('from'),to=url.searchParams.get('to'),p=priorPeriod(from,to),role=sessionRole.toUpperCase(),root=people.find(x=>x.role===role)
-  return respond({...data,role,preview:false,owner_management:false,root,managers:[root],people:people.slice(0,3),scope:{atls:[2],sdrs:[1],ids:[1,2,3],sdrAtl:{'1':2}},from,to,prior_from:p.from,prior_to:p.to,prior:[{...q,achievement_date:p.from,booked_date:p.from}],meetingFrom:url.searchParams.get('meetingFrom'),meetingTo:url.searchParams.get('meetingTo'),meetings:[sdrRow()],performance_meetings:[sdrRow()],meeting_truncated:false,performance_meeting_truncated:false,target_month:today.slice(0,7),targets:[{client_id:2001,target_qbos:8,actual:1,version:1}],staff_plans:null,client_plans:null,controls:null})
+  return respond({...data,role,preview:false,owner_management:false,root,managers:[root],people:people.slice(0,3),scope:{atls:[2],sdrs:[1],ids:[1,2,3],sdrAtl:{'1':2}},from,to,prior_from:p.from,prior_to:p.to,prior:[{...q,achievement_date:p.from,booked_date:p.from}],meetingFrom:url.searchParams.get('meetingFrom'),meetingTo:url.searchParams.get('meetingTo'),meetings:[{...storyMeetingFixture(),...sdrRow(),response_id:101,atl_user_id:2,atl:'Example ATL'}],performance_meetings:[sdrRow()],meeting_truncated:false,performance_meeting_truncated:false,target_month:today.slice(0,7),targets:[{client_id:2001,target_qbos:8,actual:1,version:1}],staff_plans:null,client_plans:null,controls:null})
  }
  if(url.pathname==='/api/prototype/data'&&url.searchParams.get('view')==='pm-story'){
   assert.ok(['pm','atl','tl'].includes(sessionRole));assert.equal(route.request().method(),'GET')
   const from=url.searchParams.get('from'),to=url.searchParams.get('to'),clientId=url.searchParams.get('clientId');pmQueries.push(Object.fromEntries(url.searchParams))
   const clients=[...data.clients,{client_id:2002,client_name:'Zero Client'}],prod=[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}]
-  return respond({...data,from,to,prior_from:'2026-11-01',prior_to:'2026-11-30',meeting_from:url.searchParams.get('meetingFrom'),meeting_to:url.searchParams.get('meetingTo'),clients,qbos:prod,prior_qbos:[],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],prior_bookings:[],outcomes:[{client_id:2001,outcome:'Show',n:1}],prior_outcomes:[],trend:prod,trend_from:today.slice(0,7)+'-01',targets:[{client_id:2001,target_qbos:8,actual:1,version:1},{client_id:2002,target_qbos:null,actual:0,version:0}],target_month:today.slice(0,7),evidence:clientId==='2001'?[q]:[],evidence_truncated:false,excluded_qbos:1,campaigns:newCampaign?[...data.campaigns,newCampaign]:data.campaigns,meetings:clientId==='2002'?[]:data.meetings.map(m=>({...m,contact_number:'555-0123',...(sessionRole==='pm'?{prospect_name:'Example Buyer',prospect_rsvp:'Accepted',client_rsvp:'No response',call_confirmation:'Confirmed',followup_count:1}:{}),time_ct:pmReschedules?'10:00':'09:30',pm:pmAssigned?'Example PM':'Unassigned',outcome:pmOutcome?'Show':'Pending / other'}))})
+  return respond({...data,from,to,prior_from:'2026-11-01',prior_to:'2026-11-30',meeting_from:url.searchParams.get('meetingFrom'),meeting_to:url.searchParams.get('meetingTo'),clients,qbos:prod,prior_qbos:[],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],prior_bookings:[],outcomes:[{client_id:2001,outcome:'Show',n:1}],prior_outcomes:[],trend:prod,trend_from:today.slice(0,7)+'-01',targets:[{client_id:2001,target_qbos:8,actual:1,version:1},{client_id:2002,target_qbos:null,actual:0,version:0}],target_month:today.slice(0,7),evidence:clientId==='2001'?[q]:[],evidence_truncated:false,excluded_qbos:1,campaigns:newCampaign?[...data.campaigns,newCampaign]:data.campaigns,meetings:clientId==='2002'?[]:storyMeetingFixtures()})
  }
  if(url.pathname==='/api/prototype/data'){assert.equal(route.request().method(),'GET');if(url.searchParams.get('view')==='organization'){organizationReads++;return respond({ok:true,from:url.searchParams.get('from'),to:url.searchParams.get('to'),today,generated_at:new Date().toISOString(),leaderboard:{sdr:[{id:'SDR-1',rank:1,name:'Example SDR',cluster:'Example ATL',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:3}],atl:[{id:'ATL-2',rank:1,name:'Example ATL',cluster:'Example TL',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:null}],tl:[{id:'TL-3',rank:1,name:'Example TL',cluster:'Department',members:1,total:15,meetings:10,ndas:3,rfqs:2,pace:2,approval:90,streak:null}],contributors:1,active_sdrs:1,attributed:15,unassigned:0,unallocated_atl:0,unallocated_tl:0},contributing_clients:1,qbos:{total:15,meetings:10,ndas:3,rfqs:2},prior_qbos:{total:12,meetings:8,ndas:2,rfqs:2},previous_from:'2026-11-30',previous_to:'2026-11-30',bookings:{booked:11,approved:10,rejected:1},meetings:{scheduled:6,approved:5,shows:3,no_shows:1,pending:1,upcoming:1},research:{workbooks:3,prepared_rows:450},current:{active_clients:57,active_campaigns:6,overdue_tasks:2}})}if(url.searchParams.get('view')==='roles'){roleReads++;if(['coe','coe_atl','coe_tl','apm'].includes(sessionRole))return respond({...data,from:url.searchParams.get('from'),to:url.searchParams.get('to'),viewer_user_id:people.find(p=>p.role.toLowerCase()===sessionRole).user_id})}return respond(payload(url))}
  if(url.pathname.startsWith('/api/'))return route.fulfill({status:404,contentType:'application/json',body:'{"ok":false,"error":"Unmocked test endpoint"}'})
@@ -747,6 +758,25 @@ try{
  await client.getByRole('region',{name:'Recorded client workbooks'}).getByText('Example workbook.xlsx',{exact:true}).waitFor()
  await clientTabs.getByRole('button',{name:'Overview',exact:true}).click()
  await page.screenshot({path:'operations/tests/prototype-previews/story-pm-client.png',fullPage:true})
+ // Dedicated multi-meeting batch: one success, one stale rejection, assigned rows unavailable to non-reassigners.
+ bulkScenario=true
+ await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'})
+ const batchRegister=page.getByRole('region',{name:'Meeting Register',exact:true})
+ await batchRegister.getByRole('checkbox',{name:'Select meeting 201',exact:true}).waitFor()
+ assert.equal(await batchRegister.getByRole('checkbox',{name:'Select meeting 203',exact:true}).isDisabled(),true)
+ await batchRegister.getByRole('checkbox',{name:'Select meeting 201',exact:true}).check()
+ await batchRegister.getByRole('checkbox',{name:'Select meeting 202',exact:true}).check()
+ await batchRegister.getByRole('button',{name:'Bulk Update (2)',exact:true}).click()
+ const bulkDialog=page.getByRole('dialog',{name:'Bulk meeting assignment',exact:true})
+ await bulkDialog.getByRole('combobox',{name:'Assign meetings to',exact:true}).selectOption('U0000000007')
+ assert.equal(bulkWrites.length,0,'Review and select do not mutate meetings')
+ await bulkDialog.getByRole('button',{name:'Confirm 2 assignments',exact:true}).click()
+ await bulkDialog.getByText('1 saved · 0 unchanged · 1 not confirmed.',{exact:false}).waitFor()
+ assert.deepEqual(bulkWrites,['201','202'])
+ await bulkDialog.getByRole('cell',{name:'Rejected',exact:true}).waitFor()
+ await bulkDialog.getByRole('button',{name:'Done',exact:true}).click()
+ await bulkDialog.waitFor({state:'hidden'})
+ bulkScenario=false
  for(const role of ['sdr','atl','tl']){
   // Tear down the old document before changing the mock authenticated session.
   await page.goto('about:blank',{waitUntil:'load'})
@@ -778,6 +808,16 @@ try{
    await assertPlot(page.getByRole('region',{name:'Team QBO trend',exact:true}),'line')
    await assertPlot(page.getByRole('region',{name:role==='tl'?'ATL performance':'SDR performance',exact:true}),'column')
    await page.screenshot({path:'operations/tests/prototype-previews/story-'+role+'-plotted-performance.png',fullPage:true})
+   await page.getByRole('button',{name:'Meeting Register',exact:true}).click()
+   const managerRegister=page.getByRole('region',{name:'Management Meeting Register',exact:true})
+   await managerRegister.getByRole('columnheader',{name:'Prospect RSVP',exact:false}).waitFor()
+   await managerRegister.getByRole('columnheader',{name:'Client RSVP',exact:false}).waitFor()
+   await managerRegister.getByRole('columnheader',{name:'SDR confirmation',exact:false}).waitFor()
+   await managerRegister.getByRole('cell',{name:'Accepted',exact:true}).waitFor()
+   assert.equal(await managerRegister.getByRole('button',{name:'Bulk Update',exact:false}).count(),0)
+   await managerRegister.getByRole('button',{name:'Columns',exact:true}).click()
+   assert.equal(await managerRegister.getByRole('checkbox',{name:'AM notes',exact:true}).count(),0)
+   await managerRegister.getByRole('button',{name:'Done',exact:true}).click()
   }
  }
  // Tear down the old document before changing the mock authenticated session.

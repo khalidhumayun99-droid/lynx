@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Shared ATL/TL/PM meeting register, with existing PM assignment endpoint and no added grants.
+            if [ "$GITHUB_HEAD_REF" = "karan/universal-meeting-register-20261209" ]; then
+              case "$file" in
+                .github/workflows/lynx-shared-shell-validate.yml|operations/tests/atl-followup-drawer-browser.mjs|operations/tests/prototype-roles-browser.mjs|src/features/prototype/story-dense-register.tsx|src/features/prototype/story-meeting-register.tsx|src/features/prototype/story-pm-model.ts|src/features/prototype/story-pm.tsx|src/features/prototype/story-sdr-management.tsx|src/features/prototype/story-workbench.css|src/integrations/operations/pm-meeting-register.test.mjs|src/integrations/operations/pm-meeting-register.ts|src/integrations/operations/prototype.test.mjs|src/integrations/operations/prototype.ts) continue ;;
+                *) echo "::error file=$file::Outside approved universal meeting register boundary"; exit 1 ;;
+              esac
+            fi
             # Owner-approved AM register customization and read-only evidence projection.
             if [ "$GITHUB_HEAD_REF" = "karan/am-meeting-register-columns-20261208" ]; then
               case "$file" in
