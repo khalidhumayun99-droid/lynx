@@ -37,12 +37,12 @@ const taskState=(c,code)=>(code==='PLAN-01'?campaignTaskState.get(c.campaign_id)
 const recordState=(c,code,status)=>code==='PLAN-01'?campaignTaskState.set(c.campaign_id,status):deliverableStates.set(c.campaign_id+':'+code,status);
 const fixtureTasks=c=>[campaignTask(c),...fixtureDefinitions.map(([code,title,owner_user_id,responsibility,stage])=>({...campaignRecord(c),due_date:dayShift(c.due_date,fixtureOffsets[code]),record_id:c.campaign_id+':TASK:'+code,record_type:'TASK',title,owner_user_id,owner_name:people.find(p=>p.user_id===owner_user_id).display_name,status:taskState(c,code),record_version:deliverableStates.has(c.campaign_id+':'+code)?1:0,payload:{taskCode:code,responsibility,stage,requiresApproval:code==='LIST-02'}}))];
 const viewerId=()=>people.find(p=>p.role.toLowerCase()===sessionRole)?.user_id;
-const fixtureTaskRights=tasks=>Object.fromEntries(tasks.map(t=>[t.record_id,!mockSuperAdmin&&t.owner_user_id===viewerId()]));
+const fixtureTaskRights=tasks=>Object.fromEntries(tasks.map(t=>[t.record_id,!mockSuperAdmin&&(t.owner_user_id===viewerId()||sessionRole==='pm'&&t.payload.taskCode==='PLAN-02')]));
 const fixtureWorkflow=c=>Object.fromEntries(fixtureTasks(c).map(t=>{
  const code=t.payload.taskCode,complete=t.status==='COMPLETED';
  return [t.record_id,{code,requirements:code==='PLAN-01'?['Saved structured brief','Objective','Hypothesis']:['Submitted '+t.title],missing:complete?[]:code==='PLAN-01'?['Record hypothesis']:['Deliverable not submitted'],dependencies:code==='PLAN-02'||code==='CONTENT-01'?['PLAN-01']:code==='CONTENT-02'?['PLAN-02']:[],needsNote:['LIST-02','PREP-01','LAUNCH-01','REVIEW-01','REVIEW-02'].includes(code),needsLaunchDate:code==='LAUNCH-01',needsDecision:code==='REVIEW-02',validated:complete,historicalGap:false}];
 }));
-const campaignPermissions=()=>{const objective=mockSuperAdmin||sessionRole==='pm',targeting=mockSuperAdmin||sessionRole==='atl';return {brief:objective||targeting,objective,targeting,email:objective,call:targeting}}
+const campaignPermissions=()=>{const objective=mockSuperAdmin||sessionRole==='pm',call=mockSuperAdmin||sessionRole==='atl',targeting=objective||call;return {brief:objective||targeting,objective,targeting,email:objective,call}}
 const researchRole=()=>['coe','coe_atl','coe_tl'].includes(sessionRole)||mockSuperAdmin;
 const researchTask=(c,review=false)=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:'+(review?'LIST-02':'LIST-01'),record_type:'TASK',title:review?'Review and approve prospect list':'Prepare prospect list',status:review?'PENDING':researchStatus,owner_user_id:review?2:researchOwner,owner_name:people.find(p=>p.user_id===(review?2:researchOwner))?.display_name,record_version:review?0:researchVersion,payload:{stage:'Prospect List',taskCode:review?'LIST-02':'LIST-01',responsibility:review?'ATL':'COE',requiresApproval:review}});
 const researchGate=c=>({[researchTask(c).record_id]:{code:'LIST-01',requirements:['Verified workbook'],missing:researchBook?[]:['Map verified prospect workbook evidence'],dependencies:['PLAN-02'],needsNote:false,needsLaunchDate:false,needsDecision:false,validated:researchStatus==='COMPLETED',historicalGap:false},[researchTask(c,true).record_id]:{code:'LIST-02',requirements:['ATL review'],missing:researchStatus==='COMPLETED'?[]:['Complete LIST-01'],dependencies:['LIST-01'],needsNote:true,needsLaunchDate:false,needsDecision:false,validated:false,historicalGap:false}});
@@ -157,10 +157,11 @@ await page.route(base+'/**',async route=>{
    const revision=x.expectedVersion+1;campaignRevision.set(id,revision);
    const completed=[],pending=[];
    if(kind==='BRIEF'){
-    assert.equal(x.briefScope,sessionRole==='pm'?'objective':'targeting');
-    if(sessionRole==='pm'){
+    assert.ok(sessionRole==='pm'?['objective','targeting','all'].includes(x.briefScope):x.briefScope==='targeting');
+    if(x.briefScope==='objective'){
      for(const k of ['products','industries','subIndustries','geographies','companyTypes','companySize','applications','buyerFunctions','designations','qualification','exclusions','clientInstructions','references'])assert.deepEqual(x.content[k],currentBrief(c)[k],'Other owner field must be unchanged: '+k);
     }
+    if(x.briefScope==='targeting')for(const k of ['objective','hypothesis','targetQbos','targetCompanies','targetContacts','minimumRunDays'])assert.deepEqual(x.content[k],currentBrief(c)[k],'Targeting must preserve strategic field '+k);
     campaignBriefs.set(id,x.content);briefVersions.set(id,briefVersion(c)+1);
     const code=x.briefScope==='objective'?'PLAN-01':'PLAN-02';
     if(code==='PLAN-01'&&x.content.objective&&x.content.hypothesis||code==='PLAN-02'&&x.content.products.length&&x.content.industries.length&&x.content.geographies.length&&x.content.qualification&&x.content.exclusions&&taskState(c,'PLAN-01')==='COMPLETED'){recordState(c,code,'COMPLETED');completed.push(code)}else pending.push(code);
@@ -533,6 +534,14 @@ try{
  assert.equal(await campaignDrawer.getByRole('button',{name:'Overview',exact:true}).getAttribute('aria-pressed'),'true')
  assert.equal(await campaignDrawer.getByRole('button',{name:'Super Admin controls',exact:true}).count(),0)
  await page.waitForURL(url=>url.pathname==='/story/client/2001'&&url.searchParams.get('campaign')===newCampaign.campaign_id)
+ const journey=campaignDrawer.getByRole('region',{name:'Campaign journey canvas',exact:true});
+ await journey.waitFor();
+ assert.equal(await journey.locator('.cj-phase').count(),3,'Journey is the default three-phase view');
+ assert.equal(await journey.locator('button.cj-task').count(),10,'Journey uses all ten canonical responsibilities');
+ assert.equal(await journey.locator('.cj-task[data-checkpoint="PLAN-02"]').getAttribute('data-editable'),'true','Responsible PM shares targeting');
+ assert.equal(await journey.locator('.cj-task[data-checkpoint="CONTENT-02"]').getAttribute('data-editable'),'false','Shared targeting does not grant calling-playbook authority');
+ await journey.getByText('Awaiting launch confirmation',{exact:true}).waitFor();
+ await campaignDrawer.getByRole('button',{name:'Schedule view',exact:true}).click();
  const campaignCanvas=campaignDrawer.getByRole('region',{name:'Collaborative campaign canvas',exact:true});
  await campaignCanvas.waitFor()
  assert.equal(await campaignCanvas.locator('.ct-lane').count(),5)
@@ -562,7 +571,7 @@ try{
  assert.notEqual(timelineGeometry['CONTENT-01'].y,timelineGeometry['CONTENT-02'].y,'Same-day nodes are stacked')
  assert.equal(await campaignCanvas.locator('.ct-edge').count(),3,'Only recorded dependencies are drawn')
  await campaignDrawer.getByRole('button',{name:'Mine only',exact:true}).click()
- assert.equal(await campaignCanvas.locator('.ct-node').count(),5)
+ assert.equal(await campaignCanvas.locator('.ct-node').count(),6)
  assert.equal(await campaignCanvas.locator('.ct-node[data-editable=false]').count(),0)
  await campaignDrawer.getByRole('button',{name:'Mine only',exact:true}).click()
  await campaignCanvas.getByRole('button',{name:/Objective & hypothesis/}).click()
@@ -591,6 +600,21 @@ try{
  assert.notEqual(completedBorderTone,prerequisiteBorderTone,'Completed and prerequisite colors must be distinct')
  assert.equal(await borderTone(futurePrerequisiteNode),prerequisiteBorderTone,'Unrelated prerequisite color remains unchanged')
  assert.equal(await campaignCanvas.getByRole('button',{name:/Objective & hypothesis/}).getAttribute('aria-pressed'),'true')
+ await inline.getByRole('button',{name:'Close responsibility',exact:true}).click()
+ await campaignCanvas.getByRole('button',{name:/ICP & targeting/}).click()
+ await inline.getByText('Shared responsibility · edit and submit the targeting brief',{exact:true}).waitFor()
+ await inline.getByRole('button',{name:'Edit brief',exact:true}).click()
+ assert.equal(await inline.getByLabel('Strategic reasoning / hypothesis',{exact:true}).count(),0,'Shared targeting edit cannot overwrite strategy')
+ await inline.getByLabel('Qualification criteria',{exact:true}).fill('Verified buyer qualification')
+ await inline.getByLabel('Exclusion criteria',{exact:true}).fill('None')
+ await inline.getByText('Ideal customer profile',{exact:true}).click()
+ for(const [label,value] of [['Product / capability','Machined parts'],['Industry','Industrial machinery'],['Geography','United States']]){
+  await inline.getByRole('button',{name:'+ Add '+label.toLowerCase(),exact:true}).click()
+  await inline.getByLabel(label+' 1',{exact:true}).fill(value)
+ }
+ await inline.getByRole('button',{name:'Submit targeting deliverable',exact:true}).click()
+ await inline.getByText('Deliverable submitted and responsibility completed automatically.',{exact:true}).waitFor()
+ assert.equal(taskState(newCampaign,'PLAN-02'),'COMPLETED','PM can complete the shared targeting checkpoint')
  await inline.getByRole('button',{name:'Close responsibility',exact:true}).click()
  await campaignCanvas.getByRole('button',{name:/Email drafts/}).click()
  await inline.getByRole('button',{name:'Write content',exact:true}).click()
@@ -632,6 +656,7 @@ try{
  await campaignDrawer.getByRole('button',{name:'+ Map QBO',exact:true}).waitFor()
  await campaignDrawer.getByRole('region',{name:'Campaign outreach activity',exact:true}).getByText('Daily activity becomes available after actual launch is confirmed.',{exact:true}).waitFor()
  await campaignDrawer.getByRole('button',{name:'Execution',exact:true}).click()
+ await campaignDrawer.getByRole('button',{name:'Schedule view',exact:true}).click()
  const collaborative=campaignDrawer.getByRole('region',{name:'Collaborative campaign canvas',exact:true})
  await collaborative.waitFor()
  assert.equal(await collaborative.locator('.ct-lane').count(),5)
@@ -972,7 +997,19 @@ try{
  await atlCampaign.getByText('Source mapped to this campaign.',{exact:true}).waitFor()
  assert.equal(campaignEvidence.get(101).link.campaign_id,'2001-01-12-2026')
  await atlCampaign.getByRole('button',{name:'Execution',exact:true}).click()
+ const atlJourney=atlCampaign.getByRole('region',{name:'Campaign journey canvas',exact:true})
+ await atlJourney.locator('.cj-outcome[data-outcome-date="'+today+'"]').waitFor()
+ await atlJourney.getByText('Awaiting launch confirmation',{exact:true}).waitFor()
+ await atlJourney.locator('.cj-outcome[data-outcome-date="'+today+'"]').click()
+ const outcomeWorkspace=atlCampaign.getByRole('region',{name:'Selected campaign outcome workspace',exact:true})
+ await outcomeWorkspace.getByText('Example Prospect',{exact:true}).waitFor()
+ await outcomeWorkspace.getByRole('button',{name:'Close outcomes',exact:true}).click()
+ await atlCampaign.getByRole('button',{name:'Schedule view',exact:true}).click()
  const atlCanvas=atlCampaign.getByRole('region',{name:'Collaborative campaign canvas',exact:true})
+ await atlCanvas.locator('.ct-outcome-node[data-outcome-date="'+today+'"]').waitFor()
+ assert.equal(await atlCanvas.locator('.ct-lane').count(),6,'A mapped achievement adds the outcomes lane without changing the ten responsibilities')
+ assert.equal(await atlCanvas.locator('.ct-node').count(),10)
+ assert.equal(await atlCanvas.locator('.ct-node[data-checkpoint="PLAN-02"]').getAttribute('data-editable'),'true','ATL retains shared targeting authority')
  await atlCanvas.getByRole('button',{name:/Calling playbook/}).click()
  const atlInline=atlCampaign.locator('.cs-task-form')
  await atlInline.getByRole('button',{name:'Write content',exact:true}).click()
