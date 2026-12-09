@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode,type PointerEvent as RPointerEvent} from 'react';
-import {ArrowRight,CalendarDays,Check,Clock,FileText,Flag,GripVertical,LayoutGrid,List,LocateFixed,Minus,Plus,Search,Users,X} from 'lucide-react';
+import {ArrowRight,CalendarDays,Check,Clock,Flag,GripVertical,LayoutGrid,List,LocateFixed,Minus,Plus,Search,Users,X} from 'lucide-react';
 import type {CampaignDetail,CampaignRecord} from './campaign-client';
 import {layoutDates} from '../prototype/story-client-canvas-model';
 import {studioSummary,studioText,studioDate,studioLate,studioWaiting,studioStatus,studioOwner,studioStage,studioFilterRows,studioEdges,studioActivity,type StudioFilter} from './campaign-studio-model';
