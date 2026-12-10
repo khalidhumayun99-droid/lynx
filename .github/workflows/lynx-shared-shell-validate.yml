@@ -61,6 +61,20 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Owner-approved operational-role correction for verified full administrators.
+            if [ "$GITHUB_HEAD_REF" = "karan/campaign-admin-operational-role-20261210" ]; then
+              case "$file" in
+                src/integrations/operations/campaign-api.ts|src/integrations/operations/campaign-evidence.test.mjs|.github/workflows/lynx-shared-shell-validate.yml|operations/tests/prototype-roles-browser.mjs) continue ;;
+                *) echo "::error file=$file::Outside approved operational-role correction boundary"; exit 1 ;;
+              esac
+            fi
+            # Owner-approved campaign collaboration and scoped SDR campaign access.
+            if [ "$GITHUB_HEAD_REF" = "karan/campaign-shared-execution-20261210" ]; then
+              case "$file" in
+                src/integrations/operations/campaign-core.ts|src/integrations/operations/campaign-collaboration.ts|src/integrations/operations/campaign-api.ts|src/integrations/operations/campaign-scheduling-api-v2.ts|src/integrations/operations/campaign-core.test.mjs|src/integrations/operations/campaign-collaboration.test.mjs|src/integrations/operations/campaign-evidence.test.mjs|src/integrations/operations/campaign-scheduling-api-v2.test.mjs|src/integrations/operations/story-entry.test.mjs|src/features/operations/campaign-client.ts|src/features/operations/campaign-studio.tsx|src/features/operations/campaign-launcher.tsx|src/features/operations/campaign-journey.tsx|src/features/operations/campaign-timeline.tsx|src/features/operations/campaign-content-forms.tsx|src/features/operations/campaign-continuation-panel.tsx|src/features/prototype/story-paths.ts|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml|scripts/lynx-cloudflare-validate.sh|src/integrations/operations/campaign-content.test.mjs) continue ;;
+                *) echo "::error file=$file::Outside approved campaign collaboration boundary"; exit 1 ;;
+              esac
+            fi
             # Owner-approved COE linear workspace overview; existing API scope only.
             if [ "$GITHUB_HEAD_REF" = "karan/coe-linear-workspace-overview-20261210" ]; then
               case "$file" in

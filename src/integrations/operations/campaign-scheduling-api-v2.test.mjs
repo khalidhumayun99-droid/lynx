@@ -127,14 +127,14 @@ test('pilot creation fails closed for missing or conflicting COE and ATL assignm
  }finally{f.sql.close()}
 });
 
-test('portfolio visibility does not grant unassigned scheduled campaign management',async()=>{
+test('verified portfolio collaborators can manage non-research schedule operations',async()=>{
  const f=fixture();try{
   f.sql.exec("INSERT INTO user_registry VALUES(202,'ATL',1,'Another ATL'),(203,'TL',1,'TL')");
   const atl={role:'atl',user_id:202},tl={role:'tl',user_id:203};
   const id=await f.create(2001);
   for(const actor of [atl,tl]){
-   const d=await f.detail(id,actor);assert.equal(d.permissions.manage,false);assert.equal(d.permissions.submit,false);assert.equal(d.cycles[0].cycle.coeId,101);assert.equal(d.cycles[0].cycle.atlId,201);
-   assert.equal((await f.change(id,actor,{action:'PRIORITY',priority:'URGENT'})).status,403);
+   const d=await f.detail(id,actor);assert.equal(d.permissions.manage,true);assert.equal(d.permissions.submit,false);assert.equal(d.cycles[0].cycle.coeId,101);assert.equal(d.cycles[0].cycle.atlId,201);
+   assert.equal((await f.change(id,actor,{action:'PRIORITY',priority:'URGENT'})).status,200);
   }
   assert.equal((await f.detail(id,PM)).permissions.manage,true);
   assert.equal((await f.change(id,PM,{action:'PRIORITY',priority:'URGENT'})).status,200);

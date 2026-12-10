@@ -37,12 +37,12 @@ const taskState=(c,code)=>(code==='PLAN-01'?campaignTaskState.get(c.campaign_id)
 const recordState=(c,code,status)=>code==='PLAN-01'?campaignTaskState.set(c.campaign_id,status):deliverableStates.set(c.campaign_id+':'+code,status);
 const fixtureTasks=c=>[campaignTask(c),...fixtureDefinitions.map(([code,title,owner_user_id,responsibility,stage])=>({...campaignRecord(c),due_date:dayShift(c.due_date,fixtureOffsets[code]),record_id:c.campaign_id+':TASK:'+code,record_type:'TASK',title,owner_user_id,owner_name:people.find(p=>p.user_id===owner_user_id).display_name,status:taskState(c,code),record_version:deliverableStates.has(c.campaign_id+':'+code)?1:0,payload:{taskCode:code,responsibility,stage,requiresApproval:code==='LIST-02'}}))];
 const viewerId=()=>people.find(p=>p.role.toLowerCase()===sessionRole)?.user_id;
-const fixtureTaskRights=tasks=>Object.fromEntries(tasks.map(t=>[t.record_id,!mockSuperAdmin&&(t.owner_user_id===viewerId()||sessionRole==='pm'&&t.payload.taskCode==='PLAN-02')]));
+const fixtureTaskRights=tasks=>Object.fromEntries(tasks.map(t=>[t.record_id,t.payload.responsibility==='COE'?researchRole()&&t.owner_user_id===viewerId():['pm','atl','tl','sdr','apm'].includes(sessionRole)]));
 const fixtureWorkflow=c=>Object.fromEntries(fixtureTasks(c).map(t=>{
  const code=t.payload.taskCode,complete=t.status==='COMPLETED';
  return [t.record_id,{code,requirements:code==='PLAN-01'?['Saved structured brief','Objective','Hypothesis']:['Submitted '+t.title],missing:complete?[]:code==='PLAN-01'?['Record hypothesis']:['Deliverable not submitted'],dependencies:code==='PLAN-02'||code==='CONTENT-01'?['PLAN-01']:code==='CONTENT-02'?['PLAN-02']:[],needsNote:['LIST-02','PREP-01','LAUNCH-01','REVIEW-01','REVIEW-02'].includes(code),needsLaunchDate:code==='LAUNCH-01',needsDecision:code==='REVIEW-02',validated:complete,historicalGap:false}];
 }));
-const campaignPermissions=()=>{const objective=mockSuperAdmin||sessionRole==='pm',call=mockSuperAdmin||sessionRole==='atl',targeting=objective||call;return {brief:objective||targeting,objective,targeting,email:objective,call}}
+const campaignPermissions=()=>{const editable=mockSuperAdmin||['pm','atl','tl','sdr','apm'].includes(sessionRole);return {brief:editable,objective:editable,targeting:editable,email:editable,call:editable}}
 const researchRole=()=>['coe','coe_atl','coe_tl'].includes(sessionRole)||mockSuperAdmin;
 const researchTask=(c,review=false)=>({...campaignRecord(c),record_id:c.campaign_id+':TASK:'+(review?'LIST-02':'LIST-01'),record_type:'TASK',title:review?'Review and approve prospect list':'Prepare prospect list',status:review?'PENDING':researchStatus,owner_user_id:review?2:researchOwner,owner_name:people.find(p=>p.user_id===(review?2:researchOwner))?.display_name,record_version:review?0:researchVersion,payload:{stage:'Prospect List',taskCode:review?'LIST-02':'LIST-01',responsibility:review?'ATL':'COE',requiresApproval:review}});
 const researchGate=c=>({[researchTask(c).record_id]:{code:'LIST-01',requirements:['Verified workbook'],missing:researchBook?[]:['Map verified prospect workbook evidence'],dependencies:['PLAN-02'],needsNote:false,needsLaunchDate:false,needsDecision:false,validated:researchStatus==='COMPLETED',historicalGap:false},[researchTask(c,true).record_id]:{code:'LIST-02',requirements:['ATL review'],missing:researchStatus==='COMPLETED'?[]:['Complete LIST-01'],dependencies:['LIST-01'],needsNote:true,needsLaunchDate:false,needsDecision:false,validated:false,historicalGap:false}});
@@ -98,20 +98,20 @@ await page.route(base+'/**',async route=>{
   if(action==='reschedule'){assert.equal(x.newClock,'10:00');assert.equal(x.newZone,'America/Chicago');assert.equal(x.prospectEmail,'buyer@example.test');pmReschedules++}
   pmVersion++;return respond({ok:true,notification:'SENT'})
  }
- if(url.pathname==='/api/ops-campaigns/clients'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole));return respond({ok:true,clients:data.clients,canCreate:sessionRole!=='coe'})}
+ if(url.pathname==='/api/ops-campaigns/clients'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm','sdr'].includes(sessionRole));return respond({ok:true,clients:data.clients,canCreate:sessionRole!=='coe'})}
  if(url.pathname==='/api/ops-campaigns'&&route.request().method()==='POST'){assert.equal(sessionRole,'pm');assert.equal(newCampaign,null);const x=route.request().postDataJSON();assert.equal(x.clientId,2001);assert.equal(x.name,'Story campaign fixture');assert.match(x.requestId,/^[0-9a-f-]{36}$/i);assert.equal(x.brief,undefined);assert.equal(x.objective,'Find qualified buyers');newCampaign={client_id:2001,campaign_id:'2001-02-12-2026',title:x.name,status:'DRAFT',due_date:x.launchDate,owner:'Example PM',objective:x.objective,hypothesis:'',industry:'',geography:''};return respond({ok:true,campaign_id:newCampaign.campaign_id,storage_status:'INITIALIZED'})}
  if(url.pathname==='/api/ops-campaigns/research-register'){
   assert.ok(researchRole(),'COE queue requires actual verified role or admin');
   const rows=allCampaigns().map(c=>({campaign_id:c.campaign_id,client_id:c.client_id,title:c.title,status:c.status,launch_date:c.due_date,created_at_utc:today+'T00:00:00Z',client_active:1,client_name:'Example Client',campaign_owner:c.owner,simulation:0,research_id:researchTask(c).record_id,research_status:researchStatus,research_owner_id:researchOwner,research_owner:researchTask(c).owner_name,research_due:today,review_id:researchTask(c,true).record_id,review_status:'PENDING',review_owner:'Example ATL',review_due:today,mapped_workbooks:researchBook?.link.campaign_id===c.campaign_id?1:0}));
   return respond({ok:true,rows,total:rows.length,next:null,today,viewerUserId:mockSuperAdmin?7:people.find(p=>p.role.toLowerCase()===sessionRole).user_id,canAdmin:mockSuperAdmin})
  }
- if(url.pathname==='/api/ops-campaigns/client-register'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole));const total=allCampaigns().length,done=allCampaigns().flatMap(fixtureTasks).filter(t=>t.status==='COMPLETED').length;return respond({ok:true,today,clients:[{client_id:2001,client_name:'Example Client',open_campaigns:total,live_campaigns:0,draft_campaigns:total,other_campaigns:0,closed_campaigns:0,archived_campaigns:0,simulations:0,total_tasks:total*10,completed_tasks:done,pending_tasks:total*10-done,blocked_tasks:0,overdue_tasks:0,unassigned_tasks:0,my_open_tasks:allCampaigns().flatMap(fixtureTasks).filter(t=>t.owner_user_id===viewerId()&&t.status!=='COMPLETED').length}]})}
- if(url.pathname==='/api/ops-campaigns'&&route.request().method()==='GET'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole));const selected=url.searchParams.get('clientId');assert.ok(selected===null||selected==='2001');return respond({ok:true,client:selected?data.clients[0]:null,campaigns:allCampaigns().map(campaignRecord),scan_truncated:false})}
+ if(url.pathname==='/api/ops-campaigns/client-register'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm','sdr'].includes(sessionRole));const total=allCampaigns().length,done=allCampaigns().flatMap(fixtureTasks).filter(t=>t.status==='COMPLETED').length;return respond({ok:true,today,clients:[{client_id:2001,client_name:'Example Client',open_campaigns:total,live_campaigns:0,draft_campaigns:total,other_campaigns:0,closed_campaigns:0,archived_campaigns:0,simulations:0,total_tasks:total*10,completed_tasks:done,pending_tasks:total*10-done,blocked_tasks:0,overdue_tasks:0,unassigned_tasks:0,my_open_tasks:allCampaigns().flatMap(fixtureTasks).filter(t=>t.owner_user_id===viewerId()&&t.status!=='COMPLETED').length}]})}
+ if(url.pathname==='/api/ops-campaigns'&&route.request().method()==='GET'){assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm','sdr'].includes(sessionRole));const selected=url.searchParams.get('clientId');assert.ok(selected===null||selected==='2001');return respond({ok:true,client:selected?data.clients[0]:null,campaigns:allCampaigns().map(campaignRecord),scan_truncated:false})}
  if(url.pathname==='/api/ops-campaigns/choices'){assert.equal(url.searchParams.get('clientId'),'2001');return respond({ok:true,campaigns:allCampaigns().map(c=>({campaign_id:c.campaign_id,title:c.title})),scan_truncated:false})}
  if(url.pathname.startsWith('/api/ops-campaigns/')){
-  assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm'].includes(sessionRole),'No write or private read from unrelated preview roles');
+  assert.ok(['pm','atl','tl','coe','coe_atl','coe_tl','apm','sdr'].includes(sessionRole),'No write or private read from unrelated preview roles');
   const [, , , id,...rest]=url.pathname.split('/'),c=allCampaigns().find(c=>c.campaign_id===id);assert.ok(c,'Must open a canonical fixture campaign');
-  if(researchRole()&&!rest.length)return respond({ok:true,campaign:campaignRecord(c),initialBrief:fixtureBrief(c),tasks:[researchTask(c),researchTask(c,true)],notes:researchNotes,events:[],metrics:[],documents:[],workflow:researchGate(c),taskPermissions:fixtureTaskRights([researchTask(c),researchTask(c,true)]),scan_truncated:false,canAdmin:mockSuperAdmin});
+  if(researchRole()&&!rest.length)return respond({ok:true,campaign:campaignRecord(c),viewerUserId:viewerId(),initialBrief:fixtureBrief(c),tasks:[researchTask(c),researchTask(c,true)],notes:researchNotes,events:[],metrics:[],documents:[],workflow:researchGate(c),taskPermissions:fixtureTaskRights([researchTask(c),researchTask(c,true)]),scan_truncated:false,canAdmin:mockSuperAdmin});
   if(researchRole()&&rest[0]==='evidence'){
    const permissions={workbook:true,qbo:mockSuperAdmin,correct:mockSuperAdmin};
    if(rest[1]==='choices'){assert.equal(url.searchParams.get('kind'),'WORKBOOK');return respond({ok:true,choices:[{source:workbookSource,mapping:researchBook?.link||null,unavailable:false}],truncated:false})}
@@ -128,7 +128,7 @@ await page.route(base+'/**',async route=>{
    if(route.request().method()==='GET')return respond({ok:true,people:people.map(p=>({user_id:p.user_id,display_name:p.display_name,role:p.role})),truncated:false});
    const x=route.request().postDataJSON();assert.equal(x.action,'UPDATE_TASK');assert.equal(x.taskId,researchTask(c).record_id);assert.equal(x.expectedVersion,researchVersion);assert.equal(x.reason,'Correct research assignment');researchOwner=x.ownerUserId;researchStatus=x.status;researchVersion++;researchAdminWrites++;return respond({ok:true})
   }
-  if(!rest.length){const tasks=fixtureTasks(c);return respond({ok:true,campaign:campaignRecord(c),initialBrief:fixtureBrief(c),tasks,notes:[],events:[],metrics:[],documents:[],workflow:fixtureWorkflow(c),taskPermissions:fixtureTaskRights(tasks),scan_truncated:false,canAdmin:mockSuperAdmin})}
+  if(!rest.length){const tasks=fixtureTasks(c);return respond({ok:true,campaign:campaignRecord(c),viewerUserId:viewerId(),initialBrief:fixtureBrief(c),tasks,notes:[],events:[],metrics:[],documents:[],workflow:fixtureWorkflow(c),taskPermissions:fixtureTaskRights(tasks),scan_truncated:false,canAdmin:mockSuperAdmin})}
   if(rest[0]==='activity-metrics'){
    assert.equal(route.request().method(),'GET','Unlaunched fixture activity must be read-only');
    return respond({ok:true,rows:{},totals:{callsMade:0,callsConnected:0,emailsSent:0,repliesReceived:0},editable:false,launch:null,today,expectedVersion:campaignRevision.get(id)||0});
@@ -157,7 +157,7 @@ await page.route(base+'/**',async route=>{
    const revision=x.expectedVersion+1;campaignRevision.set(id,revision);
    const completed=[],pending=[];
    if(kind==='BRIEF'){
-    assert.ok(sessionRole==='pm'?['objective','targeting','all'].includes(x.briefScope):x.briefScope==='targeting');
+    assert.ok(['objective','targeting','all'].includes(x.briefScope));
     if(x.briefScope==='objective'){
      for(const k of ['products','industries','subIndustries','geographies','companyTypes','companySize','applications','buyerFunctions','designations','qualification','exclusions','clientInstructions','references'])assert.deepEqual(x.content[k],currentBrief(c)[k],'Other owner field must be unchanged: '+k);
     }
@@ -556,7 +556,7 @@ try{
  assert.equal(await journey.locator('.cj-phase').count(),3,'Journey is the default three-phase view');
  assert.equal(await journey.locator('button.cj-task').count(),10,'Journey uses all ten canonical responsibilities');
  assert.equal(await journey.locator('.cj-task[data-checkpoint="PLAN-02"]').getAttribute('data-editable'),'true','Responsible PM shares targeting');
- assert.equal(await journey.locator('.cj-task[data-checkpoint="CONTENT-02"]').getAttribute('data-editable'),'false','Shared targeting does not grant calling-playbook authority');
+ assert.equal(await journey.locator('.cj-task[data-checkpoint="CONTENT-02"]').getAttribute('data-editable'),'true','Calling playbook is a shared non-COE responsibility');
  const journeyRole=campaignDrawer.getByRole('combobox',{name:'Filter campaign responsibilities by owner',exact:true});
  await journeyRole.selectOption('role:am');
  assert.equal(await journey.locator('button.cj-task').count(),6,'AM role filter includes shared targeting');
@@ -592,7 +592,7 @@ try{
  assert.notEqual(timelineGeometry['CONTENT-01'].y,timelineGeometry['CONTENT-02'].y,'Same-day nodes are stacked')
  assert.equal(await campaignCanvas.locator('.ct-edge').count(),3,'Only recorded dependencies are drawn')
  await campaignDrawer.getByRole('button',{name:'Mine only',exact:true}).click()
- assert.equal(await campaignCanvas.locator('.ct-node').count(),6)
+ assert.equal(await campaignCanvas.locator('.ct-node').count(),5)
  assert.equal(await campaignCanvas.locator('.ct-node[data-editable=false]').count(),0)
  await campaignDrawer.getByRole('button',{name:'Mine only',exact:true}).click()
  await campaignCanvas.getByRole('button',{name:/Objective & hypothesis/}).click()
@@ -623,7 +623,7 @@ try{
  assert.equal(await campaignCanvas.getByRole('button',{name:/Objective & hypothesis/}).getAttribute('aria-pressed'),'true')
  await inline.getByRole('button',{name:'Close responsibility',exact:true}).click()
  await campaignCanvas.getByRole('button',{name:/ICP & targeting/}).click()
- await inline.getByText('Shared responsibility · edit and submit the targeting brief',{exact:true}).waitFor()
+ await inline.getByText('Shared responsibility · edit and submit the deliverable',{exact:true}).waitFor()
  await inline.getByRole('button',{name:'Edit brief',exact:true}).click()
  assert.equal(await inline.getByLabel('Strategic reasoning / hypothesis',{exact:true}).count(),0,'Shared targeting edit cannot overwrite strategy')
  await inline.getByLabel('Qualification criteria',{exact:true}).fill('Verified buyer qualification')
@@ -664,9 +664,8 @@ try{
  assert.equal(taskWrites.length,0,'Valid content submissions must not need task-status mutations')
  await inline.getByRole('button',{name:'Close responsibility',exact:true}).click()
  await campaignCanvas.getByRole('button',{name:/Calling playbook/}).click()
- await inline.getByText('Read-only · assigned employee must submit this responsibility',{exact:true}).waitFor()
- await inline.getByText('Read-only. Only the assigned responsibility owner can submit this deliverable.',{exact:true}).waitFor()
- assert.equal(await inline.getByRole('button',{name:'Write content',exact:true}).count(),0)
+ await inline.getByText('Shared responsibility · edit and submit the deliverable',{exact:true}).waitFor()
+ await inline.getByRole('button',{name:'Write content',exact:true}).waitFor()
  assert.equal(await inline.getByRole('button',{name:'Publish version',exact:true}).count(),0)
  await inline.getByRole('button',{name:'Close responsibility',exact:true}).click()
  await campaignDrawer.getByRole('button',{name:'Back to client campaigns',exact:true}).click()
@@ -676,8 +675,7 @@ try{
  await clientCampaigns.getByRole('combobox',{name:'Select campaign',exact:true}).selectOption('2001-01-12-2026')
  await campaignDrawer.getByRole('button',{name:'Strategy',exact:true}).click()
  await campaignDrawer.getByRole('button',{name:'Calling Playbook',exact:true}).click()
- await campaignDrawer.getByText('Read-only. Only the assigned responsibility owner can submit this deliverable.',{exact:true}).waitFor()
- assert.equal(await campaignDrawer.getByRole('button',{name:'Write content',exact:true}).count(),0)
+ await campaignDrawer.getByRole('button',{name:'Write content',exact:true}).waitFor()
  await campaignDrawer.getByRole('button',{name:'Results',exact:true}).click()
  await campaignDrawer.getByRole('button',{name:'+ Map QBO',exact:true}).waitFor()
  await campaignDrawer.getByRole('region',{name:'Campaign outreach activity',exact:true}).getByText('Daily activity becomes available after actual launch is confirmed.',{exact:true}).waitFor()
@@ -1063,8 +1061,7 @@ try{
  assert.equal(taskWrites.length,1,'ATL publishes the playbook without a separate task-status request')
  await atlInline.getByRole('button',{name:'Close responsibility',exact:true}).click()
  await atlCanvas.getByRole('button',{name:/Email drafts/}).click()
- await atlInline.getByText('Read-only. Only the assigned responsibility owner can submit this deliverable.',{exact:true}).waitFor()
- assert.equal(await atlInline.getByRole('button',{name:'Write content',exact:true}).count(),0)
+ await atlInline.getByRole('button',{name:'Write content',exact:true}).waitFor()
  await atlInline.getByRole('button',{name:'Close responsibility',exact:true}).click()
  assert.equal(await atlCampaign.getByRole('button',{name:'Super Admin controls',exact:true}).count(),0)
  await atlCampaign.getByRole('button',{name:'Back to client campaigns',exact:true}).click()
@@ -1073,7 +1070,7 @@ try{
  await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr'
  await page.goto(base+'/story/work/campaigns',{waitUntil:'domcontentloaded'})
- await page.waitForURL('**/story/workspace')
+ await page.getByRole('region',{name:'Campaign register workspace',exact:true}).waitFor()
  // Authorized TL target editor remains reachable by its existing direct route.
  // Tear down the old document before changing the mock authenticated session.
  await page.goto('about:blank',{waitUntil:'load'})

@@ -78,11 +78,18 @@ shared_step 'Prove private Worker credential names never entered the public Vite
 
 # Same pinned Playwright version and all browser tests as the Operations workflow.
 # Missing OS dependencies are a hard failure, not grounds to skip browser checks.
-npm install --no-save --package-lock=false --ignore-scripts playwright@1.55.0
-npx playwright install --with-deps chromium
+# Cloudflare's build user has no sudo/root. Install the locked browser
+# in a separate tool directory; do not mutate the app's locked dependencies.
+tooling="$(mktemp -d)"
+npm install --prefix "$tooling" --no-save --package-lock=false --ignore-scripts playwright@1.55.0
+test ! -e node_modules/playwright
+ln -s "$tooling/node_modules/playwright" node_modules/playwright
+node "$tooling/node_modules/playwright/cli.js" install chromium
+# Verify the browser actually launches; missing host libraries fail the gate.
+node --input-type=module -e 'import { chromium } from "playwright"; const browser=await chromium.launch({headless:true}); await browser.close(); console.log("Pinned Chromium launch verified")'
 npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/operations-preview.log 2>&1 &
 preview_pid=$!
-trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+trap 'kill "$preview_pid" 2>/dev/null || true; rm -f node_modules/playwright; rm -rf "$tooling"' EXIT
 ready=0
 for attempt in $(seq 1 50); do
   if curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then ready=1; break; fi
