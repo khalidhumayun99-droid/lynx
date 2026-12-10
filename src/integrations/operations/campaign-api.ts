@@ -645,6 +645,7 @@ async function reconcileContentSafely(db:D1Database,env:CampaignEnv,campaignId:s
   let snapshot:Awaited<ReturnType<typeof loadWorkflow>>|undefined;
   for(const code of submitted){
    const proof=objectRecord(proofs[code]);
+   if(!numericId(proof.actorUserId)||typeof proof.actorRole!=='string'||typeof proof.submittedAtUtc!=='string')continue;
    snapshot??=await loadWorkflow(db,root,env);
    const {state,rows}=snapshot;
    if(validatedCompletion(code,state)){pending.splice(pending.indexOf(code),1);continue}
