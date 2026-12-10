@@ -38,6 +38,20 @@ shared_step() {
 }
 
 if [[ -n "$GITHUB_HEAD_REF" && "$GITHUB_HEAD_REF" != main ]]; then
+  # Workers Builds checks out a shallow detached commit. The canonical GitHub
+  # scope check requires the true common ancestor, not just the main tip.
+  git check-ref-format "refs/heads/$GITHUB_HEAD_REF"
+  main_ref='+refs/heads/main:refs/remotes/origin/main'
+  feature_ref="+refs/heads/$GITHUB_HEAD_REF:refs/remotes/origin/$GITHUB_HEAD_REF"
+  if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+    git fetch --no-tags --unshallow origin "$main_ref" "$feature_ref"
+  else
+    git fetch --no-tags origin "$main_ref" "$feature_ref"
+  fi
+  git merge-base refs/remotes/origin/main HEAD >/dev/null
+  if [[ -n "${WORKERS_CI_COMMIT_SHA:-}" ]]; then
+    test "$(git rev-parse HEAD)" = "$WORKERS_CI_COMMIT_SHA"
+  fi
   shared_step 'Enforce unified integration file allowlist'
 fi
 npm ci
