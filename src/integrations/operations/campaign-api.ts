@@ -46,6 +46,25 @@ const roles=new Set(['coe','coe_atl','coe_tl','atl','tl','pm','apm','sdr']);
 const campaignCreatorRoles=new Set(['coe_atl','coe_tl','atl','tl','pm','apm','sdr','super_admin']);
 // Owner-approved campaign-only PM portfolio access. Other roles retain verified
 // assignment/reporting scope. Active client_registry is the eligibility source.
+
+/** Authorized IDs are passed as one JSON parameter to stay within hosted D1's SQL variable budget. */
+export async function campaignClientOptions(db:D1Database,ids:number[]):Promise<ClientRow[]>{
+ if(!ids.length)return [];
+ const rows=await db.prepare(
+  'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name, '+
+  "(SELECT u.display_name FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id "+
+  "AND u.operational_active=1 WHERE a.client_id=c.client_id AND a.responsibility='COE' "+
+  'AND a.effective_to_utc IS NULL ORDER BY a.client_assignment_id DESC LIMIT 1) AS coe_name, '+
+  "(SELECT u.display_name FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id "+
+  "AND u.operational_active=1 WHERE a.client_id=c.client_id AND a.responsibility='ATL' "+
+  'AND a.effective_to_utc IS NULL ORDER BY a.client_assignment_id DESC LIMIT 1) AS atl_name '+
+  'FROM client_registry c '+
+  'WHERE c.operational_active=1 AND c.client_id IN (SELECT value FROM json_each(?)) ORDER BY lower(c.account_key)'
+ ).bind(JSON.stringify(ids)).all<ClientRow>();
+ if(!rows.success)throw Error('Campaign client options unavailable');
+ return rows.results;
+}
+
 export async function readableClientIds(db:D1Database,actor:Actor):Promise<number[]>{
  if(isResearchRole(actor.role)){const scope=researchClientScope(actor);const r=await db.prepare(scope.sql+' ORDER BY 1').bind(...scope.params).all<{client_id:number}>();if(!r.success)throw Error('COE scope unavailable');return r.results.map(x=>x.client_id)}
  if(actor.role==='super_admin'||isPortfolioManager(actor.role)){
@@ -768,19 +787,8 @@ async function dispatchCampaignRequest(request:Request,env:CampaignEnv):Promise<
   if(path==='/api/ops-campaigns/clients'&&request.method==='GET'){
    const ids=await readableClientIds(db,actor);
    if(ids.length===0)return output({ok:true,clients:[],canCreate:false,canAdmin:actor.role==='super_admin'});
-   const keys=ids.map(()=>'?').join(',');
-   const rows=await db.prepare(
-    'SELECT c.client_id,COALESCE(c.display_name,c.account_key) AS client_name, '+
-    "(SELECT u.display_name FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id "+
-    "AND u.operational_active=1 WHERE a.client_id=c.client_id AND a.responsibility='COE' "+
-    'AND a.effective_to_utc IS NULL ORDER BY a.client_assignment_id DESC LIMIT 1) AS coe_name, '+
-    "(SELECT u.display_name FROM v_client_team_assignment_rows a JOIN user_registry u ON u.user_id=a.user_id "+
-    "AND u.operational_active=1 WHERE a.client_id=c.client_id AND a.responsibility='ATL' "+
-    'AND a.effective_to_utc IS NULL ORDER BY a.client_assignment_id DESC LIMIT 1) AS atl_name '+
-    'FROM client_registry c '+
-    'WHERE c.operational_active=1 AND c.client_id IN ('+keys+') ORDER BY lower(c.account_key)'
-   ).bind(...ids).all<ClientRow>();
-   return output({ok:true,clients:rows.results||[],canCreate:campaignCreatorRoles.has(actor.role),canAdmin:actor.role==='super_admin',schedulingV2:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'&&(isPortfolioManager(actor.role)||actor.role==='super_admin')});
+   const clients=await campaignClientOptions(db,ids);
+   return output({ok:true,clients,canCreate:campaignCreatorRoles.has(actor.role),canAdmin:actor.role==='super_admin',schedulingV2:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'&&(isPortfolioManager(actor.role)||actor.role==='super_admin')});
   }
   // Compact, explicitly requested predecessor/reuse choices; never scan the full portfolio.
   if(path==='/api/ops-campaigns/choices'&&request.method==='GET'){

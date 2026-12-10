@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {handleCampaignAdmin} from './campaign-admin.ts';
 import {handleCampaignEvidence,evidenceMetrics} from './campaign-evidence.ts';
-import {updateTask,readableClientIds,canReadCampaign,addTaskNote,createCampaign,saveContent,asJson} from './campaign-api.ts';
+import {updateTask,readableClientIds,canReadCampaign,addTaskNote,createCampaign,saveContent,asJson,campaignClientOptions} from './campaign-api.ts';
 import {CAMPAIGN_TASKS,istParts,dateShift,campaignBaseId} from './campaign-core.ts';
 import {emptyBrief,emptyCall} from './campaign-content.ts';
 import {completionGate,signWorkflow,workflowDigest,workflowOverview} from './campaign-workflow.ts';
@@ -432,5 +432,29 @@ test('campaign reads use bounded authorization queries and a single consistent w
   detail=await asJson(db,root(),f.env,actor);
   assert.equal(detail.workflow[task('CONTENT-01').record_id].validated,true);
   assert.equal(detail.workflow[task('LIST-01').record_id].validated,false);
+ }finally{f.sql.close()}
+});
+
+
+test('client options keep the hosted D1 variable budget with more than 100 authorized clients',async()=>{
+ const f=fixture();
+ try{
+  f.sql.exec("DROP VIEW v_client_team_assignment_rows; CREATE VIEW v_client_team_assignment_rows AS SELECT rowid AS client_assignment_id,* FROM client_team_assignments");
+  const insert=f.sql.prepare("INSERT INTO client_registry(client_id,operational_active,display_name,account_key) VALUES(?,?,?,?)");
+  const ids=[2001];
+  for(let i=3001;i<=3150;i++){insert.run(i,1,'Client '+i,'client-'+i);ids.push(i)}
+  insert.run(3999,0,'Inactive','inactive');
+  const bound=[];
+  const db={...f.db,prepare(query){
+   const statement=f.db.prepare(query);
+   return {...statement,bind(...args){bound.push(args.length);if(args.length>100)throw Error('D1_ERROR: too many SQL variables');return statement.bind(...args)}};
+  }};
+  const rows=await campaignClientOptions(db,[...ids,3999]);
+  assert.equal(rows.length,151);
+  assert.deepEqual(rows.map(row=>row.client_id).sort((a,b)=>a-b),ids);
+  assert.equal(rows.find(row=>row.client_id===2001).atl_name,'ATL');
+  assert.equal(rows.find(row=>row.client_id===2001).coe_name,'COE');
+  assert.deepEqual(bound,[1]);
+  assert.deepEqual(await campaignClientOptions(db,[]),[]);
  }finally{f.sql.close()}
 });
