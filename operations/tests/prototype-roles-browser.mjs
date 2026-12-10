@@ -1243,6 +1243,26 @@ try{
  assert.ok(page.url().endsWith('/story/workspace'));
  await coeCanvas.getByRole('button',{name:'Fit canvas',exact:true}).click();
  await coeCanvas.getByRole('button',{name:'Zoom in',exact:true}).click();
+ // The COE drawing surface remains neutral when the actual OG accent changes.
+ const canvasAppearance=page.getByRole('button',{name:'Appearance controls',exact:true});
+ await canvasAppearance.click();
+ const canvasStudio=page.getByRole('dialog',{name:'LYNX OG appearance studio'});
+ await canvasStudio.getByRole('button',{name:/Reset OG appearance/}).click();
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('.cl-scroll')).backgroundColor==='rgb(255, 255, 255)');
+ await canvasStudio.getByRole('button',{name:'Choose Deep teal',exact:true}).click();
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('.cl-wires linearGradient stop')).stopColor==='rgb(20, 108, 112)');
+ const neutralTexture=await coeCanvas.locator('.cl-scroll').evaluate(el=>getComputedStyle(el).backgroundImage);
+ await canvasStudio.getByRole('button',{name:'Choose Terracotta',exact:true}).click();
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('.cl-wires linearGradient stop')).stopColor==='rgb(162, 77, 61)');
+ assert.equal(await coeCanvas.locator('.cl-scroll').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+ assert.equal(await coeCanvas.locator('.cl-scroll').evaluate(el=>getComputedStyle(el).backgroundImage),neutralTexture);
+ assert.equal(await coeCanvas.locator('.cl-wires ellipse').count(),0,'No large accent glow on the drawing surface');
+ await canvasStudio.getByRole('button',{name:'Close appearance studio'}).click();
+ await page.getByRole('button',{name:'Toggle light and deep darkness',exact:true}).click();
+ await page.waitForFunction(()=>getComputedStyle(document.querySelector('.cl-scroll')).backgroundColor==='rgb(25, 28, 31)');
+ await canvasAppearance.click();
+ await canvasStudio.getByRole('button',{name:/Reset OG appearance/}).click();
+ await canvasStudio.getByRole('button',{name:'Close appearance studio'}).click();
  await page.screenshot({path:'operations/tests/prototype-previews/coe-linear-overview.png',fullPage:true});
  await page.setViewportSize({width:390,height:844});
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2),'COE linear overview remains contained on mobile');
