@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Owner-approved approved-only meeting visibility; no intake or write authorization changes.
+            if [ "$GITHUB_HEAD_REF" = "karan/approved-only-meeting-register-20261210" ]; then
+              case "$file" in
+                .github/workflows/lynx-shared-shell-validate.yml|operations/tests/prototype-roles-browser.mjs|src/features/prototype/story-pm.tsx|src/features/prototype/story-sdr-management.tsx|src/integrations/operations/prototype.ts|src/integrations/operations/prototype.test.mjs|src/integrations/operations/story-sdr-workbench.ts|src/integrations/operations/story-sdr-workbench.test.mjs) continue ;;
+                *) echo "::error file=$file::Outside approved-only meeting register boundary"; exit 1 ;;
+              esac
+            fi
             # Shared ATL/TL/PM meeting register, with existing PM assignment endpoint and no added grants.
             if [ "$GITHUB_HEAD_REF" = "karan/universal-meeting-register-20261209" ]; then
               case "$file" in
