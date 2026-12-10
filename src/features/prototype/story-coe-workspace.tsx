@@ -155,7 +155,7 @@ export function StoryCoeWorkspace(){
  const guard=useRef({busy:false,dirty:false});
  const recordGuard=useCallback((v:{busy:boolean;dirty:boolean})=>{guard.current=v},[]);
  const leaveFocus=()=>!guard.current.busy&&(!guard.current.dirty||window.confirm('Discard unsaved research changes?'));
- const openFocus=(card:CoeTaskCard)=>{if(focus?.key===card.key)return true;if(!leaveFocus())return false;setFocus(card);return true};
+ const openFocus=(card:CoeTaskCard)=>{if(focus?.key===card.key){setFocus(card);return true;}if(!leaveFocus())return false;setFocus(card);return true};
  const refresh=useCallback(()=>setRevision(n=>n+1),[]);
  useEffect(()=>{if(!allowed)return;const c=new AbortController();setLoading(true);setError('');
   void getStoryResearchSnapshot({status:mode==='work'?'open':status,q:mode==='work'?undefined:search,clientId:mode==='work'?undefined:client?Number(client):undefined},c.signal).then(d=>{if(!c.signal.aborted)setData(d)}).catch(e=>{if(!c.signal.aborted){setData(null);setError(e instanceof Error?e.message:'COE work queue unavailable')}}).finally(()=>{if(!c.signal.aborted)setLoading(false)});
