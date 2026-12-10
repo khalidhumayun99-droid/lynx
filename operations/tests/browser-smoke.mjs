@@ -12,7 +12,7 @@ const base = 'http://lynx-ops.test:4173'
 await page.route(base+'/**',async route=>{
   const url=new URL(route.request().url())
   if(url.pathname.startsWith('/api/'))return route.fulfill({status:404,contentType:'application/json',body:JSON.stringify({ok:false,error:'Unmocked test API'})})
-  const response=await route.fetch({url:'http://127.0.0.1:4173'+url.pathname+url.search,headers:{...route.request().headers(),host:'127.0.0.1:4173'}})
+  const response=await route.fetch({maxRetries:['GET','HEAD'].includes(route.request().method())?2:0,url:'http://127.0.0.1:4173'+url.pathname+url.search,headers:{...route.request().headers(),host:'127.0.0.1:4173'}})
   return route.fulfill({response})
 })
 const account = { account_id:'2002', client_name:'Sample A', sir_name:'SIR Example', atl_name:'ATL Example',

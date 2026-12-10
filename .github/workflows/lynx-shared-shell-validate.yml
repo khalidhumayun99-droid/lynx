@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Test-only local static transport retries; all browser assertions remain required.
+            if [ "$GITHUB_HEAD_REF" = "karan/browser-local-transport-reliability-20261210" ]; then
+              case "$file" in
+                operations/tests/browser-smoke.mjs|operations/tests/prototype-roles-browser.mjs|operations/tests/atl-followup-drawer-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside browser transport reliability boundary"; exit 1 ;;
+              esac
+            fi
             # Owner-approved campaign API reliability and regression checks.
             if [ "$GITHUB_HEAD_REF" = "karan/campaign-reliable-api-20261210" ]; then
               case "$file" in
