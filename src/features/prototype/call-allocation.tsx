@@ -14,7 +14,8 @@ type Change=Omit<Patch,'expectedVersion'>
 const API='/api/lynx-call-allocation'
 async function request<T>(query='',patch?:Patch,signal?:AbortSignal):Promise<T>{
  const r=await fetch(API+query,{credentials:'same-origin',cache:'no-store',signal,...(patch?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)}:{})})
- const b=await r.json()
+ const raw:unknown=await r.json()
+ const b=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw as Record<string,unknown>:{}
  if(!r.ok||b.ok!==true)throw Error(typeof b.error==='string'?b.error:'Allocation source unavailable')
  return b as T
 }
