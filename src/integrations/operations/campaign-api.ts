@@ -575,8 +575,8 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
 function objectRecord(v:unknown):Record<string,unknown>{return v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{}}
 const contentConfirmation:Record<ContentCheckpoint,string>={'PLAN-01':'Campaign objective and hypothesis submitted','PLAN-02':'ICP and targeting criteria submitted','CONTENT-01':'Email drafts submitted for the current brief','CONTENT-02':'Calling playbook published for the current brief'};
 /** A persisted submission is evidence, not an inferred attestation. Reconcile only
- * its exact fingerprint/document and original verified owner. A different
- * employee's submission or changed content cannot be credited to that owner. */
+ * its exact fingerprint/document and original verified submitter. The
+ * recorded task owner is not substituted for the employee who did the work. */
 async function reconcileContentSafely(db:D1Database,env:CampaignEnv,campaignId:string){
  const completed:string[]=[],pending:string[]=[];
  try{
