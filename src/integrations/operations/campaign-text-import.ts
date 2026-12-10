@@ -66,7 +66,7 @@ function readBrief(m:SectionMap,base:Brief,scope:BriefScope):Brief{
  const g=(s:string)=>get(m,s),next:Brief={...base};
  if(scope!=='targeting')Object.assign(next,{
   type:choice(g('Campaign type'),CAMPAIGN_TYPES,'Campaign type'),angle:choice(g('Campaign angle'),CAMPAIGN_ANGLES,'Campaign angle'),
-  executionMonth:oneLine(g('Execution month'),'Execution month'),slot:integer(g('Campaign slot'),1,2,'Campaign slot') as 1|2,previousCampaignId:oneLine(g('Previous campaign'),'Previous campaign'),
+  executionMonth:oneLine(g('Execution month'),'Execution month'),slot:g('Campaign slot')===''?null:integer(g('Campaign slot'),1,2,'Campaign slot') as 1|2,previousCampaignId:oneLine(g('Previous campaign'),'Previous campaign'),
   objective:g('Objective'),hypothesis:g('Hypothesis'),targetCompanies:optionalCount(g('Company target'),'Company target'),targetContacts:optionalCount(g('Contact target'),'Contact target'),targetQbos:optionalCount(g('QBO target'),'QBO target'),minimumRunDays:integer(g('Minimum run days'),1,366,'Minimum run days')
  });
  if(scope!=='objective')Object.assign(next,{
