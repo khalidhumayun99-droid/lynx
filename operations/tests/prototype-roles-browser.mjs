@@ -164,7 +164,7 @@ await page.route(base+'/**',async route=>{
     if(x.briefScope==='targeting')for(const k of ['objective','hypothesis','targetQbos','targetCompanies','targetContacts','minimumRunDays'])assert.deepEqual(x.content[k],currentBrief(c)[k],'Targeting must preserve strategic field '+k);
     campaignBriefs.set(id,x.content);briefVersions.set(id,briefVersion(c)+1);
     const code=x.briefScope==='objective'?'PLAN-01':'PLAN-02';
-    if(code==='PLAN-01'&&x.content.objective&&x.content.hypothesis||code==='PLAN-02'&&x.content.products.length&&x.content.industries.length&&x.content.geographies.length&&x.content.qualification&&x.content.exclusions&&taskState(c,'PLAN-01')==='COMPLETED'){recordState(c,code,'COMPLETED');completed.push(code)}else pending.push(code);
+    if(code==='PLAN-01'&&x.content.objective&&x.content.hypothesis||code==='PLAN-02'&&x.content.products.length&&x.content.industries.length&&taskState(c,'PLAN-01')==='COMPLETED'){recordState(c,code,'COMPLETED');completed.push(code)}else pending.push(code);
    }else{
     assert.ok(briefVersion(c)>0,'Structured brief must exist before script submission');
     campaignVersions.set(id,[{...campaignRecord(c),record_id:id+':DOCUMENT:CONTENT:'+kind+':'+revision,record_type:'DOCUMENT',status:x.publish?'PUBLISHED':'DRAFT',payload:{kind,revision,briefVersion:briefVersion(c),content:x.content}},...(campaignVersions.get(id)||[])]);
@@ -523,6 +523,23 @@ try{
  await clientCampaigns.getByRole('combobox',{name:'Select campaign',exact:true}).waitFor()
  await clientCampaigns.getByRole('button',{name:'Create campaign',exact:true}).click()
  assert.equal(await clientCampaigns.getByRole('combobox',{name:'Client *',exact:true}).inputValue(),'2001')
+ const intelligence=clientCampaigns.getByRole('region',{name:'Import campaign intelligence'})
+ const paste=intelligence.getByRole('textbox',{name:'Campaign intelligence text'})
+ assert.equal(await paste.inputValue(),'')
+ assert.equal(await paste.getAttribute('rows'),'3')
+ assert.equal(await intelligence.getByRole('button',{name:'Copy Instructions',exact:true}).count(),1)
+ assert.equal(await intelligence.getByText('Preview',{exact:true}).count(),0)
+ await paste.fill('# Not a heading')
+ await intelligence.getByRole('button',{name:'Apply to fields',exact:true}).click()
+ await intelligence.getByRole('alert').waitFor()
+ assert.equal(await paste.inputValue(),'# Not a heading')
+ await paste.fill('# Campaign Identity\n## Campaign name\nStory campaign fixture\n# Campaign Strategy\n## Objective\nFind qualified buyers')
+ await intelligence.getByRole('button',{name:'Apply to fields',exact:true}).click()
+ await intelligence.getByRole('status').filter({hasText:'Applied to form. Complete:'}).waitFor()
+ assert.equal(await paste.inputValue(),'')
+ assert.equal(await clientCampaigns.getByRole('textbox',{name:'Campaign name *',exact:true}).inputValue(),'Story campaign fixture')
+ page.once('dialog',d=>d.accept())
+ await clientCampaigns.getByRole('button',{name:'Use minimal draft',exact:true}).click()
  await clientCampaigns.getByRole('textbox',{name:'Campaign name *',exact:true}).fill('Story campaign fixture')
  assert.equal(await clientCampaigns.getByLabel('Campaign type *',{exact:true}).count(),0)
  await clientCampaigns.getByLabel('Planned launch date *',{exact:true}).fill(today)
@@ -590,7 +607,7 @@ try{
  await inline.getByRole('button',{name:'Edit brief',exact:true}).click()
  await inline.getByLabel('Campaign type *',{exact:true}).selectOption('NEW')
  await inline.getByLabel('Campaign angle *',{exact:true}).selectOption('INDUSTRY')
- await inline.getByLabel('Campaign slot *',{exact:true}).selectOption('1')
+ assert.equal(await inline.getByLabel('Campaign slot *',{exact:true}).count(),0)
  assert.equal(await inline.getByLabel('Qualification criteria',{exact:true}).count(),0)
  await inline.getByLabel('Strategic reasoning / hypothesis',{exact:true}).fill('Fixture hypothesis')
  await inline.getByRole('button',{name:'Submit strategy deliverable',exact:true}).click()
