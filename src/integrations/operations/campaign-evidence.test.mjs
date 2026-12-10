@@ -386,14 +386,27 @@ test('campaign reads use bounded authorization queries and a single consistent w
   assert.equal(created.status,201);
   const id=(await created.json()).campaign_id,get=id=>f.sql.prepare('SELECT * FROM campaign_records WHERE record_id=?').get(id),root=()=>get(id),task=code=>get(id+':TASK:'+code);
   let failWorkflow=false;const queries=[];
-  const db={...f.db,prepare(query){queries.push(query);if(failWorkflow&&query.startsWith('WITH workflow_snapshot'))throw Error('D1 temporary database timeout');return f.db.prepare(query)}};
+  const db={...f.db,prepare(query){
+   queries.push(query);
+   // SQLite locally permits more compound SELECT terms than hosted D1.
+   // Reproduce the live Acro failure instead of allowing an unrealistic mock.
+   if(query.startsWith('SELECT ? AS code WHERE')){
+    const terms=query.split('SELECT ? AS code WHERE').length-1;
+    if(terms>5)throw Error('D1_ERROR: too many terms in compound SELECT: SQLITE_ERROR');
+    assert.ok(terms<=4,'Keep authority groups within the tested D1 budget');
+   }
+   if(failWorkflow&&query.startsWith('WITH workflow_snapshot'))throw Error('D1 temporary database timeout');
+   return f.db.prepare(query);
+  }};
   let detail=await asJson(db,root(),f.env,actor);
   assert.equal(detail.workflow[task('PLAN-01').record_id].validated,true);
   assert.equal(detail.workflow[task('PLAN-02').record_id].validated,true);
   assert.equal(detail.taskPermissions[task('LIST-01').record_id],false);
   assert.equal(detail.taskPermissions[task('CONTENT-01').record_id],true);
   assert.equal(queries.filter(q=>q.startsWith('WITH workflow_snapshot')).length,1);
-  assert.ok(queries.filter(q=>q.startsWith('SELECT ? AS code WHERE')).length<=3);
+  const authorityQueries=queries.filter(q=>q.startsWith('SELECT ? AS code WHERE'));
+  assert.equal(authorityQueries.length,3);
+  assert.equal(Object.values(detail.taskPermissions).filter(Boolean).length,9,'Every existing authorized non-COE checkpoint must remain available');
   const body={expectedVersion:root().record_version,requestId:crypto.randomUUID(),content:{drafts:[{type:'',subject:'Introduction',body:'Qualified OEM introduction',instructions:''}]},publish:true};
   f.beforeBatch(()=>{failWorkflow=true});
   const saved=await saveContent(db,actor,root(),request(body),'EMAIL_SEQUENCE',f.env);
