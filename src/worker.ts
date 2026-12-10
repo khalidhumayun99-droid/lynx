@@ -11,6 +11,7 @@ import {handleLynxOtp, type OtpEnv} from './integrations/lynx-otp/gateway.ts'
 import { handleOperationsRequest, isOperationsPath, type OperationsPilotEnv } from './integrations/operations/private-gateway.ts'
 import {handleCampaignRequest} from './integrations/operations/campaign-api.ts'
 import {handlePrototype} from './integrations/operations/prototype.ts'
+import {handleCallAllocation} from './integrations/operations/call-allocation-api.ts'
 import { handleSdrCqiRequest, type CqiSdrBridgeEnv } from './integrations/cqi/server-bridge.ts'
 import { handlePublicCqiRequest } from './integrations/cqi/public-read.ts'
 import { handleMarketIntelligenceRequest } from './integrations/market-intelligence/private-gateway.ts'
@@ -72,6 +73,7 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
     if (pathname.startsWith('/api/admin-control/')) return handleAdminGateway(request, env)
 
     // Independent authenticated GET-only prototype, never a production role grant.
+    if(pathname==='/api/lynx-call-allocation')return handleCallAllocation(request,env)
     if(pathname.startsWith('/api/prototype/'))return handlePrototype(request,env)
 
     // Typed-record Campaign Launcher: direct injcoedb, independent of Cleaner writes.

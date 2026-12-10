@@ -1,0 +1,187 @@
+import {currentLynxOrgRole,currentLynxInsightsSession,type OtpEnv} from '../lynx-otp/gateway.ts'
+import {managementScope,type Person as DirectoryPerson,type Line,type ManagementRole} from '../../features/prototype/story-sdr-management-model.ts'
+import {ctToday,readAllocationPerformanceEvidence} from './prototype.ts'
+import {validCount,validId,validCalls,retainedHistory,sum,total,type Account,type Plan,type Calls,type Patch,type PerformanceFact} from '../../features/prototype/call-allocation-model.ts'
+
+type Row=Record<string,unknown>
+type Directory=DirectoryPerson&{memberId:string}
+type Scope=NonNullable<ReturnType<typeof managementScope>>
+type AllocationAccount=Account&{stored:boolean}
+type Stored={id:number;atl_id:number|null;target_calls:number|null;current_allocation:string;default_sdr_capacity:number|null;sdr_capacity:string;atl_capacity:string;version:number}
+type Client={id:number;name:string;atlId:number|null}
+type Context={db:D1Database;hash:string;role:ManagementRole;actor:number;scope:Scope;directory:Directory[];home:Map<number,number>;clients:Client[];records:Map<number,Stored>;config:Stored;standard:number;sdrCaps:Calls;atlCaps:Calls;accounts:AllocationAccount[];plan:Plan;unassigned:Client[]}
+const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}})
+const fail=(error:string,status=400)=>reply({ok:false,error},status)
+const object=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x)
+const parse=(x:string)=>JSON.parse(x) as unknown
+function readCaps(x:string):Calls{
+ const raw=parse(x)
+ if(!object(raw)||Object.entries(raw).some(([id,n])=>!/^[1-9]\d*$/.test(id)||!validId(Number(id))||!validCount(n)))throw Error('Invalid stored capacity')
+ return raw as Calls
+}
+function readAllocation(x:string):Calls{const a=parse(x);if(!validCalls(a))throw Error('Invalid stored allocation');return a}
+const directorySql="SELECT u.user_id,u.display_name,u.primary_role_code role,u.slack_member_id FROM user_registry u JOIN org_people p ON p.member_id=u.slack_member_id AND p.active=1 AND p.team='SDR' AND p.role=u.primary_role_code WHERE u.operational_active=1 AND u.operational_team='SDR' AND u.primary_role_code IN ('SDR','ATL','TL') ORDER BY lower(u.display_name),u.user_id"
+const hierarchySql="SELECT DISTINCT l.user_id,l.manager_user_id,l.relation_scope FROM user_reporting_lines l JOIN user_registry u ON u.user_id=l.user_id AND u.operational_active=1 JOIN user_registry m ON m.user_id=l.manager_user_id AND m.operational_active=1 WHERE l.effective_to_utc IS NULL AND l.evidence_status<>'CONFLICT_REVIEW'"
+const actorSql="SELECT u.user_id FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN user_registry u ON u.slack_member_id=i.slack_member_id JOIN org_people p ON p.member_id=i.slack_member_id WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND i.verified_at_utc IS NOT NULL AND p.active=1 AND p.role=? AND p.team='SDR' AND u.operational_active=1 AND u.primary_role_code=? AND u.operational_team='SDR'"
+const activeClient="c.operational_active=1 AND lower(trim(c.account_key))<>'test manufacturing'"
+const allRows=async(db:D1Database,sql:string,...args:(string|number)[])=>(await db.prepare(sql).bind(...args).all<Row>()).results
+async function loadContext(request:Request,env:OtpEnv):Promise<Context|Response>{
+ const [role,hash]=await Promise.all([currentLynxOrgRole(request,env),currentLynxInsightsSession(request,env)])
+ if(!hash||!role)return fail('Verified LYNX login required',401)
+ if(role!=='atl'&&role!=='tl')return fail('Verified active SDR ATL or TL required',403)
+ if(!env.injcoedb)return fail('Allocation data unavailable',503)
+ const db=env.injcoedb,verifiedRole=role.toUpperCase() as ManagementRole
+ if(env.LYNX_OTP_RATE_LIMITER&&!(await env.LYNX_OTP_RATE_LIMITER.limit({key:'lynx-call-allocation:'+hash.slice(0,24)})).success)return fail('Too many requests',429)
+ const [actorResult,peopleResult,linesResult,clientResult,recordResult]=await db.batch([
+  db.prepare(actorSql).bind(hash,verifiedRole,verifiedRole),
+  db.prepare(directorySql),db.prepare(hierarchySql),
+  db.prepare("SELECT c.client_id,coalesce(nullif(trim(c.display_name),''),c.account_key) client_name,a.atl_id FROM client_registry c LEFT JOIN client_team_assignments a USING(client_id) WHERE "+activeClient+" ORDER BY lower(c.account_key)"),
+  db.prepare("SELECT id,atl_id,target_calls,current_allocation,default_sdr_capacity,sdr_capacity,atl_capacity,version FROM sdr_call_allocation")
+ ])
+ const actorRows=actorResult.results as Row[]
+ if(actorRows.length!==1||!validId(actorRows[0].user_id))return fail('Verified employee required',403)
+ const actor=actorRows[0].user_id
+ const directory=(peopleResult.results as Row[]).map(r=>({user_id:Number(r.user_id),display_name:String(r.display_name),role:String(r.role),memberId:String(r.slack_member_id)}))
+ const hierarchy=(linesResult.results as Row[]).map(r=>({user_id:Number(r.user_id),manager_user_id:Number(r.manager_user_id),relation_scope:String(r.relation_scope)})) as Line[]
+ const scope=managementScope(directory,hierarchy,verifiedRole,actor)
+ if(!scope)return fail('Verified SDR management scope unavailable',403)
+ const clients=(clientResult.results as Row[]).map(r=>({id:Number(r.client_id),name:String(r.client_name),atlId:r.atl_id===null?null:Number(r.atl_id)}))
+ const records=new Map((recordResult.results as unknown as Stored[]).map(r=>[r.id,r])),config=records.get(0)
+ if(!config||!validCount(config.default_sdr_capacity)||!Number.isSafeInteger(config.version))return fail('Allocation schema not initialized',503)
+ const standard=config.default_sdr_capacity,sdrCaps=readCaps(config.sdr_capacity),atlCaps=readCaps(config.atl_capacity)
+ const atls=directory.filter(p=>p.role==='ATL'),atlIds=new Set(atls.map(p=>p.user_id)),home=new Map<number,number>()
+ for(const a of atls){const resolved=managementScope(directory,hierarchy,'ATL',a.user_id);for(const id of resolved?.sdrs??[])home.set(id,a.user_id)}
+ const allowedAtls=new Set(scope.atls),completeScope=verifiedRole==='TL'&&atls.every(a=>allowedAtls.has(a.user_id))
+ const accounts:AllocationAccount[]=clients.flatMap(c=>{
+  const r=records.get(c.id),cluster=r?.atl_id??c.atlId
+  if(cluster===null)return []
+  return [{id:c.id,name:c.name,cluster,target:r?.target_calls??null,alloc:r?readAllocation(r.current_allocation):{},version:r?.version??0,editable:allowedAtls.has(cluster),stored:!!r}]
+ })
+ const visible=accounts.filter(a=>allowedAtls.has(a.cluster)),visibleIds=new Set(visible.map(a=>a.id))
+ const visibleSdrIds=new Set<number>(scope.sdrs)
+ for(const a of visible)for(const id of Object.keys(a.alloc).map(Number))if(home.has(id))visibleSdrIds.add(id)
+ const warnings:string[]=[]
+ if(visible.some(a=>Object.keys(a.alloc).some(id=>!home.has(Number(id)))))warnings.push('Some allocations refer to SDRs without a current verified reporting line; their calls remain included in client totals.')
+ const unassigned=completeScope?clients.filter(c=>!atlIds.has(records.get(c.id)?.atl_id??c.atlId??0)):[]
+ if(unassigned.length)warnings.push(unassigned.length+' active clients have no verified allocation cluster.')
+ const people=directory.filter(p=>p.role==='SDR'&&visibleSdrIds.has(p.user_id)&&home.has(p.user_id)).map(p=>{
+  const id=p.user_id,h=home.get(id)!,external=accounts.filter(a=>!visibleIds.has(a.id)&&a.alloc[String(id)]>0)
+  return {id,name:p.display_name,home:h,capacity:sdrCaps[String(id)]??standard,override:sdrCaps[String(id)]??null,outsideAssigned:sum(external.map(a=>a.alloc[String(id)])),external:allowedAtls.has(h)?external.map(a=>({clientId:a.id,name:a.name,calls:a.alloc[String(id)]})):[]}
+ })
+ const clusters=atls.filter(a=>allowedAtls.has(a.user_id)).map(a=>{
+  let incoming=0,outgoing=0
+  for(const account of accounts)for(const [key,n] of Object.entries(account.alloc)){const h=home.get(Number(key));if(h===undefined)continue;if(account.cluster===a.user_id&&h!==a.user_id)incoming+=n;if(account.cluster!==a.user_id&&h===a.user_id)outgoing+=n}
+  return {id:a.user_id,name:a.display_name,override:atlCaps[String(a.user_id)]??null,incoming,outgoing}
+ })
+ const plan:Plan={ok:true,version:config.version,standard,role:verifiedRole,clusters,people,accounts:visible.map(({stored,...a})=>a),canEdit:true,canSetDefault:completeScope,warnings}
+ return {db,hash,role:verifiedRole,actor,scope,directory,home,clients,records,config,standard,sdrCaps,atlCaps,accounts,plan,unassigned}
+}
+const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b)
+const validVersion=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<Number.MAX_SAFE_INTEGER
+const keysOnly=(x:Record<string,unknown>,keys:string[])=>Object.keys(x).every(k=>keys.includes(k))
+type History={at:string;[key:string]:unknown}
+const getHistory=(raw:unknown):History[]=>{const h=typeof raw==='string'?parse(raw):[];if(!Array.isArray(h)||h.some(e=>!object(e)||typeof e.at!=='string'))throw Error('Invalid allocation history');return h as History[]}
+type Changed={id:number;atlId:number;target:number|null;alloc:Calls;before:Stored|undefined;version:number;history?:string}
+function editCapacity(raw:unknown,old:Calls,allowed:(id:number)=>boolean){
+ const next={...old}
+ if(raw===undefined)return next
+ if(!object(raw)||Object.keys(raw).length>500)throw Error('Invalid capacity changes')
+ for(const [key,value] of Object.entries(raw)){
+  if(!/^[1-9]\d*$/.test(key)||!validId(Number(key))||!allowed(Number(key))||value!==null&&!validCount(value))throw Error('Unauthorized or invalid capacity')
+  if(value===null)delete next[key];else next[key]=value as number
+ }
+ return next
+}
+async function savePatch(ctx:Context,request:Request){
+ const {db,scope,plan,records,config,actor,hash,role,home}=ctx
+ if(request.headers.get('Origin')!==new URL(request.url).origin||!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))return fail('Same-origin JSON request required',403)
+ const text=await request.text();if(text.length>131072)return fail('Allocation update too large',413)
+ let raw:unknown;try{raw=JSON.parse(text)}catch{return fail('Invalid JSON')}
+ if(!object(raw)||!keysOnly(raw,['expectedVersion','clients','sdrCapacity','atlCapacity','standard'])||!validVersion(raw.expectedVersion))return fail('Invalid allocation update')
+ if(raw.expectedVersion!==config.version)return fail('Allocation changed. Refresh before editing again.',409)
+ const allowed=new Set(scope.atls),changed:Changed[]=[],affected=new Set<number>(),clients=raw.clients??[]
+ if(!Array.isArray(clients)||clients.length>100)return fail('Invalid client changes')
+ const sdrCaps=editCapacity(raw.sdrCapacity,ctx.sdrCaps,id=>scope.sdrs.includes(id)),atlCaps=editCapacity(raw.atlCapacity,ctx.atlCaps,id=>allowed.has(id))
+ if(raw.standard!==undefined&&(!plan.canSetDefault||!validCount(raw.standard)))return fail('Invalid or unauthorized default capacity',403)
+ const standard=raw.standard===undefined?ctx.standard:Number(raw.standard)
+ for(const x of clients){
+  if(!object(x)||!keysOnly(x,['clientId','atlId','target','alloc'])||!validId(x.clientId)||affected.has(x.clientId)||!(x.target===null||validCount(x.target))||!validCalls(x.alloc))return fail('Invalid client allocation')
+  const c=ctx.clients.find(c=>c.id===x.clientId),before=records.get(x.clientId),currentAtl=before?.atl_id??c?.atlId??null
+  if(!c)return fail('Active client not found',404)
+  const atlId=x.atlId===undefined?currentAtl:x.atlId
+  if(!validId(atlId)||!allowed.has(atlId))return fail('Client cluster outside authorized scope',403)
+  if(currentAtl!==atlId&&(!plan.canSetDefault||currentAtl!==null&&ctx.directory.some(p=>p.user_id===currentAtl&&p.role==='ATL')&&!allowed.has(currentAtl)))return fail('Only the verified department TL may change an allocation cluster',403)
+  if(currentAtl!==null&&currentAtl!==atlId&&role!=='TL')return fail('Client cluster outside authorized scope',403)
+  if(currentAtl===atlId&&!allowed.has(currentAtl))return fail('Client cluster outside authorized scope',403)
+  const old=before?readAllocation(before.current_allocation):{}
+  for(const key of new Set([...Object.keys(old),...Object.keys(x.alloc)])){
+   const next=x.alloc[key]||0,prev=old[key]||0
+   // Preserve existing shared assignments; only the responsible home ATL or department TL can increase them.
+   if(next>prev&&!scope.sdrs.includes(Number(key)))return fail('Cross-cluster increases require the responsible TL',403)
+   if(next>prev&&!home.has(Number(key)))return fail('SDR has no verified active reporting line',403)
+  }
+  affected.add(x.clientId)
+  if(before&&before.atl_id===atlId&&before.target_calls===x.target&&same(old,x.alloc))continue
+  changed.push({id:x.clientId,atlId,target:x.target as number|null,alloc:x.alloc,before,version:(before?.version??0)+1})
+ }
+ const capsChanged=standard!==ctx.standard||!same(sdrCaps,ctx.sdrCaps)||!same(atlCaps,ctx.atlCaps)
+ if(!changed.length&&!capsChanged)return reply({ok:true,version:config.version,unchanged:true})
+ const now=new Date().toISOString(),nonce=crypto.randomUUID(),version=config.version+1
+ const historyRows=await allRows(db,"SELECT id,allocation_history,capacity_history FROM sdr_call_allocation WHERE id IN (SELECT value FROM json_each(?))",JSON.stringify([0,...changed.map(c=>c.id)]))
+ const histBy=new Map(historyRows.map(r=>[Number(r.id),r]))
+ const capHistory=capsChanged?retainedHistory(getHistory(histBy.get(0)?.capacity_history),{at:now,actor,before:{standard:ctx.standard,sdr:ctx.sdrCaps,atl:ctx.atlCaps},after:{standard,sdr:sdrCaps,atl:atlCaps}},now):String(histBy.get(0)?.capacity_history??'[]')
+ for(const c of changed)c.history=retainedHistory(getHistory(histBy.get(c.id)?.allocation_history),{at:now,actor,before:c.before?{atlId:c.before.atl_id,target:c.before.target_calls,alloc:readAllocation(c.before.current_allocation)}:null,after:{atlId:c.atlId,target:c.target,alloc:c.alloc}},now)
+ // Recheck live actor, changed client versions, active clients and canonical reporting lines in the same D1 batch as the write.
+ const checks:{id:number;role:string;parent:number|null;relation:string|null}[]=[]
+ for(const id of scope.atls)checks.push({id,role:'ATL',parent:role==='TL'?actor:null,relation:role==='TL'?'ATL_TL':null})
+ for(const id of scope.sdrs)checks.push({id,role:'SDR',parent:home.get(id)??null,relation:'SDR_ATL'})
+ const guard=" AND EXISTS ("+actorSql+" AND u.user_id=?)"+
+  " AND NOT EXISTS (SELECT 1 FROM json_each(?) e WHERE NOT EXISTS (SELECT 1 FROM user_registry u JOIN org_people p ON p.member_id=u.slack_member_id AND p.active=1 AND p.team='SDR' AND p.role=u.primary_role_code WHERE u.user_id=json_extract(e.value,'$.id') AND u.operational_active=1 AND u.primary_role_code=json_extract(e.value,'$.role')) OR (json_extract(e.value,'$.relation') IS NOT NULL AND (SELECT CASE WHEN COUNT(DISTINCT l.manager_user_id)=1 THEN MIN(l.manager_user_id) END FROM user_reporting_lines l WHERE l.user_id=json_extract(e.value,'$.id') AND l.relation_scope=json_extract(e.value,'$.relation') AND l.effective_to_utc IS NULL AND l.evidence_status<>'CONFLICT_REVIEW') IS NOT json_extract(e.value,'$.parent')))"+
+  " AND NOT EXISTS (SELECT 1 FROM json_each(?) e WHERE NOT EXISTS (SELECT 1 FROM client_registry c WHERE c.client_id=json_extract(e.value,'$.id') AND "+activeClient+") OR coalesce((SELECT version FROM sdr_call_allocation a WHERE a.id=json_extract(e.value,'$.id')),0)<>json_extract(e.value,'$.version') OR (json_extract(e.value,'$.mustMatch')=1 AND (SELECT atl_id FROM client_team_assignments WHERE client_id=json_extract(e.value,'$.id')) IS NOT json_extract(e.value,'$.atlId')))"
+ const guardClients=changed.map(c=>({id:c.id,version:c.before?.version??0,atlId:c.atlId,mustMatch:role==='ATL'&&!c.before?1:0}))
+ const update=db.prepare("UPDATE sdr_call_allocation SET default_sdr_capacity=?,sdr_capacity=?,atl_capacity=?,capacity_history=?,version=?,updated_by=?,updated_at=?,write_nonce=? WHERE id=0 AND version=?"+guard).bind(standard,JSON.stringify(sdrCaps),JSON.stringify(atlCaps),capHistory,version,actor,now,nonce,config.version,hash,role,role,actor,JSON.stringify(checks),JSON.stringify(guardClients))
+ const writes=changed.map(c=>db.prepare("INSERT INTO sdr_call_allocation(id,client_id,atl_id,target_calls,current_allocation,allocation_history,version,updated_by,updated_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sdr_call_allocation WHERE id=0 AND version=? AND write_nonce=?) ON CONFLICT(id) DO UPDATE SET atl_id=excluded.atl_id,target_calls=excluded.target_calls,current_allocation=excluded.current_allocation,allocation_history=excluded.allocation_history,version=excluded.version,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(c.id,c.id,c.atlId,c.target,JSON.stringify(c.alloc),c.history!,c.version,actor,now,version,nonce))
+ const result=await db.batch([update,...writes])
+ if(result[0].meta.changes!==1)return fail('Allocation or permissions changed. Refresh before editing again.',409)
+ if(result.slice(1).some(r=>r.meta.changes!==1))return fail('Write verification unavailable. Refresh to verify the saved plan.',503)
+ return reply({ok:true,version})
+}
+function date(v:string|null):v is string{return !!v&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v}
+async function performance(ctx:Context,env:OtpEnv,params:URLSearchParams){
+ const today=ctToday(),from=params.get('from')??today.slice(0,7)+'-01',to=params.get('to')??today
+ if(!date(from)||!date(to)||from>to||to>today||Date.parse(to)-Date.parse(from)>92*86400000)return fail('Choose a valid reporting range of at most 93 days')
+ const ids=ctx.plan.people.map(p=>p.id),own=new Set(ctx.scope.sdrs),clients=new Set(ctx.plan.accounts.map(a=>a.id)),visible=new Set(ids)
+ const allowed=(s:number,c:number|null)=>visible.has(s)&&(own.has(s)||c!==null&&clients.has(c))
+ const members=ctx.directory.filter(p=>visible.has(p.user_id)).map(p=>p.memberId)
+ const evidence=await readAllocationPerformanceEvidence(ctx.db,env,ids,members,from,to)
+ const facts=new Map<string,PerformanceFact>()
+ const ensure=(s:number,c:number|null)=>{const key=s+':'+(c??'unknown');let f=facts.get(key);if(!f){f={sdrId:s,clientId:c,booked:0,approved:0,nda:0,rfq:0,shows:0,noShows:0,calls:null};facts.set(key,f)}return f}
+ for(const q of evidence.qbos){const s=Number(q.sdr_user_id),c=validId(q.client_id)?q.client_id:null;if(!allowed(s,c))continue;const f=ensure(s,c);if(q.qbo==='Meeting'){if(typeof q.booked_date==='string'&&q.booked_date>=from&&q.booked_date<=to)f.booked++;if(q.eligible===1&&q.approval==='Approved')f.approved++}else if(q.eligible===1){if(q.qbo==='NDA')f.nda++;if(q.qbo==='RFQ')f.rfq++}}
+ for(const m of evidence.meetings){const s=Number(m.sdr_user_id),c=validId(m.client_id)?m.client_id:null;if(!allowed(s,c)||m.approval!=='Approved')continue;const f=ensure(s,c);if(m.outcome==='Show')f.shows++;if(m.outcome==='No Show')f.noShows++}
+ let callNote='SAGI actual calls unavailable. Planned allocations are not dialing activity.'
+ try{
+  // Only exact, unique canonical identities and matched workspace/client mappings qualify.
+  const calls=await allRows(ctx.db,"WITH names AS (SELECT lower(trim(display_name)) n,MIN(user_id) user_id FROM user_registry WHERE primary_role_code='SDR' GROUP BY lower(trim(display_name)) HAVING COUNT(*)=1) SELECT n.user_id sdr_id,w.client_id,COUNT(*) calls FROM sagi_call_logs l JOIN v_identity_sagi_workspaces_current w ON w.workspace_label=l.workspace_label AND w.resolution='MATCHED_ACCOUNT_KEY' JOIN names n ON n.n=lower(trim(l.sdr_name)) WHERE l.direction='outbound' AND l.call_date_local BETWEEN ? AND ? AND n.user_id IN (SELECT value FROM json_each(?)) GROUP BY n.user_id,w.client_id",from,to,JSON.stringify(ids))
+  for(const r of calls){const s=Number(r.sdr_id),c=Number(r.client_id),n=Number(r.calls);if(validId(c)&&allowed(s,c)&&validCount(n))ensure(s,c).calls=n}
+  callNote='SAGI: observed outbound calls with exact unique SDR and canonical workspace matches. Coverage may be partial; unmatched or unavailable activity is not zero.'
+ }catch{/* Explicit unknown, never substitute planned allocations. */}
+ return reply({ok:true,from,to,facts:[...facts.values()],callNote})
+}
+export async function handleCallAllocation(request:Request,env:OtpEnv):Promise<Response>{
+ const url=new URL(request.url)
+ if(url.pathname!=='/api/lynx-call-allocation')return fail('Not found',404)
+ if(request.headers.get('Sec-Fetch-Site')==='cross-site')return fail('Cross-site request denied',403)
+ if(request.method!=='GET'&&request.method!=='POST')return fail('Method not allowed',405)
+ try{
+  const ctx=await loadContext(request,env)
+  if(ctx instanceof Response)return ctx
+  if(request.method==='POST'){
+   if(url.search)return fail('Unexpected write parameters')
+   try{return await savePatch(ctx,request)}catch(e){return fail(e instanceof Error&&/Invalid|Unauthorized|30-day/.test(e.message)?e.message:'Allocation write unavailable. Refresh before retrying.',503)}
+  }
+  const view=url.searchParams.get('view')??'plan'
+  if(view==='performance'&&[...url.searchParams.keys()].every(k=>['view','from','to'].includes(k)&&url.searchParams.getAll(k).length===1))return await performance(ctx,env,url.searchParams)
+  if(view!=='plan'||[...url.searchParams.keys()].some(k=>k!=='view'||url.searchParams.getAll(k).length!==1))return fail('Unexpected allocation query')
+  return reply({...ctx.plan,unassigned:ctx.unassigned})
+ }catch{return fail('Allocation source unavailable. No plan or performance was inferred.',503)}
+}
