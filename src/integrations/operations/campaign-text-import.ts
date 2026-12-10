@@ -11,25 +11,28 @@ type Section=readonly [string,string];
 const key=(s:string)=>s.trim().toLowerCase();
 const MAX_TEXT=96000;
 function error(message:string):never{throw Error(message)}
-function sections(raw:string,allowed:(name:string)=>boolean):SectionMap{
+function sections(raw:string,allowed:(name:string)=>boolean,compact=false):SectionMap{
  if(typeof raw!=='string'||raw.length>MAX_TEXT)error('Structured text exceeds the import limit (96,000 characters).');
  let lines=raw.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim().split('\n');
  if(/^```(?:text|markdown|md|plaintext)?\s*$/i.test(lines[0])){
   if(lines.length<3||lines[lines.length-1].trim()!=='```')error('Close the outer code fence before importing.');
   lines=lines.slice(1,-1);
  }
+ const plain=compact&&allowed(key(lines.find(l=>l.trim())??''));
  const result:SectionMap=new Map();let heading:string|null=null,body:string[]=[];
  const flush=()=>{if(heading!==null)result.set(heading,body.join('\n').trim());body=[]};
  for(const [i,line] of lines.entries()){
   const h=/^##[ \t]+(.+?)\s*$/.exec(line);
-  if(h){
-   flush();const name=key(h[1]);
-   if(!allowed(name))error('Unknown heading "'+h[1]+'" at line '+(i+1)+'. Use the supplied template.');
-   if(result.has(name))error('Duplicate heading "'+h[1]+'".');
+  const label=h?.[1]??(plain&&allowed(key(line))?line.trim():'');
+  if(label){
+   flush();const name=key(label);
+   if(!allowed(name))error('Unknown heading "'+label+'" at line '+(i+1)+'. Use the supplied template.');
+   if(result.has(name))error('Duplicate heading "'+label+'".');
    heading=name;
   }else{
+   if(compact&&/^#{1,6}(?:[ \t]|$)/.test(line))error('Invalid heading at line '+(i+1)+'. Use exactly ## for field headings.');
    if(heading===null){if(line.trim())error('Start with a template heading (## Field). Remove extra instructions.');}
-   else body.push(/^\\+##(?:[ \t]|$)/.test(line)?line.slice(1):line);
+   else body.push((compact&&(/^\\+#{1,6}(?:[ \t]|$)/.test(line)||plain&&line.startsWith('\\')&&allowed(key(line.slice(1))))||/^\\+##(?:[ \t]|$)/.test(line))?line.slice(1):line);
   }
  }
  flush();if(!result.size)error('No template fields found.');return result;
@@ -146,4 +149,90 @@ export function importCreation(raw:string,context:CreationImportContext):Creatio
   schedule={durationWeeks:integer(weeks,1,context.maxWeeks,'Duration in weeks'),researchStartDate:start,priority:choice(priority,['NORMAL','URGENT'] as const,'Priority')};
  }else if(weeks||start||priority)error('Clear the scheduling fields when Weekly scheduling is NO.');
  return {clientId,name,launchDate,brief,schedule};
+}
+
+
+// Compact copy-instructions imports use the current content contracts. Missing/blank
+// fields preserve the draft; publishing still uses the original server validators.
+const fence=String.fromCharCode(96).repeat(3);
+const commonInstructions=[
+ 'Use only the supplied campaign information and script or email copy. Do not research, invent claims, change technical facts, remove explicit restrictions, or add unsupported promises.',
+ 'Preserve the actual wording and meaning of supplied copy, personalization placeholders and client instructions. Format only the relevant content.',
+ 'Return one plain-text code block using the exact ## headings and order in the template. Omit unavailable optional fields. Leave missing required fields blank and report gaps outside the code block.',
+ 'For a literal line beginning with # inside a field, prefix it with a backslash so it is not interpreted as a heading. Do not include administrative fields or extra commentary in the code block.'
+];
+export const CALL_PLAYBOOK_INSTRUCTIONS=[
+ 'LYNX — Calling Playbook Formatting Instructions',
+ ...commonInstructions,
+ 'Opening statement (required): introduction and the reason for calling; retain the spoken script.',
+ 'Value proposition (required): relevant benefits and product/capability talking points.',
+ 'Discovery questions (required): one question per hyphen bullet, including supplied qualification questions. Do not invent questions.',
+ 'Objection handling (optional): repeat Objection 1 / Response 1, Objection 2 / Response 2, and so on, consecutively, up to 30 complete pairs. Keep each response paired with its objection.',
+ 'Call to action (required): the requested next step.',
+ 'Gatekeeper approach and Voicemail (optional): the supplied spoken scripts.',
+ 'Restrictions (optional): explicit restrictions only.',
+ 'Additional instructions (optional): follow-up instructions and other supplied calling guidance; do not copy unrelated campaign data.',
+ 'Keep headings in template order; no extra headings. Omitted and blank fields leave existing draft values unchanged.',
+ fence+'text\n'+callTemplate(emptyCall())+'\n'+fence
+].join('\n\n');
+export const EMAIL_DRAFTS_INSTRUCTIONS=[
+ 'LYNX — Email Draft Formatting Instructions',
+ ...commonInstructions,
+ 'Each draft has Email 1 Type (optional), Email 1 Subject (required), Email 1 Body (required), and Email 1 Additional instructions (optional). Preserve the full body and subject; type and subject are single-line values.',
+ 'Repeat the four headings as Email 2, Email 3, and so on for each supplied email, consecutively from 1, up to 20 drafts. Do not invent a sequence, send schedule, or new drafts.',
+ 'Keep headings in template order; no extra headings. Omitted and blank fields leave existing draft values unchanged. Review the actual form before submitting.',
+ fence+'text\n'+emailTemplate({drafts:[emptyEmailDraft()]})+'\n'+fence
+].join('\n\n');
+
+const compactMap=(raw:string,allowed:(name:string)=>boolean,order:(name:string)=>number)=>{
+ const m=sections(raw,allowed,true);let last=-1;
+ for(const name of m.keys()){const rank=order(name);if(rank<0||rank<=last)error('Headings are out of order. Follow the supplied template.');last=rank;}
+ if(![...m.values()].some(v=>v.trim()))error('No populated content fields found.');
+ return m;
+};
+const callOrder=[...callLabels.slice(0,3),...Array.from({length:30},(_,i)=>['Objection '+(i+1),'Response '+(i+1)]).flat(),...callLabels.slice(3)].map(key);
+const compactQuestions=(raw:string)=>raw.split('\n').filter(line=>line.trim()).map(line=>{
+ const match=/^[-•][ \t]+(.+)$/.exec(line.trim());if(!match)error('Discovery questions must use one hyphen or bullet per line.');return match[1].trim();
+});
+export function callImportGaps(c:CallPlaybook):string[]{
+ return [!c.opening.trim()?'Opening statement':'',!c.valueProposition.trim()?'Value proposition':'',!c.discoveryQuestions.some(q=>q.trim())?'Discovery questions':'',!c.callToAction.trim()?'Call to action':''].filter(Boolean);
+}
+export function importCompactCall(raw:string,base:CallPlaybook):CallPlaybook{
+ const allowed=allowedLabels(callLabels),m=compactMap(raw,name=>allowed(name)||callPair.test(name),name=>callOrder.indexOf(name));
+ const ids=numbered(m,callPair,30,'Objections'),g=(label:string)=>m.get(key(label))??'';
+ const next:CallPlaybook={...base,objections:base.objections.map(o=>({...o}))};
+ for(const [label,k] of [['Opening statement','opening'],['Value proposition','valueProposition'],['Call to action','callToAction'],['Gatekeeper approach','gatekeeper'],['Voicemail','voicemail'],['Restrictions','restrictions'],['Additional instructions','additionalInstructions']] as const){
+  if(g(label))next[k]=g(label);
+ }
+ if(g('Discovery questions'))next.discoveryQuestions=compactQuestions(g('Discovery questions'));
+ for(const i of ids){
+  const objection=g('Objection '+i),response=g('Response '+i);
+  if(!objection&&!response)continue;
+  if(!objection||!response)error('Objection '+i+' and Response '+i+' must both be populated.');
+  if(i>next.objections.length+1)error('Complete earlier objection pairs first.');
+  next.objections[i-1]={objection,response};
+ }
+ return normalizeCall({...next,discoveryQuestions:next.discoveryQuestions.filter(q=>q.trim()),objections:next.objections.filter(o=>o.objection.trim()||o.response.trim())},false);
+}
+const emailFields=['type','subject','body','additional instructions'];
+export function emailImportGaps(value:EmailDrafts):string[]{
+ return value.drafts.flatMap((d,i)=>[!d.subject.trim()?'Email '+(i+1)+' subject':'',!d.body.trim()?'Email '+(i+1)+' body':''].filter(Boolean));
+}
+export function importCompactEmails(raw:string,base:EmailDrafts):EmailDrafts{
+ const m=compactMap(raw,name=>emailField.test(name),name=>{
+  const match=emailField.exec(name);return match&&Number(match[2])<=20?(Number(match[2])-1)*4+emailFields.indexOf(match[3]):-1;
+ });
+ const ids=numbered(m,emailField,20,'Email drafts'),next:EmailDrafts={drafts:base.drafts.map(d=>({...d}))};
+ for(const i of ids){
+  const p='Email '+i+' ',g=(s:string)=>m.get(key(p+s))??'';
+  if(!emailFields.some(f=>g(f)))continue;
+  if(i>next.drafts.length+1)error('Complete earlier email drafts first.');
+  const d={...(next.drafts[i-1]??emptyEmailDraft())};
+  if(g('Type'))d.type=oneLine(g('Type'),'Email type');
+  if(g('Subject'))d.subject=oneLine(g('Subject'),'Email subject');
+  if(g('Body'))d.body=g('Body');
+  if(g('Additional instructions'))d.instructions=g('Additional instructions');
+  next.drafts[i-1]=d;
+ }
+ return normalizeEmailDrafts(next,false);
 }
