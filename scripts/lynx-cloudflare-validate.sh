@@ -84,6 +84,24 @@ tooling="$(mktemp -d)"
 npm install --prefix "$tooling" --no-save --package-lock=false --ignore-scripts playwright@1.55.0
 test ! -e node_modules/playwright
 ln -s "$tooling/node_modules/playwright" node_modules/playwright
+# Ubuntu 24.04 Workers Builds lacks these Chromium runtime libraries.
+# Use authenticated distro packages, extracted in a user-owned directory.
+# This avoids sudo, global installation and any change to production resources.
+if [[ "${WORKERS_CI:-}" == 1 ]]; then
+  packages=(libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libxkbcommon0 libasound2t64)
+  mkdir -p "$tooling/debs" "$tooling/host-libs" "$tooling/apt/lists/partial" "$tooling/apt/cache/archives/partial"
+  (
+    cd "$tooling/debs"
+    if ! apt-get download "${packages[@]}"; then
+      apt_options=(-o "Dir::State::lists=$tooling/apt/lists" -o "Dir::Cache=$tooling/apt/cache" -o Debug::NoLocking=true -o "APT::Sandbox::User=$(id -un)")
+      apt-get "${apt_options[@]}" update
+      apt-get "${apt_options[@]}" download "${packages[@]}"
+    fi
+    for deb in ./*.deb; do dpkg-deb -x "$deb" "$tooling/host-libs"; done
+  )
+  multiarch="$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || printf '%s-linux-gnu' "$(uname -m)")"
+  export LD_LIBRARY_PATH="$tooling/host-libs/usr/lib/$multiarch:$tooling/host-libs/lib/$multiarch:$tooling/host-libs/usr/lib:$tooling/host-libs/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 node "$tooling/node_modules/playwright/cli.js" install chromium
 # Verify the browser actually launches; missing host libraries fail the gate.
 node --input-type=module -e 'import { chromium } from "playwright"; const browser=await chromium.launch({headless:true}); await browser.close(); console.log("Pinned Chromium launch verified")'
