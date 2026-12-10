@@ -302,3 +302,13 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
  const metricMeetings=actualMeetings.meetings.map(r=>({id:r.id,sdr_user_id:r.sdr_user_id,client_id:r.client_id,approval:r.approval,outcome:r.outcome,meeting_date:r.meeting_date,overdue:r.overdue,followup_exhausted:r.followup_exhausted}))
  return reply({...base,role,preview:preview!==null,owner_management:ownerManagement,root:people.find(p=>p.user_id===rootId),managers,people:people.filter(p=>ids.has(p.user_id)),scope,assignments:scopedAssignments,clients:clients.filter(c=>clientIds.has(Number(c.client_id))),qbos:current,prior:previous,prior_from:priorFrom,prior_to:priorTo,meetingFrom:mf,meetingTo:mt,...meetingData,meetings:sharedRows,meeting_people:meetingPeople,meeting_clients:meetingClients,meeting_sdr_atl:meetingAtlBySdr,performance_meetings:metricMeetings,performance_meeting_truncated:actualMeetings.meeting_truncated,target_month:month,targets:targetRows,staff_plans:planStaff,client_plans:planClients,controls})
 }
+
+/** Allocation workload performance reuses the canonical Story evidence projection. */
+export async function readAllocationPerformanceEvidence(db:D1Database,env:OtpEnv,sdrIds:number[],memberIds:string[],from:string,to:string){
+ if(!sdrIds.length)return {qbos:[] as Row[],meetings:[] as Row[]}
+ const query=roleQbosSql.replace(" ORDER BY coalesce(q.booked_date,q.achievement_date) DESC,q.id DESC LIMIT 4001","")
+ const scoped="SELECT * FROM ("+query+") WHERE sdr_user_id IN (SELECT value FROM json_each(?)) AND sdr_evidence IN ('RECORDED','CURRENT_DIRECTORY') ORDER BY coalesce(booked_date,achievement_date) DESC,response_id DESC LIMIT 4001"
+ const [qbos,meetings]=await Promise.all([rows(db,scoped,from,to,from,to,from,to,JSON.stringify(sdrIds)),readStoryManagementMeetings(db,env,memberIds,from,to)])
+ if(qbos.length>4000||meetings.meeting_truncated)throw Error('Allocation performance coverage exceeded. Narrow the date range.')
+ return {qbos:[...new Map(qbos.map(q=>[String(q.response_id),q])).values()],meetings:[...new Map(meetings.meetings.map(m=>[String(m.id),m])).values()]}
+}
