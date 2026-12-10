@@ -26,8 +26,8 @@ export function storyDockPrimary(identity:Identity|undefined){return identity&&[
 export function workspaceRegisterLinks(identity:Identity|undefined,search=''){
  const pm=identity?.role==='pm'&&canUseStoryCampaigns(identity),coe=isCoeWorkspaceRole(identity);
  if(!pm&&!coe)return [];
- const links:{id:string;title:string;href:string}[]=pm?PM_WORKSPACE_REGISTERS.map(r=>({...r,href:pmWorkspaceHref(r.id,search)})):[{id:'overview',title:['coe','coe_atl','coe_tl'].includes(identity?.role||'')?'Delivery & Accounts':'Workspace Overview',href:'/story/workspace'}];
- if(coe)links.push({id:'coe',title:'Campaign Research (COE)',href:STORY_COE.href});
+ const links:{id:string;title:string;href:string}[]=pm?PM_WORKSPACE_REGISTERS.map(r=>({...r,href:pmWorkspaceHref(r.id,search)})):[{id:'overview',title:'Workspace Overview',href:'/story/workspace'}];
+ if(coe)links.push({id:'coe',title:'Delivery & Accounts',href:'/story/work/coe-delivery'});
  return links;
 }
 export const STORY_CHAPTERS=[
