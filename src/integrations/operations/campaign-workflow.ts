@@ -23,13 +23,13 @@ const dependencies:Record<string,string[]>={
 };
 const rules:Record<string,string[]>={
  'PLAN-01':['Saved structured brief','Objective','Hypothesis'],
- 'PLAN-02':['Saved structured brief','Product or capability','Industry','Geography','Qualification criteria','Exclusions or explicit none'],
+ 'PLAN-02':['Saved structured brief','Product or capability','Industry'],
  'LIST-01':['At least one mapped, canonical same-client workbook with prepared rows'],
  'LIST-02':['Current prospect evidence','ATL confirmation of reviewed list'],
  'CONTENT-01':['Submitted email drafts against current brief'],
  'CONTENT-02':['Published calling playbook against current brief'],
  'PREP-01':['SDR training and readiness confirmation'],
- 'LAUNCH-01':['Current brief, prospect evidence and published content','Explicit launch confirmation and actual date','Positive QBO target'],
+ 'LAUNCH-01':['Current brief, prospect evidence and published content','Explicit launch confirmation and actual date'],
  'REVIEW-01':['Actual launch at least 14 days ago','Recorded performance assessment'],
  'REVIEW-02':['Actual launch at least 21 days ago','Recorded rationale and decision']
 };
@@ -65,12 +65,12 @@ function deliverableGaps(code:string,s:WorkflowInput):string[]{
  const b=s.brief,m:string[]=[];
  const need=(ok:boolean,label:string)=>{if(!ok)m.push(label)};
  if(code==='PLAN-01'){need(s.briefVersion>0,'Save the structured brief');need(nonempty(b.objective),'Record objective');need(nonempty(b.hypothesis),'Record hypothesis')}
- if(code==='PLAN-02'){need(s.briefVersion>0,'Save the structured brief');need(list(b.products),'Record a product or capability');need(list(b.industries),'Record industry');need(list(b.geographies),'Record geography');need(nonempty(b.qualification),'Record qualification criteria');need(nonempty(b.exclusions),'Record exclusions or explicit none')}
+ if(code==='PLAN-02'){need(s.briefVersion>0,'Save the structured brief');need(list(b.products),'Record a product or capability');need(list(b.industries),'Record industry')}
  if(code==='LIST-01'||code==='LIST-02')need(s.workbooks.length>0,'Map verified prospect workbook evidence');
  if(code==='CONTENT-01')need(!!s.email,'Submit email drafts for the current brief');
  if(code==='CONTENT-02')need(!!s.call,'Publish calling playbook for the current brief');
  if(code==='PREP-01'){need(s.workbooks.length>0,'Current prospect workbook evidence required');need(!!s.email&&!!s.call,'Current submitted email and published calling content required')}
- if(code==='LAUNCH-01'){need(s.briefVersion>0,'Save the structured brief');need(s.workbooks.length>0,'Current prospect workbook evidence required');need(!!s.email&&!!s.call,'Current submitted email and published calling content required');need(typeof b.targetQbos==='number'&&Number.isSafeInteger(b.targetQbos)&&b.targetQbos>0,'Set a positive campaign QBO target')}
+ if(code==='LAUNCH-01'){need(s.briefVersion>0,'Save the structured brief');need(s.workbooks.length>0,'Current prospect workbook evidence required');need(!!s.email&&!!s.call,'Current submitted email and published calling content required')}
  if(code==='REVIEW-01'||code==='REVIEW-02'){const days=code==='REVIEW-01'?14:21;need(validDate(s.actualLaunchDate),'Record confirmed actual launch');if(validDate(s.actualLaunchDate)){const due=s.reviewDates?.[code]??dateShift(s.actualLaunchDate,days);need(validDate(due)&&s.today>=due,'Review is available '+due)}}
  return m;
 }
