@@ -9,8 +9,8 @@ import {
 import {emptyBrief} from '../../integrations/operations/campaign-content.ts';
 import {DECISIONS,type ReviewDecision} from '../../integrations/operations/campaign-workflow.ts';
 import {BriefFields,cleanBrief,CampaignContentPanel,BriefRead} from './campaign-content-forms';
-import {creationTemplate,importCreation,type CreationTemplate} from '../../integrations/operations/campaign-text-import.ts';
-import {StructuredTextImport} from './structured-text-import';
+import {campaignIntelligenceGaps,type CampaignIntelligence} from '../../integrations/operations/campaign-intelligence-import.ts';
+import {CampaignIntelligenceImport} from './campaign-intelligence-import';
 import {CampaignEvidencePanel} from './campaign-evidence-panel';
 import {CampaignActivityPanel} from './campaign-activity-panel';
 import {CampaignAdminPanel} from './campaign-admin-panel';
@@ -41,7 +41,7 @@ const shortStatus=(s:string)=>{
  return <span className={'inline-flex rounded-lg border px-2 py-1 text-[10px] font-semibold whitespace-nowrap '+tone}>{statusText(s)}</span>;
 };
 const blank=():NewCampaign=>({
- brief:emptyBrief(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).slice(0,7)),
+ brief:{...emptyBrief(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).slice(0,7)),type:'NEW'},
  clientId:0,name:'',objective:'',hypothesis:'',industry:'',geography:'',
  launchDate:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),
  requestId:crypto.randomUUID()
@@ -59,11 +59,10 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
  const [fullBrief,setFullBrief]=useState(false);
  const [selectedId,setSelectedId]=useState<string|null>(null);
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
- const importValue:CreationTemplate={clientId:form.clientId,name:form.name,launchDate:form.launchDate,brief:{...form.brief!,...(!fullBrief&&createOnly?{objective:form.objective}:{})},schedule:schedulingV2&&useSchedulingV2?{durationWeeks,researchStartDate:researchStart,priority}:null};
- const applyImportedCampaign=(value:CreationTemplate)=>{
-  setForm(x=>({...x,clientId:value.clientId,name:value.name,launchDate:value.launchDate,brief:value.brief,objective:value.brief.objective,hypothesis:value.brief.hypothesis,industry:value.brief.industries.join(', ').slice(0,500),geography:value.brief.geographies.join(', ').slice(0,500)}));
-  setFullBrief(true);setUseSchedulingV2(!!value.schedule);
-  if(value.schedule){setDurationWeeks(value.schedule.durationWeeks);setResearchStart(value.schedule.researchStartDate);setPriority(value.schedule.priority)}
+ const importValue:CampaignIntelligence={name:form.name,brief:{...form.brief!,type:'NEW',slot:null,previousCampaignId:'',executionMonth:form.launchDate.slice(0,7),...(!fullBrief&&createOnly?{objective:form.objective}:{})}};
+ const applyImportedCampaign=(value:CampaignIntelligence)=>{
+  setForm(x=>({...x,name:value.name,brief:value.brief,objective:value.brief.objective,hypothesis:value.brief.hypothesis,industry:value.brief.industries.join(', ').slice(0,500),geography:value.brief.geographies.join(', ').slice(0,500)}));
+  setFullBrief(true);
  };
  const refresh=useCallback(async()=>{
   setLoading(true);setError('');
@@ -88,7 +87,9 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
    // Minimal drafts intentionally omit the structured brief. The existing server
    // contract supports this and requires a real saved brief before publication.
    // No campaign classification, targeting or client capabilities are invented.
-   const result=await createCampaign({...form,objective:form.objective.trim(),brief:!createOnly||fullBrief?cleanBrief(form.brief!):undefined,...(schedulingV2&&useSchedulingV2?{schedule:{durationWeeks,researchStartDate:researchStart,priority}}:{})});
+   const brief=!createOnly||fullBrief?cleanBrief({...form.brief!,type:'NEW',slot:null,previousCampaignId:'',executionMonth:form.launchDate.slice(0,7)}):undefined;
+   if(brief){const missing=campaignIntelligenceGaps({name:form.name,brief});if(missing.length)throw Error('Complete required campaign intelligence: '+missing.join(', '));}
+   const result=await createCampaign({...form,objective:form.objective.trim(),brief,...(schedulingV2&&useSchedulingV2?{schedule:{durationWeeks,researchStartDate:researchStart,priority}}:{})});
    setNotice(result.storage_status==='INITIALIZED'?
     'Campaign created with its R2 manifest.':'Campaign created. The R2 path is reserved; connect the private bucket to initialize its manifest.');
    setForm({...blank(),clientId:clientId??0,...(createOnly?{launchDate:''}:{})});setFullBrief(false);setUseSchedulingV2(false);setCreateOpen(false);
@@ -111,7 +112,7 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
   {createOpen&&canCreate&&<form onSubmit={e=>void create(e)} className={panel+' space-y-4'}>
    <div><h3 className="text-base font-semibold">{createOnly?'Create campaign':'New campaign · Campaign Brief'}</h3>
     <p className="mt-1 text-xs text-muted-foreground">{createOnly?'Start with the commercial direction. Develop the full brief, research and content with the team after creation.':'The Client ID and the current India-time calendar week generate the campaign number automatically.'}</p></div>
-   <StructuredTextImport label="Import full campaign brief" template={creationTemplate(importValue)} parse={raw=>importCreation(raw,{clients,lockedClientId:createOnly?clientId:null,schedulingEnabled:schedulingV2,today,maxWeeks:MAX_CYCLE_WEEKS})} format={creationTemplate} onApply={applyImportedCampaign} disabled={busy||loading} help="Use the exact client name or ID; date YYYY-MM-DD; type NEW, RETAINED or REFINED; angle INDUSTRY, PRODUCT, TRIGGER or EVENT; month YYYY-MM; slot 1 or 2. Set Weekly scheduling to YES or NO. Leave duration, research start and priority blank for NO. This does not change simulation mode."/>
+   <CampaignIntelligenceImport value={importValue} onApply={applyImportedCampaign} disabled={busy||loading}/>
    <div className="grid gap-3 sm:grid-cols-2">
     <label className="text-xs font-semibold">Client *
      <select aria-label="Client *" required disabled={createOnly&&clientId!==null} className={input+' mt-1'} value={form.clientId||''} onChange={e=>setForm(x=>({...x,clientId:Number(e.target.value),brief:{...x.brief!,previousCampaignId:''}}))}>
@@ -132,8 +133,8 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
     <textarea required maxLength={2000} rows={4} className={input+' mt-1'} value={form.objective} onChange={e=>setForm(x=>({...x,objective:e.target.value}))} placeholder="What do we want to achieve, and which opportunity are we pursuing?"/>
    </label><button type="button" className={button} disabled={busy} onClick={()=>{setForm(x=>({...x,brief:{...x.brief!,objective:x.objective,executionMonth:x.launchDate.slice(0,7)||x.brief!.executionMonth}}));setFullBrief(true)}}>Plan full brief now</button></>}
    {createOnly&&fullBrief&&<button type="button" className={button} disabled={busy} onClick={()=>{if(window.confirm('Return to a minimal draft? Additional brief details will not be saved until the full brief is completed.')){setForm(x=>({...x,objective:x.brief!.objective}));setFullBrief(false)}}}>Use minimal draft</button>}
-   {(!createOnly||fullBrief)&&<BriefFields value={form.brief!} onChange={brief=>setForm(x=>({...x,brief}))} clientId={form.clientId} scheduleChanged={(month,slot)=>{if(month&&slot)setForm(x=>({...x,launchDate:month+'-'+(slot===1?'03':'17')}))}}/>}
-   <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{schedulingV2&&useSchedulingV2?'Creates a scheduled campaign with weekly COE deliveries and the existing approval workflow. All roles read the same schedule.':createOnly&&!fullBrief?'Creates a draft and the existing ten-task workflow using the planned launch date. The structured brief must be saved before content can be published.':'Saves a structured brief and creates the existing ten-task workflow. Dates default to the selected monthly slot; task scheduling still uses the existing launch-date rule.'}</p>
+   {(!createOnly||fullBrief)&&<BriefFields value={form.brief!} onChange={brief=>setForm(x=>({...x,brief}))} clientId={form.clientId} creation/>}
+   <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{schedulingV2&&useSchedulingV2?'Creates a scheduled campaign with weekly COE deliveries and the existing approval workflow. All roles read the same schedule.':createOnly&&!fullBrief?'Creates a draft and the existing ten-task workflow using the planned launch date. The structured brief must be saved before content can be published.':'Saves a structured brief and creates the existing ten-task workflow. Scheduling uses your selected planned launch date.'}</p>
    <div className="flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={()=>setCreateOpen(false)}>Cancel</button>
     <button type="submit" disabled={busy||!form.clientId||(createOnly&&!fullBrief&&!form.objective.trim())} className={primary}>{busy?<Loader2 className="size-4 animate-spin"/>:<Plus className="size-4"/>}Create draft</button></div>
   </form>}
