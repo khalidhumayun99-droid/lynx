@@ -178,8 +178,8 @@ export function PrototypePage(){
   const workspace=<RoleWorkspace key={coe.code} role={coe} personalOnly={!owner} ownerCoeView={owner}/>;
   return owner?<SdrManagementPreviewGate key={shell?.identity?.id}>{workspace}</SdrManagementPreviewGate>:workspace;
  }
- // Preserve v350 research deep links while keeping the ordinary personal workspace as the default.
- if(story&&(canonical==='/story/workspace'||canonical==='/story/work')&&canUseCoeWorkspace(shell?.identity)&&params.has('campaign')&&['coe','coe_atl','coe_tl'].includes(shell?.identity?.role||''))return <Navigate replace to={'/story/work/coe?'+params.toString()}/>
+ // COE's verified personal workspace is the native research canvas. Delivery/accounts remains separately accessible.
+ if(story&&(canonical==='/story/workspace'||canonical==='/story/work')&&canUseCoeWorkspace(shell?.identity)&&!shell?.identity?.superAdmin&&['coe','coe_atl','coe_tl'].includes(shell?.identity?.role||''))return <StoryCoeWorkspace key={shell?.identity?.id}/>;
  const campaignDetail=/^\/story\/work\/campaigns\/([^/]+)$/.exec(canonical)
  if(story&&campaignDetail){
   const id=campaignIdFromQuery(campaignDetail[1])
