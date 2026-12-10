@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {handleCampaignAdmin} from './campaign-admin.ts';
 import {handleCampaignEvidence,evidenceMetrics} from './campaign-evidence.ts';
-import {updateTask,readableClientIds,canReadCampaign,addTaskNote} from './campaign-api.ts';
+import {updateTask,readableClientIds,canReadCampaign,addTaskNote,createCampaign,saveContent} from './campaign-api.ts';
 import {CAMPAIGN_TASKS,istParts,dateShift} from './campaign-core.ts';
 import {emptyBrief,emptyCall} from './campaign-content.ts';
 import {completionGate,signWorkflow,workflowDigest,workflowOverview} from './campaign-workflow.ts';
@@ -337,5 +337,40 @@ test('SDR collaboration follows verified current ATL scope and cannot execute CO
   assert.equal(root(A.campaign_id+':TASK:PLAN-01').updated_by_user_id,5);
   f.beforeBatch(()=>f.sql.exec("UPDATE user_reporting_lines SET effective_to_utc='2026-12-01' WHERE user_id=5"));
   assert.equal((await update('PLAN-01','BLOCKED')).status,409);
+ }finally{f.sql.close()}
+});
+
+test('verified PM with full-admin grant creates, submits and revises ordinary campaign work without bypassing COE',async()=>{
+ const f=fixture();try{
+  const actor={...PM,role:'super_admin',operationalRole:'pm',display_name:'PM',slack_member_id:'U4'};
+  const {year,month,day}=istParts(new Date()),today=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+  const brief={...emptyBrief(today.slice(0,7)),type:'NEW',angle:'INDUSTRY',objective:'Generate qualified OEM opportunities',hypothesis:'OEMs need manufacturing partners',products:['Enclosures'],industries:['Electrical equipment']};
+  const request=(body,method='POST')=>new Request('https://lynx.test/campaign',{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const created=await createCampaign(f.db,actor,request({clientId:2001,name:'Admin PM ordinary campaign',objective:brief.objective,hypothesis:brief.hypothesis,industry:'Electrical equipment',geography:'',launchDate:today,requestId:crypto.randomUUID(),brief,simulation:false}),f.env);
+  assert.equal(created.status,201);
+  const id=(await created.json()).campaign_id;
+  const get=id=>f.sql.prepare('SELECT * FROM campaign_records WHERE record_id=?').get(id);
+  const task=code=>get(id+':TASK:'+code);
+  const root=()=>get(id);
+  for(const code of ['PLAN-01','PLAN-02']){
+   assert.equal(task(code).status,'COMPLETED',code);
+   assert.equal(JSON.parse(task(code).payload_json).workflowReceipt.actorUserId,4);
+  }
+  assert.equal(task('PLAN-02').owner_user_id,1);
+  assert.equal(task('LIST-01').owner_user_id,3);
+  assert.equal(task('LIST-01').status,'PENDING');
+  const update=(who,code,status='IN_PROGRESS')=>updateTask(f.db,who,root(),task(code).record_id,request({status,reason:'Verified task action',expectedVersion:task(code).record_version},'PATCH'),f.env);
+  assert.equal((await update(actor,'LIST-01')).status,403);
+  assert.equal((await update({...actor,operationalRole:undefined},'CONTENT-02')).status,403);
+  assert.equal((await update(actor,'CONTENT-02')).status,200);
+  const revised={...brief,objective:'Generate qualified electrical OEM opportunities'};
+  const saved=await saveContent(f.db,actor,root(),request({expectedVersion:root().record_version,requestId:crypto.randomUUID(),content:revised,publish:false,briefScope:'objective'}),'BRIEF',f.env);
+  assert.equal(saved.status,200);
+  assert.equal(JSON.parse(root().payload_json).contentSubmissions['PLAN-01'].actorRole,'pm');
+  assert.equal(JSON.parse(task('PLAN-01').payload_json).workflowReceipt.actorUserId,4);
+  assert.equal(task('PLAN-01').status,'COMPLETED');
+  assert.equal((await handleCampaignAdmin(new Request('https://lynx.test/admin'),f.db,actor,root())).status,200);
+  f.sql.exec("UPDATE user_registry SET primary_role_code='APM' WHERE user_id=4");
+  assert.equal((await update(actor,'CONTENT-01')).status,403,'Stale operational role cannot use ordinary task authority');
  }finally{f.sql.close()}
 });

@@ -27,7 +27,12 @@ export type CampaignEnv=OtpEnv&OperationsPilotEnv&{
  // Campaign-by-campaign opt-in pilot; explicit false is the emergency stop.
  LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED?:string;
 };
-type Actor={user_id:number;display_name:string;role:string;slack_member_id:string};
+type Actor={user_id:number;display_name:string;role:string;slack_member_id:string;operationalRole?:string};
+// Full administration is a separate capability. Ordinary task submissions
+// must use the employee's verified live role, never the admin override.
+function operationalActor(actor:Actor):Actor{
+ return actor.role==='super_admin'&&actor.operationalRole&&roles.has(actor.operationalRole)?{...actor,role:actor.operationalRole}:actor;
+}
 type BaseRow={
  record_id:string;campaign_id:string;client_id:number;record_type:string;title:string;
  owner_user_id:number|null;status:string;due_date:string|null;payload_json:string;
@@ -141,7 +146,7 @@ async function getActor(request:Request,env:CampaignEnv):Promise<Actor|null>{
   'WHERE s.token_hash=? AND s.revoked_ms IS NULL LIMIT 1'
  ).bind(hash).first<{user_id:number;display_name:string;slack_member_id:string;primary_role_code:string|null}>();
  if(!row||!numericId(row.user_id)||(!adminGrant&&row.primary_role_code!==role.toUpperCase()))return null;
- return {user_id:row.user_id,display_name:row.display_name,slack_member_id:row.slack_member_id,role:adminGrant?'super_admin':role};
+ return {user_id:row.user_id,display_name:row.display_name,slack_member_id:row.slack_member_id,role:adminGrant?'super_admin':role,...(adminGrant&&roles.has(role)&&row.primary_role_code===role.toUpperCase()?{operationalRole:role}:{})};
 }
 async function loadRoot(db:D1Database,id:string):Promise<BaseRow|null>{
  return db.prepare("SELECT r.*,u.display_name owner_name,coalesce(c.display_name,c.account_key) client_name FROM campaign_records r JOIN client_registry c ON c.client_id=r.client_id LEFT JOIN user_registry u ON u.user_id=r.owner_user_id WHERE r.record_type='CAMPAIGN' AND r.record_id=? LIMIT 1").bind(id).first<BaseRow>();
@@ -181,6 +186,7 @@ async function loadWorkflow(db:D1Database,root:BaseRow,env:CampaignEnv,verifyWor
 /** Assignment is accountability, not exclusive execution permission.
  * Research continues to use the existing current-owner and role checks. */
 function completionAuthority(actor:Actor,root:BaseRow,row:BaseRow,code:string){
+ actor=operationalActor(actor);
  const task=CAMPAIGN_TASKS.find(t=>t.code===code),role=json(row.payload_json).responsibility;
  if(!task||task.responsibility!==role)return null;
  if(task.responsibility!=='COE'&&isCampaignCollaborator(actor.role))return sharedCampaignTaskGuard(actor,{taskId:row.record_id,campaignId:root.campaign_id,clientId:root.client_id,taskVersion:row.record_version,taskCode:code,responsibility:task.responsibility});
@@ -197,7 +203,7 @@ async function taskAuthorities(db:D1Database,actor:Actor,root:BaseRow,source?:Ba
  if(['CLOSED','ARCHIVED'].includes(root.status)||isSimulation(root)||!await activeClient(db,root.client_id))return new Map<string,TaskAuthority>();
  const rows=source??(await db.prepare("SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='TASK'").bind(root.campaign_id,root.client_id).all<BaseRow>()).results;
  const found=new Map<string,TaskAuthority>();
- await Promise.all(rows.filter(r=>r.record_type==='TASK'&&(r.owner_user_id===actor.user_id||isCampaignCollaborator(actor.role))).map(async r=>{
+ await Promise.all(rows.filter(r=>r.record_type==='TASK'&&(r.owner_user_id===actor.user_id||isCampaignCollaborator(operationalActor(actor).role))).map(async r=>{
   const code=String(json(r.payload_json).taskCode||'');
   if(rows.filter(t=>t.record_type==='TASK'&&json(t.payload_json).taskCode===code).length!==1)return;
   const auth=completionAuthority(actor,root,r,code);
@@ -224,7 +230,7 @@ async function asJson(db:D1Database,root:BaseRow,env:CampaignEnv,actor:Actor){
   .sort((a,b)=>(a.due_date||'').localeCompare(b.due_date||'')||a.record_id.localeCompare(b.record_id)).map(display),
   notes:byType('NOTE'),events:byType('EVENT'),metrics:byType('METRIC'),documents:byType('DOCUMENT'),workflow,taskPermissions,scan_truncated:rows.length>500};
 }
-async function createCampaign(db:D1Database,actor:Actor,req:Request,env:CampaignEnv):Promise<Response>{
+export async function createCampaign(db:D1Database,actor:Actor,req:Request,env:CampaignEnv):Promise<Response>{
  const body=await readBody(req,40000);
  if(!body||Object.keys(body).some(k=>!['clientId','name','objective','hypothesis','industry','geography','launchDate','requestId','brief','simulation','schedule'].includes(k)))
   return fail('Invalid campaign creation form',400);
@@ -267,8 +273,17 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
   const allowed=responsibility==='COE'?['COE','COE_ATL','COE_TL']:[responsibility];
   return all.length===1&&all[0].evidence_status&&all[0].evidence_status!=='CONFLICT_REVIEW'&&allowed.includes(all[0].role||'')?all[0].user_id:null;
  };
+ const op=operationalActor(actor);
+ const proposedGuard=!simulation&&isCampaignCollaborator(op.role)?campaignCollaboratorGuard(op,clientId):null;
+ // Admin-only creation outside operational scope remains possible, but cannot
+ // attest work. Every ordinary submission uses its live role/scope guard.
+ const ordinaryGuard=proposedGuard&&(actor.role!=='super_admin'||!!await db.prepare('SELECT 1 ok WHERE '+proposedGuard.sql).bind(...proposedGuard.args).first())?proposedGuard:null;
  const base=campaignBaseId(clientId,new Date());
  const stamp=new Date().toISOString();
+ const initialSubmissions:Record<string,unknown>={};
+ if(brief&&ordinaryGuard)for(const code of ['PLAN-01','PLAN-02'] as const){
+  initialSubmissions[code]={actorUserId:actor.user_id,actorRole:op.role,submittedAtUtc:stamp,fingerprint:await workflowDigest(code,{brief:brief as unknown as Record<string,unknown>,briefVersion:1,tasks:[],email:null,call:null,workbooks:[],actualLaunchDate:null,today:istDay()}),sourceId:null};
+ }
  let id='';
  for(let sequence=1;sequence<=99;sequence++){
   const candidate=campaignCandidate(base,sequence);
@@ -279,10 +294,10 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
    storagePrefix:prefix,weekRule:'MONDAY_START_ASIA_KOLKATA',
    scheduleRule:'CALENDAR_DAYS_FROM_LAUNCH_V1',taskTemplateVersion:1,
     ...(brief?{brief,briefVersion:1,objective:brief.objective,hypothesis:brief.hypothesis,
-     industry:brief.industries.join(', '),geography:brief.geographies.join(', '),...(!simulation&&isCampaignCollaborator(actor.role)?{contentSubmissions:{'PLAN-01':{actorUserId:actor.user_id,actorRole:actor.role,submittedAtUtc:stamp,fingerprint:await workflowDigest('PLAN-01',{brief:brief as unknown as Record<string,unknown>,briefVersion:1,tasks:[],email:null,call:null,workbooks:[],actualLaunchDate:null,today:istDay()}),sourceId:null}}}: {})}:{})};
-  const scheduled=schedule?await prepareScheduledCreation(db,env,actor,{clientId,campaignId:candidate,launchDate,requestId,createdAtUtc:stamp,simulation,config:schedule,payload}):null;
-  const ordinaryGuard=isCampaignCollaborator(actor.role)?campaignCollaboratorGuard(actor,clientId):null;
-  const createGuard=scheduled?.guard??(ordinaryGuard?{sql:ordinaryGuard.sql,params:ordinaryGuard.args}:null);
+     industry:brief.industries.join(', '),geography:brief.geographies.join(', '),...(ordinaryGuard?{contentSubmissions:initialSubmissions}:{})}:{})};
+  const scheduledActor=ordinaryGuard&&isPortfolioManager(op.role)?op:actor;
+  const scheduled=schedule?await prepareScheduledCreation(db,env,scheduledActor,{clientId,campaignId:candidate,launchDate,requestId,createdAtUtc:stamp,simulation,config:schedule,payload}):null;
+  const createGuard=scheduled&&ordinaryGuard?{sql:'('+scheduled.guard.sql+') AND ('+ordinaryGuard.sql+')',params:[...scheduled.guard.params,...ordinaryGuard.args]}:scheduled?.guard??(ordinaryGuard?{sql:ordinaryGuard.sql,params:ordinaryGuard.args}:null);
   const statements=[
    db.prepare("INSERT INTO campaign_records"+
      "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id) "+
@@ -433,7 +448,7 @@ export async function addTaskNote(db:D1Database,actor:Actor,root:BaseRow,taskId:
  const inScope=!scope||await researchScopeIncludes(db,actor,root.client_id);
  if(!inScope)return fail('Current COE assignment required',403);
  const researchNote=!!scope&&['LIST-01','LIST-02'].some(code=>taskId===root.campaign_id+':TASK:'+code);
- const collaborativeNote=isCampaignCollaborator(actor.role);
+ const collaborativeNote=isCampaignCollaborator(operationalActor(actor).role)&&json(task.payload_json).responsibility!=='COE'||isCampaignCollaborator(actor.role);
  const noteAuthority=collaborativeNote?completionAuthority(actor,root,task,String(json(task.payload_json).taskCode||'')):null;
  if(collaborativeNote&&(!noteAuthority||['CLOSED','ARCHIVED'].includes(root.status)||isSimulation(root)||!await activeClient(db,root.client_id)||!await db.prepare('SELECT 1 ok WHERE '+noteAuthority.sql).bind(...noteAuthority.args).first()))return fail('Authorized campaign collaborator required',403);
  if(actor.role!=='super_admin'&&!researchNote&&!collaborativeNote&&task.owner_user_id!==actor.user_id)return fail('Current responsible task owner required',403);
@@ -503,7 +518,7 @@ async function contentDetail(db:D1Database,actor:Actor,root:BaseRow){
  return output({ok:true,campaignId:root.campaign_id,expectedVersion:root.record_version,
   ...currentBrief(root),permissions,scripts});
 }
-async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,kind:ScriptKind|'BRIEF',env?:CampaignEnv){
+export async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,kind:ScriptKind|'BRIEF',env?:CampaignEnv){
  const authorities=await taskAuthorities(db,actor,root);
  const permissions=await contentPermissions(db,actor,root,authorities);
  if(kind==='BRIEF'?!permissions.brief:!canEditKind(permissions,kind))return fail('Authorized campaign collaborator required',403);
@@ -533,21 +548,23 @@ async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Request,ki
  const codes=checkpointCodes(kind,briefScope,b.publish);
  const guardCodes=kind==='BRIEF'?codes:[kind==='CALL_PLAYBOOK'?'CONTENT-02':'CONTENT-01'];
  const writeAuth=guardCodes.map(code=>authorities.get(code));
- if(actor.role!=='super_admin'&&writeAuth.some(auth=>!auth))return fail('Authorized campaign collaborator required',403);
+ const op=operationalActor(actor);
+ const operationalSubmission=actor.role!=='super_admin'||isCampaignCollaborator(op.role)&&writeAuth.every(auth=>!!auth);
+ if(operationalSubmission&&writeAuth.some(auth=>!auth))return fail('Authorized campaign collaborator required',403);
  const submittedAtUtc=new Date().toISOString(),proofs={...objectRecord(p.contentSubmissions)};
- if(actor.role!=='super_admin')for(const code of codes){
+ if(operationalSubmission)for(const code of codes){
   const sourceId=kind==='BRIEF'?null:root.campaign_id+':DOCUMENT:CONTENT:'+kind+':'+revision;
   const fingerprint=kind==='BRIEF'?await workflowDigest(code,{brief:value as Record<string,unknown>,briefVersion,tasks:[],email:null,call:null,workbooks:[],actualLaunchDate:null,today:istDay()}):null;
-  proofs[code]={actorUserId:actor.user_id,actorRole:actor.role,submittedAtUtc,fingerprint,sourceId};
+  proofs[code]={actorUserId:actor.user_id,actorRole:op.role,submittedAtUtc,fingerprint,sourceId};
  }
 
  const documentRef=hasScheduleV2(root)?(env?.CAMPAIGN_ARCHIVE_BUCKET?await storeCampaignDocument(env.CAMPAIGN_ARCHIVE_BUCKET,{clientId:root.client_id,campaignId:root.campaign_id,kind,version:kind==='BRIEF'?briefVersion:revision},value):null):null;
  if(hasScheduleV2(root)&&!documentRef)return fail('Private campaign archive unavailable',503);
- const event={briefScope,submittedCheckpoints:codes,requestFingerprint,action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
+ const event={briefScope,submittedCheckpoints:operationalSubmission?codes:[],operationMode:operationalSubmission?'OPERATIONAL':'ADMINISTRATIVE',requestFingerprint,action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
   actorUserId:actor.user_id,...(documentRef?{documentRef}:{}),...(kind==='BRIEF'?{previous:currentBrief(root).brief,content:value}:{})};
  const validAuth=writeAuth.filter((a):a is TaskAuthority=>!!a);
- const contentGuard=" AND status NOT IN ('CLOSED','ARCHIVED') AND EXISTS(SELECT 1 FROM client_registry d WHERE d.client_id=? AND d.operational_active=1)"+(actor.role==='super_admin'?" AND EXISTS(SELECT 1 FROM user_registry WHERE user_id=? AND operational_active=1)":" AND "+validAuth.map(a=>'('+a.sql+')').join(' AND '));
- const contentArgs=[root.client_id,...(actor.role==='super_admin'?[actor.user_id]:validAuth.flatMap(a=>a.args))];
+ const contentGuard=" AND status NOT IN ('CLOSED','ARCHIVED') AND EXISTS(SELECT 1 FROM client_registry d WHERE d.client_id=? AND d.operational_active=1)"+(!operationalSubmission?" AND EXISTS(SELECT 1 FROM user_registry WHERE user_id=? AND operational_active=1)":" AND "+validAuth.map(a=>'('+a.sql+')').join(' AND '));
+ const contentArgs=[root.client_id,...(!operationalSubmission?[actor.user_id]:validAuth.flatMap(a=>a.args))];
  const guard=" FROM campaign_records r WHERE r.record_id=? AND r.record_type='CAMPAIGN' AND r.record_version=? AND r.status<>'ARCHIVED'"+contentGuard;
  const insert="INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) ";
  const statements=[
@@ -610,7 +627,7 @@ async function legacyContinuation(db:D1Database,env:CampaignEnv,actor:Actor,root
  if(hasScheduleV2(root))return fail('Use the versioned weekly schedule for this campaign',409);
  const payload=json(root.payload_json),snapshot=await loadWorkflow(db,root,env),{state,rows}=snapshot;
  const reviewTask=rows.find(r=>r.record_type==='TASK'&&json(r.payload_json).taskCode==='REVIEW-02');
- const authority=reviewTask&&isCampaignCollaborator(actor.role)?completionAuthority(actor,root,reviewTask,'REVIEW-02'):null;
+ const authority=reviewTask&&isCampaignCollaborator(operationalActor(actor).role)?completionAuthority(actor,root,reviewTask,'REVIEW-02'):null;
  const canManage=!!authority&&['LIVE','IN_REVIEW'].includes(root.status)&&!isSimulation(root)&&!!await activeClient(db,root.client_id)&&!!await db.prepare('SELECT 1 ok WHERE '+authority.sql).bind(...authority.args).first();
  const receipt=reviewTask?objectRecord(json(reviewTask.payload_json).workflowReceipt):{};
  const recorded=validatedCompletion('REVIEW-02',state)&&['RETAIN','REFINE','REPLACE','STOP'].includes(String(receipt.decision))&&Number.isSafeInteger(receipt.briefVersion)&&Number(receipt.briefVersion)>0?{decision:receipt.decision as ReviewDecision,briefVersion:Number(receipt.briefVersion)}:null;
