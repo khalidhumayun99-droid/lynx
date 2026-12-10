@@ -6,6 +6,7 @@ import {currentLynxInsightsSession,currentLynxOrgRole,currentLynxCampaignSuperAd
 import {CAMPAIGN_TASKS,isPortfolioManager,campaignBaseId,campaignCandidate,dateShift,numericId,storagePrefix,taskTransition,validDate,istParts,campaignVisibility,campaignClientRegisterQuery,type TaskState} from './campaign-core.ts';
 
 import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,type Brief,type ScriptKind} from './campaign-content.ts';
+import {campaignIntelligenceGaps} from './campaign-intelligence-import.ts';
 
 import {handleCampaignEvidence,verifiedWorkflowWorkbooks} from './campaign-evidence.ts';
 import {activityEditorGuard,activityTotals,parseActivityInput,readActivity} from './campaign-activity.ts';
@@ -244,6 +245,7 @@ async function createCampaign(db:D1Database,actor:Actor,req:Request,env:Campaign
  let brief:Brief|undefined;
  if(body.brief!==undefined){
   try{brief=normalizeBrief(body.brief)}catch(e){return fail(e instanceof Error?e.message:'Invalid brief',400)}
+  const missing=campaignIntelligenceGaps({name:String(name),brief});if(missing.length)return fail('Complete required campaign intelligence: '+missing.join(', '),400);
   if(!await validPredecessor(db,clientId,brief,''))return fail('Previous campaign must belong to this client',400);
   if(brief.executionMonth!==String(launchDate).slice(0,7))return fail('Planned launch must be in the selected execution month',400);
  }
