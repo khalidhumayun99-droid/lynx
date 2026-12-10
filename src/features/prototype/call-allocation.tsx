@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
-import {applyMoves,proposeBalance,globalLoad,effectiveCapacity,clusterLocal,metrics,performanceTotals,ratio,shortfall,surplus,total,sum,validCount,type Plan,type Patch,type Account,type Person,type Move,type Performance} from './call-allocation-model.ts'
+import {applyMoves,proposeBalance,globalLoad,effectiveCapacity,clusterLocal,metrics,performanceTotals,ratio,shortfall,total,sum,validCount,type Plan,type Patch,type Account,type Person,type Move,type Performance} from './call-allocation-model.ts'
 import {chicagoDay} from './story-simple-model.ts'
 import './call-allocation.css'
 
@@ -66,14 +66,14 @@ export function CallAllocation({ownerManager}:{ownerManager?:number}){
    const result=await request<{ok:true;version:number}>(path,{...change,expectedVersion:plan.version})
    const next=await request<Plan>(path)
    if(!alive.current)return
-   setPlan(next);setHistory(h=>next.version!==result.version?[]:undo?h.slice(0,-1).map((entry,i)=>i===h.length-2?{...entry,version:next.version}:entry):[...h.slice(-29),{patch:before,version:next.version}]);setNotice(undo?'Last change undone':'Plan saved')
+   setPlan(next);setHistory(h=>next.version!==result.version||change.clients?.some(c=>!plan.accounts.some(a=>a.id===c.clientId))?[]:undo?h.slice(0,-1).map((entry,i)=>i===h.length-2?{...entry,version:next.version}:entry):[...h.slice(-29),{patch:before,version:next.version}]);setNotice(undo?'Last change undone':'Plan saved')
   }catch(e){if(alive.current){setError(String((e as Error).message??e));setHistory([]);try{setPlan(await request<Plan>(path))}catch{setPlan(null)}}}
   finally{lock.current=false;if(alive.current)setBusy(false)}
  }
  const p=plan
  const suggestion=useMemo(()=>p?proposeBalance(p,selected):[],[p,selected])
  if(!p)return <section className="ca-root"><p role={error?'alert':'status'}>{error||'Loading verified allocation plan…'}</p>{error&&<button className="ca-primary" onClick={()=>setReload(n=>n+1)}>Retry</button>}</section>
- const m=metrics(p,selected),clusterName=(id:number)=>p.clusters.find(c=>c.id===id)?.name??p.people.find(x=>x.home===id)?.home.toString()??'Shared cluster',personName=(id:number)=>p.people.find(x=>x.id===id)?.name??'SDR #'+id,account=(id:number)=>p.accounts.find(a=>a.id===id)
+ const m=metrics(p,selected),clusterName=(id:number)=>p.clusters.find(c=>c.id===id)?.name??'Shared cluster',personName=(id:number)=>p.people.find(x=>x.id===id)?.name??'SDR #'+id,account=(id:number)=>p.accounts.find(a=>a.id===id)
  const roster=p.people.filter(x=>selected===null||x.home===selected||m.accounts.some(a=>a.alloc[key(x.id)]>0))
  const localLoad=(x:Person)=>sum(m.accounts.map(a=>a.alloc[key(x.id)]||0))
  const blocked=busy||loading||!p.canEdit

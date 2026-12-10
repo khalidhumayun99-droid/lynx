@@ -1,7 +1,7 @@
-import {currentLynxOrgRole,currentLynxInsightsSession,type OtpEnv} from '../lynx-otp/gateway.ts'
+import {currentLynxOrgRole,currentLynxInsightsSession,currentLynxPreviewOwner,type OtpEnv} from '../lynx-otp/gateway.ts'
 import {managementScope,type Person as DirectoryPerson,type Line,type ManagementRole} from '../../features/prototype/story-sdr-management-model.ts'
 import {ctToday,readAllocationPerformanceEvidence} from './prototype.ts'
-import {validCount,validId,validCalls,retainedHistory,sum,total,type Account,type Plan,type Calls,type Patch,type PerformanceFact} from '../../features/prototype/call-allocation-model.ts'
+import {validCount,validId,validCalls,retainedHistory,sum,type Account,type Plan,type Calls,type PerformanceFact} from '../../features/prototype/call-allocation-model.ts'
 
 type Row=Record<string,unknown>
 type Directory=DirectoryPerson&{memberId:string}
@@ -9,7 +9,7 @@ type Scope=NonNullable<ReturnType<typeof managementScope>>
 type AllocationAccount=Account&{stored:boolean}
 type Stored={id:number;atl_id:number|null;target_calls:number|null;current_allocation:string;default_sdr_capacity:number|null;sdr_capacity:string;atl_capacity:string;version:number}
 type Client={id:number;name:string;atlId:number|null}
-type Context={db:D1Database;hash:string;role:ManagementRole;actor:number;scope:Scope;directory:Directory[];home:Map<number,number>;clients:Client[];records:Map<number,Stored>;config:Stored;standard:number;sdrCaps:Calls;atlCaps:Calls;accounts:AllocationAccount[];plan:Plan;unassigned:Client[]}
+type Context={db:D1Database;hash:string;role:ManagementRole;actor:number;manager:number;owner:boolean;scope:Scope;directory:Directory[];home:Map<number,number>;clients:Client[];records:Map<number,Stored>;config:Stored;standard:number;sdrCaps:Calls;atlCaps:Calls;accounts:AllocationAccount[];plan:Plan;unassigned:Client[]}
 const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}})
 const fail=(error:string,status=400)=>reply({ok:false,error},status)
 const object=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x)
@@ -23,17 +23,19 @@ function readAllocation(x:string):Calls{const a=parse(x);if(!validCalls(a))throw
 const directorySql="SELECT u.user_id,u.display_name,u.primary_role_code role,u.slack_member_id FROM user_registry u JOIN org_people p ON p.member_id=u.slack_member_id AND p.active=1 AND p.team='SDR' AND p.role=u.primary_role_code WHERE u.operational_active=1 AND u.operational_team='SDR' AND u.primary_role_code IN ('SDR','ATL','TL') ORDER BY lower(u.display_name),u.user_id"
 const hierarchySql="SELECT DISTINCT l.user_id,l.manager_user_id,l.relation_scope FROM user_reporting_lines l JOIN user_registry u ON u.user_id=l.user_id AND u.operational_active=1 JOIN user_registry m ON m.user_id=l.manager_user_id AND m.operational_active=1 WHERE l.effective_to_utc IS NULL AND l.evidence_status<>'CONFLICT_REVIEW'"
 const actorSql="SELECT u.user_id FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN user_registry u ON u.slack_member_id=i.slack_member_id JOIN org_people p ON p.member_id=i.slack_member_id WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND i.verified_at_utc IS NOT NULL AND p.active=1 AND p.role=? AND p.team='SDR' AND u.operational_active=1 AND u.primary_role_code=? AND u.operational_team='SDR'"
+const ownerSql="SELECT u.user_id FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN user_registry u ON u.slack_member_id=i.slack_member_id JOIN org_people p ON p.member_id=i.slack_member_id JOIN lynx_admin_full_grants g ON g.public_id=i.public_id AND g.revoked_at_utc IS NULL WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND i.verified_at_utc IS NOT NULL AND p.active=1 AND u.operational_active=1"
 const activeClient="c.operational_active=1 AND lower(trim(c.account_key))<>'test manufacturing'"
 const allRows=async(db:D1Database,sql:string,...args:(string|number)[])=>(await db.prepare(sql).bind(...args).all<Row>()).results
 async function loadContext(request:Request,env:OtpEnv):Promise<Context|Response>{
  const [role,hash]=await Promise.all([currentLynxOrgRole(request,env),currentLynxInsightsSession(request,env)])
  if(!hash||!role)return fail('Verified LYNX login required',401)
- if(role!=='atl'&&role!=='tl')return fail('Verified active SDR ATL or TL required',403)
+ const params=new URL(request.url).searchParams,owner=params.get('ownerManage')==='1',managerParam=params.get('manager')
+ if(owner){if(!managerParam||!validId(Number(managerParam))||!await currentLynxPreviewOwner(request,env))return fail('Verified owner live management required',403)}else if(params.has('ownerManage')||params.has('manager')||role!=='atl'&&role!=='tl')return fail('Verified active SDR ATL or TL required',403)
  if(!env.injcoedb)return fail('Allocation data unavailable',503)
- const db=env.injcoedb,verifiedRole=role.toUpperCase() as ManagementRole
+ const db=env.injcoedb,verifiedRole=(owner?'TL':role.toUpperCase()) as ManagementRole
  if(env.LYNX_OTP_RATE_LIMITER&&!(await env.LYNX_OTP_RATE_LIMITER.limit({key:'lynx-call-allocation:'+hash.slice(0,24)})).success)return fail('Too many requests',429)
  const [actorResult,peopleResult,linesResult,clientResult,recordResult]=await db.batch([
-  db.prepare(actorSql).bind(hash,verifiedRole,verifiedRole),
+  owner?db.prepare(ownerSql).bind(hash):db.prepare(actorSql).bind(hash,verifiedRole,verifiedRole),
   db.prepare(directorySql),db.prepare(hierarchySql),
   db.prepare("SELECT c.client_id,coalesce(nullif(trim(c.display_name),''),c.account_key) client_name,a.atl_id FROM client_registry c LEFT JOIN client_team_assignments a USING(client_id) WHERE "+activeClient+" ORDER BY lower(c.account_key)"),
   db.prepare("SELECT id,atl_id,target_calls,current_allocation,default_sdr_capacity,sdr_capacity,atl_capacity,version FROM sdr_call_allocation")
@@ -43,7 +45,8 @@ async function loadContext(request:Request,env:OtpEnv):Promise<Context|Response>
  const actor=actorRows[0].user_id
  const directory=(peopleResult.results as Row[]).map(r=>({user_id:Number(r.user_id),display_name:String(r.display_name),role:String(r.role),memberId:String(r.slack_member_id)}))
  const hierarchy=(linesResult.results as Row[]).map(r=>({user_id:Number(r.user_id),manager_user_id:Number(r.manager_user_id),relation_scope:String(r.relation_scope)})) as Line[]
- const scope=managementScope(directory,hierarchy,verifiedRole,actor)
+ const manager=owner?Number(managerParam):actor
+ const scope=managementScope(directory,hierarchy,verifiedRole,manager)
  if(!scope)return fail('Verified SDR management scope unavailable',403)
  const clients=(clientResult.results as Row[]).map(r=>({id:Number(r.client_id),name:String(r.client_name),atlId:r.atl_id===null?null:Number(r.atl_id)}))
  const records=new Map((recordResult.results as unknown as Stored[]).map(r=>[r.id,r])),config=records.get(0)
@@ -74,7 +77,7 @@ async function loadContext(request:Request,env:OtpEnv):Promise<Context|Response>
   return {id:a.user_id,name:a.display_name,override:atlCaps[String(a.user_id)]??null,incoming,outgoing}
  })
  const plan:Plan={ok:true,version:config.version,standard,role:verifiedRole,clusters,people,accounts:visible.map(({stored,...a})=>a),canEdit:true,canSetDefault:completeScope,warnings}
- return {db,hash,role:verifiedRole,actor,scope,directory,home,clients,records,config,standard,sdrCaps,atlCaps,accounts,plan,unassigned}
+ return {db,hash,role:verifiedRole,actor,manager,owner,scope,directory,home,clients,records,config,standard,sdrCaps,atlCaps,accounts,plan,unassigned}
 }
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b)
 const validVersion=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<Number.MAX_SAFE_INTEGER
@@ -93,7 +96,7 @@ function editCapacity(raw:unknown,old:Calls,allowed:(id:number)=>boolean){
  return next
 }
 async function savePatch(ctx:Context,request:Request){
- const {db,scope,plan,records,config,actor,hash,role,home}=ctx
+ const {db,scope,plan,records,config,actor,manager,owner,hash,role,home}=ctx
  if(request.headers.get('Origin')!==new URL(request.url).origin||!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))return fail('Same-origin JSON request required',403)
  const text=await request.text();if(text.length>131072)return fail('Allocation update too large',413)
  let raw:unknown;try{raw=JSON.parse(text)}catch{return fail('Invalid JSON')}
@@ -117,7 +120,7 @@ async function savePatch(ctx:Context,request:Request){
   for(const key of new Set([...Object.keys(old),...Object.keys(x.alloc)])){
    const next=x.alloc[key]||0,prev=old[key]||0
    // Preserve existing shared assignments; only the responsible home ATL or department TL can increase them.
-   if(next>prev&&!scope.sdrs.includes(Number(key)))return fail('Cross-cluster increases require the responsible TL',403)
+   if(next!==prev&&!scope.sdrs.includes(Number(key))&&home.has(Number(key)))return fail('Cross-cluster increases require the responsible TL',403)
    if(next>prev&&!home.has(Number(key)))return fail('SDR has no verified active reporting line',403)
   }
   affected.add(x.clientId)
@@ -133,13 +136,14 @@ async function savePatch(ctx:Context,request:Request){
  for(const c of changed)c.history=retainedHistory(getHistory(histBy.get(c.id)?.allocation_history),{at:now,actor,before:c.before?{atlId:c.before.atl_id,target:c.before.target_calls,alloc:readAllocation(c.before.current_allocation)}:null,after:{atlId:c.atlId,target:c.target,alloc:c.alloc}},now)
  // Recheck live actor, changed client versions, active clients and canonical reporting lines in the same D1 batch as the write.
  const checks:{id:number;role:string;parent:number|null;relation:string|null}[]=[]
- for(const id of scope.atls)checks.push({id,role:'ATL',parent:role==='TL'?actor:null,relation:role==='TL'?'ATL_TL':null})
+ for(const id of scope.atls)checks.push({id,role:'ATL',parent:role==='TL'?manager:null,relation:role==='TL'?'ATL_TL':null})
  for(const id of scope.sdrs)checks.push({id,role:'SDR',parent:home.get(id)??null,relation:'SDR_ATL'})
- const guard=" AND EXISTS ("+actorSql+" AND u.user_id=?)"+
+ if(owner)checks.push({id:manager,role:'TL',parent:null,relation:null})
+ const guard=" AND EXISTS ("+(owner?ownerSql:actorSql)+" AND u.user_id=?)"+
   " AND NOT EXISTS (SELECT 1 FROM json_each(?) e WHERE NOT EXISTS (SELECT 1 FROM user_registry u JOIN org_people p ON p.member_id=u.slack_member_id AND p.active=1 AND p.team='SDR' AND p.role=u.primary_role_code WHERE u.user_id=json_extract(e.value,'$.id') AND u.operational_active=1 AND u.primary_role_code=json_extract(e.value,'$.role')) OR (json_extract(e.value,'$.relation') IS NOT NULL AND (SELECT CASE WHEN COUNT(DISTINCT l.manager_user_id)=1 THEN MIN(l.manager_user_id) END FROM user_reporting_lines l WHERE l.user_id=json_extract(e.value,'$.id') AND l.relation_scope=json_extract(e.value,'$.relation') AND l.effective_to_utc IS NULL AND l.evidence_status<>'CONFLICT_REVIEW') IS NOT json_extract(e.value,'$.parent')))"+
   " AND NOT EXISTS (SELECT 1 FROM json_each(?) e WHERE NOT EXISTS (SELECT 1 FROM client_registry c WHERE c.client_id=json_extract(e.value,'$.id') AND "+activeClient+") OR coalesce((SELECT version FROM sdr_call_allocation a WHERE a.id=json_extract(e.value,'$.id')),0)<>json_extract(e.value,'$.version') OR (json_extract(e.value,'$.mustMatch')=1 AND (SELECT atl_id FROM client_team_assignments WHERE client_id=json_extract(e.value,'$.id')) IS NOT json_extract(e.value,'$.atlId')))"
  const guardClients=changed.map(c=>({id:c.id,version:c.before?.version??0,atlId:c.atlId,mustMatch:role==='ATL'&&!c.before?1:0}))
- const update=db.prepare("UPDATE sdr_call_allocation SET default_sdr_capacity=?,sdr_capacity=?,atl_capacity=?,capacity_history=?,version=?,updated_by=?,updated_at=?,write_nonce=? WHERE id=0 AND version=?"+guard).bind(standard,JSON.stringify(sdrCaps),JSON.stringify(atlCaps),capHistory,version,actor,now,nonce,config.version,hash,role,role,actor,JSON.stringify(checks),JSON.stringify(guardClients))
+ const update=db.prepare("UPDATE sdr_call_allocation SET default_sdr_capacity=?,sdr_capacity=?,atl_capacity=?,capacity_history=?,version=?,updated_by=?,updated_at=?,write_nonce=? WHERE id=0 AND version=?"+guard).bind(standard,JSON.stringify(sdrCaps),JSON.stringify(atlCaps),capHistory,version,actor,now,nonce,config.version,...(owner?[hash,actor]:[hash,role,role,actor]),JSON.stringify(checks),JSON.stringify(guardClients))
  const writes=changed.map(c=>db.prepare("INSERT INTO sdr_call_allocation(id,client_id,atl_id,target_calls,current_allocation,allocation_history,version,updated_by,updated_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sdr_call_allocation WHERE id=0 AND version=? AND write_nonce=?) ON CONFLICT(id) DO UPDATE SET atl_id=excluded.atl_id,target_calls=excluded.target_calls,current_allocation=excluded.current_allocation,allocation_history=excluded.allocation_history,version=excluded.version,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(c.id,c.id,c.atlId,c.target,JSON.stringify(c.alloc),c.history!,c.version,actor,now,version,nonce))
  const result=await db.batch([update,...writes])
  if(result[0].meta.changes!==1)return fail('Allocation or permissions changed. Refresh before editing again.',409)
@@ -176,12 +180,12 @@ export async function handleCallAllocation(request:Request,env:OtpEnv):Promise<R
   const ctx=await loadContext(request,env)
   if(ctx instanceof Response)return ctx
   if(request.method==='POST'){
-   if(url.search)return fail('Unexpected write parameters')
+   if([...url.searchParams.keys()].some(k=>!['ownerManage','manager'].includes(k)||url.searchParams.getAll(k).length!==1))return fail('Unexpected write parameters')
    try{return await savePatch(ctx,request)}catch(e){return fail(e instanceof Error&&/Invalid|Unauthorized|30-day/.test(e.message)?e.message:'Allocation write unavailable. Refresh before retrying.',503)}
   }
   const view=url.searchParams.get('view')??'plan'
-  if(view==='performance'&&[...url.searchParams.keys()].every(k=>['view','from','to'].includes(k)&&url.searchParams.getAll(k).length===1))return await performance(ctx,env,url.searchParams)
-  if(view!=='plan'||[...url.searchParams.keys()].some(k=>k!=='view'||url.searchParams.getAll(k).length!==1))return fail('Unexpected allocation query')
+  if(view==='performance'&&[...url.searchParams.keys()].every(k=>['view','from','to','ownerManage','manager'].includes(k)&&url.searchParams.getAll(k).length===1))return await performance(ctx,env,url.searchParams)
+  if(view!=='plan'||[...url.searchParams.keys()].some(k=>!['view','ownerManage','manager'].includes(k)||url.searchParams.getAll(k).length!==1))return fail('Unexpected allocation query')
   return reply({...ctx.plan,unassigned:ctx.unassigned})
  }catch{return fail('Allocation source unavailable. No plan or performance was inferred.',503)}
 }
