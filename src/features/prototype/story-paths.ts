@@ -5,7 +5,7 @@ export const STORY_PRIMARY=[{title:'Today’s Story',href:'/story/'},{title:'My 
 export const STORY_ACCOUNT={title:'Clients',href:'/story/clients'} as const
 export const STORY_CLIENT_MANAGEMENT={title:'Client Management',href:'/story/clients?workspace=management'} as const
 export function canUseClientManagement(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&['pm','atl','tl'].includes(identity.role)}
-export function canUseStoryCampaigns(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role))}
+export function canUseStoryCampaigns(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl','atl','tl','apm','pm','sdr'].includes(identity.role))}
 export const STORY_COE={title:'COE Workspace',href:'/story/work/coe'} as const
 /** Employee workspace navigation follows the real role, not the admin grant. */
 export function isCoeWorkspaceRole(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&['coe','coe_atl','coe_tl'].includes(identity.role)}
@@ -127,7 +127,7 @@ export function storySpaces(identity:Identity|undefined,destinations:Destination
  // The verified owner may navigate to every existing tool; each destination
  // still enforces its own server-side permissions and feature gates.
  if(identity.superAdmin===true)for(const href of Object.keys(liveTools))routes.add(href)
- if(['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role)||identity.superAdmin===true)routes.add('/Campaigns')
+ if(['coe','coe_atl','coe_tl','atl','tl','apm','pm','sdr'].includes(identity.role)||identity.superAdmin===true)routes.add('/Campaigns')
  const linked=Object.entries(liveTools).filter(([href])=>routes.has(href)).map(([href,space])=>({...space,href,legacy:true}))
  return [...STORY_SPACES.filter(s=>(s.href!=='/story/workspace'||identity.role!=='management')&&(s.href!=='/story/work/campaigns'||canUseStoryCampaigns(identity))&&(s.href!=='/story/work/coe'||isCoeWorkspaceRole(identity))),...(identity.role==='pm'?[{...STORY_ACCOUNT,chapter:'Clients' as const,description:'Account delivery, performance and client health.'}]:[]),...linked]
 }

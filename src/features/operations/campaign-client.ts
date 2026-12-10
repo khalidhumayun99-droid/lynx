@@ -18,7 +18,7 @@ export type CampaignRecord={
  payload:Record<string,unknown>;
 };
 export type CampaignDetail={
- campaign:CampaignRecord;tasks:CampaignRecord[];notes:CampaignRecord[];events:CampaignRecord[];canAdmin?:boolean;
+ campaign:CampaignRecord;viewerUserId?:number;tasks:CampaignRecord[];notes:CampaignRecord[];events:CampaignRecord[];canAdmin?:boolean;
  metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;initialBrief?:Brief;schedule?:ScheduleDetail;
  taskPermissions?:Record<string,boolean>;
  workflow?:Record<string,CompletionGate&{validated:boolean;historicalGap:boolean}>|null;

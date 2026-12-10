@@ -1,3 +1,4 @@
+import {isCampaignCollaborator,campaignCollaboratorGuard} from './campaign-collaboration.ts';
 /** V2 campaign schedule integration. All routes are called through the existing
  * OTP campaign gateway. No client-supplied owner IDs, row counts or due dates.
  */
@@ -77,8 +78,8 @@ export async function schedulePermissions(db:D1Database,actor:ScheduleActor,root
  const active=!!await db.prepare('SELECT 1 ok FROM client_registry WHERE client_id=? AND operational_active=1').bind(root.client_id).first();
  if(!active||!open(root)||isSimulation(root)&&actor.role!=='super_admin')return {manage:false,submit:false};
  const verified=!!await db.prepare('SELECT 1 ok WHERE '+actorGuard(actor).sql).bind(...actorGuard(actor).params).first();
- const latest=cycles[cycles.length-1];
- const manage=verified&&(actor.role==='super_admin'||actor.role==='pm'&&latest?.pmId===actor.user_id);
+ const collaboration=campaignCollaboratorGuard(actor,root.client_id);
+ const manage=verified&&(actor.role==='super_admin'||isCampaignCollaborator(actor.role)&&!!await db.prepare('SELECT 1 ok WHERE '+collaboration.sql).bind(...collaboration.args).first());
  const team=await assignmentSnapshot(db,root.client_id);
  const submit=verified&&(actor.role==='super_admin'||isResearchRole(actor.role)&&assigned(team.rows,'COE')===actor.user_id&&cycles.some(c=>c.coeId===actor.user_id)&&await researchScopeIncludes(db,actor,root.client_id));
  return {manage,submit};
@@ -143,10 +144,11 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
  if(manage?!p.manage:!p.submit||actor.role!=='super_admin'&&cycle.coeId!==actor.user_id)return fail('Current authorized schedule owner required',403);
  if((manage||b.action==='STATUS'&&b.status==='BLOCKED'||actor.role==='super_admin')&&b.reason.trim().length<3)return fail('Record a specific reason',400);
  const team=await assignmentSnapshot(db,root.client_id);
- if(manage&&actor.role!=='super_admin'&&(actor.role!=='pm'||cycle.pmId!==actor.user_id))return fail('Responsible cycle PM required',403);
+ if(manage&&actor.role!=='super_admin'&&!isCampaignCollaborator(actor.role))return fail('Authorized campaign collaborator required',403);
  if(!manage&&actor.role!=='super_admin'&&assigned(team.rows,'COE')!==actor.user_id)return fail('Current assigned COE required',403);
  const scope=isResearchRole(actor.role)?researchClientScope(actor,true):null;
- const authority=and(actorGuard(actor),team.guard,...(scope?[{sql:'? IN ('+scope.sql+')',params:[root.client_id,...scope.params]}]:[]));
+ const collaboration=campaignCollaboratorGuard(actor,root.client_id);
+ const authority=and(actorGuard(actor),team.guard,...(manage&&actor.role!=='super_admin'?[{sql:collaboration.sql,params:collaboration.args}]:[]),...(scope?[{sql:'? IN ('+scope.sql+')',params:[root.client_id,...scope.params]}]:[]));
  // An unassigned cycle is visible but cannot reserve capacity or accept work.
  if(cycle.coeId===null)return fail('No verified COE owner; audited reassignment is required');
  const snap=await readOwnerSchedule(db,cycle.coeId,isSimulation(root));

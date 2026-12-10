@@ -115,12 +115,12 @@ test('PM Story reuses the original guarded native action and campaign creation i
 
 test('native Story campaign register is actual-identity gated and shares all guarded authoring and task actions',()=>{
  const identity={id:'fixture',name:'Fixture',role:'pm',admin:false,readOnly:false}
- for(const role of ['pm','apm','atl','tl','coe','coe_atl','coe_tl']){
+ for(const role of ['pm','apm','atl','tl','coe','coe_atl','coe_tl','sdr']){
   assert.equal(canUseStoryCampaigns({...identity,role}),true)
   assert.ok(storySpaces({...identity,role},[]).some(s=>s.href==='/story/work/campaigns'))
   assert.equal(canUseStoryCampaigns({...identity,role,readOnly:true}),false)
  }
- for(const role of ['sdr','management','unknown']){
+ for(const role of ['management','unknown']){
   assert.equal(canUseStoryCampaigns({...identity,role}),false)
   assert.ok(!storySpaces({...identity,role},[]).some(s=>s.href==='/story/work/campaigns'))
  }
