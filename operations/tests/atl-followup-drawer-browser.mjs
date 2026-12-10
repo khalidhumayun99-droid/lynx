@@ -80,7 +80,7 @@ try{
      if(action==='replace-recording'){assert.equal(payload.replacement,'F1234567890');assert.equal(payload.expectedUpdatedAt,masterUpdatedAt);assert.equal(payload.confirmation,'REPLACE_RECORDING');assert.equal('actor' in payload,false);recordingWrites++;masterUpdatedAt='2026-12-03T12:00:00Z';return respond({ok:true,applied:true,slackSync:'SYNCED'})}
     }
     if(path.startsWith('/api/'))return respond({ok:false,error:'Unmocked fixture endpoint'},404)
-   const response=await route.fetch({url:'http://127.0.0.1:4173'+path+url.search,headers:{...route.request().headers(),host:'127.0.0.1:4173'}})
+   const response=await route.fetch({maxRetries:route.request().method()==='GET'?2:0,url:'http://127.0.0.1:4173'+path+url.search,headers:{...route.request().headers(),host:'127.0.0.1:4173'}})
    return route.fulfill({response})
   })
   await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'})
