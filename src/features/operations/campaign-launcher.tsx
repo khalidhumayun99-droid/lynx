@@ -58,7 +58,6 @@ export function CampaignLauncher({search,createOnly=false,clientId=null,onCreate
  const [form,setForm]=useState<NewCampaign>(()=>({...blank(),clientId:clientId??0,...(createOnly?{launchDate:''}:{})}));
  const [fullBrief,setFullBrief]=useState(false);
  const [selectedId,setSelectedId]=useState<string|null>(null);
- const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const importValue:CampaignIntelligence={name:form.name,brief:{...form.brief!,type:'NEW',slot:null,previousCampaignId:'',executionMonth:form.launchDate.slice(0,7),...(!fullBrief&&createOnly?{objective:form.objective}:{})}};
  const applyImportedCampaign=(value:CampaignIntelligence)=>{
   setForm(x=>({...x,name:value.name,brief:value.brief,objective:value.brief.objective,hypothesis:value.brief.hypothesis,industry:value.brief.industries.join(', ').slice(0,500),geography:value.brief.geographies.join(', ').slice(0,500)}));
