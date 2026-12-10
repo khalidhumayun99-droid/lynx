@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Owner-approved campaign API reliability and regression checks.
+            if [ "$GITHUB_HEAD_REF" = "karan/campaign-reliable-api-20261210" ]; then
+              case "$file" in
+                src/integrations/operations/campaign-api.ts|src/integrations/lynx-otp/gateway.ts|src/integrations/lynx-otp/gateway.test.mjs|src/features/operations/campaign-client.ts|src/features/operations/campaign-content-forms.tsx|src/features/operations/campaign-launcher.tsx|src/integrations/operations/campaign-evidence.test.mjs|src/integrations/operations/campaign-content.test.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved campaign reliability boundary"; exit 1 ;;
+              esac
+            fi
             # Owner-approved operational-role correction for verified full administrators.
             if [ "$GITHUB_HEAD_REF" = "karan/campaign-admin-operational-role-20261210" ]; then
               case "$file" in

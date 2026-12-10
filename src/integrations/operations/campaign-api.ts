@@ -2,7 +2,7 @@
  *  Uses the existing revocable OTP session and injcoedb; no new Worker.
  *  No R2 bucket is created here: CAMPAIGN_ARCHIVE_BUCKET is an OPTIONAL future binding.
  */
-import {currentLynxInsightsSession,currentLynxOrgRole,currentLynxCampaignSuperAdmin,type OtpEnv} from '../lynx-otp/gateway.ts';
+import {currentLynxCampaignSession,type OtpEnv} from '../lynx-otp/gateway.ts';
 import {CAMPAIGN_TASKS,isPortfolioManager,defaultCampaignTaskOwner,campaignBaseId,campaignCandidate,dateShift,numericId,storagePrefix,taskTransition,validDate,istParts,campaignVisibility,campaignClientRegisterQuery,type TaskState} from './campaign-core.ts';
 
 import {normalizeBrief,normalizeScript,legacyBrief,SCRIPT_KINDS,type Brief,type ScriptKind} from './campaign-content.ts';
@@ -110,6 +110,22 @@ const output=(data:unknown,status=200)=>Response.json(data,{
   'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}
 });
 const fail=(error:string,status:number)=>output({ok:false,error},status);
+type FailureReference={reference:string;category:string};
+/** Never log campaign text, bound values, credentials or request bodies. */
+function campaignFailure(stage:string,error:unknown):FailureReference{
+ const message=error instanceof Error?error.message:String(error);
+ const category=/subrequest|too many (queries|requests)|query limit/i.test(message)?'REQUEST_LIMIT':/timeout|timed out|deadline/i.test(message)?'TIMEOUT':/D1|SQLite|database/i.test(message)?'DATABASE':/fetch|network|upstream/i.test(message)?'UPSTREAM':'UNEXPECTED';
+ const reference=crypto.randomUUID();
+ console.error(JSON.stringify({event:'LYNX_CAMPAIGN_FAILURE',stage,reference,category}));
+ return {reference,category};
+}
+/** Await delegated handlers here so rejected promises cannot escape as HTML. */
+export async function campaignApiBoundary(action:()=>Promise<Response>):Promise<Response>{
+ try{return await action()}catch(error){
+  const diagnostic=campaignFailure('request',error);
+  return output({ok:false,error:'Campaign service temporarily unavailable. Refresh to verify the latest saved state.',errorCode:'CAMPAIGN_UNAVAILABLE',...diagnostic},503);
+ }
+}
 const json=(s:string):Record<string,unknown>=>{
  try{const v:unknown=JSON.parse(s);return v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{}}
  catch{return{}}
@@ -133,11 +149,9 @@ async function readBody(req:Pick<Request,'headers'|'text'>,maxLength=12000):Prom
 }
 async function getActor(request:Request,env:CampaignEnv):Promise<Actor|null>{
  if(!env.injcoedb)return null;
- const [role,hash,adminGrant]=await Promise.all([
-  currentLynxOrgRole(request,env),
-  currentLynxInsightsSession(request,env),
-  currentLynxCampaignSuperAdmin(request,env)
- ]);
+ const session=await currentLynxCampaignSession(request,env);
+ if(!session)return null;
+ const {role,hash,adminGrant}=session;
  if(!hash||!role||(!roles.has(role)&&!adminGrant))return null;
  const row=await env.injcoedb.prepare(
   'SELECT u.user_id,u.display_name,u.slack_member_id,u.primary_role_code FROM lynx_otp_sessions s '+
@@ -166,22 +180,25 @@ async function loadWorkflow(db:D1Database,root:BaseRow,env:CampaignEnv,verifyWor
  const p=json(root.payload_json),raw=currentBrief(root);
  let brief:Record<string,unknown>={},briefVersion=0;
  if(raw.briefVersion>0)try{brief=normalizeBrief(raw.brief) as unknown as Record<string,unknown>;briefVersion=raw.briefVersion}catch{/* incomplete or malformed legacy brief */}
- const [rows,documents]=await Promise.all([
-  db.prepare("SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND "+workflowRows+" ORDER BY record_id LIMIT 2001").bind(root.campaign_id,root.client_id).all<BaseRow>(),
-  Promise.all(SCRIPT_KINDS.map(kind=>db.prepare("SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='DOCUMENT' AND status='PUBLISHED' AND record_id LIKE ? ORDER BY CAST(json_extract(payload_json,'$.revision') AS INTEGER) DESC,record_id DESC LIMIT 1").bind(root.campaign_id,root.client_id,root.campaign_id+':DOCUMENT:CONTENT:'+kind+':%').first<BaseRow>()))
- ]);
- if(!rows.success||rows.results.length>2000)throw Error('Workflow evidence scan incomplete');
- const tasks=rows.results.filter(r=>r.record_type==='TASK').map(r=>{const p=json(r.payload_json);return {id:r.record_id,code:String(p.taskCode||''),status:r.status,version:r.record_version,receipt:p.workflowReceipt}});
- const links=rows.results.filter(r=>r.record_type==='METRIC'&&(!hasScheduleV2(root)||json(r.payload_json).initialHandoff===true)).map(r=>({record_id:r.record_id,record_version:r.record_version,sourceId:Number(json(r.payload_json).sourceId)})).filter(r=>numericId(r.sourceId));
+ // Read tasks and the latest two published artifacts in one D1 snapshot.
+ const scriptSelection="SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='DOCUMENT' AND status='PUBLISHED' AND record_id LIKE ? ORDER BY CAST(json_extract(payload_json,'$.revision') AS INTEGER) DESC,record_id DESC LIMIT 1";
+ const snapshot=await db.prepare("WITH workflow_snapshot AS (SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND "+workflowRows+" ORDER BY record_id LIMIT 2001), email_snapshot AS ("+scriptSelection+"), call_snapshot AS ("+scriptSelection+") SELECT * FROM workflow_snapshot UNION ALL SELECT * FROM email_snapshot UNION ALL SELECT * FROM call_snapshot")
+  .bind(root.campaign_id,root.client_id,root.campaign_id,root.client_id,root.campaign_id+':DOCUMENT:CONTENT:EMAIL_SEQUENCE:%',root.campaign_id,root.client_id,root.campaign_id+':DOCUMENT:CONTENT:CALL_PLAYBOOK:%').all<BaseRow>();
+ if(!snapshot.success)throw Error('Workflow evidence scan incomplete');
+ const rows=snapshot.results.filter(r=>r.record_type!=='DOCUMENT');
+ const documents=snapshot.results.filter(r=>r.record_type==='DOCUMENT');
+ if(rows.length>2000)throw Error('Workflow evidence scan incomplete');
+ const tasks=rows.filter(r=>r.record_type==='TASK').map(r=>{const p=json(r.payload_json);return {id:r.record_id,code:String(p.taskCode||''),status:r.status,version:r.record_version,receipt:p.workflowReceipt}});
+ const links=rows.filter(r=>r.record_type==='METRIC'&&(!hasScheduleV2(root)||json(r.payload_json).initialHandoff===true)).map(r=>({record_id:r.record_id,record_version:r.record_version,sourceId:Number(json(r.payload_json).sourceId)})).filter(r=>numericId(r.sourceId));
  const script=(kind:ScriptKind)=>{
-  const row=documents[SCRIPT_KINDS.indexOf(kind)];if(!row||!briefVersion)return null;
+  const row=documents.find(r=>r.record_id.startsWith(root.campaign_id+':DOCUMENT:CONTENT:'+kind+':'));if(!row||!briefVersion)return null;
   const data=json(row.payload_json);
   if(data.kind!==kind||data.briefVersion!==briefVersion)return null;
   try{normalizeScript(kind,data.content,true);return {id:row.record_id,version:row.record_version}}catch{return null}
  };
  const workbooks=verifyWorkbooks?await verifiedWorkflowWorkbooks(env,root,links):links.map(r=>({id:r.record_id,version:r.record_version}));
  const state:WorkflowInput={brief,briefVersion,tasks,workbooks,email:script('EMAIL_SEQUENCE'),call:script('CALL_PLAYBOOK'),actualLaunchDate:validDate(p.actualLaunchDate)?p.actualLaunchDate:null,today:istDay(),...(hasScheduleV2(root)?{reviewDates:Object.fromEntries((p.scheduleV2 as Cycle).reviews.map(r=>[r.id.endsWith(':REVIEW:REVIEW-01')?'REVIEW-01':'REVIEW-02',r.forecastDue]))}:{})};
- return {state:await signWorkflow(state),rows:rows.results};
+ return {state:await signWorkflow(state),rows};
 }
 /** Assignment is accountability, not exclusive execution permission.
  * Research continues to use the existing current-owner and role checks. */
@@ -202,16 +219,36 @@ type TaskAuthority=NonNullable<ReturnType<typeof completionAuthority>>;
 async function taskAuthorities(db:D1Database,actor:Actor,root:BaseRow,source?:BaseRow[]){
  if(['CLOSED','ARCHIVED'].includes(root.status)||isSimulation(root)||!await activeClient(db,root.client_id))return new Map<string,TaskAuthority>();
  const rows=source??(await db.prepare("SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='TASK'").bind(root.campaign_id,root.client_id).all<BaseRow>()).results;
+ const candidates=new Map<string,TaskAuthority>();
+ const counts=new Map<string,number>();
+ for(const row of rows)if(row.record_type==='TASK'){
+  const code=String(json(row.payload_json).taskCode||'');counts.set(code,(counts.get(code)??0)+1);
+ }
+ for(const row of rows){
+  if(row.record_type!=='TASK'||!(row.owner_user_id===actor.user_id||isCampaignCollaborator(operationalActor(actor).role)))continue;
+  const code=String(json(row.payload_json).taskCode||'');
+  if(counts.get(code)!==1)continue;
+  const auth=completionAuthority(actor,root,row,code);if(auth)candidates.set(code,auth);
+ }
+ // Evaluate exactly the same live SQL guards with bounded parameter groups,
+ // instead of one simultaneous D1 request per responsibility.
  const found=new Map<string,TaskAuthority>();
- await Promise.all(rows.filter(r=>r.record_type==='TASK'&&(r.owner_user_id===actor.user_id||isCampaignCollaborator(operationalActor(actor).role))).map(async r=>{
-  const code=String(json(r.payload_json).taskCode||'');
-  if(rows.filter(t=>t.record_type==='TASK'&&json(t.payload_json).taskCode===code).length!==1)return;
-  const auth=completionAuthority(actor,root,r,code);
-  if(auth&&await db.prepare('SELECT 1 ok WHERE '+auth.sql).bind(...auth.args).first())found.set(code,auth);
- }));
- return found;
+ let group:[string,TaskAuthority][]=[],parameterCount=0;
+ const flush=async()=>{
+  if(!group.length)return;
+  const result=await db.prepare(group.map(([,a])=>'SELECT ? AS code WHERE ('+a.sql+')').join(' UNION ALL ')).bind(...group.flatMap(([code,a])=>[code,...a.args])).all<{code:string}>();
+  if(!result.success)throw Error('Campaign authorization unavailable');
+  for(const row of result.results){const auth=candidates.get(row.code);if(auth)found.set(row.code,auth)}
+  group=[];parameterCount=0;
+ };
+ for(const entry of candidates){
+  const n=1+entry[1].args.length;if(n>90)throw Error('Campaign authority exceeds parameter budget');
+  if(parameterCount+n>90)await flush();
+  group.push(entry);parameterCount+=n;
+ }
+ await flush();return found;
 }
-async function asJson(db:D1Database,root:BaseRow,env:CampaignEnv,actor:Actor){
+export async function asJson(db:D1Database,root:BaseRow,env:CampaignEnv,actor:Actor){
  const rows=(await db.prepare(
   'SELECT r.*,u.display_name AS owner_name,creator.display_name AS created_by_name FROM campaign_records r '+
   'LEFT JOIN user_registry u ON u.user_id=r.owner_user_id LEFT JOIN user_registry creator ON creator.user_id=r.created_by_user_id '+
@@ -223,12 +260,12 @@ async function asJson(db:D1Database,root:BaseRow,env:CampaignEnv,actor:Actor){
  const selected=rows.slice(0,500);
  const taskRights=await taskAuthorities(db,actor,root,selected);
  const taskPermissions=Object.fromEntries(selected.filter(r=>r.record_type==='TASK').map(r=>[r.record_id,taskRights.has(String(json(r.payload_json).taskCode||''))]));
- let workflow:ReturnType<typeof workflowOverview>|null=null;
- try{workflow=workflowOverview((await loadWorkflow(db,root,env)).state)}catch{/* UI must distinguish unavailable workflow evidence */}
+ let workflow:ReturnType<typeof workflowOverview>|null=null,workflowError:FailureReference|undefined;
+ try{workflow=workflowOverview((await loadWorkflow(db,root,env)).state)}catch(error){workflowError=campaignFailure('workflow-read',error)}
  const byType=(kind:string)=>selected.filter(r=>r.record_type===kind).sort((a,b)=>a.created_at_utc.localeCompare(b.created_at_utc)||a.record_id.localeCompare(b.record_id)).map(display);
  return {campaign:display(root),viewerUserId:actor.user_id,initialBrief,tasks:selected.filter(r=>r.record_type==='TASK')
   .sort((a,b)=>(a.due_date||'').localeCompare(b.due_date||'')||a.record_id.localeCompare(b.record_id)).map(display),
-  notes:byType('NOTE'),events:byType('EVENT'),metrics:byType('METRIC'),documents:byType('DOCUMENT'),workflow,taskPermissions,scan_truncated:rows.length>500};
+  notes:byType('NOTE'),events:byType('EVENT'),metrics:byType('METRIC'),documents:byType('DOCUMENT'),workflow,...(workflowError?{workflowError}:{}),taskPermissions,scan_truncated:rows.length>500};
 }
 export async function createCampaign(db:D1Database,actor:Actor,req:Request,env:CampaignEnv):Promise<Response>{
  const body=await readBody(req,40000);
@@ -351,8 +388,8 @@ export async function createCampaign(db:D1Database,actor:Actor,req:Request,env:C
   storage_status:storage},201);
 }
 /** Internal task mutation called only after the route verifies the OTP actor and campaign scope. */
-export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request,env:CampaignEnv,automatic?:{fingerprint:string;submittedAtUtc:string}):Promise<Response>{
- const row=await db.prepare(
+export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:string,req:Request,env:CampaignEnv,automatic?:{fingerprint:string;submittedAtUtc:string;snapshot?:Awaited<ReturnType<typeof loadWorkflow>>}):Promise<Response>{
+ const row=automatic?.snapshot?.rows.find(r=>r.record_type==='TASK'&&r.record_id===taskId&&r.campaign_id===root.campaign_id&&r.client_id===root.client_id)??await db.prepare(
   "SELECT * FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='TASK' LIMIT 1"
  ).bind(taskId,root.campaign_id).first<BaseRow>();
  if(!row)return fail('Task not found',404);
@@ -374,7 +411,7 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
   if((b.actualLaunchDate!==undefined&&code!=='LAUNCH-01')||(b.decision!==undefined&&code!=='REVIEW-02'))return fail('Unexpected deliverable field',400);
   const verify=['LIST-01','LIST-02','PREP-01','LAUNCH-01'].includes(code);
   let snapshot:Awaited<ReturnType<typeof loadWorkflow>>;
-  try{snapshot=await loadWorkflow(db,root,env,verify)}catch{return fail('Workflow evidence unavailable; refresh or restore the Cleaner source before completion',503)}
+  try{snapshot=automatic?.snapshot&&!verify&&CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint)?automatic.snapshot:await loadWorkflow(db,root,env,verify)}catch(error){return output({ok:false,error:'Workflow evidence unavailable. Refresh before completion.',errorCode:'WORKFLOW_UNAVAILABLE',...campaignFailure('task-validation',error)},503)}
   const {state,rows}=snapshot;
   if(state.tasks.filter(t=>t.code===code).length!==1||!state.tasks.some(t=>t.id===row.record_id&&t.version===row.record_version))return fail('Task template or revision changed; refresh',409);
   const submitted:CompletionInput={reason:reason.trim(),...(typeof b.actualLaunchDate==='string'?{actualLaunchDate:b.actualLaunchDate}:{}),...(typeof b.decision==='string'?{decision:b.decision as ReviewDecision}:{})};
@@ -502,8 +539,8 @@ const currentBrief=(root:BaseRow)=>{
  const p=json(root.payload_json);
  return p.brief?{brief:p.brief,briefVersion:Number(p.briefVersion)||1}:{brief:legacyBrief(p,root.due_date||''),briefVersion:0};
 };
-async function contentDetail(db:D1Database,actor:Actor,root:BaseRow){
- const permissions=await contentPermissions(db,actor,root);
+async function contentDetail(db:D1Database,actor:Actor,root:BaseRow,prechecked?:ContentPermission){
+ const permissions=prechecked??await contentPermissions(db,actor,root);
  const scripts=await Promise.all(SCRIPT_KINDS.map(async kind=>{
   const editable=canEditKind(permissions,kind);
   const prefix=root.campaign_id+':DOCUMENT:CONTENT:'+kind+':';
@@ -600,12 +637,17 @@ async function reconcileContentSafely(db:D1Database,env:CampaignEnv,campaignId:s
   const root=await loadRoot(db,campaignId);
   if(!root||['CLOSED','ARCHIVED'].includes(root.status)||isSimulation(root))return {completed,pending};
   const proofs=objectRecord(json(root.payload_json).contentSubmissions);
-  for(const code of CONTENT_CHECKPOINTS){
+  const submitted=CONTENT_CHECKPOINTS.filter(code=>{
    const proof=objectRecord(proofs[code]);
-   if(!numericId(proof.actorUserId)||typeof proof.actorRole!=='string'||typeof proof.submittedAtUtc!=='string')continue;
-   const {state,rows}=await loadWorkflow(db,root,env);
-   if(validatedCompletion(code,state))continue;
-   pending.push(code);
+   return numericId(proof.actorUserId)&&typeof proof.actorRole==='string'&&typeof proof.submittedAtUtc==='string';
+  });
+  pending.push(...submitted);
+  let snapshot:Awaited<ReturnType<typeof loadWorkflow>>|undefined;
+  for(const code of submitted){
+   const proof=objectRecord(proofs[code]);
+   snapshot??=await loadWorkflow(db,root,env);
+   const {state,rows}=snapshot;
+   if(validatedCompletion(code,state)){pending.splice(pending.indexOf(code),1);continue}
    const matches=rows.filter(r=>r.record_type==='TASK'&&json(r.payload_json).taskCode===code);
    if(matches.length!==1||matches[0].status==='BLOCKED')continue;
    const row=matches[0],fingerprint=await workflowDigest(code,state);
@@ -616,10 +658,11 @@ async function reconcileContentSafely(db:D1Database,env:CampaignEnv,campaignId:s
    const actor:Actor={user_id:employee.user_id,display_name:employee.display_name,slack_member_id:employee.slack_member_id,role:proof.actorRole};
    if(completionGate(code,state,{reason:contentConfirmation[code]}).missing.length)continue;
    const req=new Request('https://internal.invalid/campaign-submission',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:'COMPLETED',reason:contentConfirmation[code],expectedVersion:row.record_version})});
-   const result=await updateTask(db,actor,root,row.record_id,req,env,{fingerprint,submittedAtUtc:proof.submittedAtUtc});
-   if(result.ok){completed.push(code);pending.splice(pending.indexOf(code),1);}
+   const result=await updateTask(db,actor,root,row.record_id,req,env,{fingerprint,submittedAtUtc:String(proof.submittedAtUtc),snapshot});
+   if(result.ok){completed.push(code);pending.splice(pending.indexOf(code),1);snapshot=undefined}
+   else if(result.status>=500)throw Error('Workflow reconciliation unavailable');
   }
- }catch{/* Content is already saved. No fabricated completion on unavailable evidence. */return {completed,pending,reconciliationUnavailable:true};}
+ }catch(error){/* Content is already saved. No fabricated completion. */return {completed,pending,reconciliationUnavailable:true,...campaignFailure('content-reconciliation',error)};}
  return {completed,pending};
 }
 
@@ -696,9 +739,11 @@ async function ensureManifest(root:BaseRow,env:CampaignEnv):Promise<Response>{
  return output({ok:true,storage_prefix:prefix,storage_status:'INITIALIZED'});
 }
 export async function handleCampaignRequest(request:Request,env:CampaignEnv):Promise<Response>{
+ return campaignApiBoundary(()=>dispatchCampaignRequest(request,env));
+}
+async function dispatchCampaignRequest(request:Request,env:CampaignEnv):Promise<Response>{
  if(env.LYNX_CAMPAIGNS_ENABLED!=='true')return fail('Campaign Launcher is disabled',404);
  if(!env.injcoedb)return fail('Central directory unavailable',503);
- try{
   const actor=await getActor(request,env);
   if(!actor)return fail('Verified campaign team login required',401);
   const url=new URL(request.url),path=url.pathname;
@@ -841,9 +886,10 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
   if(contentMatch&&pathPattern.test(contentMatch[1])){
    const root=await loadRoot(db,contentMatch[1]);
    if(!root)return fail('Campaign not found',404);
-   const permissions=await contentPermissions(db,actor,root);
-   if(!await canReadCampaign(db,actor,root)&&!permissions.call&&!permissions.email)return fail('Campaign access not assigned',403);
-   if(request.method==='GET'&&!contentMatch[2])return contentDetail(db,actor,root);
+   const readable=await canReadCampaign(db,actor,root);
+   const permissions=readable?undefined:await contentPermissions(db,actor,root);
+   if(permissions&&!permissions.call&&!permissions.email)return fail('Campaign access not assigned',403);
+   if(request.method==='GET'&&!contentMatch[2])return contentDetail(db,actor,root,permissions);
    if(request.method==='POST'&&contentMatch[2])return saveContent(db,actor,root,request,contentMatch[2] as ScriptKind|'BRIEF',env);
    return fail('Method not allowed',405);
   }
@@ -868,5 +914,4 @@ export async function handleCampaignRequest(request:Request,env:CampaignEnv):Pro
   }
   if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env,actor),...(hasScheduleV2(root)?{schedule:await getScheduleDetail(db,actor,root).then(s=>env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?s:{...s,permissions:{manage:false,submit:false}})}:{})});
   return fail('Method not allowed',405);
- }catch{return fail('Campaign operation unavailable; refresh before retrying',503)}
 }

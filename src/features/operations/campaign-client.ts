@@ -21,17 +21,26 @@ export type CampaignDetail={
  campaign:CampaignRecord;viewerUserId?:number;tasks:CampaignRecord[];notes:CampaignRecord[];events:CampaignRecord[];canAdmin?:boolean;
  metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;initialBrief?:Brief;schedule?:ScheduleDetail;
  taskPermissions?:Record<string,boolean>;
- workflow?:Record<string,CompletionGate&{validated:boolean;historicalGap:boolean}>|null;
+ workflow?:Record<string,CompletionGate&{validated:boolean;historicalGap:boolean}>|null;workflowError?:{reference:string;category:string};
 };
 async function campaignCall<T>(route:string,init?:RequestInit):Promise<T>{
- const r=await fetch('/api/ops-campaigns'+route,{
-  cache:'no-store',credentials:'same-origin',...init
- });
- const value:unknown=await r.json().catch(()=>null);
- if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid campaign API response');
- const body=value as Record<string,unknown>;
- if(!r.ok||body.ok!==true)throw Error(typeof body.error==='string'?body.error:'Campaign API unavailable');
- return body as T;
+ const read=(init?.method??'GET').toUpperCase()==='GET';
+ const pause=async()=>{await new Promise(resolve=>setTimeout(resolve,200));init?.signal?.throwIfAborted()};
+ const unavailable=(status?:number,ray?:string|null)=>Error((read?'Campaign temporarily unavailable. Refresh to retry.':'Save outcome not confirmed. Refresh to verify saved state before retrying.')+(status?' (HTTP '+status+')':'')+(ray?' Reference: '+ray:''));
+ for(let attempt=0;attempt<(read?2:1);attempt++){
+  let r:Response;
+  try{r=await fetch('/api/ops-campaigns'+route,{cache:'no-store',credentials:'same-origin',...init})}
+  catch(error){if(init?.signal?.aborted)throw error;if(read&&attempt===0){await pause();continue}throw unavailable()}
+  const value:unknown=await r.json().catch(()=>null);
+  init?.signal?.throwIfAborted();
+  const body=value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
+  const transient=r.status===429||r.status>=500||r.ok&&(!body||typeof body.ok!=='boolean');
+  if(read&&attempt===0&&transient){await pause();continue}
+  if(!body||typeof body.ok!=='boolean')throw unavailable(r.status,r.headers.get('cf-ray'));
+  if(!r.ok||body.ok!==true)throw Error((typeof body.error==='string'?body.error:unavailable(r.status).message)+(typeof body.reference==='string'?' Reference: '+body.reference:''));
+  return body as T;
+ }
+ throw unavailable();
 }
 export async function getCampaignClients():Promise<{clients:CampaignClient[];canCreate:boolean;canAdmin:boolean;schedulingV2:boolean}>{
  const result=await campaignCall<{ok:true;clients:CampaignClient[];canCreate:boolean;canAdmin?:boolean;schedulingV2?:boolean}>('/clients');
@@ -75,10 +84,12 @@ export async function addCampaignNote(campaignId:string,taskId:string,text:strin
 export type ContentVersion=CampaignRecord&{payload:{kind:ScriptKind;revision:number;briefVersion:number;content:ScriptContent}};
 export type ScriptState={kind:ScriptKind;editable:boolean;published:ContentVersion|null;latest:ContentVersion|null;history:ContentVersion[];historyTruncated:boolean};
 export type CampaignContent={campaignId:string;expectedVersion:number;brief:Brief;briefVersion:number;permissions:ContentRights;scripts:ScriptState[]};
-export async function getCampaignContent(id:string):Promise<CampaignContent>{
- return campaignCall('/'+encodeURIComponent(id)+'/content');
+export async function getCampaignContent(id:string,signal?:AbortSignal):Promise<CampaignContent>{
+ const data=await campaignCall<CampaignContent>('/'+encodeURIComponent(id)+'/content',{signal});
+ if(data.campaignId!==id||!Number.isInteger(data.expectedVersion)||!data.brief||!data.permissions||!Array.isArray(data.scripts))throw Error('Campaign content response incomplete. Refresh before editing.');
+ return data;
 }
-export type ContentSaveResult={automatic?:{completed:string[];pending:string[];reconciliationUnavailable?:boolean}|null};
+export type ContentSaveResult={automatic?:{completed:string[];pending:string[];reconciliationUnavailable?:boolean;reference?:string;category?:string}|null};
 export async function saveCampaignContent(id:string,kind:ScriptKind|'BRIEF',expectedVersion:number,content:Brief|ScriptContent,publish:boolean,requestId:string,briefScope?:BriefScope):Promise<ContentSaveResult>{
  return campaignCall('/'+encodeURIComponent(id)+'/content/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion,requestId,content,publish,...(briefScope?{briefScope}:{})})});
 }

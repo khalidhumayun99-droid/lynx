@@ -94,3 +94,31 @@ test('email drafts require only subject and body at submission and do not requir
  assert.equal(emailDraftsFromStored(old).drafts[0].subject,'Legacy subject');
  assert.match(emailDraftsFromStored(old).drafts[0].instructions,/Case study/);
 });
+
+import {campaignApiBoundary} from './campaign-api.ts';
+import {getCampaignContent,saveCampaignContent} from '../../features/operations/campaign-client.ts';
+
+test('asynchronous delegated errors produce a private structured JSON response',async t=>{
+ const log=t.mock.method(console,'error',()=>{});
+ const response=await campaignApiBoundary(async()=>{await Promise.resolve();throw Error('D1 timeout with private material')});
+ assert.equal(response.status,503);
+ assert.match(response.headers.get('Content-Type'),/application\/json/);
+ assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+ const body=await response.json();assert.equal(body.ok,false);assert.equal(body.errorCode,'CAMPAIGN_UNAVAILABLE');assert.ok(body.reference);
+ assert.equal(body.category,'TIMEOUT');
+ assert.ok(!JSON.stringify(body).includes('private material'));
+ assert.ok(!JSON.stringify(log.mock.calls[0].arguments).includes('private material'));
+});
+test('campaign reads retry one transient non-JSON response; writes never retry silently',async t=>{
+ const id='2001-01-12-2026',data={ok:true,campaignId:id,expectedVersion:0,brief:emptyBrief('2026-12'),permissions:{brief:true,objective:true,targeting:true,call:true,email:true},scripts:[]};
+ let calls=0,mode='read';
+ t.mock.method(globalThis,'fetch',async()=>{
+  calls++;
+  if(mode==='read'&&calls===2)return Response.json(data);
+  return new Response('<html>Temporary failure</html>',{status:503,headers:{'cf-ray':'fixture-ray'}});
+ });
+ assert.equal((await getCampaignContent(id)).campaignId,id);assert.equal(calls,2);
+ calls=0;mode='write';
+ await assert.rejects(saveCampaignContent(id,'BRIEF',0,data.brief,false,crypto.randomUUID(),'all'),/Save outcome not confirmed/);
+ assert.equal(calls,1);
+});

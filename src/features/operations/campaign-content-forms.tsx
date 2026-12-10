@@ -136,9 +136,9 @@ export function CampaignContentPanel({campaign,onSaved,onDirtyChange,onBusyChang
   const c=d.scripts.find(s=>s.kind==='CALL_PLAYBOOK')?.latest,e=d.scripts.find(s=>s.kind==='EMAIL_SEQUENCE')?.latest;
   setCall(c?c.payload.content as CallPlaybook:emptyCall());setEmail(e?emailDraftsFromStored(e.payload.content as EmailSequence|EmailDrafts):emptyEmailDrafts());setEdit(false);setView(null);
  };
- useEffect(()=>{let live=true;setData(null);setError('');setNotice('');setEdit(false);setTab(fixedKind||'BRIEF');setSource('');setReuseOpen(false);setRetry(null);
-  void getCampaignContent(campaign.campaign_id).then(d=>{if(live)apply(d)}).catch(e=>{if(live)setError(e instanceof Error?e.message:'Content unavailable')});
-  return()=>{live=false};
+ useEffect(()=>{const controller=new AbortController();setData(null);setError('');setNotice('');setEdit(false);setTab(fixedKind||'BRIEF');setSource('');setReuseOpen(false);setRetry(null);
+  void getCampaignContent(campaign.campaign_id,controller.signal).then(d=>{if(!controller.signal.aborted)apply(d)}).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Content unavailable')});
+  return()=>controller.abort();
  },[campaign.campaign_id,campaign.client_id,fixedKind]);
  const refresh=async()=>{setBusy(true);setError('');try{apply(await getCampaignContent(campaign.campaign_id));setRetry(null)}catch(e){setError(e instanceof Error?e.message:'Unable to refresh')}finally{setBusy(false)}};
  const scope=data?resolveBriefScope(data.permissions,requestedScope):null;
@@ -150,7 +150,12 @@ export function CampaignContentPanel({campaign,onSaved,onDirtyChange,onBusyChang
    const body=JSON.stringify([data.expectedVersion,tab,publish,value,scope]);
    const id=retry?.body===body?retry.id:crypto.randomUUID();setRetry({body,id});
    const result=await saveCampaignContent(campaign.campaign_id,tab,data.expectedVersion,value,publish,id,tab==='BRIEF'?scope||undefined:undefined);
-   apply(await getCampaignContent(campaign.campaign_id));setRetry(null);const auto=result.automatic;setNotice(tab!=='BRIEF'&&!publish?'Draft saved. Published content is unchanged.':auto?.reconciliationUnavailable?'Deliverable saved. Completion validation unavailable; refresh before retrying.':auto?.pending.length?'Deliverable saved. Pending prerequisites or evidence revalidation: '+auto.pending.join(', ')+'.':auto?.completed.length?'Deliverable submitted and responsibility completed automatically.':'Deliverable saved. Existing completion history preserved.');onSaved?.();
+   // A confirmed save is not a failed save just because its follow-up read fails.
+   setRetry(null);setEdit(false);
+   const auto=result.automatic;
+   setNotice(tab!=='BRIEF'&&!publish?'Draft saved. Published content is unchanged.':auto?.reconciliationUnavailable?'Deliverable saved. Completion validation temporarily unavailable. Refresh to review the saved evidence.'+(auto.reference?' Reference: '+auto.reference:''):auto?.pending.length?'Deliverable saved. Pending prerequisites or evidence revalidation: '+auto.pending.join(', ')+'.':auto?.completed.length?'Deliverable submitted and responsibility completed automatically.':'Deliverable saved. Existing completion history preserved.');
+   try{apply(await getCampaignContent(campaign.campaign_id))}catch(e){setData(null);setError('Your changes were saved. Content reload failed; select Refresh before editing again. '+(e instanceof Error?e.message:''))}
+   onSaved?.();
   }catch(e){setError(e instanceof Error?e.message:'Unable to save content')}
   finally{setBusy(false)}
  };
