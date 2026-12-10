@@ -102,19 +102,20 @@ function readSections(raw:string){
  };
  for(const [lineNo,line] of lines.entries()){
   const h=/^(#{1,6})[ \t]+(.+?)\s*$/.exec(line.trim());
-  const idx=indexByLabel.get((h?h[2]:plain?line.trim():'').toLowerCase());
-  if(h||idx!==undefined){
+  const idx=h?indexByLabel.get(h[2].toLowerCase()):plain?outline.findIndex(([,label])=>label===line.trim()):undefined;
+  const headingIndex=idx===-1?undefined:idx;
+  if(h||headingIndex!==undefined){
    flush();
-   if(idx===undefined)fail('Unknown heading at line '+(lineNo+1)+': '+h![2]);
-   const [depth,label]=outline[idx];
+   if(headingIndex===undefined)fail('Unknown heading at line '+(lineNo+1)+': '+h![2]);
+   const [depth,label]=outline[headingIndex];
    if(h&&h[1].length!==depth)fail('Incorrect heading level for '+label+'.');
-   if(seen.has(idx))fail('Duplicate heading: '+label+'.');
-   if(idx<=previous)fail('Heading out of order: '+label+'.');
-   let parent=idx-1;
+   if(seen.has(headingIndex))fail('Duplicate heading: '+label+'.');
+   if(headingIndex<=previous)fail('Heading out of order: '+label+'.');
+   let parent=headingIndex-1;
    while(parent>=0&&outline[parent][0]>=depth)parent--;
    if(depth>1&&(parents[depth-2]!==parent||!seen.has(parent)))fail('Missing parent heading for '+label+'.');
-   parents.length=depth-1;parents[depth-1]=idx;
-   seen.add(idx);previous=idx;current=idx;
+   parents.length=depth-1;parents[depth-1]=headingIndex;
+   seen.add(headingIndex);previous=headingIndex;current=headingIndex;
   }else body.push(line);
  }
  flush();
