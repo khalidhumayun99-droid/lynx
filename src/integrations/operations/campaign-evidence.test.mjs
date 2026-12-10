@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {handleCampaignAdmin} from './campaign-admin.ts';
 import {handleCampaignEvidence,evidenceMetrics} from './campaign-evidence.ts';
 import {updateTask,readableClientIds,canReadCampaign,addTaskNote,createCampaign,saveContent,asJson} from './campaign-api.ts';
-import {CAMPAIGN_TASKS,istParts,dateShift} from './campaign-core.ts';
+import {CAMPAIGN_TASKS,istParts,dateShift,campaignBaseId} from './campaign-core.ts';
 import {emptyBrief,emptyCall} from './campaign-content.ts';
 import {completionGate,signWorkflow,workflowDigest,workflowOverview} from './campaign-workflow.ts';
 const migration=readFileSync(new URL('../../../migrations/lynx-campaign-evidence-20261204.sql',import.meta.url),'utf8');
@@ -382,12 +382,16 @@ test('campaign reads use bounded authorization queries and a single consistent w
   const {year,month,day}=istParts(new Date()),today=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
   const brief={...emptyBrief(today.slice(0,7)),type:'NEW',angle:'INDUSTRY',objective:'Generate qualified OEM opportunities',hypothesis:'OEMs need manufacturing partners',products:['Enclosures'],industries:['Electrical equipment']};
   const request=body=>new Request('https://lynx.test/campaign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const occupied=campaignBaseId(2001,new Date());
+  f.sql.prepare("INSERT OR IGNORE INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,created_by_user_id) VALUES(?,?,2001,'CAMPAIGN','Occupied weekly ID',4,'DRAFT',4)").run(occupied,occupied);
   const created=await createCampaign(f.db,actor,request({clientId:2001,name:'Reliability fixture',objective:brief.objective,hypothesis:brief.hypothesis,industry:'Electrical equipment',geography:'',launchDate:today,requestId:crypto.randomUUID(),brief,simulation:false}),f.env);
   assert.equal(created.status,201);
   const id=(await created.json()).campaign_id,get=id=>f.sql.prepare('SELECT * FROM campaign_records WHERE record_id=?').get(id),root=()=>get(id),task=code=>get(id+':TASK:'+code);
+  assert.ok(id.startsWith(occupied+'-'),'Use a suffixed campaign ID as in the production Acro failure');
   let failWorkflow=false;const queries=[];
   const db={...f.db,prepare(query){
    queries.push(query);
+   if(/\brecord_id\s+LIKE\s+\?/i.test(query))throw Error('D1_ERROR: LIKE or GLOB pattern too complex: SQLITE_ERROR');
    // SQLite locally permits more compound SELECT terms than hosted D1.
    // Reproduce the live Acro failure instead of allowing an unrealistic mock.
    if(query.startsWith('SELECT ? AS code WHERE')){
@@ -403,7 +407,10 @@ test('campaign reads use bounded authorization queries and a single consistent w
   assert.equal(detail.workflow[task('PLAN-02').record_id].validated,true);
   assert.equal(detail.taskPermissions[task('LIST-01').record_id],false);
   assert.equal(detail.taskPermissions[task('CONTENT-01').record_id],true);
-  assert.equal(queries.filter(q=>q.startsWith('WITH workflow_snapshot')).length,1);
+  const snapshots=queries.filter(q=>q.startsWith('WITH workflow_snapshot'));
+  assert.equal(snapshots.length,1);
+  assert.match(snapshots[0],/instr\(record_id,\?\)=1/);
+  assert.doesNotMatch(readFileSync(new URL('./campaign-api.ts',import.meta.url),'utf8'),/\brecord_id\s+LIKE\s+/i,'Campaign reads and content history must use literal ID prefixes');
   const authorityQueries=queries.filter(q=>q.startsWith('SELECT ? AS code WHERE'));
   assert.equal(authorityQueries.length,3);
   assert.equal(Object.values(detail.taskPermissions).filter(Boolean).length,9,'Every existing authorized non-COE checkpoint must remain available');
