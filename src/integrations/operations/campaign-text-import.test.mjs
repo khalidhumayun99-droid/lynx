@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyBrief,emptyCall} from './campaign-content.ts';
-import {briefTemplate,importBrief,callTemplate,importCall,emailTemplate,importEmails,creationTemplate,importCreation} from './campaign-text-import.ts';
+import {emptyBrief,emptyCall,emptyEmailDrafts,normalizeCall,normalizeEmailDrafts} from './campaign-content.ts';
+import {briefTemplate,importBrief,callTemplate,importCall,emailTemplate,importEmails,creationTemplate,importCreation,CALL_PLAYBOOK_INSTRUCTIONS,EMAIL_DRAFTS_INSTRUCTIONS,importCompactCall,importCompactEmails,callImportGaps,emailImportGaps} from './campaign-text-import.ts';
 const b={...emptyBrief('2026-12'),type:'NEW',angle:'INDUSTRY',slot:1,objective:'Target OEMs',hypothesis:'Outsource casting',products:['Casting'],industries:['Power'],geographies:['US'],qualification:'OEM with relevant demand',exclusions:'None',references:[{name:'Reference A',purpose:'REFERENCE'},{name:'Target B',purpose:'DIRECT_TARGET'}],targetQbos:4};
 const c={...emptyCall(),opening:'Hello\n## Literal heading\n\\## Escaped heading',valueProposition:'Supply castings',discoveryQuestions:['What is the volume?','What is the timeline?'],objections:[{objection:'Too expensive',response:'Discuss total cost'}],callToAction:'Book a call'};
 const email={drafts:[{type:'Intro',subject:'OEM opportunities',body:'Hello,\n\nSubject: not a heading\n## A literal heading\nThanks',instructions:'Do not promise capacity'},{type:'Follow-up',subject:'Following up',body:'Checking in.',instructions:''}]};
@@ -42,4 +42,40 @@ test('creation validates exact client, selected-client lock, dates, optional sch
  assert.throws(()=>importCreation(raw.replace('## Client\n1','## Client\nAlpha'),{...context,clients:[...context.clients,{client_id:3,client_name:'Alpha'}]}),/exact unique/);
  assert.deepEqual(importCreation(creationTemplate({...value,schedule:null}),context),{...value,schedule:null});
  assert.throws(()=>importCreation(raw.replace('## Weekly scheduling\nYES','## Weekly scheduling\nNO'),context),/Clear the scheduling fields/);
+});
+
+test('compact call instructions map existing fields, preserve optional values and flag required gaps',()=>{
+ assert.ok(CALL_PLAYBOOK_INSTRUCTIONS.includes(callTemplate(emptyCall())));
+ const partial=importCompactCall('## Opening statement\nHello, calling about components.\n## Discovery questions\n• What is the volume?\n- What is the timeline?',emptyCall());
+ assert.deepEqual(callImportGaps(partial),['Value proposition','Call to action']);
+ assert.throws(()=>normalizeCall(partial,true),/value proposition/);
+ const edited=importCompactCall('## Opening statement\nNew opening\n## Voicemail\n', {...c,voicemail:'Keep existing'});
+ assert.equal(edited.opening,'New opening');assert.equal(edited.voicemail,'Keep existing');assert.deepEqual(edited.objections,c.objections);
+ assert.deepEqual(importCompactCall(callTemplate(c),emptyCall()),c);
+ const raw='Opening statement\nHello\nValue proposition\nValue\nDiscovery questions\n- Question?\nCall to action\nCall';
+ assert.deepEqual(callImportGaps(importCompactCall(raw,emptyCall())),[]);
+ assert.throws(()=>importCompactCall('## Call to action\nCall\n## Opening statement\nHello',emptyCall()),/out of order/);
+ assert.throws(()=>importCompactCall('## Objection 1\nPrice',emptyCall()),/both be populated/);
+ assert.throws(()=>importCompactCall('## Discovery questions\nNot bulleted',emptyCall()),/bullet/);
+ assert.throws(()=>importCompactCall('## Opening statement\nHello\n### Typo\nValue',emptyCall()),/Invalid heading/);
+ assert.throws(()=>importCompactCall('## Opening statement\n',emptyCall()),/No populated/);
+ assert.throws(()=>importCompactCall('## Opening statement\n'+'x'.repeat(4001),emptyCall()),/opening/);
+});
+test('compact email imports update drafts without clearing omitted values, retain required validation',()=>{
+ assert.ok(EMAIL_DRAFTS_INSTRUCTIONS.includes(emailTemplate(emptyEmailDrafts())));
+ const partial=importCompactEmails('## Email 1 Subject\nSubject',emptyEmailDrafts());
+ assert.deepEqual(emailImportGaps(partial),['Email 1 body']);assert.throws(()=>normalizeEmailDrafts(partial,true),/email body/);
+ const updated=importCompactEmails('## Email 1 Body\nNew body\n## Email 1 Additional instructions\n',email);
+ assert.equal(updated.drafts[0].body,'New body');assert.equal(updated.drafts[0].instructions,email.drafts[0].instructions);
+ assert.deepEqual(updated.drafts[1],email.drafts[1]);
+ const fence=String.fromCharCode(96).repeat(3);
+ assert.deepEqual(importCompactEmails(fence+'text\n'+emailTemplate(email).replace(/\n/g,'\r\n')+'\n'+fence,emptyEmailDrafts()),email);
+ const result=importCompactEmails('Email 1 Subject\nFirst\nEmail 1 Body\nFull body\nEmail 2 Subject\nSecond\nEmail 2 Body\nFollow-up body',emptyEmailDrafts());
+ assert.equal(result.drafts.length,2);assert.deepEqual(emailImportGaps(result),[]);
+ assert.throws(()=>importCompactEmails('## Email 1 Body\nBody\n## Email 1 Subject\nSubject',emptyEmailDrafts()),/out of order/);
+ assert.throws(()=>importCompactEmails('## Email 2 Subject\nSubject',emptyEmailDrafts()),/consecutively numbered/);
+ assert.throws(()=>importCompactEmails('## Email 1 Subject\nFirst\n## Email 1 Subject\nSecond',emptyEmailDrafts()),/Duplicate heading/);
+ assert.throws(()=>importCompactEmails('## Email 1 Subject\nSubject\n## Unknown\nValue',emptyEmailDrafts()),/Unknown heading/);
+ assert.throws(()=>importCompactEmails('## Email 1 Body\n'+'x'.repeat(8001),emptyEmailDrafts()),/email body/);
+ assert.throws(()=>importCompactEmails('## Email 1 Subject\n',emptyEmailDrafts()),/No populated/);
 });

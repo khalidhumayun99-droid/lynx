@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Owner-approved compact calling playbook and email import; existing content contracts and grants.
+            if [ "$GITHUB_HEAD_REF" = "karan/compact-content-import-20261210" ]; then
+              case "$file" in
+                src/integrations/operations/campaign-text-import.ts|src/features/operations/structured-text-import.tsx|src/features/operations/campaign-content-forms.tsx|src/integrations/operations/campaign-text-import.test.mjs|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside compact content import boundary"; exit 1 ;;
+              esac
+            fi
             # Owner-approved compact creation import and optional campaign intelligence; no role grants.
             if [ "$GITHUB_HEAD_REF" = "karan/compact-campaign-intelligence-20261210" ]; then
               case "$file" in
