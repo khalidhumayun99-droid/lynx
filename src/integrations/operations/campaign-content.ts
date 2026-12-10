@@ -58,11 +58,12 @@ function integer(v:unknown,min:number,max:number,field:string):number{
 }
 const target=(v:unknown,k:string)=>v===null?null:integer(v,0,1000000,k);
 function size(v:unknown,max:number,field:string){if(JSON.stringify(v).length>max)invalid(field+' total length')}
-export function normalizeBrief(value:unknown):Brief{
+export const BRIEF_LIST_LIMIT=100;
+export function normalizeBrief(value:unknown,allowIncomplete=false):Brief{
  const b=obj(value,Object.keys(emptyBrief()),'Campaign Brief');
- const type=choice(b.type,CAMPAIGN_TYPES,'campaign type'),angle=choice(b.angle,CAMPAIGN_ANGLES,'campaign angle');
- const executionMonth=str(b.executionMonth,7,'execution month',true);
- if(!/^\d{4}-\d{2}$/.test(executionMonth)||!validDate(executionMonth+'-01'))invalid('execution month');
+ const type=choice(b.type,CAMPAIGN_TYPES,'campaign type'),angle=allowIncomplete&&b.angle===''?'':choice(b.angle,CAMPAIGN_ANGLES,'campaign angle');
+ const executionMonth=str(b.executionMonth,7,'execution month',!allowIncomplete);
+ if(!(allowIncomplete&&executionMonth==='')&&(!/^\d{4}-\d{2}$/.test(executionMonth)||!validDate(executionMonth+'-01')))invalid('execution month');
  const previousCampaignId=str(b.previousCampaignId,80,'previous campaign');
  if(type!=='NEW'&&!previousCampaignId)invalid('previous campaign for retained/refined strategy');
  if(type==='NEW'&&previousCampaignId)invalid('previous campaign for a new strategy');
@@ -72,11 +73,11 @@ export function normalizeBrief(value:unknown):Brief{
   return {name:str(r.name,240,'reference company',true),purpose:choice(r.purpose,REFERENCE_PURPOSES,'reference purpose')};
  });
  if(new Set(refs.map(r=>r.name.toLowerCase())).size!==refs.length)invalid('duplicate reference company');
- const normalized:Brief={type,angle,executionMonth,slot:integer(b.slot,1,2,'campaign slot') as 1|2,previousCampaignId,
+ const normalized:Brief={type,angle,executionMonth,slot:b.slot===null?null:integer(b.slot,1,2,'campaign slot') as 1|2,previousCampaignId,
   objective:str(b.objective,2000,'objective'),hypothesis:str(b.hypothesis,4000,'hypothesis'),
-  products:list(b.products,'products'),industries:list(b.industries,'industries'),subIndustries:list(b.subIndustries,'sub-industries'),
-  geographies:list(b.geographies,'geographies'),companyTypes:list(b.companyTypes,'company types'),companySize:str(b.companySize,240,'company size'),
-  applications:list(b.applications,'applications'),buyerFunctions:list(b.buyerFunctions,'buyer functions'),designations:list(b.designations,'designations'),
+  products:list(b.products,'products',BRIEF_LIST_LIMIT),industries:list(b.industries,'industries',BRIEF_LIST_LIMIT),subIndustries:list(b.subIndustries,'sub-industries',BRIEF_LIST_LIMIT),
+  geographies:list(b.geographies,'geographies',BRIEF_LIST_LIMIT),companyTypes:list(b.companyTypes,'company types',BRIEF_LIST_LIMIT),companySize:str(b.companySize,240,'company size'),
+  applications:list(b.applications,'applications',BRIEF_LIST_LIMIT),buyerFunctions:list(b.buyerFunctions,'buyer functions',BRIEF_LIST_LIMIT),designations:list(b.designations,'designations',BRIEF_LIST_LIMIT),
   qualification:str(b.qualification,3000,'qualification'),exclusions:str(b.exclusions,3000,'exclusions'),
   clientInstructions:str(b.clientInstructions,3000,'client instructions'),references:refs,
   targetCompanies:target(b.targetCompanies,'company target'),targetContacts:target(b.targetContacts,'contact target'),targetQbos:target(b.targetQbos,'QBO target'),
