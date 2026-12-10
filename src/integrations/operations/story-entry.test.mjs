@@ -30,6 +30,7 @@ test('Story search discovers existing authorized work tools, never inactive cham
  const sdr={id:'x',name:'SDR',role:'sdr',admin:false,readOnly:false},pm={...sdr,role:'pm'},tl={...sdr,role:'tl'}
  const ss=storySpaces(sdr,employeeDestinations(sdr,false,false))
  assert.ok(!ss.some(s=>s.href==='/PM'||s.href==='/SDRTL'||s.href==='/Campaigns'||s.href==='/Championship'))
+ assert.ok(ss.some(s=>s.href==='/story/work/campaigns'),'SDR uses the scoped native Campaign Register')
  const ps=storySpaces(pm,employeeDestinations(pm,false,false))
  assert.ok(ps.some(s=>s.href==='/PM'));assert.ok(ps.some(s=>s.href==='/COEOps'));assert.ok(ps.some(s=>s.href==='/Campaigns'))
  const ts=storySpaces(tl,employeeDestinations(tl,true,true))
@@ -115,12 +116,12 @@ test('PM Story reuses the original guarded native action and campaign creation i
 
 test('native Story campaign register is actual-identity gated and shares all guarded authoring and task actions',()=>{
  const identity={id:'fixture',name:'Fixture',role:'pm',admin:false,readOnly:false}
- for(const role of ['pm','apm','atl','tl','coe','coe_atl','coe_tl']){
+ for(const role of ['pm','apm','atl','tl','coe','coe_atl','coe_tl','sdr']){
   assert.equal(canUseStoryCampaigns({...identity,role}),true)
   assert.ok(storySpaces({...identity,role},[]).some(s=>s.href==='/story/work/campaigns'))
   assert.equal(canUseStoryCampaigns({...identity,role,readOnly:true}),false)
  }
- for(const role of ['sdr','management','unknown']){
+ for(const role of ['management','unknown']){
   assert.equal(canUseStoryCampaigns({...identity,role}),false)
   assert.ok(!storySpaces({...identity,role},[]).some(s=>s.href==='/story/work/campaigns'))
  }

@@ -5,7 +5,7 @@ export const STORY_PRIMARY=[{title:'Today’s Story',href:'/story/'},{title:'My 
 export const STORY_ACCOUNT={title:'Clients',href:'/story/clients'} as const
 export const STORY_CLIENT_MANAGEMENT={title:'Client Management',href:'/story/clients?workspace=management'} as const
 export function canUseClientManagement(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&['pm','atl','tl'].includes(identity.role)}
-export function canUseStoryCampaigns(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl','atl','tl','apm','pm'].includes(identity.role))}
+export function canUseStoryCampaigns(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&(identity.superAdmin===true||['coe','coe_atl','coe_tl','atl','tl','apm','pm','sdr'].includes(identity.role))}
 export const STORY_COE={title:'COE Workspace',href:'/story/work/coe'} as const
 /** Employee workspace navigation follows the real role, not the admin grant. */
 export function isCoeWorkspaceRole(identity:Identity|undefined):boolean{return !!identity&&!identity.readOnly&&['coe','coe_atl','coe_tl'].includes(identity.role)}

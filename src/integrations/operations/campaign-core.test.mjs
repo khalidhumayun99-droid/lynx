@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {campaignClientRegisterQuery,campaignVisibility,campaignBaseId,campaignCandidate,dateShift,storagePrefix,weekOfMonthMonday,taskTransition,CAMPAIGN_TASKS} from './campaign-core.ts';
+import {campaignClientRegisterQuery,campaignVisibility,campaignBaseId,campaignCandidate,dateShift,storagePrefix,weekOfMonthMonday,taskTransition,CAMPAIGN_TASKS,defaultCampaignTaskOwner} from './campaign-core.ts';
 
 test('numeric campaign ID uses Monday-start IST week of month',()=>{
  // Nov 27 2026 is Friday in the fifth Monday-start calendar week.
@@ -68,4 +68,12 @@ test('client campaign register aggregates beyond 200, preserves scope, and exclu
   assert.throws(()=>campaignClientRegisterQuery({role:'atl',user_id:7},[1],'not-a-date'));
   assert.equal(campaignVisibility({role:'super_admin',user_id:7},[]).sql,'1=1');
  }finally{db.close()}
+});
+
+test('creator owns campaign tasks, ATL falls back to creator, COE never falls back',()=>{
+ assert.equal(defaultCampaignTaskOwner('OWNER',7,2,4),7);
+ assert.equal(defaultCampaignTaskOwner('ATL',7,2,4),2);
+ assert.equal(defaultCampaignTaskOwner('ATL',7,null,4),7);
+ assert.equal(defaultCampaignTaskOwner('COE',7,null,null),null);
+ assert.equal(defaultCampaignTaskOwner('COE',7,2,4),4);
 });

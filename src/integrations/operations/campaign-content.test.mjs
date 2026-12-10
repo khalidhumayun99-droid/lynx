@@ -46,7 +46,8 @@ test('content API and workspace preserve existing architecture and role-specific
  assert.match(api,/t\.owner_user_id=\? AND u\.primary_role_code=\?/);
  assert.match(api,/respectsBriefScope\(/);
  assert.match(api,/reconcileContentSafely\(/);
- assert.match(ui,/assigned responsibility owner/);
+ assert.match(ui,/verified campaign collaborator/);
+ assert.match(api,/sharedCampaignTaskGuard\(/);
  assert.match(api,/r\.record_version=\?/);
  assert.match(api,/db\.batch\(statements\)/);
  assert.match(api,/status='PUBLISHED'/);

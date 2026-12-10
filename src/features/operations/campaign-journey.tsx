@@ -83,7 +83,7 @@ export function CampaignJourney({detail,today,disabled,selectedTaskId,visibleIds
    return <button key={t.record_id} type="button" className="cj-task" data-node-id={t.record_id} data-checkpoint={code} data-tone={tone} data-prerequisites={status==='Prerequisites pending'} data-editable={editable} aria-pressed={selectedTaskId===t.record_id} disabled={disabled} aria-label={r.label+' · '+label+' · '+status+' · '+fmt(date)} title={r.label+' · '+label+' · '+status+' · '+fmt(date)} onClick={()=>onOpenTask(t)}>
     <span className="cj-task-title"><i>{tone==='complete'?<Check size={10}/>:tone==='blocked'?<Flag size={10}/>:null}</i><b>{r.label}</b></span>
     <span className="cj-task-meta"><span>{label}</span><span>{shortDate(date)}</span></span>
-    <small className="cj-task-status">{code==='LAUNCH-01'&&actual?'Actual launch recorded':status}{editable?' · Mine':''}</small>
+    <small className="cj-task-status">{code==='LAUNCH-01'&&actual?'Actual launch recorded':status}{detail.viewerUserId!==undefined&&t.owner_user_id===detail.viewerUserId?' · Mine':editable?' · Editable':''}</small>
    </button>;
   });
  };

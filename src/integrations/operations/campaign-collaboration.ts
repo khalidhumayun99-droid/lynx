@@ -1,4 +1,5 @@
 import type {Brief} from './campaign-content.ts';
+import {isPortfolioManager} from './campaign-core.ts';
 
 export const CONTENT_CHECKPOINTS=['PLAN-01','PLAN-02','CONTENT-01','CONTENT-02'] as const;
 export type ContentCheckpoint=typeof CONTENT_CHECKPOINTS[number];
@@ -49,4 +50,27 @@ export function sharedTargetingPmGuard(input:{actorId:number;role:string;taskId:
   " AND (SELECT COUNT(*) FROM campaign_records t WHERE "+taskScope+"'PLAN-01')=1"+
   " AND EXISTS(SELECT 1 FROM campaign_records t WHERE "+taskScope+"'PLAN-01' AND t.owner_user_id=? AND json_extract(t.payload_json,'$.responsibility')='OWNER')))";
  return {sql,args:[actorId,campaignId,clientId,taskId,taskVersion,campaignId,clientId,actorId,clientId,clientId,campaignId,clientId,campaignId,clientId,actorId]};
+}
+
+/** Existing portfolio grants stay unchanged. SDR and APM collaboration is
+ * limited to active canonical client assignments; an SDR may inherit the
+ * verified current ATL's client scope, never another cluster's portfolio. */
+export function isCampaignCollaborator(role:string){return ['pm','atl','tl','apm','sdr'].includes(role)}
+export function collaboratorClientPredicate(actor:{user_id:number;role:string}):{sql:string;args:number[]}{
+ if(isPortfolioManager(actor.role))return {sql:'1=1',args:[]};
+ const current="a.client_id=c.client_id AND a.effective_to_utc IS NULL AND a.evidence_status<>'CONFLICT_REVIEW'";
+ const unique=" AND NOT EXISTS(SELECT 1 FROM v_client_team_assignment_rows x WHERE x.client_id=a.client_id AND x.responsibility=a.responsibility AND x.effective_to_utc IS NULL AND (x.user_id<>a.user_id OR x.evidence_status IS NULL OR x.evidence_status='CONFLICT_REVIEW'))";
+ if(actor.role==='apm')return {sql:"EXISTS(SELECT 1 FROM v_client_team_assignment_rows a WHERE "+current+" AND a.responsibility='APM' AND a.user_id=?"+unique+")",args:[actor.user_id]};
+ if(actor.role!=='sdr')return {sql:'0=1',args:[]};
+ const line="l.user_id=? AND l.relation_scope='SDR_ATL' AND l.effective_to_utc IS NULL AND l.evidence_status<>'CONFLICT_REVIEW' AND l.manager_user_id=a.user_id";
+ return {sql:"EXISTS(SELECT 1 FROM v_client_team_assignment_rows a WHERE "+current+" AND ((a.responsibility='SDR' AND a.user_id=?) OR (a.responsibility='ATL' AND EXISTS(SELECT 1 FROM user_reporting_lines l JOIN user_registry m ON m.user_id=l.manager_user_id AND m.operational_active=1 AND m.primary_role_code='ATL' WHERE "+line+" AND NOT EXISTS(SELECT 1 FROM user_reporting_lines x WHERE x.user_id=l.user_id AND x.relation_scope='SDR_ATL' AND x.effective_to_utc IS NULL AND (x.manager_user_id<>l.manager_user_id OR x.evidence_status IS NULL OR x.evidence_status='CONFLICT_REVIEW')))))"+unique+")",args:[actor.user_id,actor.user_id]};
+}
+export function campaignCollaboratorGuard(actor:{user_id:number;role:string},clientId:number):{sql:string;args:(string|number)[]}{
+ const scope=collaboratorClientPredicate(actor);
+ return {sql:"EXISTS(SELECT 1 FROM user_registry u WHERE u.user_id=? AND u.operational_active=1 AND u.primary_role_code=?) AND EXISTS(SELECT 1 FROM client_registry c WHERE c.client_id=? AND c.operational_active=1 AND ("+scope.sql+"))",args:[actor.user_id,actor.role.toUpperCase(),clientId,...scope.args]};
+}
+export function sharedCampaignTaskGuard(actor:{user_id:number;role:string},input:{campaignId:string;clientId:number;taskId:string;taskVersion:number;taskCode:string;responsibility:'OWNER'|'ATL'}){
+ if(!isCampaignCollaborator(actor.role)||!['OWNER','ATL'].includes(input.responsibility))return null;
+ const scope=campaignCollaboratorGuard(actor,input.clientId);
+ return {sql:scope.sql+" AND EXISTS(SELECT 1 FROM campaign_records c WHERE c.record_id=? AND c.record_type='CAMPAIGN' AND c.client_id=? AND c.status NOT IN ('CLOSED','ARCHIVED') AND coalesce(json_extract(c.payload_json,'$.simulation'),0)=0) AND EXISTS(SELECT 1 FROM campaign_records t WHERE t.record_id=? AND t.campaign_id=? AND t.client_id=? AND t.record_type='TASK' AND t.record_version=? AND json_extract(t.payload_json,'$.taskCode')=? AND json_extract(t.payload_json,'$.responsibility')=?) AND (SELECT COUNT(*) FROM campaign_records t WHERE t.campaign_id=? AND t.client_id=? AND t.record_type='TASK' AND json_extract(t.payload_json,'$.taskCode')=?)=1",args:[...scope.args,input.campaignId,input.clientId,input.taskId,input.campaignId,input.clientId,input.taskVersion,input.taskCode,input.responsibility,input.campaignId,input.clientId,input.taskCode]};
 }
