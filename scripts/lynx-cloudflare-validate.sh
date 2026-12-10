@@ -88,7 +88,7 @@ ln -s "$tooling/node_modules/playwright" node_modules/playwright
 # Use authenticated distro packages, extracted in a user-owned directory.
 # This avoids sudo, global installation and any change to production resources.
 if [[ "${WORKERS_CI:-}" == 1 ]]; then
-  packages=(libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libxkbcommon0 libasound2t64)
+  packages=(libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libxkbcommon0 libasound2t64 libxi6 libxtst6)
   mkdir -p "$tooling/debs" "$tooling/host-libs" "$tooling/apt/lists/partial" "$tooling/apt/cache/archives/partial"
   (
     cd "$tooling/debs"
