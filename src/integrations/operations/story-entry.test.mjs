@@ -30,6 +30,7 @@ test('Story search discovers existing authorized work tools, never inactive cham
  const sdr={id:'x',name:'SDR',role:'sdr',admin:false,readOnly:false},pm={...sdr,role:'pm'},tl={...sdr,role:'tl'}
  const ss=storySpaces(sdr,employeeDestinations(sdr,false,false))
  assert.ok(!ss.some(s=>s.href==='/PM'||s.href==='/SDRTL'||s.href==='/Campaigns'||s.href==='/Championship'))
+ assert.ok(ss.some(s=>s.href==='/story/work/campaigns'),'SDR uses the scoped native Campaign Register')
  const ps=storySpaces(pm,employeeDestinations(pm,false,false))
  assert.ok(ps.some(s=>s.href==='/PM'));assert.ok(ps.some(s=>s.href==='/COEOps'));assert.ok(ps.some(s=>s.href==='/Campaigns'))
  const ts=storySpaces(tl,employeeDestinations(tl,true,true))
