@@ -5,7 +5,7 @@ import {readStoryTargets} from './story-targets.ts'
 import {projectUniversalMeetingRegister,restrictMeetingRegisterNotes} from './pm-meeting-register.ts'
 import {organizationLeaderboard} from '../../features/prototype/story-simple-model.ts'
 import {managementScope,type Person,type Line,type ManagementRole} from '../../features/prototype/story-sdr-management-model.ts'
-import {readStoryManagementMeetings,readStoryAtlMeetings} from './story-sdr-workbench.ts'
+import {readStoryManagementMeetings,readStoryAtlMeetings,approvedMeetingRegisterSql} from './story-sdr-workbench.ts'
 import {authorizeSdrtl} from '../lynx-otp/sdrtl-management.ts'
 type Env=OtpEnv&OperationsPilotEnv
 type Row=Record<string,unknown>
@@ -187,7 +187,7 @@ export async function readPmStory(db:D1Database,from:string,to:string,today:stri
  const length=Math.round((Date.parse(to)-Date.parse(from))/86400000)+1,priorTo=shift(from,-1),priorFrom=shift(priorTo,1-length)
  const trendFrom=new Date(Date.UTC(Number(to.slice(0,4)),Number(to.slice(5,7))-6,1)).toISOString().slice(0,10)
  const month=from.slice(0,7)===to.slice(0,7)?to.slice(0,7):null
- const registerSql=universalMeetingSql
+ const registerSql=universalMeetingSql.replace(" ORDER BY date_ct"," AND "+approvedMeetingRegisterSql+" ORDER BY date_ct")
  const [clients,assignments,campaigns,tasks,qbos,priorQbos,bookings,priorBookings,outcomes,priorOutcomes,trend,meetings,targets,evidence,coverage,research,people,lines]=await Promise.all([
   rows(db,clientsSql),rows(db,roleAssignmentsSql),rows(db,pmCampaignSql),rows(db,tasksSql),
   rows(db,qboSql,from,to),rows(db,qboSql,priorFrom,priorTo),rows(db,bookingSql,from,to),rows(db,bookingSql,priorFrom,priorTo),
@@ -213,13 +213,14 @@ export async function readAuthorizedMeetingRegister(db:D1Database,authorized:rea
  if(!ids.length)return []
  const boundary=universalMeetingSql.indexOf(" WHERE "+active+" AND "+qboSafe)
  if(boundary<0)throw Error("Universal meeting query boundary missing")
- const sql=universalMeetingSql.slice(0,boundary)+" WHERE "+qboSafe+" AND q.id IN (SELECT value FROM json_each(?)) AND q.record_type='Meeting' AND q.qbo='Meeting' ORDER BY date_ct,time_ct,q.id"
+ const sql=universalMeetingSql.slice(0,boundary).replace("SELECT ","SELECT CASE WHEN "+approvedMeetingRegisterSql+" THEN 1 ELSE 0 END _register_eligible,")+" WHERE "+qboSafe+" AND q.id IN (SELECT value FROM json_each(?)) AND q.record_type='Meeting' AND q.qbo='Meeting' ORDER BY date_ct,time_ct,q.id"
  const matched=await rows(db,sql,JSON.stringify(ids))
- const allowed=new Set(ids),byId=new Map<number,Row>(),duplicates=new Set<number>()
- for(const row of matched){const id=Number(row.response_id);if(!allowed.has(id))continue;if(byId.has(id))duplicates.add(id);else byId.set(id,restrictMeetingRegisterNotes(projectUniversalMeetingRegister(row),false))}
+ const allowed=new Set(ids),byId=new Map<number,Row>(),duplicates=new Set<number>(),eligible=new Set<number>()
+ for(const row of matched){const id=Number(row.response_id);if(!allowed.has(id))continue;if(byId.has(id))duplicates.add(id);else {const {_register_eligible,...safe}=row;if(Number(_register_eligible)===1)eligible.add(id);byId.set(id,restrictMeetingRegisterNotes(projectUniversalMeetingRegister(safe),false))}}
  // Fail closed rather than silently manufacture missing meeting intelligence or duplicate rows.
  if(duplicates.size||ids.some(id=>!byId.has(id)))throw Error('Universal meeting evidence is incomplete')
- return ids.map(id=>byId.get(id)!)
+ // Approval can change between the scoped read and canonical re-read. Omit revoked rows.
+ return ids.filter(id=>eligible.has(id)).map(id=>byId.get(id)!)
 }
 
 /** Only the authenticated manager or verified owner may select a management scope.
@@ -295,7 +296,7 @@ async function managementProjection(request:Request,env:Env,db:D1Database,verifi
  const scopedRows:Row[]=sharedMeetings?meetingData.meetings.map(r=>{const current=meetingAtlBySdr[String(r.sdr_user_id)];const atlId=current??r.atl_user_id;return {...r,atl_user_id:atlId??null,atl:people.find(p=>p.user_id===Number(atlId)&&p.role==='ATL')?.display_name??r.atl}}):meetingData.meetings
  const meetingRegister=await readAuthorizedMeetingRegister(db,scopedRows)
  const intelligenceById=new Map(meetingRegister.map(r=>[String(r.response_id),r]))
- const sharedRows:Row[]=scopedRows.map(r=>{const canonical=intelligenceById.get(String(r.id));if(!canonical)throw Error('Missing authorized meeting');return {...canonical,id:String(r.id),sdr_user_id:r.sdr_user_id??null,atl_user_id:r.atl_user_id??null,sdr:r.sdr??null,atl:r.atl??null,client:canonical.client_name??r.client,meeting_date:canonical.date_ct??r.meeting_date,meeting_time:canonical.time_ct??r.meeting_time}})
+ const sharedRows:Row[]=scopedRows.filter(r=>intelligenceById.has(String(r.id))).map(r=>{const canonical=intelligenceById.get(String(r.id));if(!canonical)throw Error('Missing authorized meeting');return {...canonical,id:String(r.id),sdr_user_id:r.sdr_user_id??null,atl_user_id:r.atl_user_id??null,sdr:r.sdr??null,atl:r.atl??null,client:canonical.client_name??r.client,meeting_date:canonical.date_ct??r.meeting_date,meeting_time:canonical.time_ct??r.meeting_time}})
  const meetingPeople=sharedMeetings?people.filter(p=>p.role==='ATL'||p.role==='SDR'):people.filter(p=>ids.has(p.user_id))
  const meetingClients=sharedMeetings?[...new Map(sharedRows.filter(r=>Number.isSafeInteger(Number(r.client_id))&&Number(r.client_id)>0).map(r=>[Number(r.client_id),{client_id:Number(r.client_id),client_name:String(r.client??'Unresolved client')}])).values()].sort((a,b)=>a.client_name.localeCompare(b.client_name)):clients.filter(c=>clientIds.has(Number(c.client_id)))
  const metricMeetings=actualMeetings.meetings.map(r=>({id:r.id,sdr_user_id:r.sdr_user_id,client_id:r.client_id,approval:r.approval,outcome:r.outcome,meeting_date:r.meeting_date,overdue:r.overdue,followup_exhausted:r.followup_exhausted}))
