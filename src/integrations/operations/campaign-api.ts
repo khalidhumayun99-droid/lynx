@@ -230,8 +230,9 @@ async function taskAuthorities(db:D1Database,actor:Actor,root:BaseRow,source?:Ba
   if(counts.get(code)!==1)continue;
   const auth=completionAuthority(actor,root,row,code);if(auth)candidates.set(code,auth);
  }
- // Evaluate exactly the same live SQL guards with bounded parameter groups,
- // instead of one simultaneous D1 request per responsibility.
+ // Evaluate exactly the same live SQL guards with both a parameter budget
+ // and a compound SELECT budget. D1 rejects six UNION ALL terms even when
+ // all bound parameters fit; leave headroom by limiting each batch to four.
  const found=new Map<string,TaskAuthority>();
  let group:[string,TaskAuthority][]=[],parameterCount=0;
  const flush=async()=>{
@@ -243,7 +244,7 @@ async function taskAuthorities(db:D1Database,actor:Actor,root:BaseRow,source?:Ba
  };
  for(const entry of candidates){
   const n=1+entry[1].args.length;if(n>90)throw Error('Campaign authority exceeds parameter budget');
-  if(parameterCount+n>90)await flush();
+  if(group.length>=4||parameterCount+n>90)await flush();
   group.push(entry);parameterCount+=n;
  }
  await flush();return found;
