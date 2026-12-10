@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {handleCampaignAdmin} from './campaign-admin.ts';
 import {handleCampaignEvidence,evidenceMetrics} from './campaign-evidence.ts';
-import {updateTask,readableClientIds,canReadCampaign,addTaskNote,createCampaign,saveContent} from './campaign-api.ts';
+import {updateTask,readableClientIds,canReadCampaign,addTaskNote,createCampaign,saveContent,asJson} from './campaign-api.ts';
 import {CAMPAIGN_TASKS,istParts,dateShift} from './campaign-core.ts';
 import {emptyBrief,emptyCall} from './campaign-content.ts';
 import {completionGate,signWorkflow,workflowDigest,workflowOverview} from './campaign-workflow.ts';
@@ -372,5 +372,45 @@ test('verified PM with full-admin grant creates, submits and revises ordinary ca
   assert.equal((await handleCampaignAdmin(new Request('https://lynx.test/admin'),f.db,actor,root())).status,200);
   f.sql.exec("UPDATE user_registry SET primary_role_code='APM' WHERE user_id=4");
   assert.equal((await update(actor,'CONTENT-01')).status,403,'Stale operational role cannot use ordinary task authority');
+ }finally{f.sql.close()}
+});
+
+test('campaign reads use bounded authorization queries and a single consistent workflow snapshot; interrupted submission retries without duplication',async t=>{
+ const f=fixture();t.mock.method(console,'error',()=>{});
+ try{
+  const actor={...PM,role:'super_admin',operationalRole:'pm',display_name:'PM',slack_member_id:'U4'};
+  const {year,month,day}=istParts(new Date()),today=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+  const brief={...emptyBrief(today.slice(0,7)),type:'NEW',angle:'INDUSTRY',objective:'Generate qualified OEM opportunities',hypothesis:'OEMs need manufacturing partners',products:['Enclosures'],industries:['Electrical equipment']};
+  const request=body=>new Request('https://lynx.test/campaign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const created=await createCampaign(f.db,actor,request({clientId:2001,name:'Reliability fixture',objective:brief.objective,hypothesis:brief.hypothesis,industry:'Electrical equipment',geography:'',launchDate:today,requestId:crypto.randomUUID(),brief,simulation:false}),f.env);
+  assert.equal(created.status,201);
+  const id=(await created.json()).campaign_id,get=id=>f.sql.prepare('SELECT * FROM campaign_records WHERE record_id=?').get(id),root=()=>get(id),task=code=>get(id+':TASK:'+code);
+  let failWorkflow=false;const queries=[];
+  const db={...f.db,prepare(query){queries.push(query);if(failWorkflow&&query.startsWith('WITH workflow_snapshot'))throw Error('D1 temporary database timeout');return f.db.prepare(query)}};
+  let detail=await asJson(db,root(),f.env,actor);
+  assert.equal(detail.workflow[task('PLAN-01').record_id].validated,true);
+  assert.equal(detail.workflow[task('PLAN-02').record_id].validated,true);
+  assert.equal(detail.taskPermissions[task('LIST-01').record_id],false);
+  assert.equal(detail.taskPermissions[task('CONTENT-01').record_id],true);
+  assert.equal(queries.filter(q=>q.startsWith('WITH workflow_snapshot')).length,1);
+  assert.ok(queries.filter(q=>q.startsWith('SELECT ? AS code WHERE')).length<=3);
+  const body={expectedVersion:root().record_version,requestId:crypto.randomUUID(),content:{drafts:[{type:'',subject:'Introduction',body:'Qualified OEM introduction',instructions:''}]},publish:true};
+  f.beforeBatch(()=>{failWorkflow=true});
+  const saved=await saveContent(db,actor,root(),request(body),'EMAIL_SEQUENCE',f.env);
+  assert.equal(saved.status,200);
+  const first=await saved.json();assert.equal(first.automatic.reconciliationUnavailable,true);
+  assert.ok(first.automatic.pending.includes('CONTENT-01'));assert.ok(first.automatic.reference);
+  assert.equal(task('CONTENT-01').status,'PENDING');
+  detail=await asJson(db,root(),f.env,actor);assert.equal(detail.workflow,null);assert.ok(detail.workflowError.reference);
+  assert.equal(detail.tasks.find(t=>t.record_id===task('PLAN-01').record_id).status,'COMPLETED');
+  failWorkflow=false;
+  const retry=await saveContent(db,actor,root(),request(body),'EMAIL_SEQUENCE',f.env);
+  assert.equal(retry.status,200);assert.equal((await retry.json()).already,true);
+  assert.equal(task('CONTENT-01').status,'COMPLETED');
+  assert.equal(JSON.parse(task('CONTENT-01').payload_json).workflowReceipt.actorUserId,4);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE campaign_id=? AND record_type='DOCUMENT' AND status='PUBLISHED'").get(id).n,1);
+  detail=await asJson(db,root(),f.env,actor);
+  assert.equal(detail.workflow[task('CONTENT-01').record_id].validated,true);
+  assert.equal(detail.workflow[task('LIST-01').record_id].validated,false);
  }finally{f.sql.close()}
 });

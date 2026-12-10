@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS,SUPER_ADMIN_OWNER_SLACK_ID,APPROVED_SUPER_ADMIN_SLACK_IDS} from './gateway.ts'
+import {handleLynxOtp,OTP_TTL_MS,OTP_IDLE_MS,OTP_ABSOLUTE_MS,SUPER_ADMIN_OWNER_SLACK_ID,APPROVED_SUPER_ADMIN_SLACK_IDS,currentLynxCampaignSession} from './gateway.ts'
 import {handleIdentityInsightsGateway} from '../chuck-insights/identity-gateway.ts'
 import {QBO_ADMIN_COLUMNS} from '../admin-control/qbo-field-contract.ts'
 
@@ -874,4 +874,23 @@ test('verified ATL may reschedule only; TL and SDR cannot use management resched
   m.env.LYNX_PM_WORKSPACE_WRITES_ENABLED='false';assert.equal((await submit('reschedule')).status,403,role);
   assert.equal(m.sql.filter(q=>q.includes('qbo_records')||q.includes('qbo_activity')).length,0);
  }
+});
+
+test('campaign auth resolves one live session and keeps admin grant independent of the operational role',async()=>{
+ const m=mock();
+ m.identities.get(who).slack_member_id=SUPER_ADMIN_OWNER_SLACK_ID;
+ m.canonicalRoles.set(SUPER_ADMIN_OWNER_SLACK_ID,'PM');
+ m.grants.add(who);m.fullGrants.add(who);
+ const {data,delivered}=await start(m);
+ const login=await verify(m,data.challengeId,delivered[0].code);
+ assert.equal(login.status,200);
+ const cookie=login.headers.get('Set-Cookie'),req=get('/api/ops-campaigns',cookie);
+ m.sql.length=0;
+ const context=await currentLynxCampaignSession(req,m.env,clock+1000);
+ assert.equal(context.role,'pm');assert.equal(context.adminGrant,true);
+ assert.equal(m.sql.filter(s=>s.startsWith('SELECT s.*,i.slack_member_id')).length,1);
+ m.fullGrants.delete(who);
+ assert.equal((await currentLynxCampaignSession(req,m.env,clock+1000)).adminGrant,false);
+ [...m.sessions.values()][0].revoked_ms=clock+1000;
+ assert.equal(await currentLynxCampaignSession(req,m.env,clock+2000),null);
 });

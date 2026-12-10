@@ -315,6 +315,16 @@ export async function currentLynxCampaignSuperAdmin(request:Request,env:OtpEnv):
   return !!found&&found.row.role!=='management'&&await grantedFullAdmin(env.injcoedb,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
  }catch{return false}
 }
+/** Campaign requests use one revocable session snapshot for role, hash and
+ * independent full-admin grant. Server-only; no credential is sent to the browser.
+ * Database failures propagate to the campaign JSON boundary, not a false 401. */
+export async function currentLynxCampaignSession(request:Request,env:OtpEnv,now=Date.now()){
+ if(env.LYNX_SLACK_OTP_ENABLED!=='true'||!configReady(env)||!env.injcoedb)return null
+ const found=await session(request,env,now)
+ if(!found)return null
+ const adminGrant=found.row.role!=='management'&&await grantedFullAdmin(env.injcoedb,found.row.public_id,env.CHUCK_CANONICAL_OPS_READS_ENABLED==='true')
+ return {role:found.row.role,hash:found.hash,adminGrant}
+}
 /** Private preview-only directory. Reuse the exact existing OTP eligibility conditions;
  * caller must already pass currentLynxPreviewOwner. Never returns Slack IDs, email or roles.
  */
