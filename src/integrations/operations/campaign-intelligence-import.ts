@@ -60,7 +60,7 @@ export const CAMPAIGN_INTELLIGENCE_INSTRUCTIONS=[
  '## Output requirements',
  '- Return the answer inside a single plain-text code block.',
  '- Preserve the exact heading names, hierarchy and order shown below, including literal #, ## and ### markers.',
- '- Use one item per line, starting with a hyphen and space. Do not use decorative bullets or descriptions in name-based lists.',
+ '- For list-based fields, use one item per line, starting with a hyphen and space. Do not use decorative bullets or descriptions in name-based lists.',
  '- Retain important technical limitations, targeting priorities and conditions within the relevant qualification criteria or client instructions.',
  '- Do not repeat information across fields unless necessary to preserve an explicit condition, priority or restriction.',
  '- Do not shorten necessary information merely to meet the recommended sentence or word count.',
