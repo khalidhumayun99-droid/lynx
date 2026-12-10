@@ -29,26 +29,30 @@ export function CoeWorkCanvas({research,revision,selected,onOpen,locateRevision=
  },[research.schedulingV2,research.viewerUserId,research.canAdmin,revision]);
  const cards=useMemo(()=>coeTaskCards(research,schedule),[research,schedule]);
  const owners=useMemo(()=>[...new Map(cards.map(c=>[String(c.ownerId??'unassigned'),c.ownerName||'Unassigned'])).entries()],[cards]);
- const scope=cards.filter(c=>owner==='all'||String(c.ownerId??'unassigned')===owner);
- const matches=scope.filter(c=>(!query.trim()||(c.clientName+' '+c.title+' '+c.campaignId+' '+(c.ownerName||'')).toLowerCase().includes(query.trim().toLowerCase()))&&(filter==='all'||filter==='open'&&!c.completed||filter==='overdue'&&c.overdue||filter==='submitted'&&c.completed||filter==='blocked'&&['blocked','paused'].includes(c.state)));
+ const scope=useMemo(()=>cards.filter(c=>owner==='all'||String(c.ownerId??'unassigned')===owner),[cards,owner]);
+ const matches=useMemo(()=>scope.filter(c=>(!query.trim()||(c.clientName+' '+c.title+' '+c.campaignId+' '+(c.ownerName||'')).toLowerCase().includes(query.trim().toLowerCase()))&&(filter==='all'||filter==='open'&&!c.completed||filter==='overdue'&&c.overdue||filter==='submitted'&&c.completed||filter==='blocked'&&['blocked','paused'].includes(c.state))),[scope,query,filter]);
  const pages=useMemo(()=>coeStationPages(matches,research.today),[matches,research.today]);
  const todayPage=pages.findIndex(p=>p.some(s=>s.date===research.today));
- const pageIndex=Math.max(0,pages.findIndex(p=>p.some(s=>s.key===anchor))>=0?pages.findIndex(p=>p.some(s=>s.key===anchor)):todayPage);
- const stations=pages[pageIndex]||pages[0],layout=coeLayout(stations);
+ const anchorPage=pages.findIndex(p=>p.some(s=>s.key===anchor));
+ const firstMatchPage=pages.findIndex(p=>p.some(s=>s.cards.length));
+ const pageIndex=Math.max(0,anchorPage>=0?anchorPage:(query.trim()||filter!=='all')&&firstMatchPage>=0?firstMatchPage:todayPage);
+ const stations=pages[pageIndex]||pages[0],layout=useMemo(()=>coeLayout(stations),[stations]);
  const active=layout.nodes.find(n=>n.key===anchor)||layout.nodes.find(n=>n.date===research.today)||layout.nodes[0];
  const allStations=pages.flat(),stationIndex=allStations.findIndex(s=>s.key===active.key);
  const updateScroll=()=>{const el=view.current;if(el)setScroll({left:el.scrollLeft,width:el.clientWidth,total:el.scrollWidth})};
  const center=(x:number,y=212)=>{const el=view.current;if(el){el.scrollLeft=x*zoom/100-el.clientWidth/2;el.scrollTop=y*zoom/100-el.clientHeight/2;updateScroll()}};
  useEffect(()=>{const el=view.current;if(!el)return;const observer=new ResizeObserver(updateScroll);observer.observe(el);updateScroll();return()=>observer.disconnect()},[]);
- useEffect(()=>{center(active.x);didCenter.current=true},[active.key,pageIndex]);
+ useEffect(()=>{center(active.x);didCenter.current=true},[active.key,pageIndex,active.x]);
  useEffect(()=>{if(!didCenter.current)return;updateScroll()},[zoom,layout.width]);
  const findStation=(key:string)=>allStations.find(s=>s.cards.some(c=>c.key===key));
  const focusStation=(key:string)=>{setAnchor(key);const n=layout.nodes.find(s=>s.key===key);if(n)center(n.x)};
- const open=(t:CoeTaskCard)=>{if(!onOpen(t))return;const s=findStation(t.key);if(s)setAnchor(s.key)};
+ const open=(t:CoeTaskCard)=>{if(!onOpen(t))return false;const s=findStation(t.key);if(s)focusStation(s.key);return true};
+ const initialSelection=useRef(false);
+ useEffect(()=>{if(loading||initialSelection.current||selected||!cards.length)return;initialSelection.current=true;const t=cards.find(t=>t.date===research.today&&!t.completed&&t.ownerId===research.viewerUserId)||cards.find(t=>!t.completed&&t.ownerId===research.viewerUserId)||cards.find(t=>!t.completed)||cards[0];if(t)open(t)},[loading,cards,selected]);
  const locate=()=>{if(!selected)return;setQuery('');setFilter('all');setOwner('all');const s=coeStationPages(cards,research.today).flat().find(s=>s.cards.some(c=>c.key===selected.key));if(s){setAnchor(s.key);requestAnimationFrame(()=>view.current?.scrollIntoView({block:'nearest'}))}};
  useEffect(()=>{if(lastLocate.current!==locateRevision){lastLocate.current=locateRevision;locate()}},[locateRevision]);
- const changeZoom=(next:number,fit=false)=>{const el=view.current;if(!el)return;const x=(el.scrollLeft+el.clientWidth/2)/(zoom/100),y=(el.scrollTop+el.clientHeight/2)/(zoom/100);const z=clamp(Math.round(next),fit?15:35,160);setZoom(z);requestAnimationFrame(()=>{el.scrollLeft=x*z/100-el.clientWidth/2;el.scrollTop=y*z/100-el.clientHeight/2;updateScroll()})};
- const onDown=(e:ReactPointerEvent<HTMLDivElement>)=>{if(e.button!==0||e.pointerType!=='mouse'||(e.target as HTMLElement).closest('button'))return;const el=e.currentTarget;drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,left:el.scrollLeft,top:el.scrollTop};el.setPointerCapture(e.pointerId);setRoaming(true)};
+ const changeZoom=(next:number,fit=false)=>{const el=view.current;if(!el)return;const x=(el.scrollLeft+el.clientWidth/2)/(zoom/100),y=(el.scrollTop+el.clientHeight/2)/(zoom/100);const z=clamp(Math.round(next),fit?5:Math.min(35,zoom),160);setZoom(z);requestAnimationFrame(()=>{el.scrollLeft=x*z/100-el.clientWidth/2;el.scrollTop=y*z/100-el.clientHeight/2;updateScroll()})};
+ const onDown=(e:ReactPointerEvent<HTMLDivElement>)=>{if(e.button!==0||e.pointerType!=='mouse'||(e.target as Element).closest('button'))return;const el=e.currentTarget;drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,left:el.scrollLeft,top:el.scrollTop};el.setPointerCapture(e.pointerId);setRoaming(true)};
  const onMove=(e:ReactPointerEvent<HTMLDivElement>)=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;e.currentTarget.scrollLeft=d.left+d.x-e.clientX;e.currentTarget.scrollTop=d.top+d.y-e.clientY};
  const onUp=()=>{drag.current=null;setRoaming(false)};
  const late=matches.filter(c=>c.overdue),unscheduled=matches.filter(c=>!c.date),carry=[...late,...unscheduled.filter(c=>!c.overdue)];
@@ -70,7 +74,7 @@ export function CoeWorkCanvas({research,revision,selected,onOpen,locateRevision=
     </div></div>
    </div>
    <div className="cl-footer"><div><strong>{matches.length} / {cards.length} tasks</strong> · Drag empty space to roam · Select a task to open its brief.{pages.length>1?' · View '+(pageIndex+1)+' / '+pages.length:''}</div><div className="cl-zoom"><button type="button" className="cl-overview" aria-label="Navigate timeline overview" onClick={e=>{const el=view.current;if(!el)return;const r=e.currentTarget.getBoundingClientRect();el.scrollLeft=(e.clientX-r.left)/r.width*el.scrollWidth-el.clientWidth/2}}>{ticks.map(n=><i key={n.key} className={n.date===research.today?'today':''} style={{left:n.x/layout.width*100+'%'}}/>)}<span style={{left:windowLeft+'%',width:windowWidth+'%'}}/></button><button type="button" className="cl-btn icon" aria-label="Zoom out" onClick={()=>changeZoom(zoom-10)}><Minus size={13}/></button><span>{zoom}%</span><button type="button" className="cl-btn icon" aria-label="Zoom in" onClick={()=>changeZoom(zoom+10)}><Plus size={13}/></button><button type="button" className="cl-btn" onClick={()=>changeZoom(Math.min(100,(view.current?.clientWidth||360)/layout.width*100),true)}>Fit canvas</button>{selected&&<button type="button" className="cl-btn icon" aria-label="Locate selected task" onClick={locate}><LocateFixed size={13}/></button>}</div></div>
-   <div className="cl-carry"><strong>Carryover · {late.length} overdue{unscheduled.length?' · '+unscheduled.length+' unscheduled':''}</strong>{carry.slice(0,carryLimit).map(t=><button type="button" key={t.key} className={'cl-carry-item'+(selected?.key===t.key?' selected':'')} onClick={()=>{open(t);const s=findStation(t.key);if(s)focusStation(s.key)}}><i className={'cl-dot '+(t.overdue?'blocked':t.state)}/>{t.clientName} · {t.label} · {t.date?short(t.date):'Unscheduled'}</button>)}{carry.length>carryLimit&&<button type="button" className="cl-btn" onClick={()=>setCarryLimit(n=>n+20)}>Show {Math.min(20,carry.length-carryLimit)} more</button>}<span>Original dates retained; no automatic rescheduling.</span></div>
+   <div className="cl-carry"><strong>Carryover · {late.length} overdue{unscheduled.length?' · '+unscheduled.length+' unscheduled':''}</strong>{carry.slice(0,carryLimit).map(t=><button type="button" key={t.key} className={'cl-carry-item'+(selected?.key===t.key?' selected':'')} onClick={()=>open(t)}><i className={'cl-dot '+(t.overdue?'blocked':t.state)}/>{t.clientName} · {t.label} · {t.date?short(t.date):'Unscheduled'}</button>)}{carry.length>carryLimit&&<button type="button" className="cl-btn" onClick={()=>setCarryLimit(n=>n+20)}>Show {Math.min(20,carry.length-carryLimit)} more</button>}<span>Original dates retained; no automatic rescheduling.</span></div>
   </div>
   <p className="cl-caption">Recorded due dates for initial lists and open weekly deliveries; actual completion dates for completed weekly deliveries. Submitted means recorded completion, not ATL approval. Prepared rows are not unique companies or contacts.</p>
  </section>
