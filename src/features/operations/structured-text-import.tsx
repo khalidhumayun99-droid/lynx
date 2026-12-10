@@ -23,3 +23,29 @@ export function StructuredTextImport<T>({label,template,parse,format,onApply,dis
   </>}
  </section>;
 }
+
+
+// Same compact interaction as Campaign Intelligence. Applying only edits local fields.
+type CompactProps<T>={label:string;inputLabel:string;placeholder:string;instructions:string;parse:(raw:string)=>T;gaps:(value:T)=>string[];onApply:(value:T)=>void;disabled?:boolean};
+export function CompactContentImport<T>({label,inputLabel,placeholder,instructions,parse,gaps,onApply,disabled=false}:CompactProps<T>){
+ const [raw,setRaw]=useState(''),[notice,setNotice]=useState(''),[error,setError]=useState('');
+ const copy=async()=>{
+  try{await navigator.clipboard.writeText(instructions);setError('');setNotice('Instructions and template copied.')}
+  catch{setNotice('');setError('Clipboard access failed. Allow clipboard access in your browser and try again.')}
+ };
+ const apply=()=>{
+  if(disabled||!raw.trim())return;
+  setError('');setNotice('');
+  try{
+   const next=parse(raw),missing=gaps(next);
+   onApply(next);setRaw('');
+   setNotice(missing.length?'Applied to form. Complete: '+missing.join(', ')+'.':'Applied to form. Review or edit the fields before saving or publishing.');
+  }catch(e){setError(e instanceof Error?e.message:'Unable to import content.')}
+ };
+ return <section aria-label={label} className="rounded-xl border border-border bg-muted/10 p-3 space-y-2">
+  <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold">{label}</h4><p className="text-xs text-muted-foreground">Paste the formatted content. Blank or omitted fields retain existing values.</p></div><button type="button" className={btn} disabled={disabled} onClick={()=>void copy()}>Copy Instructions</button></div>
+  <textarea aria-label={inputLabel} className="block w-full h-20 resize-none overflow-auto rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground" rows={3} placeholder={placeholder} value={raw} disabled={disabled} spellCheck={false} onChange={e=>{setRaw(e.target.value);setNotice('');setError('')}}/>
+  <div className="flex flex-wrap items-center justify-between gap-2"><button type="button" className={primary} disabled={disabled||!raw.trim()} onClick={apply}>Apply to fields</button>{raw&&<button type="button" className="text-xs text-muted-foreground" disabled={disabled} onClick={()=>{setRaw('');setError('');setNotice('')}}>Clear</button>}</div>
+  {error&&<p role="alert" className="text-xs font-semibold text-rose-700">{error}</p>}{notice&&<p role="status" className="text-xs text-muted-foreground">{notice}</p>}
+ </section>;
+}
