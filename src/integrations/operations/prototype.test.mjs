@@ -38,6 +38,7 @@ test('all active OTP roles can read real projections; source data and existing p
   const sdrEvidence={origin:'CHUCK_RUNTIME',data:{meeting_id:1,event_id:'sdr:fixture',event_type:'SDR_FOLLOWUP_UPDATE',schedule_key:'2026-12-01T15:00:00.000Z',happened_at_utc:'2026-12-01T13:00:00.000Z',status:'CONFIRMED',notes:'Prospect confirmed'}}
   const rsvp={origin:'CHUCK_RUNTIME',data:{response_id:1,event_id:'viktor:fixture',event_type:'VIKTOR_RSVP_SNAPSHOT',source_system:'VIKTOR',actor_member_id:'U0C0FJBDRGC',observation_basis:'SLACK_REPORTED',schedule_key:'2026-12-01T15:00:00.000Z',happened_at_utc:'2026-12-01T12:00:00.000Z',prospect_rsvp:{status:'ACCEPTED',participants:[{attendee:'private-participant-never-exported@example.test'}]},client_rsvp:{status:'NO_RSVP'}}}
   db.prepare('UPDATE qbo_activity SET journey_events_json=? WHERE response_id=1').run(JSON.stringify([sdrEvidence,rsvp]))
+  db.exec("ALTER TABLE qbo_records ADD COLUMN approved TEXT; UPDATE qbo_records SET approved=CASE WHEN is_approved=1 THEN 'Yes' ELSE '' END")
   const pmEnv={...env,LYNX_PM_WORKSPACE_ENABLED:'true'}
   const pmReq=(suffix='')=>new Request('https://lynx.example/api/prototype/data?view=pm-story&from=2026-12-01&to=2026-12-01&meetingFrom=2026-12-01&meetingTo=2026-12-02'+suffix,{headers:{Cookie:'__Host-lynx-otp='+token}})
   for(const role of ['SDR','ATL','TL','COE','COE_ATL','COE_TL','APM']){db.prepare("UPDATE org_people SET role=?,team='APM'").run(role);assert.equal((await handlePrototype(pmReq(),pmEnv)).status,403,role)}
@@ -54,7 +55,7 @@ test('all active OTP roles can read real projections; source data and existing p
   assert.equal(pm.meetings.find(m=>m.response_id===1).outcome,'Cancelled')
   assert.equal(pm.meetings.find(m=>m.response_id===1).invite_confirmation,'Accepted')
   assert.equal(pm.meetings.find(m=>m.response_id===1).contact_number,'+1 202-555-0101')
-  assert.equal(pm.meetings.find(m=>m.response_id===3).contact_number,null)
+  assert.deepEqual(pm.meetings.map(m=>m.response_id),[1],'Pending approval is not register-visible')
   const meeting=pm.meetings.find(m=>m.response_id===1)
   assert.equal(meeting.call_confirmation,'Confirmed')
   assert.equal(meeting.prospect_rsvp,'Accepted')
@@ -66,7 +67,14 @@ test('all active OTP roles can read real projections; source data and existing p
   assert.equal(Object.hasOwn(meeting,'_journey'),false)
   assert.equal(Object.hasOwn(meeting,'_schedule_ist'),false)
   assert.equal(JSON.stringify(pm).includes('private-participant-never-exported'),false)
-  assert.equal(pm.meetings.find(m=>m.response_id===3).prospect_rsvp,'Not recorded')
+  db.exec("UPDATE qbo_records SET approved=' yes ' WHERE id=3; UPDATE qbo_activity SET approval_status='REJECTED' WHERE response_id=3")
+  assert.deepEqual((await (await handlePrototype(pmReq('&clientId=2001'),pmEnv)).json()).meetings.map(m=>m.response_id),[1],'Conflicting yes/rejected approval fails closed')
+  assert.deepEqual(await readAuthorizedMeetingRegister(pmEnv.injcoedb,[{id:'3'}]),[],'Recheck approval when resolving authorized IDs')
+  db.exec("UPDATE qbo_records SET approved='No',is_approved=1 WHERE id=3; UPDATE qbo_activity SET approval_status='APPROVED' WHERE response_id=3")
+  assert.deepEqual((await (await handlePrototype(pmReq('&clientId=2001'),pmEnv)).json()).meetings.map(m=>m.response_id),[1],'Yes is required even if other fields approve')
+  db.exec("UPDATE qbo_records SET approved=' YeS ' WHERE id=3")
+  assert.deepEqual((await (await handlePrototype(pmReq('&clientId=2001'),pmEnv)).json()).meetings.map(m=>m.response_id),[3,1],'Approved pending outcome remains visible')
+  db.exec("UPDATE qbo_records SET approved='',is_approved=0 WHERE id=3; UPDATE qbo_activity SET approval_status='PENDING' WHERE response_id=3")
   const authorized=await readAuthorizedMeetingRegister(pmEnv.injcoedb,[{id:'1'}])
   assert.deepEqual(authorized.map(r=>r.response_id),[1])
   assert.equal(authorized[0].prospect_rsvp,meeting.prospect_rsvp)
