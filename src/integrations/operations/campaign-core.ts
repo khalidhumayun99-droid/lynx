@@ -11,7 +11,7 @@ export function defaultCampaignTaskOwner(role:CampaignRole,creator:number,atl:nu
 export type CampaignTaskTemplate={code:string;stage:string;title:string;responsibility:CampaignRole;daysFromLaunch:number;requiresApproval:boolean};
 export const CAMPAIGN_TASKS:readonly CampaignTaskTemplate[]=[
  {code:'PLAN-01',stage:'Planning',title:'Finalize campaign objective and hypothesis',responsibility:'OWNER',daysFromLaunch:-10,requiresApproval:false},
- {code:'PLAN-02',stage:'Planning',title:'Confirm ICP, industry and geography',responsibility:'ATL',daysFromLaunch:-9,requiresApproval:true},
+ {code:'PLAN-02',stage:'Planning',title:'Confirm ICP, industry and geography',responsibility:'ATL',daysFromLaunch:-9,requiresApproval:false},
  {code:'LIST-01',stage:'Prospect List',title:'Prepare prospect list',responsibility:'COE',daysFromLaunch:-7,requiresApproval:false},
  {code:'LIST-02',stage:'Prospect List',title:'Review and approve prospect list',responsibility:'ATL',daysFromLaunch:-5,requiresApproval:true},
  {code:'CONTENT-01',stage:'Content',title:'Prepare campaign email copy',responsibility:'OWNER',daysFromLaunch:-5,requiresApproval:false},

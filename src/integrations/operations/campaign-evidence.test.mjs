@@ -434,3 +434,64 @@ test('campaign reads use bounded authorization queries and a single consistent w
   assert.equal(detail.workflow[task('LIST-01').record_id].validated,false);
  }finally{f.sql.close()}
 });
+
+
+test('structured campaign creation commits planning receipts and audit atomically without workflow reconciliation',async()=>{
+ const f=fixture();try{
+  const {year,month,day}=istParts(new Date()),today=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+  const brief={...emptyBrief(today.slice(0,7)),type:'NEW',angle:'INDUSTRY',objective:'Generate qualified OEM opportunities',hypothesis:'OEMs need manufacturing partners',products:['Enclosures'],industries:['Electrical equipment']};
+  const body={clientId:2001,name:'Atomic planning fixture',objective:brief.objective,hypothesis:brief.hypothesis,industry:'Electrical equipment',geography:'',launchDate:today,requestId:crypto.randomUUID(),brief,simulation:false};
+  const actor={...PM,display_name:'PM',slack_member_id:'U4'};
+  const request=(input=body)=>new Request('https://lynx.test/campaign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
+  let workflowReads=0;
+  const db={...f.db,prepare(query){
+   if(query.startsWith('WITH workflow_snapshot')){workflowReads++;throw Error('Fixture post-save workflow outage')}
+   return f.db.prepare(query);
+  }};
+  const created=await createCampaign(db,actor,request(),f.env);
+  assert.equal(created.status,201);const id=(await created.json()).campaign_id;
+  const task=code=>f.sql.prepare('SELECT * FROM campaign_records WHERE record_id=?').get(id+':TASK:'+code);
+  assert.equal(workflowReads,0);
+  for(const code of ['PLAN-01','PLAN-02']){
+   const row=task(code),p=JSON.parse(row.payload_json),r=p.workflowReceipt;
+   assert.equal(row.status,'COMPLETED');assert.equal(row.record_version,1);
+   assert.equal(r.completedVersion,1);assert.equal(r.actorUserId,actor.user_id);
+   assert.equal(r.fingerprint,await workflowDigest(code,{brief,briefVersion:1,tasks:[],email:null,call:null,workbooks:[],actualLaunchDate:null,today}));
+   assert.equal(p.requiresApproval,false);
+  }
+  assert.equal(task('PLAN-02').owner_user_id,1,'Original ATL assignment remains distinct from AM contributor');
+  assert.equal(task('CONTENT-01').status,'PENDING');
+  assert.equal(task('LIST-01').status,'PENDING');
+  const counts=()=>f.sql.prepare("SELECT record_type,count(*) n FROM campaign_records WHERE campaign_id=? GROUP BY record_type ORDER BY record_type").all(id);
+  const initialCounts=counts();
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE campaign_id=? AND title='TASK_DELIVERABLE_CONFIRMED' AND record_type='EVENT'").get(id).n,2);
+  const replay=await createCampaign(db,actor,request(),f.env);
+  assert.equal(replay.status,200);assert.equal((await replay.json()).campaign_id,id);assert.deepEqual(counts(),initialCounts);
+  // A D1 statement failure during initial completion must roll back the entire root,
+  // tasks and audit, rather than leave a half-created campaign.
+  const total=()=>f.sql.prepare('SELECT count(*) n FROM campaign_records').get().n;
+  const before=total();
+  f.sql.exec("CREATE TRIGGER test_fail_initial_planning BEFORE INSERT ON campaign_records WHEN NEW.record_type='EVENT' AND NEW.title='TASK_DELIVERABLE_CONFIRMED' BEGIN SELECT RAISE(ABORT,'fixture initial receipt failure'); END");
+  await assert.rejects(()=>createCampaign(f.db,actor,request({...body,requestId:crypto.randomUUID()}),f.env),/fixture initial receipt failure/);
+  assert.equal(total(),before);
+ }finally{f.sql.close()}
+});
+
+test('minimal drafts and simulation creation do not fabricate initial planning completion',async()=>{
+ const f=fixture();try{
+  const {year,month,day}=istParts(new Date()),today=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+  const brief={...emptyBrief(today.slice(0,7)),type:'NEW',angle:'INDUSTRY',objective:'Generate qualified OEM opportunities',hypothesis:'OEMs need manufacturing partners',products:['Enclosures'],industries:['Electrical equipment']};
+  const request=body=>new Request('https://lynx.test/campaign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const base={clientId:2001,name:'Unattested planning fixture',objective:brief.objective,hypothesis:brief.hypothesis,industry:'Electrical equipment',geography:'',launchDate:today,requestId:crypto.randomUUID()};
+  for(const [actor,body] of [
+   [{...PM,display_name:'PM',slack_member_id:'U4'},base],
+   [{...PM,role:'super_admin',operationalRole:'pm',display_name:'PM',slack_member_id:'U4'},{...base,requestId:crypto.randomUUID(),brief,simulation:true}],
+   [{...PM,role:'super_admin',display_name:'PM',slack_member_id:'U4'},{...base,requestId:crypto.randomUUID(),brief,simulation:false}]
+  ]){
+   const r=await createCampaign(f.db,actor,request(body),f.env);assert.equal(r.status,201);
+   const id=(await r.json()).campaign_id;
+   const plans=f.sql.prepare("SELECT status,payload_json FROM campaign_records WHERE campaign_id=? AND record_type='TASK' AND json_extract(payload_json,'$.taskCode') IN ('PLAN-01','PLAN-02')").all(id);
+   assert.equal(plans.length,2);assert.ok(plans.every(x=>x.status==='PENDING'&&!JSON.parse(x.payload_json).workflowReceipt));
+  }
+ }finally{f.sql.close()}
+});

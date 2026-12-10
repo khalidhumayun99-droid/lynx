@@ -319,7 +319,7 @@ export async function createCampaign(db:D1Database,actor:Actor,req:Request,env:C
  const ordinaryGuard=proposedGuard&&(actor.role!=='super_admin'||!!await db.prepare('SELECT 1 ok WHERE '+proposedGuard.sql).bind(...proposedGuard.args).first())?proposedGuard:null;
  const base=campaignBaseId(clientId,new Date());
  const stamp=new Date().toISOString();
- const initialSubmissions:Record<string,unknown>={};
+ const initialSubmissions:Partial<Record<string,{actorUserId:number;actorRole:string;submittedAtUtc:string;fingerprint:string;sourceId:null}>>={};
  if(brief&&ordinaryGuard)for(const code of ['PLAN-01','PLAN-02'] as const){
   initialSubmissions[code]={actorUserId:actor.user_id,actorRole:op.role,submittedAtUtc:stamp,fingerprint:await workflowDigest(code,{brief:brief as unknown as Record<string,unknown>,briefVersion:1,tasks:[],email:null,call:null,workbooks:[],actualLaunchDate:null,today:istDay()}),sourceId:null};
  }
@@ -343,16 +343,32 @@ export async function createCampaign(db:D1Database,actor:Actor,req:Request,env:C
      (createGuard?"SELECT ?,?,?,'CAMPAIGN',?,?,'DRAFT',?,?,? WHERE "+createGuard.sql:"VALUES (?,?,?,'CAMPAIGN',?,?,'DRAFT',?,?,?)"))
     .bind(candidate,candidate,clientId,name.trim(),actor.user_id,launchDate,scheduled?.payload??JSON.stringify(payload),actor.user_id,...(createGuard?.params||[]))
   ];
+  const initialCompletionEvents:D1PreparedStatement[]=[];
   for(const task of CAMPAIGN_TASKS){
    const user=defaultCampaignTaskOwner(task.responsibility,initialPm,scheduled?.cycle.atlId??assigned('ATL'),scheduled?.cycle.coeId??assigned('COE'));
    const projected=scheduled?projectedTaskDates(scheduled.cycle):{};
    const due=scheduled?(Object.hasOwn(projected,task.code)?projected[task.code]:shiftBusiness(businessDate(launchDate),task.daysFromLaunch)):dateShift(launchDate,task.daysFromLaunch);
+   // The already validated structured brief is the planning deliverable.
+   // Commit its receipts with creation, not through a second workflow read/write.
+   // The root insertion carries the live ordinary actor/client guard; a full-admin
+   // exception or a simulation does not receive an employee attestation.
+   const taskId=candidate+':TASK:'+task.code;
+   const proof=initialSubmissions[task.code];
+   const receipt=proof?{policyVersion:1,fingerprint:proof.fingerprint,completedVersion:1,
+    actorUserId:proof.actorUserId,confirmedAt:stamp,confirmation:contentConfirmation[task.code as ContentCheckpoint],
+    briefVersion:1,completionSource:'CONTENT_SUBMISSION',submittedAtUtc:proof.submittedAtUtc}:null;
    statements.push(db.prepare("INSERT INTO campaign_records"+
-     "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id) "+
-     "VALUES (?,?,?,'TASK',?,?,'PENDING',?,?,?)")
-    .bind(candidate+':TASK:'+task.code,candidate,clientId,task.title,user,due,
+     "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id,record_version,updated_by_user_id) "+
+     "VALUES (?,?,?,'TASK',?,?,?,?,?,?,?,?)")
+    .bind(taskId,candidate,clientId,task.title,user,receipt?'COMPLETED':'PENDING',due,
      JSON.stringify({stage:task.stage,taskCode:task.code,responsibility:task.responsibility,
-      requiresApproval:task.requiresApproval,templateVersion:1}),actor.user_id));
+      requiresApproval:task.requiresApproval,templateVersion:1,...(receipt?{workflowReceipt:receipt}:{})}),actor.user_id,receipt?1:0,receipt?actor.user_id:null));
+   if(receipt)initialCompletionEvents.push(db.prepare("INSERT INTO campaign_records"+
+     "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
+     "VALUES (?,?,?,'EVENT','TASK_DELIVERABLE_CONFIRMED',?,'RECORDED',?,?)")
+    .bind(candidate+':EVENT:'+crypto.randomUUID(),candidate,clientId,actor.user_id,
+     JSON.stringify({action:'TASK_DELIVERABLE_CONFIRMED',taskId,previousStatus:'PENDING',nextStatus:'COMPLETED',
+      reason:receipt.confirmation,actorUserId:actor.user_id,receipt}),actor.user_id));
   }
   statements.push(db.prepare("INSERT INTO campaign_records"+
     "(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) "+
@@ -360,6 +376,7 @@ export async function createCampaign(db:D1Database,actor:Actor,req:Request,env:C
    .bind(candidate+':EVENT:'+crypto.randomUUID(),candidate,clientId,actor.user_id,
     JSON.stringify({action:'CAMPAIGN_CREATED',actorUserId:actor.user_id,
      taskCount:CAMPAIGN_TASKS.length,at:stamp,simulation,...(brief?{briefVersion:1}: {}),...(scheduled?{scheduleVersion:2,capacityConflict:scheduled.capacityConflict}: {})}),actor.user_id));
+  statements.push(...initialCompletionEvents);
   if(scheduled)statements.push(...scheduled.statements);
   try{
    // D1 batch is atomic; no partial campaign and task creation.
@@ -385,7 +402,6 @@ export async function createCampaign(db:D1Database,actor:Actor,req:Request,env:C
    storage='INITIALIZED';
   }catch{storage='PENDING_RETRY'}
  }
- await reconcileContentSafely(db,env,id);
  return output({ok:true,campaign_id:id,client_id:clientId,storage_prefix:prefix,
   storage_status:storage},201);
 }
