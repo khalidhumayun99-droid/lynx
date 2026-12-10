@@ -181,9 +181,10 @@ async function loadWorkflow(db:D1Database,root:BaseRow,env:CampaignEnv,verifyWor
  let brief:Record<string,unknown>={},briefVersion=0;
  if(raw.briefVersion>0)try{brief=normalizeBrief(raw.brief) as unknown as Record<string,unknown>;briefVersion=raw.briefVersion}catch{/* incomplete or malformed legacy brief */}
  // Read tasks and the latest two published artifacts in one D1 snapshot.
- const scriptSelection="SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='DOCUMENT' AND status='PUBLISHED' AND record_id LIKE ? ORDER BY CAST(json_extract(payload_json,'$.revision') AS INTEGER) DESC,record_id DESC LIMIT 1";
+ // Use literal prefixes: hosted D1 rejects long LIKE patterns on suffixed IDs.
+ const scriptSelection="SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='DOCUMENT' AND status='PUBLISHED' AND instr(record_id,?)=1 ORDER BY CAST(json_extract(payload_json,'$.revision') AS INTEGER) DESC,record_id DESC LIMIT 1";
  const snapshot=await db.prepare("WITH workflow_snapshot AS (SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND "+workflowRows+" ORDER BY record_id LIMIT 2001), email_snapshot AS ("+scriptSelection+"), call_snapshot AS ("+scriptSelection+") SELECT * FROM workflow_snapshot UNION ALL SELECT * FROM email_snapshot UNION ALL SELECT * FROM call_snapshot")
-  .bind(root.campaign_id,root.client_id,root.campaign_id,root.client_id,root.campaign_id+':DOCUMENT:CONTENT:EMAIL_SEQUENCE:%',root.campaign_id,root.client_id,root.campaign_id+':DOCUMENT:CONTENT:CALL_PLAYBOOK:%').all<BaseRow>();
+  .bind(root.campaign_id,root.client_id,root.campaign_id,root.client_id,root.campaign_id+':DOCUMENT:CONTENT:EMAIL_SEQUENCE:',root.campaign_id,root.client_id,root.campaign_id+':DOCUMENT:CONTENT:CALL_PLAYBOOK:').all<BaseRow>();
  if(!snapshot.success)throw Error('Workflow evidence scan incomplete');
  const rows=snapshot.results.filter(r=>r.record_type!=='DOCUMENT');
  const documents=snapshot.results.filter(r=>r.record_type==='DOCUMENT');
@@ -253,7 +254,7 @@ export async function asJson(db:D1Database,root:BaseRow,env:CampaignEnv,actor:Ac
  const rows=(await db.prepare(
   'SELECT r.*,u.display_name AS owner_name,creator.display_name AS created_by_name FROM campaign_records r '+
   'LEFT JOIN user_registry u ON u.user_id=r.owner_user_id LEFT JOIN user_registry creator ON creator.user_id=r.created_by_user_id '+
-  "WHERE r.campaign_id=? AND r.record_type<>'CAMPAIGN' AND NOT (r.record_type='DOCUMENT' AND r.record_id LIKE r.campaign_id||':DOCUMENT:CONTENT:%') AND NOT (r.record_type='METRIC' AND coalesce(json_extract(r.payload_json,'$.evidenceKind'),'') IN ('QBO','WORKBOOK')) "+
+  "WHERE r.campaign_id=? AND r.record_type<>'CAMPAIGN' AND NOT (r.record_type='DOCUMENT' AND instr(r.record_id,r.campaign_id||':DOCUMENT:CONTENT:')=1) AND NOT (r.record_type='METRIC' AND coalesce(json_extract(r.payload_json,'$.evidenceKind'),'') IN ('QBO','WORKBOOK')) "+
   "ORDER BY CASE WHEN r.record_type='TASK' THEN 0 ELSE 1 END,r.created_at_utc DESC,r.record_id DESC LIMIT 501"
  ).bind(root.campaign_id).all<BaseRow>()).results;
  const first=await db.prepare("SELECT payload_json FROM campaign_records WHERE campaign_id=? AND record_type='EVENT' AND title='CAMPAIGN_BRIEF_REVISED' ORDER BY CAST(json_extract(payload_json,'$.briefVersion') AS INTEGER),created_at_utc,record_id LIMIT 1").bind(root.campaign_id).first<{payload_json:string}>();
@@ -545,10 +546,10 @@ async function contentDetail(db:D1Database,actor:Actor,root:BaseRow,prechecked?:
  const scripts=await Promise.all(SCRIPT_KINDS.map(async kind=>{
   const editable=canEditKind(permissions,kind);
   const prefix=root.campaign_id+':DOCUMENT:CONTENT:'+kind+':';
-  const base="SELECT * FROM campaign_records WHERE campaign_id=? AND record_type='DOCUMENT' AND record_id LIKE ?";
+  const base="SELECT * FROM campaign_records WHERE campaign_id=? AND record_type='DOCUMENT' AND instr(record_id,?)=1";
   const order=" ORDER BY CAST(json_extract(payload_json,'$.revision') AS INTEGER) DESC,record_id DESC";
-  const published=await db.prepare(base+" AND status='PUBLISHED'"+order+" LIMIT 1").bind(root.campaign_id,prefix+'%').first<BaseRow>();
-  const history=(await db.prepare(base+(editable?" AND status IN ('DRAFT','PUBLISHED')":" AND status='PUBLISHED'")+order+" LIMIT 30").bind(root.campaign_id,prefix+'%').all<BaseRow>()).results;
+  const published=await db.prepare(base+" AND status='PUBLISHED'"+order+" LIMIT 1").bind(root.campaign_id,prefix).first<BaseRow>();
+  const history=(await db.prepare(base+(editable?" AND status IN ('DRAFT','PUBLISHED')":" AND status='PUBLISHED'")+order+" LIMIT 30").bind(root.campaign_id,prefix).all<BaseRow>()).results;
   const latest=history[0]||null;
   return {kind,editable,published:published?display(published):null,latest:latest?display(latest):null,
    history:history.map(display),historyTruncated:history.length===30};
