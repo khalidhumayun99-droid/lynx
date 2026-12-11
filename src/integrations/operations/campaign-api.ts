@@ -1060,7 +1060,16 @@ export async function handleCampaignSlackBridge(request:Request,env:CampaignEnv)
   if(submission.action==='content'){
    if(!CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint))return fail('Task does not accept content',400);
    const kind=code==='CONTENT-01'?'EMAIL_SEQUENCE':code==='CONTENT-02'?'CALL_PLAYBOOK':'BRIEF';
-   const payload={expectedVersion:root.record_version,requestId:submission.requestId,content:submission.content,publish:kind!=='BRIEF',...(kind==='BRIEF'?{briefScope:code==='PLAN-01'?'objective':'targeting'}:{})};
+   let content=submission.content;
+   // The Slack planning forms edit only their named fields. Preserve all
+   // other canonical brief fields, then run the same scoped validator.
+   if(kind==='BRIEF'){
+    const patch=content as Record<string,unknown>;
+    const allowed=code==='PLAN-01'?['objective','hypothesis']:['products','industries','geographies','qualification'];
+    if(Object.keys(patch).some(k=>!allowed.includes(k))||!allowed.slice(0,2).every(k=>Object.hasOwn(patch,k)))return fail('Invalid Slack planning fields',400);
+    content={...currentBrief(root).brief,...patch};
+   }
+   const payload={expectedVersion:root.record_version,requestId:submission.requestId,content,publish:kind!=='BRIEF',...(kind==='BRIEF'?{briefScope:code==='PLAN-01'?'objective':'targeting'}:{})};
    return saveContent(db,actor,root,new Request('https://internal.invalid/slack-content',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),kind,env);
   }
   if(submission.action==='complete'&&CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint))return fail('Submit the actual deliverable, not a checkbox',409);
