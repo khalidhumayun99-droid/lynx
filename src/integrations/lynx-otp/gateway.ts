@@ -57,6 +57,7 @@ export type OtpEnv={
  LYNX_OTP_DISPATCH_TOKEN?:string
  CHUCK_OTP_DELIVERY?:Fetcher
  LYNX_OTP_RATE_LIMITER?:{limit(input:{key:string}):Promise<{success:boolean}>}
+ LYNX_ALLOCATION_RATE_LIMITER?:{limit(input:{key:string}):Promise<{success:boolean}>}
  injcoedb?:D1Database
 }
 type Identity={public_id:string;slack_member_id:string;display_name:string;role:'sdr'|'atl'|'tl'|'coe'|'coe_atl'|'coe_tl'|'apm'|'pm'|'management';active:number}
