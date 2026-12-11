@@ -52,12 +52,25 @@ const sdrRow=()=>({id:'101',is_own:1,sdr:'Example SDR',sdr_user_id:1,contact_num
 const storyMeetingFixture=()=>({...data.meetings[0],contact_number:'555-0123',prospect_name:'Example Buyer',prospect_rsvp:'Accepted',client_rsvp:'No response',call_confirmation:'Confirmed',followup_count:1,followup_state:'Call confirmed',sdr_name:'Example SDR',recorded_atl:'Example ATL',time_ct:pmReschedules?'10:00':'09:30',pm:pmAssigned?'Example PM':'Unassigned',outcome:pmOutcome?'Show':'Pending / other',...(sessionRole==='pm'?{assigned:pmAssigned?1:0,assignment_version:pmVersion,assignment_updated_at:pmUpdatedAt()}: {})})
 const storyMeetingFixtures=()=>bulkScenario?[201,202,203].map(id=>({...storyMeetingFixture(),response_id:id,company:'Bulk prospect '+id,outcome:'Pending / other',approval:'Approved',pm:id===203||bulkSaved.has(id)?'Example PM':'Unassigned',assigned:id===203||bulkSaved.has(id)?1:0,assignment_version:bulkSaved.has(id)?2:1,assignment_updated_at:bulkStamp})): [storyMeetingFixture()]
 const payload=url=>{const view=url.searchParams.get('view');if(view==='portfolio')return {...data,qbos:[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],outcomes:[{client_id:2001,outcome:'Show',n:1}]};return data}
-let allocationReads=0,allocationWrites=0,allocationPerformanceReads=0,allocationPatch=null
+let allocationReads=0,allocationWrites=0,allocationPerformanceReads=0,allocationPatch=null,dailyWrites=0
+const dailyDays=[today,dayShift(today,1),dayShift(today,2)]
+let dailyFixture={ok:true,version:2,viewerId:1,canEdit:true,today,days:dailyDays,people:[{id:1,name:'Example SDR',leave:{}},{id:9,name:'Teammate SDR',leave:{}}],clients:[{id:2001,name:'Example Client',editable:true}],rows:[{clientId:2001,sdrId:1,standardCalls:525,overrides:{},editable:true},{clientId:2001,sdrId:9,standardCalls:100,overrides:{},editable:true}]}
 let allocationFixture={ok:true,version:1,standard:350,role:'TL',canEdit:true,canSetDefault:true,warnings:[],unassigned:[],clusters:[{id:2,name:'Example ATL',override:null,incoming:0,outgoing:0}],people:[{id:1,name:'Example SDR',home:2,capacity:350,override:null,outsideAssigned:0,external:[]}],accounts:[{id:2001,name:'Example Client',cluster:2,target:600,alloc:{'1':25},version:1,editable:true}]}
 await page.route(base+'/**',async route=>{
  const url=new URL(route.request().url())
  const respond=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)})
  if(url.pathname==='/api/lynx-call-allocation'){
+  if(url.searchParams.get('view')==='daily'){
+   if(route.request().method()==='POST'){
+    assert.ok(['atl','tl'].includes(sessionRole));dailyWrites++
+    const p=route.request().postDataJSON();assert.equal(p.expectedVersion,2);assert.deepEqual(p.leaves,[{sdrId:1,date:today,onLeave:true}]);assert.deepEqual(p.allocations,[{clientId:2001,sdrId:1,date:today,calls:0},{clientId:2001,sdrId:9,date:today,calls:625}])
+    dailyFixture={...dailyFixture,version:3,people:[{...dailyFixture.people[0],leave:{[today]:true}},dailyFixture.people[1]],rows:[{...dailyFixture.rows[0],overrides:{[today]:0}},{...dailyFixture.rows[1],overrides:{[today]:625}}]}
+    return respond({ok:true,version:3,plan:dailyFixture})
+   }
+   assert.ok(['sdr','atl','tl'].includes(sessionRole))
+   const canEdit=sessionRole!=='sdr'
+   return respond({...dailyFixture,canEdit,clients:dailyFixture.clients.map(c=>({...c,editable:canEdit})),rows:dailyFixture.rows.map(r=>({...r,editable:canEdit}))})
+  }
   assert.ok(['atl','tl'].includes(sessionRole))
   if(url.searchParams.get('view')==='performance'){allocationPerformanceReads++;return respond({ok:true,from:url.searchParams.get('from'),to:url.searchParams.get('to'),facts:[],callNote:'Fixture'})}
   if(route.request().method()==='POST'){
@@ -153,15 +166,18 @@ await page.route(base+'/**',async route=>{
    return respond({ok:true,cycles:[],plannedThrough:null,decision:null,reviewVersion:null,reviewDue:null,canManage:false,expectedVersion:campaignRevision.get(id)||0,today,briefVersion:briefVersion(c)});
   }
    if(rest[0]==='evidence'){
-    const manager=['pm','atl','tl'].includes(sessionRole),permissions={qbo:manager,workbook:sessionRole==='coe',correct:manager},source={id:101,kind:'QBO',label:'Example Prospect',date:today,owner:'Example SDR',qboType:'Meeting',approval:'Approved',outcome:'Show',eligible:true};
-    if(rest[1]==='choices'){assert.ok(manager);return respond({ok:true,choices:[{source,mapping:campaignEvidence.get(101)?.link||null,unavailable:false}],truncated:false})}
+    const manager=['pm','atl','tl'].includes(sessionRole),permissions={qbo:manager,workbook:sessionRole==='coe',correct:manager},source={id:101,kind:'QBO',label:'Example Prospect',date:today,bookedDate:today,clientId:2001,clientName:'Example Client',owner:'Example SDR',ownerId:1,qboType:'Meeting',approval:'Approved',outcome:'Show',eligible:true};
+    const crossSources=[{...source,id:201,label:'Cross-pitch A',clientId:2002,clientName:'Other Client',qboType:'NDA'},{...source,id:202,label:'Cross-pitch B',clientId:2002,clientName:'Other Client',qboType:'RFQ'}];
+    if(rest[1]==='choices'){assert.ok(manager);const found=url.searchParams.get('client')==='2002'?crossSources:[source];return respond({ok:true,choices:found.map(s=>({source:s,mapping:campaignEvidence.get(s.id)?.link||null,unavailable:false})),truncated:false,options:{clients:[{id:2001,name:'Example Client'},{id:2002,name:'Other Client'}],sdrs:[{id:1,name:'Example SDR'}]}})}
     if(route.request().method()==='POST'){
-     assert.ok(manager);const x=route.request().postDataJSON();assert.equal(x.sourceId,101);assert.equal(x.kind,'QBO');
+     assert.ok(manager);const x=route.request().postDataJSON();assert.equal(x.kind,'QBO');
+     if(x.action==='MAP_BATCH'){assert.deepEqual(x.sourceIds,[201,202]);for(const q of crossSources)campaignEvidence.set(q.id,{link:{record_id:id+':METRIC:EVIDENCE:'+x.requestId+':'+q.id,campaign_id:id,client_id:2001,sourceClientId:q.clientId,record_version:0,evidenceKind:'QBO',sourceId:q.id,created_by_user_id:2,mapper:'Example ATL'},source:q});return respond({ok:true,mapped:2})}
+     assert.equal(x.sourceId,101);
      if(x.action==='UNLINK'){assert.equal(x.previousMappingId,campaignEvidence.get(101).link.record_id);campaignEvidence.delete(101)}
      else {assert.equal(x.previousMappingId,campaignEvidence.get(101)?.link.record_id||null);campaignEvidence.set(101,{link:{record_id:id+':METRIC:EVIDENCE:'+x.requestId,campaign_id:id,client_id:2001,record_version:0,evidenceKind:'QBO',sourceId:101,created_by_user_id:2,mapper:'Example ATL'},source})}
      return respond({ok:true})
     }
-    const entries=[...campaignEvidence.values()].filter(e=>e.link.campaign_id===id),n=entries.length;
+    const entries=[...campaignEvidence.values()].filter(e=>e.link.campaign_id===id),n=entries.filter(e=>e.source.clientId===2001).length;
     return respond({ok:true,permissions,integrityReady:true,entries,metrics:{mappedQbos:n,mappedWorkbooks:0,qualifyingQbos:n,meetings:n,ndas:0,rfqs:0,approvalRate:n?100:null,showRate:n?100:null,preparedRows:0,unresolvedQbos:0,unresolvedWorkbooks:0,daily:n?[{day:today,total:n,cumulative:n}]:[]},truncated:false,workbookUnavailable:false})
    }
   if(rest[0]==='content'&&!rest[1])return respond(contentSnapshot(c));
@@ -250,6 +266,15 @@ try{
  await authenticateFixture({rejectFirst:true})
  await page.waitForURL('**/story/workspace')
  await page.getByRole('heading',{name:'My Workspace',exact:true}).waitFor()
+ const ownAllocation=page.getByRole('region',{name:'Call allocation'})
+ await ownAllocation.getByRole('table',{name:'Daily allocated calls'}).waitFor()
+ assert.equal(await ownAllocation.getByRole('combobox',{name:'Allocation employee'}).inputValue(),'1')
+ assert.equal(await ownAllocation.getByRole('row').count(),2)
+ await ownAllocation.getByRole('combobox',{name:'Allocation employee'}).selectOption('')
+ assert.equal(await ownAllocation.getByRole('row').count(),3)
+ assert.equal(await ownAllocation.getByRole('button',{name:'Save Changes'}).count(),0)
+ await ownAllocation.getByRole('combobox',{name:'Allocation employee'}).selectOption('1')
+ console.log('PASS SDR allocation defaults to self, shows verified teammates, and exposes no write controls')
  const sdrRail=page.getByRole('complementary',{name:'SDR navigation'})
  await sdrRail.getByRole('link',{name:'Meeting execution',exact:true}).click()
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'sdr-execution')
@@ -324,10 +349,11 @@ try{
  await assertPlot(page.getByRole('region',{name:'QBO production by day'}),'line');await mreg.waitFor()
  await mreg.getByRole('columnheader',{name:'Mobile / contact number',exact:false}).waitFor()
  await mreg.getByRole('cell',{name:'555-0123',exact:true}).first().waitFor()
- assert.equal(await page.locator('main table:visible').count(),1,'Meeting register remains the only default visible table')
+ await page.getByRole('table',{name:'Daily allocated calls'}).waitFor()
+ assert.equal(await page.locator('main table:visible').count(),2,'Meeting and new SDR allocation registers are default visible tables')
  await page.getByText('QBO breakdown and evidence',{exact:true}).click()
  await qreg.waitFor()
- assert.equal(await page.locator('main table:visible').count(),2)
+ assert.equal(await page.locator('main table:visible').count(),3)
  const qDates=page.locator('[aria-label="QBO period"]'),mDates=page.locator('[aria-label="Meeting period"]')
  const waitSdr=(check)=>page.waitForResponse(r=>r.url().includes('/api/lynx-auth/story/sdr-register?')&&check(new URL(r.url()).searchParams))
  await Promise.all([waitSdr(p=>p.get('from')===lastMonthStart&&p.get('to')===lastMonthEnd),qDates.getByRole('button',{name:'Last Month',exact:true}).click()])
@@ -1039,6 +1065,16 @@ try{
  await directMapping.getByRole('button',{name:'Map to campaign',exact:true}).click()
  await directMapping.getByText('Source mapped to this campaign.',{exact:true}).waitFor()
  assert.equal(campaignEvidence.get(101).link.campaign_id,'2001-01-12-2026')
+ await directMapping.getByRole('button',{name:'+ Map QBO',exact:true}).click()
+ const picker=directMapping.getByRole('region',{name:'Map QBO',exact:true})
+ await picker.getByRole('combobox',{name:'QBO client',exact:true}).selectOption('2002')
+ await picker.getByRole('button',{name:'Search',exact:true}).click()
+ await picker.getByRole('checkbox',{name:'Select QBO 201',exact:true}).check()
+ await picker.getByRole('checkbox',{name:'Select QBO 202',exact:true}).check()
+ await picker.getByRole('button',{name:'Map Selected QBOs',exact:true}).click()
+ await directMapping.getByText('2 QBOs mapped to this campaign.',{exact:true}).waitFor()
+ assert.equal(campaignEvidence.get(201).link.sourceClientId,2002);assert.equal(campaignEvidence.get(202).link.campaign_id,'2001-01-12-2026')
+ console.log('PASS cross-client QBO filter and multi-selection map original client IDs in one batch')
  await directMapping.getByRole('button',{name:'Close outcomes',exact:true}).click()
  await atlJourney.locator('.cj-outcome[data-outcome-date="'+today+'"]').waitFor()
  await atlJourney.getByText('Awaiting launch confirmation',{exact:true}).waitFor()
@@ -1132,6 +1168,19 @@ try{
  await allocation.getByRole('button',{name:'SDR workload',exact:true}).click()
  assert.equal(allocationPerformanceReads,1)
  console.log('PASS 20 allocation edits use no writes; 429 retains draft; explicit retry returns plan without reload; performance cache reused')
+ await page.getByRole('button',{name:'Availability & Leave',exact:true}).click()
+ const daily=page.getByRole('region',{name:'Daily allocation editor'})
+ await daily.getByRole('checkbox',{name:'Leave Example SDR '+today,exact:true}).check()
+ await daily.getByRole('spinbutton',{name:'Daily calls Example Client Example SDR',exact:true}).fill('0')
+ await daily.getByRole('spinbutton',{name:'Daily calls Example Client Teammate SDR',exact:true}).fill('625')
+ assert.equal(dailyWrites,0)
+ await daily.getByRole('button',{name:'Save Changes',exact:true}).click()
+ await daily.getByText('Daily changes saved',{exact:true}).waitFor()
+ assert.equal(dailyWrites,1)
+ await daily.getByRole('combobox',{name:'Allocation date',exact:true}).selectOption(dailyDays[1])
+ assert.equal(await daily.getByRole('spinbutton',{name:'Daily calls Example Client Example SDR',exact:true}).inputValue(),'525')
+ assert.equal(await daily.getByRole('spinbutton',{name:'Daily calls Example Client Teammate SDR',exact:true}).inputValue(),'100')
+ console.log('PASS daily leave and redistribution use one save; next date retains standard plan')
  // Tear down the old document before changing the mock authenticated session.
  await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr'

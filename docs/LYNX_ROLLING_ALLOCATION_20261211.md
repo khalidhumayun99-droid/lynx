@@ -1,0 +1,11 @@
+# Rolling availability and daily allocation — 2026-12-11
+
+Approved scope: two additive columns, zero new tables, one existing Worker. First stage the schema and functional code; promote only after pinned branch and exact-main validation plus explicit release approval.
+
+- `user_registry.leave_dates`: JSON keyed by operational date, last recorded leave/cancellation and actor/time. Full-day flag only; not an HR leave balance/approval system.
+- `sdr_call_allocation.daily_overrides`: JSON by date and canonical SDR ID, explicit temporary call count (including zero), actor/time. Null in the API restores standard allocation by removing the override. Standard allocation and capacity values/history are not modified.
+- Three calendar dates inclusive, today + next two; America/Chicago follows the existing Call Allocation reporting convention. No cron. Expired entries are ignored and pruned when their record is edited. This is a rolling operational register, NOT durable historical leave analytics; no past-day editing or long-range scheduling.
+- Manual redistribution only, via editing daily counts and adding employee/client rows. Marking or cancelling leave does not itself transfer calls or alter standard counts. No capacity calculation, balancing algorithm or metrics added.
+- Save leave and daily edits in one guarded D1 batch using the same global version and unique-attempt nonce as standard allocations. All role, identity, reporting, and touched-record checks precede the CAS. A stale version cannot write children. Exact payload replay is recognized. No automatic retry or blind overwrite. Bound changes to 80 touched employee/client rows and bounded JSON.
+- SDR read-only view defaults to self, can select own verified ATL teammates or All Team, and returns only their allocation rows (including shared client assignments). SDR cannot write, spoof manager or request another cluster. Managers retain existing scope; a cross-cluster client outside ATL management scope is visible for their own assigned SDRs but read-only until the responsible TL acts.
+- No schema/data modifications to QBO/CHUCK, Cleaner, campaigns or the old allocation history. v374 remains rollback; additive schema is compatible with v374. Schema migration is intentionally separate from Worker builds.
