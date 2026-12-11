@@ -239,7 +239,7 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
   e.preventDefault();if(!detail||!selectedTask||!canEditTask||busy||contentBusy||evidenceBusy||continuationBusy||detailLoading)return;
   setBusy(true);setNotice('');
   try{
-   await updateCampaignTask(campaignId,selectedTask,status,reason,status==='COMPLETED'?{...(code==='LAUNCH-01'?{actualLaunchDate:actualLaunch}:{}),...(code==='REVIEW-02'&&decision?{decision}: {})}:undefined);
+   await updateCampaignTask(campaignId,selectedTask,status,reason,status==='COMPLETED'?{...(code==='LAUNCH-01'?{actualLaunchDate:todayIST}:{}),...(code==='REVIEW-02'&&decision?{decision}: {})}:undefined);
    setReason('');setDecision('');await loadDetail();onChanged();
    setNotice(status==='COMPLETED'?'Deliverable submitted. Responsibility completed.':status==='BLOCKED'?'Blocker recorded.':'Responsibility reopened for work.');
   }catch(err){setNotice(err instanceof Error?err.message:'Task update failed')}
@@ -283,9 +283,9 @@ export function CampaignWorkspaceDrawer({campaignId,onClose,onChanged,pageMode=f
        {canEditTask&&!scheduleTask&&(!contentTask||selectedTask.status!=='COMPLETED'&&gate?.missing.length===0)&&selectedTask.status!=='COMPLETED'&&selectedTask.status!=='BLOCKED'&&<form onSubmit={e=>void changeTask(e)} className="space-y-3 rounded-xl border border-border p-3">
         <h5 className="text-sm font-semibold">{contentTask?'Confirm existing submitted evidence':code==='LIST-02'?'Approve reviewed prospect list':code==='PREP-01'?'Confirm SDR training and readiness':code==='LAUNCH-01'?'Confirm actual campaign launch':code==='REVIEW-01'?'Submit performance assessment':code==='REVIEW-02'?'Submit continuation decision':'Submit verified prospect delivery'}</h5>
         {gate?.needsNote&&<label className="block text-xs font-semibold">{code==='REVIEW-01'?'Performance assessment':code==='REVIEW-02'?'Decision rationale':'Confirmation / assessment'} (required)<textarea className={input+' mt-1'} rows={3} maxLength={1000} required minLength={10} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Record the actual confirmation and supporting rationale"/></label>}
-        {code==='LAUNCH-01'&&<label className="block text-xs font-semibold">Actual launch date<input required type="date" className={input+' mt-1'} value={actualLaunch} max={todayIST} onChange={e=>setActualLaunch(e.target.value)}/><span className="block mt-1 text-muted-foreground">Confirm a launch that actually occurred. This does not initiate outreach.</span></label>}
-        {code==='REVIEW-02'&&<label className="block text-xs font-semibold">Review decision<select required className={input+' mt-1'} value={decision} onChange={e=>setDecision(e.target.value as ReviewDecision|'')}><option value="">Choose decision</option>{DECISIONS.map(d=><option key={d} value={d}>{d==='RETAIN'?'Continue':statusText(d)}</option>)}</select></label>}
-        <button type="submit" className={primary} disabled={studioDisabled||!gate||!!gate.missing.length||!!gate.needsNote&&reason.trim().length<10||code==='LAUNCH-01'&&!actualLaunch||code==='REVIEW-02'&&!decision}><Save className="size-4"/>Submit deliverable</button>
+        {code==='LAUNCH-01'&&<p className="text-xs text-muted-foreground">Start records today's IST date. Other responsibilities may remain pending. This does not initiate outreach.</p>}
+        {code==='REVIEW-02'&&<label className="block text-xs font-semibold">Review decision (optional)<select className={input+' mt-1'} value={decision} onChange={e=>setDecision(e.target.value as ReviewDecision|'')}><option value="">Record assessment only</option>{DECISIONS.map(d=><option key={d} value={d}>{d==='RETAIN'?'Continue':statusText(d)}</option>)}</select></label>}
+        <button type="submit" className={primary} disabled={studioDisabled||!gate||!!gate.missing.length||!!gate.needsNote&&reason.trim().length<10}><Save className="size-4"/>{code==='LAUNCH-01'?'Start Campaign':'Submit deliverable'}</button>
        </form>}
        {code==='REVIEW-02'&&<CampaignContinuationPanel key={selectedTask.record_id} detail={detail} readOnly={!canEditTask&&!detail.canAdmin} onBusyChange={setContinuationBusy} onDirtyChange={setContinuationDirty} onChanged={()=>{void loadDetail();onChanged()}}/>}
        </div>

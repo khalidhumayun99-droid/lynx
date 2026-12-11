@@ -194,7 +194,7 @@ async function loadWorkflow(db:D1Database,root:BaseRow,env:CampaignEnv,verifyWor
  const script=(kind:ScriptKind)=>{
   const row=documents.find(r=>r.record_id.startsWith(root.campaign_id+':DOCUMENT:CONTENT:'+kind+':'));if(!row||!briefVersion)return null;
   const data=json(row.payload_json);
-  if(data.kind!==kind||data.briefVersion!==briefVersion)return null;
+  if(data.kind!==kind||!Number.isSafeInteger(data.briefVersion)||Number(data.briefVersion)<1||Number(data.briefVersion)>briefVersion)return null;
   try{normalizeScript(kind,data.content,true);return {id:row.record_id,version:row.record_version}}catch{return null}
  };
  const workbooks=verifyWorkbooks?await verifiedWorkflowWorkbooks(env,root,links):links.map(r=>({id:r.record_id,version:r.record_version}));
@@ -427,7 +427,7 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
  if(hasScheduleV2(root)&&old==='COMPLETED'&&['LAUNCH-01','REVIEW-01','REVIEW-02'].includes(String(json(row.payload_json).taskCode)))return fail('Completed scheduled milestones require an audited schedule correction',409);
  if(newStatus==='COMPLETED'){
   if((b.actualLaunchDate!==undefined&&code!=='LAUNCH-01')||(b.decision!==undefined&&code!=='REVIEW-02'))return fail('Unexpected deliverable field',400);
-  const verify=['LIST-01','LIST-02','PREP-01','LAUNCH-01'].includes(code);
+  const verify=['LIST-01','LIST-02'].includes(code);
   let snapshot:Awaited<ReturnType<typeof loadWorkflow>>;
   try{snapshot=automatic?.snapshot&&!verify&&CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint)?automatic.snapshot:await loadWorkflow(db,root,env,verify)}catch(error){return output({ok:false,error:'Workflow evidence unavailable. Refresh before completion.',errorCode:'WORKFLOW_UNAVAILABLE',...campaignFailure('task-validation',error)},503)}
   const {state,rows}=snapshot;
@@ -459,7 +459,7 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
    db.prepare("UPDATE campaign_records SET status='COMPLETED',payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND "+eventGuard).bind(JSON.stringify(nextTask),actor.user_id,taskId,root.campaign_id,row.record_version,eventId)
   ];
   if(code==='LAUNCH-01'||code==='REVIEW-01'||code==='REVIEW-02'){
-   const next={...json(root.payload_json),...(v2?{scheduleV2:v2}:{}),...(code==='LAUNCH-01'?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(code==='REVIEW-02'?{decision:submitted.decision}:{} )};
+   const next={...json(root.payload_json),...(v2?{scheduleV2:v2}:{}),...(code==='LAUNCH-01'?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(code==='REVIEW-02'&&submitted.decision?{decision:submitted.decision}:{} )};
    const lifecycle=code==='LAUNCH-01'?'LIVE':'IN_REVIEW';
    statements.push(db.prepare("UPDATE campaign_records SET status=?,payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND "+eventGuard).bind(lifecycle,JSON.stringify(next),actor.user_id,root.record_id,root.record_version,eventId));
   }
@@ -589,7 +589,7 @@ export async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Req
  const existing=await db.prepare("SELECT created_by_user_id,payload_json FROM campaign_records WHERE record_id=? AND campaign_id=? AND record_type='EVENT'").bind(eventId,root.campaign_id).first<{created_by_user_id:number;payload_json:string}>();
  if(existing){
   const p=json(existing.payload_json);
-  return existing.created_by_user_id===actor.user_id&&p.kind===kind&&p.requestFingerprint===requestFingerprint?output({ok:true,already:true,automatic:env?await reconcileContentSafely(db,env,root.campaign_id):null}):fail('Request ID already used',409);
+  return existing.created_by_user_id===actor.user_id&&p.kind===kind&&p.requestFingerprint===requestFingerprint?output({ok:true,already:true,automatic:p.atomicCompletion??(env?await reconcileContentSafely(db,env,root.campaign_id):null)}):fail('Request ID already used',409);
  }
  if(b.expectedVersion!==root.record_version)return fail('Campaign changed; refresh before editing',409);
  let value:unknown;
@@ -613,9 +613,24 @@ export async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Req
   proofs[code]={actorUserId:actor.user_id,actorRole:op.role,submittedAtUtc,fingerprint,sourceId};
  }
 
+ // Evaluate the submission itself, not the entire campaign workflow.
+ // Every target task version is covered by the existing write-authority SQL.
+ // A completed receipt is historical; a later revision is a new content event.
+ const completionRows:{row:BaseRow;code:ContentCheckpoint;fingerprint:string}[]=[];
+ const pending:ContentCheckpoint[]=[];
+ const completeInput:WorkflowInput={brief:kind==='BRIEF'?value as Record<string,unknown>:currentBrief(root).brief as unknown as Record<string,unknown>,briefVersion,tasks:[],workbooks:[],email:kind==='EMAIL_SEQUENCE'&&b.publish?{id:root.campaign_id+':DOCUMENT:CONTENT:'+kind+':'+revision,version:0}:null,call:kind==='CALL_PLAYBOOK'&&b.publish?{id:root.campaign_id+':DOCUMENT:CONTENT:'+kind+':'+revision,version:0}:null,actualLaunchDate:null,today:istDay()};
+ if(operationalSubmission)for(const code of codes){
+  const rows=await db.prepare("SELECT * FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='TASK' AND json_extract(payload_json,'$.taskCode')=? LIMIT 2").bind(root.campaign_id,root.client_id,code).all<BaseRow>();
+  if(!rows.success||rows.results.length!==1)return fail('Task identity unavailable; no content saved',409);
+  const row=rows.results[0];
+  if(row.status==='COMPLETED')continue;
+  if(completionGate(code,completeInput,{reason:contentConfirmation[code]}).missing.length){pending.push(code);continue}
+  completionRows.push({row,code,fingerprint:await workflowDigest(code,completeInput)});
+ }
+ const automatic={completed:completionRows.map(x=>x.code),pending};
  const documentRef=hasScheduleV2(root)?(env?.CAMPAIGN_ARCHIVE_BUCKET?await storeCampaignDocument(env.CAMPAIGN_ARCHIVE_BUCKET,{clientId:root.client_id,campaignId:root.campaign_id,kind,version:kind==='BRIEF'?briefVersion:revision},value):null):null;
  if(hasScheduleV2(root)&&!documentRef)return fail('Private campaign archive unavailable',503);
- const event={briefScope,submittedCheckpoints:operationalSubmission?codes:[],operationMode:operationalSubmission?'OPERATIONAL':'ADMINISTRATIVE',requestFingerprint,action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
+ const event={briefScope,atomicCompletion:automatic,submittedCheckpoints:operationalSubmission?codes:[],operationMode:operationalSubmission?'OPERATIONAL':'ADMINISTRATIVE',requestFingerprint,action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
   actorUserId:actor.user_id,...(documentRef?{documentRef}:{}),...(kind==='BRIEF'?{previous:currentBrief(root).brief,content:value}:{})};
  const validAuth=writeAuth.filter((a):a is TaskAuthority=>!!a);
  const contentGuard=" AND status NOT IN ('CLOSED','ARCHIVED') AND EXISTS(SELECT 1 FROM client_registry d WHERE d.client_id=? AND d.operational_active=1)"+(!operationalSubmission?" AND EXISTS(SELECT 1 FROM user_registry WHERE user_id=? AND operational_active=1)":" AND "+validAuth.map(a=>'('+a.sql+')').join(' AND '));
@@ -639,9 +654,19 @@ export async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Req
  }
  statements.push(db.prepare("UPDATE campaign_records SET payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND status<>'ARCHIVED'"+contentGuard)
   .bind(JSON.stringify(next),actor.user_id,root.record_id,root.record_version,...contentArgs));
+ // Commit the document, root, task receipts and immutable completion events
+ // together. Event existence is the transaction sentinel; no normal second
+ // reconciliation request is required. The authority guards above prove the
+ // exact task versions before any business row can change.
+ for(const {row,code,fingerprint} of completionRows){
+  const receipt={policyVersion:1,fingerprint,completedVersion:row.record_version+1,actorUserId:actor.user_id,confirmedAt:submittedAtUtc,confirmation:contentConfirmation[code],briefVersion,completionSource:'CONTENT_SUBMISSION',submittedAtUtc};
+  const completionId=eventId+':'+code;
+  const completionEvent={action:'TASK_DELIVERABLE_CONFIRMED',taskId:row.record_id,previousStatus:row.status,nextStatus:'COMPLETED',reason:receipt.confirmation,actorUserId:actor.user_id,receipt,submissionEventId:eventId};
+  statements.push(db.prepare(insert+"SELECT ?,campaign_id,client_id,'EVENT','TASK_DELIVERABLE_CONFIRMED',?,'RECORDED',?,? FROM campaign_records WHERE record_id=? AND record_type='TASK' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_type='EVENT')").bind(completionId,actor.user_id,JSON.stringify(completionEvent),actor.user_id,row.record_id,row.record_version,eventId));
+  statements.push(db.prepare("UPDATE campaign_records SET status='COMPLETED',payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='TASK' AND record_version=? AND EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_type='EVENT')").bind(JSON.stringify({...json(row.payload_json),workflowReceipt:receipt}),actor.user_id,row.record_id,row.record_version,completionId));
+ }
  const results=await db.batch(statements);
  if(results.some(r=>r.meta.changes!==1))return fail('Campaign changed; refresh before editing',409);
- const automatic=env?await reconcileContentSafely(db,env,root.campaign_id):{completed:[],pending:codes};
  return output({ok:true,revision,briefVersion,automatic});
 }
 function objectRecord(v:unknown):Record<string,unknown>{return v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{}}
