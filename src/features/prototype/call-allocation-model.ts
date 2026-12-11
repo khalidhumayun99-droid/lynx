@@ -84,3 +84,70 @@ export function performanceTotals(facts:PerformanceFact[]){
  const booked=sum(facts.map(f=>f.booked)),approved=sum(facts.map(f=>f.approved)),nda=sum(facts.map(f=>f.nda)),rfq=sum(facts.map(f=>f.rfq)),shows=sum(facts.map(f=>f.shows)),noShows=sum(facts.map(f=>f.noShows)),knownCalls=facts.filter(f=>f.calls!==null)
  return {booked,approved,nda,rfq,shows,noShows,showRate:ratio(shows,shows+noShows),calls:knownCalls.length?sum(knownCalls.map(f=>f.calls!)):null}
 }
+
+
+export type AllocationChange=Omit<Patch,'expectedVersion'>
+const sameCalls=(a:Calls,b:Calls)=>{const ak=Object.keys(a),bk=Object.keys(b);return ak.length===bk.length&&ak.every(k=>a[k]===b[k])}
+const sameAccount=(a:Account|undefined,b:Account|undefined)=>!!a&&!!b&&a.cluster===b.cluster&&a.target===b.target&&sameCalls(a.alloc,b.alloc)
+/** Local preview only. Outside-cluster assignments are not exposed or changed.
+ * Apply deltas to the verified aggregate cross-cluster flows, not a guessed
+ * reconstruction of invisible accounts. Server always revalidates on save. */
+export function applyAllocationDraft(base:Plan,change:AllocationChange):Plan{
+ const next=structuredClone(base)
+ if(change.standard!==undefined){if(!base.canSetDefault||!validCount(change.standard))throw Error('Default capacity cannot be changed');next.standard=change.standard}
+ for(const p of next.people){
+  const k=String(p.id)
+  if(change.sdrCapacity&&Object.hasOwn(change.sdrCapacity,k)){
+   if(!next.clusters.some(c=>c.id===p.home))throw Error('SDR outside management scope')
+   const n=change.sdrCapacity[k];if(n!==null&&!validCount(n))throw Error('Invalid SDR capacity');p.override=n
+  }
+  p.capacity=p.override??next.standard
+ }
+ for(const c of next.clusters)if(change.atlCapacity&&Object.hasOwn(change.atlCapacity,String(c.id))){
+  const n=change.atlCapacity[String(c.id)];if(n!==null&&!validCount(n))throw Error('Invalid cluster capacity');c.override=n
+ }
+ const flow=(a:Account,sign:number)=>{for(const [id,n] of Object.entries(a.alloc)){
+  const home=next.people.find(p=>String(p.id)===id)?.home
+  if(home===undefined||home===a.cluster)continue
+  for(const c of next.clusters){if(c.id===a.cluster)c.incoming+=sign*n;if(c.id===home)c.outgoing+=sign*n}
+ }}
+ for(const row of change.clients??[]){
+  if(!validId(row.clientId)||!(row.target===null||validCount(row.target))||!validCalls(row.alloc))throw Error('Invalid allocation')
+  let a=next.accounts.find(a=>a.id===row.clientId)
+  if(!a){const u=next.unassigned?.find(x=>x.id===row.clientId);if(!u||!next.canSetDefault||!validId(row.atlId)||!next.clusters.some(c=>c.id===row.atlId))throw Error('Client outside management scope');a={id:u.id,name:u.name,cluster:row.atlId,target:null,alloc:{},editable:true,version:0};next.accounts.push(a);next.unassigned=next.unassigned?.filter(x=>x.id!==u.id)}
+  if(!a.editable||row.atlId!==undefined&&(!next.canSetDefault&&row.atlId!==a.cluster||!next.clusters.some(c=>c.id===row.atlId)))throw Error('Client outside management scope')
+  for(const id of new Set([...Object.keys(a.alloc),...Object.keys(row.alloc)])){
+   const old=a.alloc[id]??0,value=row.alloc[id]??0,p=next.people.find(x=>String(x.id)===id)
+   if(old!==value&&p&&!next.clusters.some(c=>c.id===p.home)||value>old&&!p)throw Error('SDR outside management scope')
+  }
+  flow(a,-1);a.cluster=row.atlId??a.cluster;a.target=row.target;a.alloc={...row.alloc};flow(a,1)
+ }
+ return next
+}
+/** Minimal complete-row patch against the original confirmed version. */
+export function allocationDraftChanges(base:Plan,draft:Plan):AllocationChange{
+ const out:AllocationChange={}
+ const clients=draft.accounts.filter(a=>!sameAccount(a,base.accounts.find(b=>b.id===a.id))).map(a=>({clientId:a.id,atlId:a.cluster,target:a.target,alloc:{...a.alloc}}))
+ if(clients.length)out.clients=clients
+ const sdr=Object.fromEntries(draft.people.filter(p=>base.people.some(b=>b.id===p.id&&b.override!==p.override)).map(p=>[String(p.id),p.override]))
+ const atl=Object.fromEntries(draft.clusters.filter(c=>base.clusters.some(b=>b.id===c.id&&b.override!==c.override)).map(c=>[String(c.id),c.override]))
+ if(Object.keys(sdr).length)out.sdrCapacity=sdr
+ if(Object.keys(atl).length)out.atlCapacity=atl
+ if(base.standard!==draft.standard)out.standard=draft.standard
+ return out
+}
+export function rebaseAllocationDraft(base:Plan,draft:Plan,latest:Plan):Plan{
+ const patch=allocationDraftChanges(base,draft)
+ for(const row of patch.clients??[]){
+  const before=base.accounts.find(a=>a.id===row.clientId),now=latest.accounts.find(a=>a.id===row.clientId)
+  if(before?!sameAccount(before,now)||!now?.editable:!!now||!latest.unassigned?.some(a=>a.id===row.clientId))throw Error('A changed client was modified or is no longer in your scope. Review or export your draft before discarding it.')
+ }
+ for(const k of Object.keys(patch.sdrCapacity??{})){const b=base.people.find(p=>String(p.id)===k),n=latest.people.find(p=>String(p.id)===k);if(!b||!n||b.home!==n.home||b.override!==n.override)throw Error('A changed SDR capacity was modified or is no longer available.')}
+ for(const k of Object.keys(patch.atlCapacity??{})){const b=base.clusters.find(c=>String(c.id)===k),n=latest.clusters.find(c=>String(c.id)===k);if(!b||!n||b.override!==n.override)throw Error('A changed cluster capacity was modified or is no longer available.')}
+ if(patch.standard!==undefined&&base.standard!==latest.standard)throw Error('The default capacity changed. Review your draft.')
+ return applyAllocationDraft(latest,patch)
+}
+export function allocationPerformanceKey(plan:Plan,from:string,to:string){
+ // Only membership and dates affect observed evidence; not planned counts.
+ return JSON.stringify([from,to,plan.accounts.map(a=>a.id).sort((a,b)=>a-b),plan.people.map(p=>[p.id,p.home]).sort((a,b)=>a[0]-b[0]),plan.clusters.map(c=>c.id).sort((a,b)=>a-b)])
+}

@@ -7,10 +7,10 @@ type Row=Record<string,unknown>
 type Directory=DirectoryPerson&{memberId:string}
 type Scope=NonNullable<ReturnType<typeof managementScope>>
 type AllocationAccount=Account&{stored:boolean}
-type Stored={id:number;atl_id:number|null;target_calls:number|null;current_allocation:string;default_sdr_capacity:number|null;sdr_capacity:string;atl_capacity:string;version:number}
+type Stored={id:number;atl_id:number|null;target_calls:number|null;current_allocation:string;default_sdr_capacity:number|null;sdr_capacity:string;atl_capacity:string;version:number;write_nonce?:string|null}
 type Client={id:number;name:string;atlId:number|null}
 type Context={db:D1Database;hash:string;role:ManagementRole;actor:number;manager:number;owner:boolean;scope:Scope;directory:Directory[];home:Map<number,number>;clients:Client[];records:Map<number,Stored>;config:Stored;standard:number;sdrCaps:Calls;atlCaps:Calls;accounts:AllocationAccount[];plan:Plan;unassigned:Client[]}
-const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}})
+const reply=(body:unknown,status=200,extra:Record<string,string>={})=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',...extra}})
 const fail=(error:string,status=400)=>reply({ok:false,error},status)
 const object=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x)
 const parse=(x:string)=>JSON.parse(x) as unknown
@@ -26,6 +26,21 @@ const actorSql="SELECT u.user_id FROM lynx_otp_sessions s JOIN lynx_otp_identiti
 const ownerSql="SELECT u.user_id FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN user_registry u ON u.slack_member_id=i.slack_member_id JOIN org_people p ON p.member_id=i.slack_member_id JOIN lynx_admin_full_grants g ON g.public_id=i.public_id AND g.revoked_at_utc IS NULL WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND i.verified_at_utc IS NOT NULL AND p.active=1 AND u.operational_active=1"
 const activeClient="c.operational_active=1 AND lower(trim(c.account_key))<>'test manufacturing'"
 const allRows=async(db:D1Database,sql:string,...args:(string|number)[])=>(await db.prepare(sql).bind(...args).all<Row>()).results
+/** Dedicated allocation budget; OTP/login limits are never changed.
+ * Fallback is restrictive during a rollback or an older test environment. */
+export async function allocationRateLimit(request:Request,env:Pick<OtpEnv,'LYNX_ALLOCATION_RATE_LIMITER'|'LYNX_OTP_RATE_LIMITER'>,hash:string):Promise<Response|null>{
+ const limiter=env.LYNX_ALLOCATION_RATE_LIMITER??env.LYNX_OTP_RATE_LIMITER
+ if(!limiter)return fail('Allocation rate protection unavailable',503)
+ const operation=request.method==='POST'?'write':new URL(request.url).searchParams.get('view')==='performance'?'performance':'read'
+ const result=await limiter.limit({key:'lynx-call-allocation:'+operation+':'+hash.slice(0,24)})
+ if(result.success)return null
+ console.warn('lynx-call-allocation-rate-limit',{operation})
+ return reply({ok:false,error:'Allocation request limit reached. Your unsaved changes are retained. Retry after one minute.',retryAfterSeconds:60},429,{'Retry-After':'60'})
+}
+export async function allocationWriteNonce(actor:number,manager:number,owner:boolean,body:unknown){
+ const encoded=new TextEncoder().encode(JSON.stringify([actor,manager,owner,body]))
+ return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoded)),b=>b.toString(16).padStart(2,'0')).join('')
+}
 async function loadContext(request:Request,env:OtpEnv):Promise<Context|Response>{
  const [role,hash]=await Promise.all([currentLynxOrgRole(request,env),currentLynxInsightsSession(request,env)])
  if(!hash||!role)return fail('Verified LYNX login required',401)
@@ -33,13 +48,14 @@ async function loadContext(request:Request,env:OtpEnv):Promise<Context|Response>
  if(owner){if(!managerParam||!validId(Number(managerParam))||!await currentLynxPreviewOwner(request,env))return fail('Verified owner live management required',403)}else if(params.has('ownerManage')||params.has('manager')||role!=='atl'&&role!=='tl')return fail('Verified active SDR ATL or TL required',403)
  if(!env.injcoedb)return fail('Allocation data unavailable',503)
  const db=env.injcoedb,verifiedRole=(owner?'TL':role.toUpperCase()) as ManagementRole
- if(env.LYNX_OTP_RATE_LIMITER&&!(await env.LYNX_OTP_RATE_LIMITER.limit({key:'lynx-call-allocation:'+hash.slice(0,24)})).success)return fail('Too many requests',429)
+ const limited=await allocationRateLimit(request,env,hash);if(limited)return limited
  const [actorResult,peopleResult,linesResult,clientResult,recordResult]=await db.batch([
   owner?db.prepare(ownerSql).bind(hash):db.prepare(actorSql).bind(hash,verifiedRole,verifiedRole),
   db.prepare(directorySql),db.prepare(hierarchySql),
   db.prepare("SELECT c.client_id,coalesce(nullif(trim(c.display_name),''),c.account_key) client_name,a.atl_id FROM client_registry c LEFT JOIN client_team_assignments a USING(client_id) WHERE "+activeClient+" ORDER BY lower(c.account_key)"),
-  db.prepare("SELECT id,atl_id,target_calls,current_allocation,default_sdr_capacity,sdr_capacity,atl_capacity,version FROM sdr_call_allocation")
+  db.prepare("SELECT id,atl_id,target_calls,current_allocation,default_sdr_capacity,sdr_capacity,atl_capacity,version,write_nonce FROM sdr_call_allocation")
  ])
+ if([actorResult,peopleResult,linesResult,clientResult,recordResult].some(r=>!r.success))return fail('Allocation snapshot unavailable',503)
  const actorRows=actorResult.results as Row[]
  if(actorRows.length!==1||!validId(actorRows[0].user_id))return fail('Verified employee required',403)
  const actor=actorRows[0].user_id
@@ -52,8 +68,14 @@ async function loadContext(request:Request,env:OtpEnv):Promise<Context|Response>
  const records=new Map((recordResult.results as unknown as Stored[]).map(r=>[r.id,r])),config=records.get(0)
  if(!config||!validCount(config.default_sdr_capacity)||!Number.isSafeInteger(config.version))return fail('Allocation schema not initialized',503)
  const standard=config.default_sdr_capacity,sdrCaps=readCaps(config.sdr_capacity),atlCaps=readCaps(config.atl_capacity)
- const atls=directory.filter(p=>p.role==='ATL'),atlIds=new Set(atls.map(p=>p.user_id)),home=new Map<number,number>()
+ const atls=directory.filter(p=>p.role==='ATL'),home=new Map<number,number>()
  for(const a of atls){const resolved=managementScope(directory,hierarchy,'ATL',a.user_id);for(const id of resolved?.sdrs??[])home.set(id,a.user_id)}
+ const projection=projectAllocationPlan({scope,directory,home,clients,records,config,standard,sdrCaps,atlCaps,role:verifiedRole})
+ return {db,hash,role:verifiedRole,actor,manager,owner,scope,directory,home,clients,records,config,standard,sdrCaps,atlCaps,...projection}
+}
+/** Reuse the same authoritative projection for GET and a confirmed atomic save. */
+function projectAllocationPlan({scope,directory,home,clients,records,config,standard,sdrCaps,atlCaps,role:verifiedRole}:Pick<Context,'scope'|'directory'|'home'|'clients'|'records'|'config'|'standard'|'sdrCaps'|'atlCaps'|'role'>){
+ const atls=directory.filter(p=>p.role==='ATL'),atlIds=new Set(atls.map(p=>p.user_id))
  const allowedAtls=new Set(scope.atls),completeScope=verifiedRole==='TL'&&atls.every(a=>allowedAtls.has(a.user_id))
  const accounts:AllocationAccount[]=clients.flatMap(c=>{
   const r=records.get(c.id),cluster=r?.atl_id??c.atlId
@@ -77,7 +99,7 @@ async function loadContext(request:Request,env:OtpEnv):Promise<Context|Response>
   return {id:a.user_id,name:a.display_name,override:atlCaps[String(a.user_id)]??null,incoming,outgoing}
  })
  const plan:Plan={ok:true,version:config.version,standard,role:verifiedRole,clusters,people,accounts:visible.map(({stored,...a})=>a),canEdit:true,canSetDefault:completeScope,warnings}
- return {db,hash,role:verifiedRole,actor,manager,owner,scope,directory,home,clients,records,config,standard,sdrCaps,atlCaps,accounts,plan,unassigned}
+ return {accounts,plan,unassigned}
 }
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b)
 const validVersion=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<Number.MAX_SAFE_INTEGER
@@ -95,13 +117,17 @@ function editCapacity(raw:unknown,old:Calls,allowed:(id:number)=>boolean){
  }
  return next
 }
-async function savePatch(ctx:Context,request:Request){
+export async function savePatch(ctx:Context,request:Request){
  const {db,scope,plan,records,config,actor,manager,owner,hash,role,home}=ctx
  if(request.headers.get('Origin')!==new URL(request.url).origin||!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))return fail('Same-origin JSON request required',403)
  const text=await request.text();if(text.length>131072)return fail('Allocation update too large',413)
  let raw:unknown;try{raw=JSON.parse(text)}catch{return fail('Invalid JSON')}
  if(!object(raw)||!keysOnly(raw,['expectedVersion','clients','sdrCapacity','atlCapacity','standard'])||!validVersion(raw.expectedVersion))return fail('Invalid allocation update')
- if(raw.expectedVersion!==config.version)return fail('Allocation changed. Refresh before editing again.',409)
+ const nonce=await allocationWriteNonce(actor,manager,owner,raw)
+ if(raw.expectedVersion!==config.version){
+  if(config.version===raw.expectedVersion+1&&config.write_nonce===nonce)return reply({ok:true,version:config.version,already:true,plan:{...plan,unassigned:ctx.unassigned}})
+  return fail('Allocation changed. Review the latest plan before saving again.',409)
+ }
  const allowed=new Set(scope.atls),changed:Changed[]=[],affected=new Set<number>(),clients=raw.clients??[]
  if(!Array.isArray(clients)||clients.length>100)return fail('Invalid client changes')
  const sdrCaps=editCapacity(raw.sdrCapacity,ctx.sdrCaps,id=>scope.sdrs.includes(id)),atlCaps=editCapacity(raw.atlCapacity,ctx.atlCaps,id=>allowed.has(id))
@@ -128,8 +154,8 @@ async function savePatch(ctx:Context,request:Request){
   changed.push({id:x.clientId,atlId,target:x.target as number|null,alloc:x.alloc,before,version:(before?.version??0)+1})
  }
  const capsChanged=standard!==ctx.standard||!same(sdrCaps,ctx.sdrCaps)||!same(atlCaps,ctx.atlCaps)
- if(!changed.length&&!capsChanged)return reply({ok:true,version:config.version,unchanged:true})
- const now=new Date().toISOString(),nonce=crypto.randomUUID(),version=config.version+1
+ if(!changed.length&&!capsChanged)return reply({ok:true,version:config.version,unchanged:true,plan:{...plan,unassigned:ctx.unassigned}})
+ const now=new Date().toISOString(),version=config.version+1
  const historyRows=await allRows(db,"SELECT id,allocation_history,capacity_history FROM sdr_call_allocation WHERE id IN (SELECT value FROM json_each(?))",JSON.stringify([0,...changed.map(c=>c.id)]))
  const histBy=new Map(historyRows.map(r=>[Number(r.id),r]))
  const capHistory=capsChanged?retainedHistory(getHistory(histBy.get(0)?.capacity_history),{at:now,actor,before:{standard:ctx.standard,sdr:ctx.sdrCaps,atl:ctx.atlCaps},after:{standard,sdr:sdrCaps,atl:atlCaps}},now):String(histBy.get(0)?.capacity_history??'[]')
@@ -146,9 +172,13 @@ async function savePatch(ctx:Context,request:Request){
  const update=db.prepare("UPDATE sdr_call_allocation SET default_sdr_capacity=?,sdr_capacity=?,atl_capacity=?,capacity_history=?,version=?,updated_by=?,updated_at=?,write_nonce=? WHERE id=0 AND version=?"+guard).bind(standard,JSON.stringify(sdrCaps),JSON.stringify(atlCaps),capHistory,version,actor,now,nonce,config.version,...(owner?[hash,actor]:[hash,role,role,actor]),JSON.stringify(checks),JSON.stringify(guardClients))
  const writes=changed.map(c=>db.prepare("INSERT INTO sdr_call_allocation(id,client_id,atl_id,target_calls,current_allocation,allocation_history,version,updated_by,updated_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sdr_call_allocation WHERE id=0 AND version=? AND write_nonce=?) ON CONFLICT(id) DO UPDATE SET atl_id=excluded.atl_id,target_calls=excluded.target_calls,current_allocation=excluded.current_allocation,allocation_history=excluded.allocation_history,version=excluded.version,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(c.id,c.id,c.atlId,c.target,JSON.stringify(c.alloc),c.history!,c.version,actor,now,version,nonce))
  const result=await db.batch([update,...writes])
- if(result[0].meta.changes!==1)return fail('Allocation or permissions changed. Refresh before editing again.',409)
+ if(result[0].meta.changes!==1)return fail('Allocation or permissions changed. Review the latest plan before saving again.',409)
  if(result.slice(1).some(r=>r.meta.changes!==1))return fail('Write verification unavailable. Refresh to verify the saved plan.',503)
- return reply({ok:true,version})
+ const nextConfig:Stored={...config,default_sdr_capacity:standard,sdr_capacity:JSON.stringify(sdrCaps),atl_capacity:JSON.stringify(atlCaps),version,write_nonce:nonce}
+ const nextRecords=new Map(records);nextRecords.set(0,nextConfig)
+ for(const c of changed)nextRecords.set(c.id,{id:c.id,atl_id:c.atlId,target_calls:c.target,current_allocation:JSON.stringify(c.alloc),default_sdr_capacity:null,sdr_capacity:'{}',atl_capacity:'{}',version:c.version,write_nonce:null})
+ const next=projectAllocationPlan({...ctx,records:nextRecords,config:nextConfig,standard,sdrCaps,atlCaps})
+ return reply({ok:true,version,plan:{...next.plan,unassigned:next.unassigned}})
 }
 function date(v:string|null):v is string{return !!v&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v}
 async function performance(ctx:Context,env:OtpEnv,params:URLSearchParams){

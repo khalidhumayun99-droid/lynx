@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {applyMoves,proposeBalance,globalLoad,metrics,performanceTotals,retainedHistory,validCalls} from '../../src/features/prototype/call-allocation-model.ts'
+import {applyMoves,proposeBalance,globalLoad,metrics,performanceTotals,retainedHistory,validCalls,applyAllocationDraft,allocationDraftChanges,rebaseAllocationDraft,allocationPerformanceKey} from '../../src/features/prototype/call-allocation-model.ts'
 const plan=()=>({ok:true,role:'TL',version:1,standard:350,canEdit:true,canSetDefault:true,warnings:[],clusters:[{id:11,name:'A',override:null,incoming:0,outgoing:0},{id:12,name:'B',override:350,incoming:0,outgoing:0}],people:[{id:21,name:'SDR',home:11,capacity:350,override:null,outsideAssigned:50,external:[]}],accounts:[{id:31,name:'A1',cluster:11,target:100,alloc:{'21':200},editable:true,version:1},{id:32,name:'A2',cluster:11,target:150,alloc:{},editable:true,version:1},{id:33,name:'B1',cluster:12,target:100,alloc:{},editable:true,version:1}]})
 test('atomic transfer preserves SDR global workload including external assignments',()=>{
  const p=plan(),rows=applyMoves(p,[{from:31,to:33,sdr:21,calls:75}])
@@ -19,4 +19,29 @@ test('history retains multiple same-day changes and drops only records older tha
  const now='2026-12-10T00:00:00Z'
  const out=JSON.parse(retainedHistory([{at:'2026-11-09T00:00:00Z',v:1},{at:'2026-12-09T00:00:00Z',v:2}],{at:now,v:3},now))
  assert.deepEqual(out.map(x=>x.v),[2,3]);assert.equal(validCalls({'21':25}),true);assert.equal(validCalls({'001':25}),false);assert.equal(validCalls({'21':-1}),false)
+})
+
+test('twenty local increments produce one minimal client patch and leave committed plan unchanged',()=>{
+ const b=plan();let d=b
+ for(let i=0;i<20;i++)d=applyAllocationDraft(d,{clients:[{clientId:31,target:100,alloc:{'21':d.accounts[0].alloc['21']+25}}]})
+ assert.equal(b.accounts[0].alloc['21'],200);assert.equal(d.accounts[0].alloc['21'],700)
+ assert.deepEqual(allocationDraftChanges(b,d),{clients:[{clientId:31,atlId:11,target:100,alloc:{'21':700}}]})
+ assert.equal(d.version,b.version);assert.equal(allocationPerformanceKey(b,'2026-12-01','2026-12-11'),allocationPerformanceKey(d,'2026-12-01','2026-12-11'))
+})
+test('draft transfer updates shared flow, capacity and local totals without losing hidden allocations',()=>{
+ const b=plan(),moves=applyMoves(b,[{from:31,to:33,sdr:21,calls:75}])
+ const d=applyAllocationDraft(b,{clients:moves,sdrCapacity:{'21':450},standard:400})
+ assert.equal(globalLoad(d,21),250);assert.equal(d.people[0].capacity,450)
+ assert.equal(d.clusters[0].outgoing,75);assert.equal(d.clusters[1].incoming,75)
+ assert.equal(b.clusters[0].outgoing,0);assert.equal(b.people[0].outsideAssigned,50)
+ assert.deepEqual(allocationDraftChanges(b,b),{})
+})
+test('conflict rebase preserves unrelated updates and refuses overlapping changes or lost scope',()=>{
+ const b=plan(),d=applyAllocationDraft(b,{clients:[{clientId:31,target:150,alloc:{'21':200}}]})
+ const latest={...applyAllocationDraft(b,{clients:[{clientId:32,target:200,alloc:{}}]}),version:2}
+ const next=rebaseAllocationDraft(b,d,latest)
+ assert.equal(next.version,2);assert.equal(next.accounts[0].target,150);assert.equal(next.accounts[1].target,200)
+ const overlap=applyAllocationDraft(latest,{clients:[{clientId:31,target:999,alloc:{'21':200}}]})
+ assert.throws(()=>rebaseAllocationDraft(b,d,overlap),/changed client/)
+ assert.throws(()=>rebaseAllocationDraft(b,d,{...latest,accounts:latest.accounts.slice(1)}),/scope/)
 })

@@ -143,6 +143,14 @@
         "limit": 10,
         "period": 60
       }
+    },
+    {
+      "name": "LYNX_ALLOCATION_RATE_LIMITER",
+      "namespace_id": "2026121101",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
     }
   ]
 }
