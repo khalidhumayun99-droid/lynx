@@ -3,13 +3,15 @@ import {managementScope,type Person as DirectoryPerson,type Line,type Management
 import {ctToday,readAllocationPerformanceEvidence} from './prototype.ts'
 import {validCount,validId,validCalls,retainedHistory,sum,type Account,type Plan,type Calls,type PerformanceFact} from '../../features/prototype/call-allocation-model.ts'
 
+import {rollingDays,rollingLeaves,rollingOverrides,type DailyPlan,type DailyPatch,type LeaveDates,type DailyOverrides} from '../../features/prototype/call-allocation-daily-model.ts'
+
 type Row=Record<string,unknown>
 type Directory=DirectoryPerson&{memberId:string}
 type Scope=NonNullable<ReturnType<typeof managementScope>>
 type AllocationAccount=Account&{stored:boolean}
-type Stored={id:number;atl_id:number|null;target_calls:number|null;current_allocation:string;default_sdr_capacity:number|null;sdr_capacity:string;atl_capacity:string;version:number;write_nonce?:string|null}
+type Stored={id:number;atl_id:number|null;target_calls:number|null;current_allocation:string;default_sdr_capacity:number|null;sdr_capacity:string;atl_capacity:string;version:number;write_nonce?:string|null;daily_overrides?:string}
 type Client={id:number;name:string;atlId:number|null}
-type Context={db:D1Database;hash:string;role:ManagementRole;actor:number;manager:number;owner:boolean;scope:Scope;directory:Directory[];home:Map<number,number>;clients:Client[];records:Map<number,Stored>;config:Stored;standard:number;sdrCaps:Calls;atlCaps:Calls;accounts:AllocationAccount[];plan:Plan;unassigned:Client[]}
+type Context={db:D1Database;hash:string;role:ManagementRole;actor:number;manager:number;owner:boolean;scope:Scope;directory:Directory[];home:Map<number,number>;clients:Client[];records:Map<number,Stored>;config:Stored;standard:number;sdrCaps:Calls;atlCaps:Calls;accounts:AllocationAccount[];plan:Plan;unassigned:Client[];daily?:{today:string;readOnly:boolean;leaves:Map<number,string>}}
 const reply=(body:unknown,status=200,extra:Record<string,string>={})=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',...extra}})
 const fail=(error:string,status=400)=>reply({ok:false,error},status)
 const object=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x)
@@ -44,16 +46,16 @@ export async function allocationWriteNonce(actor:number,manager:number,owner:boo
 async function loadContext(request:Request,env:OtpEnv):Promise<Context|Response>{
  const [role,hash]=await Promise.all([currentLynxOrgRole(request,env),currentLynxInsightsSession(request,env)])
  if(!hash||!role)return fail('Verified LYNX login required',401)
- const params=new URL(request.url).searchParams,owner=params.get('ownerManage')==='1',managerParam=params.get('manager')
- if(owner){if(!managerParam||!validId(Number(managerParam))||!await currentLynxPreviewOwner(request,env))return fail('Verified owner live management required',403)}else if(params.has('ownerManage')||params.has('manager')||role!=='atl'&&role!=='tl')return fail('Verified active SDR ATL or TL required',403)
+ const params=new URL(request.url).searchParams,owner=params.get('ownerManage')==='1',managerParam=params.get('manager'),daily=params.get('view')==='daily',sdr=role==='sdr'&&daily&&request.method==='GET'
+ if(owner){if(!managerParam||!validId(Number(managerParam))||!await currentLynxPreviewOwner(request,env))return fail('Verified owner live management required',403)}else if(params.has('ownerManage')||params.has('manager')||role!=='atl'&&role!=='tl'&&!sdr)return fail('Verified active SDR, ATL or TL required for this view',403)
  if(!env.injcoedb)return fail('Allocation data unavailable',503)
- const db=env.injcoedb,verifiedRole=(owner?'TL':role.toUpperCase()) as ManagementRole
+ const db=env.injcoedb,verifiedRole=(owner?'TL':sdr?'ATL':role.toUpperCase()) as ManagementRole
  const limited=await allocationRateLimit(request,env,hash);if(limited)return limited
  const [actorResult,peopleResult,linesResult,clientResult,recordResult]=await db.batch([
-  owner?db.prepare(ownerSql).bind(hash):db.prepare(actorSql).bind(hash,verifiedRole,verifiedRole),
-  db.prepare(directorySql),db.prepare(hierarchySql),
+  owner?db.prepare(ownerSql).bind(hash):db.prepare(actorSql).bind(hash,sdr?'SDR':verifiedRole,sdr?'SDR':verifiedRole),
+  db.prepare(daily?directorySql.replace('u.slack_member_id FROM','u.slack_member_id,u.leave_dates FROM'):directorySql),db.prepare(hierarchySql),
   db.prepare("SELECT c.client_id,coalesce(nullif(trim(c.display_name),''),c.account_key) client_name,a.atl_id FROM client_registry c LEFT JOIN client_team_assignments a USING(client_id) WHERE "+activeClient+" ORDER BY lower(c.account_key)"),
-  db.prepare("SELECT id,atl_id,target_calls,current_allocation,default_sdr_capacity,sdr_capacity,atl_capacity,version,write_nonce FROM sdr_call_allocation")
+  db.prepare("SELECT id,atl_id,target_calls,current_allocation,default_sdr_capacity,sdr_capacity,atl_capacity,version,write_nonce"+(daily?",daily_overrides":"")+" FROM sdr_call_allocation")
  ])
  if([actorResult,peopleResult,linesResult,clientResult,recordResult].some(r=>!r.success))return fail('Allocation snapshot unavailable',503)
  const actorRows=actorResult.results as Row[]
@@ -61,17 +63,17 @@ async function loadContext(request:Request,env:OtpEnv):Promise<Context|Response>
  const actor=actorRows[0].user_id
  const directory=(peopleResult.results as Row[]).map(r=>({user_id:Number(r.user_id),display_name:String(r.display_name),role:String(r.role),memberId:String(r.slack_member_id)}))
  const hierarchy=(linesResult.results as Row[]).map(r=>({user_id:Number(r.user_id),manager_user_id:Number(r.manager_user_id),relation_scope:String(r.relation_scope)})) as Line[]
- const manager=owner?Number(managerParam):actor
- const scope=managementScope(directory,hierarchy,verifiedRole,manager)
- if(!scope)return fail('Verified SDR management scope unavailable',403)
  const clients=(clientResult.results as Row[]).map(r=>({id:Number(r.client_id),name:String(r.client_name),atlId:r.atl_id===null?null:Number(r.atl_id)}))
  const records=new Map((recordResult.results as unknown as Stored[]).map(r=>[r.id,r])),config=records.get(0)
  if(!config||!validCount(config.default_sdr_capacity)||!Number.isSafeInteger(config.version))return fail('Allocation schema not initialized',503)
  const standard=config.default_sdr_capacity,sdrCaps=readCaps(config.sdr_capacity),atlCaps=readCaps(config.atl_capacity)
  const atls=directory.filter(p=>p.role==='ATL'),home=new Map<number,number>()
  for(const a of atls){const resolved=managementScope(directory,hierarchy,'ATL',a.user_id);for(const id of resolved?.sdrs??[])home.set(id,a.user_id)}
+ const manager=owner?Number(managerParam):sdr?home.get(actor)??-1:actor
+ const scope=managementScope(directory,hierarchy,verifiedRole,manager)
+ if(!scope||sdr&&!scope.sdrs.includes(actor))return fail('Verified SDR management scope unavailable',403)
  const projection=projectAllocationPlan({scope,directory,home,clients,records,config,standard,sdrCaps,atlCaps,role:verifiedRole})
- return {db,hash,role:verifiedRole,actor,manager,owner,scope,directory,home,clients,records,config,standard,sdrCaps,atlCaps,...projection}
+ return {db,hash,role:verifiedRole,actor,manager,owner,scope,directory,home,clients,records,config,standard,sdrCaps,atlCaps,...projection,...(daily?{daily:{today:ctToday(),readOnly:sdr,leaves:new Map((peopleResult.results as Row[]).map(r=>[Number(r.user_id),String(r.leave_dates)]))}}:{})}
 }
 /** Reuse the same authoritative projection for GET and a confirmed atomic save. */
 function projectAllocationPlan({scope,directory,home,clients,records,config,standard,sdrCaps,atlCaps,role:verifiedRole}:Pick<Context,'scope'|'directory'|'home'|'clients'|'records'|'config'|'standard'|'sdrCaps'|'atlCaps'|'role'>){
@@ -117,8 +119,19 @@ function editCapacity(raw:unknown,old:Calls,allowed:(id:number)=>boolean){
  }
  return next
 }
+function managementWriteGuard(ctx:Context,guardClients:{id:number;version:number;atlId:number;mustMatch:number}[]){
+ const {scope,role,manager,home,owner,hash,actor}=ctx
+ const checks:{id:number;role:string;parent:number|null;relation:string|null}[]=[]
+ for(const id of scope.atls)checks.push({id,role:'ATL',parent:role==='TL'?manager:null,relation:role==='TL'?'ATL_TL':null})
+ for(const id of scope.sdrs)checks.push({id,role:'SDR',parent:home.get(id)??null,relation:'SDR_ATL'})
+ if(owner)checks.push({id:manager,role:'TL',parent:null,relation:null})
+ const guard=" AND EXISTS ("+(owner?ownerSql:actorSql)+" AND u.user_id=?)"+
+  " AND NOT EXISTS (SELECT 1 FROM json_each(?) e WHERE NOT EXISTS (SELECT 1 FROM user_registry u JOIN org_people p ON p.member_id=u.slack_member_id AND p.active=1 AND p.team='SDR' AND p.role=u.primary_role_code WHERE u.user_id=json_extract(e.value,'$.id') AND u.operational_active=1 AND u.primary_role_code=json_extract(e.value,'$.role')) OR (json_extract(e.value,'$.relation') IS NOT NULL AND (SELECT CASE WHEN COUNT(DISTINCT l.manager_user_id)=1 THEN MIN(l.manager_user_id) END FROM user_reporting_lines l WHERE l.user_id=json_extract(e.value,'$.id') AND l.relation_scope=json_extract(e.value,'$.relation') AND l.effective_to_utc IS NULL AND l.evidence_status<>'CONFLICT_REVIEW') IS NOT json_extract(e.value,'$.parent')))"+
+  " AND NOT EXISTS (SELECT 1 FROM json_each(?) e WHERE NOT EXISTS (SELECT 1 FROM client_registry c WHERE c.client_id=json_extract(e.value,'$.id') AND "+activeClient+") OR coalesce((SELECT version FROM sdr_call_allocation a WHERE a.id=json_extract(e.value,'$.id')),0)<>json_extract(e.value,'$.version') OR (json_extract(e.value,'$.mustMatch')=1 AND (SELECT atl_id FROM client_team_assignments WHERE client_id=json_extract(e.value,'$.id')) IS NOT json_extract(e.value,'$.atlId')))"
+ return {sql:guard,args:[...(owner?[hash,actor]:[hash,role,role,actor]),JSON.stringify(checks),JSON.stringify(guardClients)]}
+}
 export async function savePatch(ctx:Context,request:Request){
- const {db,scope,plan,records,config,actor,manager,owner,hash,role,home}=ctx
+ const {db,scope,plan,records,config,actor,manager,owner,role,home}=ctx
  if(request.headers.get('Origin')!==new URL(request.url).origin||!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))return fail('Same-origin JSON request required',403)
  const text=await request.text();if(text.length>131072)return fail('Allocation update too large',413)
  let raw:unknown;try{raw=JSON.parse(text)}catch{return fail('Invalid JSON')}
@@ -164,15 +177,9 @@ export async function savePatch(ctx:Context,request:Request){
  const capHistory=capsChanged?retainedHistory(getHistory(histBy.get(0)?.capacity_history),{at:now,actor,before:{standard:ctx.standard,sdr:ctx.sdrCaps,atl:ctx.atlCaps},after:{standard,sdr:sdrCaps,atl:atlCaps}},now):String(histBy.get(0)?.capacity_history??'[]')
  for(const c of changed)c.history=retainedHistory(getHistory(histBy.get(c.id)?.allocation_history),{at:now,actor,before:c.before?{atlId:c.before.atl_id,target:c.before.target_calls,alloc:readAllocation(c.before.current_allocation)}:null,after:{atlId:c.atlId,target:c.target,alloc:c.alloc}},now)
  // Recheck live actor, changed client versions, active clients and canonical reporting lines in the same D1 batch as the write.
- const checks:{id:number;role:string;parent:number|null;relation:string|null}[]=[]
- for(const id of scope.atls)checks.push({id,role:'ATL',parent:role==='TL'?manager:null,relation:role==='TL'?'ATL_TL':null})
- for(const id of scope.sdrs)checks.push({id,role:'SDR',parent:home.get(id)??null,relation:'SDR_ATL'})
- if(owner)checks.push({id:manager,role:'TL',parent:null,relation:null})
- const guard=" AND EXISTS ("+(owner?ownerSql:actorSql)+" AND u.user_id=?)"+
-  " AND NOT EXISTS (SELECT 1 FROM json_each(?) e WHERE NOT EXISTS (SELECT 1 FROM user_registry u JOIN org_people p ON p.member_id=u.slack_member_id AND p.active=1 AND p.team='SDR' AND p.role=u.primary_role_code WHERE u.user_id=json_extract(e.value,'$.id') AND u.operational_active=1 AND u.primary_role_code=json_extract(e.value,'$.role')) OR (json_extract(e.value,'$.relation') IS NOT NULL AND (SELECT CASE WHEN COUNT(DISTINCT l.manager_user_id)=1 THEN MIN(l.manager_user_id) END FROM user_reporting_lines l WHERE l.user_id=json_extract(e.value,'$.id') AND l.relation_scope=json_extract(e.value,'$.relation') AND l.effective_to_utc IS NULL AND l.evidence_status<>'CONFLICT_REVIEW') IS NOT json_extract(e.value,'$.parent')))"+
-  " AND NOT EXISTS (SELECT 1 FROM json_each(?) e WHERE NOT EXISTS (SELECT 1 FROM client_registry c WHERE c.client_id=json_extract(e.value,'$.id') AND "+activeClient+") OR coalesce((SELECT version FROM sdr_call_allocation a WHERE a.id=json_extract(e.value,'$.id')),0)<>json_extract(e.value,'$.version') OR (json_extract(e.value,'$.mustMatch')=1 AND (SELECT atl_id FROM client_team_assignments WHERE client_id=json_extract(e.value,'$.id')) IS NOT json_extract(e.value,'$.atlId')))"
  const guardClients=changed.map(c=>({id:c.id,version:c.before?.version??0,atlId:c.atlId,mustMatch:role==='ATL'&&!c.before?1:0}))
- const update=db.prepare("UPDATE sdr_call_allocation SET default_sdr_capacity=?,sdr_capacity=?,atl_capacity=?,capacity_history=?,version=?,updated_by=?,updated_at=?,write_nonce=? WHERE id=0 AND version=?"+guard).bind(standard,JSON.stringify(sdrCaps),JSON.stringify(atlCaps),capHistory,version,actor,now,nonce,config.version,...(owner?[hash,actor]:[hash,role,role,actor]),JSON.stringify(checks),JSON.stringify(guardClients))
+ const {sql:guard,args:guardArgs}=managementWriteGuard(ctx,guardClients)
+ const update=db.prepare("UPDATE sdr_call_allocation SET default_sdr_capacity=?,sdr_capacity=?,atl_capacity=?,capacity_history=?,version=?,updated_by=?,updated_at=?,write_nonce=? WHERE id=0 AND version=?"+guard).bind(standard,JSON.stringify(sdrCaps),JSON.stringify(atlCaps),capHistory,version,actor,now,nonce,config.version,...guardArgs)
  const writes=changed.map(c=>db.prepare("INSERT INTO sdr_call_allocation(id,client_id,atl_id,target_calls,current_allocation,allocation_history,version,updated_by,updated_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sdr_call_allocation WHERE id=0 AND version=? AND write_nonce=?) ON CONFLICT(id) DO UPDATE SET atl_id=excluded.atl_id,target_calls=excluded.target_calls,current_allocation=excluded.current_allocation,allocation_history=excluded.allocation_history,version=excluded.version,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(c.id,c.id,c.atlId,c.target,JSON.stringify(c.alloc),c.history!,c.version,actor,now,version,nonce))
  const result=await db.batch([update,...writes])
  if(result.length!==writes.length+1||result.some(r=>!r.success))return fail('Write verification unavailable. Retry the same draft to verify the saved plan.',503)
@@ -213,6 +220,11 @@ export async function handleCallAllocation(request:Request,env:OtpEnv):Promise<R
  try{
   const ctx=await loadContext(request,env)
   if(ctx instanceof Response)return ctx
+  if(url.searchParams.get('view')==='daily'){
+   if([...url.searchParams.keys()].some(k=>!['view','ownerManage','manager'].includes(k)||url.searchParams.getAll(k).length!==1))return fail('Unexpected daily allocation query')
+   if(!ctx.daily)return fail('Daily allocation unavailable',503)
+   return request.method==='GET'?reply(projectDailyAllocation(ctx)):await saveDailyAllocation(ctx,request)
+  }
   if(request.method==='POST'){
    if([...url.searchParams.keys()].some(k=>!['ownerManage','manager'].includes(k)||url.searchParams.getAll(k).length!==1))return fail('Unexpected write parameters')
    try{return await savePatch(ctx,request)}catch(e){return fail(e instanceof Error&&/Invalid|Unauthorized|30-day/.test(e.message)?e.message:'Allocation write unavailable. Refresh before retrying.',503)}
@@ -222,4 +234,82 @@ export async function handleCallAllocation(request:Request,env:OtpEnv):Promise<R
   if(view!=='plan'||[...url.searchParams.keys()].some(k=>!['view','ownerManage','manager'].includes(k)||url.searchParams.getAll(k).length!==1))return fail('Unexpected allocation query')
   return reply({...ctx.plan,unassigned:ctx.unassigned})
  }catch{return fail('Allocation source unavailable. No plan or performance was inferred.',503)}
+}
+
+
+/** The single daily projection exposes only team members and their assigned
+ * clients. Cross-cluster rows are visible for those members, but a manager
+ * may edit only clients AND people in the manager's verified scope. */
+export function projectDailyAllocation(ctx:Context):DailyPlan{
+ if(!ctx.daily)throw Error('Daily allocation schema unavailable')
+ const {today,readOnly,leaves}=ctx.daily,days=rollingDays(today),members=new Set(ctx.scope.sdrs),atls=new Set(ctx.scope.atls)
+ const people=ctx.directory.filter(p=>members.has(p.user_id)).map(p=>{const saved=rollingLeaves(leaves.get(p.user_id)??'{}',days);return {id:p.user_id,name:p.display_name,leave:Object.fromEntries(days.map(day=>[day,saved[day]?.onLeave??false]))}})
+ const clients:DailyPlan['clients']=[],rows:DailyPlan['rows']=[]
+ for(const a of ctx.accounts){
+  const editable=!readOnly&&atls.has(a.cluster),saved=rollingOverrides(ctx.records.get(a.id)?.daily_overrides??'{}',days)
+  const clientRows=people.flatMap(p=>{const key=String(p.id),standardCalls=a.alloc[key]??0,overrides=Object.fromEntries(days.flatMap(day=>Object.hasOwn(saved[day]??{},key)?[[day,saved[day][key].calls]]:[]))
+   return standardCalls>0||Object.keys(overrides).length?[{clientId:a.id,sdrId:p.id,standardCalls,overrides,editable}]:[]
+  })
+  if(editable||clientRows.length){clients.push({id:a.id,name:a.name,editable});rows.push(...clientRows)}
+ }
+ return {ok:true,version:ctx.config.version,viewerId:ctx.actor,canEdit:!readOnly,today,days,people,clients,rows}
+}
+export async function saveDailyAllocation(ctx:Context,request:Request){
+ if(!ctx.daily||ctx.daily.readOnly)return fail('Manager required',403)
+ if(request.headers.get('Origin')!==new URL(request.url).origin||!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json'))return fail('Same-origin JSON request required',403)
+ const text=await request.text();if(text.length>131072)return fail('Daily update too large',413)
+ let raw:unknown;try{raw=JSON.parse(text)}catch{return fail('Invalid JSON')}
+ if(!object(raw)||!keysOnly(raw,['expectedVersion','leaves','allocations'])||!validVersion(raw.expectedVersion)||!Array.isArray(raw.leaves)||!Array.isArray(raw.allocations)||raw.leaves.length>1500||raw.allocations.length>1500)return fail('Invalid daily update')
+ const {db,config,actor,manager,owner,scope,records,daily}=ctx,days=rollingDays(daily.today),digest=await allocationWriteNonce(actor,manager,owner,{view:'daily',patch:raw})
+ if(raw.expectedVersion!==config.version){
+  if(config.version===raw.expectedVersion+1&&config.write_nonce?.startsWith(digest+':'))return reply({ok:true,already:true,version:config.version,plan:projectDailyAllocation(ctx)})
+  return fail('Allocation changed. Keep your draft and review the latest plan.',409)
+ }
+ const allowed=new Set(scope.sdrs),atls=new Set(scope.atls),now=new Date().toISOString()
+ const leaveWrites=new Map<number,LeaveDates>(),allocationWrites=new Map<number,DailyOverrides>(),seenLeaves=new Set<string>(),seenAllocations=new Set<string>()
+ const patch=raw as unknown as DailyPatch
+ for(const x of patch.leaves){
+  if(!object(x)||!keysOnly(x,['sdrId','date','onLeave'])||!validId(x.sdrId)||typeof x.date!=='string'||!days.includes(x.date)||typeof x.onLeave!=='boolean'||seenLeaves.has(x.sdrId+':'+x.date))return fail('Invalid or duplicate leave date')
+  if(!allowed.has(x.sdrId))return fail('Employee outside management scope',403)
+  seenLeaves.add(x.sdrId+':'+x.date)
+  const saved=leaveWrites.get(x.sdrId)??rollingLeaves(daily.leaves.get(x.sdrId)??'{}',days)
+  saved[x.date]={onLeave:x.onLeave,actorId:actor,at:now};leaveWrites.set(x.sdrId,saved)
+ }
+ for(const x of patch.allocations){
+  if(!object(x)||!keysOnly(x,['clientId','sdrId','date','calls'])||!validId(x.clientId)||!validId(x.sdrId)||typeof x.date!=='string'||!days.includes(x.date)||x.calls!==null&&!validCount(x.calls)||seenAllocations.has(x.clientId+':'+x.sdrId+':'+x.date))return fail('Invalid or duplicate daily allocation')
+  const a=ctx.accounts.find(a=>a.id===x.clientId)
+  if(!a||!atls.has(a.cluster)||!allowed.has(x.sdrId))return fail('Client or employee outside management scope',403)
+  seenAllocations.add(x.clientId+':'+x.sdrId+':'+x.date)
+  const saved=allocationWrites.get(x.clientId)??rollingOverrides(records.get(x.clientId)?.daily_overrides??'{}',days),day=saved[x.date]??{},key=String(x.sdrId)
+  if(x.calls===null)delete day[key];else day[key]={calls:x.calls,actorId:actor,at:now}
+  if(Object.keys(day).length>500)return fail('Too many daily assignments')
+  if(Object.keys(day).length)saved[x.date]=day;else delete saved[x.date]
+  allocationWrites.set(x.clientId,saved)
+ }
+ if(leaveWrites.size+allocationWrites.size>80)return fail('Save at most 80 employee/client records at once')
+ if(!leaveWrites.size&&!allocationWrites.size)return reply({ok:true,version:config.version,unchanged:true,plan:projectDailyAllocation(ctx)})
+ const nextLeaves=new Map(daily.leaves),nextRecords=new Map(records),writes:D1PreparedStatement[]=[]
+ const nonce=digest+':'+crypto.randomUUID(),version=config.version+1,sentinel="EXISTS(SELECT 1 FROM sdr_call_allocation WHERE id=0 AND version=? AND write_nonce=?)"
+ for(const [id,saved] of leaveWrites){const encoded=JSON.stringify(saved);if(encoded.length>4096)return fail('Leave register storage limit')
+  nextLeaves.set(id,encoded);writes.push(db.prepare("UPDATE user_registry SET leave_dates=? WHERE user_id=? AND "+sentinel).bind(encoded,id,version,nonce))
+ }
+ const guardClients=[...allocationWrites.keys()].map(id=>{const r=records.get(id),a=ctx.accounts.find(a=>a.id===id)!;return {id,version:r?.version??0,atlId:a.cluster,mustMatch:r?0:1}})
+ for(const [id,saved] of allocationWrites){const encoded=JSON.stringify(saved);if(encoded.length>65536)return fail('Daily allocation storage limit')
+  const a=ctx.accounts.find(a=>a.id===id)!,before=records.get(id),recordVersion=(before?.version??0)+1
+  nextRecords.set(id,{id,atl_id:a.cluster,target_calls:before?.target_calls??null,current_allocation:before?.current_allocation??'{}',default_sdr_capacity:null,sdr_capacity:'{}',atl_capacity:'{}',version:recordVersion,daily_overrides:encoded})
+  writes.push(db.prepare("INSERT INTO sdr_call_allocation(id,client_id,atl_id,version,updated_by,updated_at,daily_overrides) SELECT ?,?,?,?,?,?,? WHERE "+sentinel+" ON CONFLICT(id) DO UPDATE SET daily_overrides=excluded.daily_overrides,version=excluded.version,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(id,id,a.cluster,recordVersion,actor,now,encoded,version,nonce))
+ }
+ const guard=managementWriteGuard(ctx,guardClients)
+ // Exact snapshot checks also protect against independent registry maintenance.
+ const leaveGuard=[...leaveWrites.keys()].map(id=>({id,raw:daily.leaves.get(id)??'{}'}))
+ const overrideGuard=[...allocationWrites.keys()].map(id=>({id,raw:records.get(id)?.daily_overrides??'{}'}))
+ const exact=" AND NOT EXISTS(SELECT 1 FROM json_each(?) e WHERE NOT EXISTS(SELECT 1 FROM user_registry u WHERE u.user_id=json_extract(e.value,'$.id') AND u.leave_dates=json_extract(e.value,'$.raw'))) AND NOT EXISTS(SELECT 1 FROM json_each(?) e WHERE coalesce((SELECT a.daily_overrides FROM sdr_call_allocation a WHERE a.id=json_extract(e.value,'$.id')),'{}') IS NOT json_extract(e.value,'$.raw'))"
+ if(ctToday()!==daily.today)return fail('The operational day changed. Review the new three-day window.',409)
+ const update=db.prepare("UPDATE sdr_call_allocation SET version=?,updated_by=?,updated_at=?,write_nonce=? WHERE id=0 AND version=?"+guard.sql+exact).bind(version,actor,now,nonce,config.version,...guard.args,JSON.stringify(leaveGuard),JSON.stringify(overrideGuard))
+ const results=await db.batch([update,...writes])
+ if(results.length!==writes.length+1||results.some(r=>!r.success))return fail('Daily save not verified. Retry the same draft.',503)
+ if(results[0].meta.changes!==1)return fail('Allocation or permissions changed. Keep your draft.',409)
+ if(results.slice(1).some(r=>r.meta.changes!==1))return fail('Daily save not verified. Retry the same draft.',503)
+ const nextConfig={...config,version,write_nonce:nonce};nextRecords.set(0,nextConfig)
+ return reply({ok:true,version,plan:projectDailyAllocation({...ctx,config:nextConfig,records:nextRecords,daily:{...daily,leaves:nextLeaves}})})
 }

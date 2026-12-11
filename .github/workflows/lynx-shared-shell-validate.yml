@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Owner-approved three-day operational leave and SDR allocation view.
+            if [ "$GITHUB_HEAD_REF" = "karan/rolling-leave-sdr-view-20261211" ]; then
+              case "$file" in
+                src/integrations/operations/call-allocation-api.ts|.github/workflows/lynx-shared-shell-validate.yml|src/integrations/operations/call-allocation-api.test.mjs|src/features/prototype/call-allocation-daily-model.ts|operations/schema-plans/sdr-call-allocation-daily-20261211.sql|src/features/prototype/call-allocation-daily.tsx|docs/LYNX_ROLLING_ALLOCATION_20261211.md|src/features/prototype/call-allocation.tsx|src/features/prototype/story-simple.tsx|operations/tests/prototype-roles-browser.mjs|operations/tests/call-allocation-model.test.mjs) continue ;;
+                *) echo "::error file=$file::Outside approved rolling allocation scope"; exit 1 ;;
+              esac
+            fi
             # Owner-approved local allocation draft and separate request budget.
             if [ "$GITHUB_HEAD_REF" = "karan/call-allocation-reliability-20261211" ]; then
               case "$file" in
