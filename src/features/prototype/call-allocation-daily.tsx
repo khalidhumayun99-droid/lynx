@@ -7,9 +7,10 @@ const hasChanges=(p:DailyPatch)=>p.leaves.length>0||p.allocations.length>0
 class DailyError extends Error{constructor(message:string,readonly status:number,readonly retryAfter:number){super(message)}}
 async function request<T>(path:string,body?:DailyPatch,signal?:AbortSignal):Promise<T>{
  const r=await fetch(path,{credentials:'same-origin',cache:'no-store',signal,...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})})
- const b=await r.json().catch(()=>null)
- if(!r.ok||b?.ok!==true)throw new DailyError(b?.error||'Daily allocation unavailable',r.status,r.status===429?Math.min(300,Math.max(1,Number(r.headers.get('Retry-After'))||60)):0)
- return b as T
+ const raw:unknown=await r.json().catch(()=>null)
+ const b=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw as Record<string,unknown>:{}
+ if(!r.ok||b.ok!==true)throw new DailyError(typeof b.error==='string'?b.error:'Daily allocation unavailable',r.status,r.status===429?Math.min(300,Math.max(1,Number(r.headers.get('Retry-After'))||60)):0)
+ return b as unknown as T
 }
 function checked(plan:DailyPlan):DailyPlan{
  if(plan?.ok!==true||!Number.isSafeInteger(plan.version)||!Array.isArray(plan.days)||plan.days.length!==3||!Array.isArray(plan.rows)||!Array.isArray(plan.people)||!Array.isArray(plan.clients))throw Error('Daily plan confirmation unavailable')
@@ -40,7 +41,7 @@ export function DailyAllocationView({ownerManager,readOnly=false,onPendingChange
   lock.current=true;setBusy(true);setError('');setNotice('')
   try{const r=await request<{ok:true;version:number;plan:DailyPlan;already?:boolean}>(path,patch);const p=checked(r.plan);if(p.version!==r.version||p.version<base.version||p.version>base.version+1)throw Error('Daily save not confirmed')
    if(alive.current){install(p);setNotice(r.already?'Previous daily save confirmed':'Daily changes saved')}
-  }catch(e){if(alive.current){setError(e instanceof Error?e.message:'Daily save unavailable');const status=e instanceof DailyError?e.status:0;if(status===429)setRetryUntil(Date.now()+e.retryAfter*1000);else if(status===409){setConflict(true);setUncertain(false)}else if(status===401||status===403){setBase(null);setPatch(blank(0));setUncertain(false)}else if(status===0||status>=500)setUncertain(true)}}finally{lock.current=false;if(alive.current)setBusy(false)}
+  }catch(e){if(alive.current){setError(e instanceof Error?e.message:'Daily save unavailable');const status=e instanceof DailyError?e.status:0;if(status===429)setRetryUntil(Date.now()+(e instanceof DailyError?e.retryAfter:60)*1000);else if(status===409){setConflict(true);setUncertain(false)}else if(status===401||status===403){setBase(null);setPatch(blank(0));setUncertain(false)}else if(status===0||status>=500)setUncertain(true)}}finally{lock.current=false;if(alive.current)setBusy(false)}
  }
  if(!draft||!base)return <section className="ss-section" aria-label="Call allocation"><h2>{readOnly?'Call Allocation':'Availability & Leave'}</h2><p role={error?'alert':'status'}>{error||'Loading verified daily allocations…'}</p>{!loading&&<button type="button" onClick={refresh}>Retry</button>}</section>
  const rows=draft.rows.filter(r=>(!employee||String(r.sdrId)===employee)&&(!client||String(r.clientId)===client)&&(r.standardCalls>0||Object.hasOwn(r.overrides,day)))
