@@ -20,7 +20,8 @@ import {shiftBusiness,projectedTaskDates,anchorWeeklyLaunch,type Cycle,type Deli
 import {storeCampaignDocument} from './campaign-documents-v2.ts';
 import {legacyMutation,legacyView,applyLegacy} from './campaign-continuation.ts';
 import type {ScheduleGate} from './campaign-schedule-store-v2.ts';
-export type CampaignEnv=OtpEnv&OperationsPilotEnv&{
+import {SLACK_CAMPAIGN_PATH,isSlackCampaignCode,slackCampaignAuthorized,slackPilotUser,validSlackCampaignId,parseSlackTaskSubmission,slackCampaignUrl,type SlackCampaignEnv} from './campaign-slack-contract.ts';
+export type CampaignEnv=OtpEnv&OperationsPilotEnv&SlackCampaignEnv&{
  LYNX_CAMPAIGNS_ENABLED?:string;
  LYNX_CAMPAIGNS_WRITES_ENABLED?:string;
  CAMPAIGN_ARCHIVE_BUCKET?:R2Bucket;
@@ -967,4 +968,85 @@ async function dispatchCampaignRequest(request:Request,env:CampaignEnv):Promise<
   }
   if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env,actor),...(hasScheduleV2(root)?{schedule:await getScheduleDetail(db,hasFixedWeekly(root)&&!isSimulation(root)?operationalActor(actor):actor,root).then(s=>env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?s:{...s,permissions:{manage:false,submit:false}})}:root.status==='DRAFT'?{weeklyAdoptionAllowed:(await weeklyPermissions(db,operationalActor(actor),root)).manage}: {})});
   return fail('Method not allowed',405);
+}
+
+
+/** Internal service identity authenticates the signed Slack adapter; a live
+ * employee mapping and exact assigned responsibility independently authorize
+ * each action. No user-supplied role or general OTP impersonation.
+ */
+async function slackCampaignActor(db:D1Database,env:CampaignEnv,slackId:string):Promise<Actor|null>{
+ if(!slackPilotUser(env,slackId))return null;
+ const rows=await db.prepare("SELECT DISTINCT u.user_id,u.display_name,u.slack_member_id,u.primary_role_code FROM user_registry u JOIN lynx_otp_identities i ON i.slack_member_id=u.slack_member_id AND i.active=1 WHERE u.slack_member_id=? AND u.operational_active=1 AND u.primary_role_code IN ('PM','ATL') LIMIT 2").bind(slackId).all<{user_id:number;display_name:string;slack_member_id:string;primary_role_code:string}>();
+ if(!rows.success)throw Error('Slack campaign identity unavailable');
+ const row=rows.results[0];if(rows.results.length!==1||!row||!numericId(row.user_id)||row.slack_member_id!==slackId)return null;
+ return {user_id:row.user_id,display_name:row.display_name,slack_member_id:row.slack_member_id,role:row.primary_role_code.toLowerCase()};
+}
+function slackTaskMode(root:BaseRow,code:string){
+ if(code==='LIST-02'&&hasFixedWeekly(root))return 'LYNX_ONLY';
+ return CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint)?'CONTENT':'CONFIRM';
+}
+export async function handleCampaignSlackBridge(request:Request,env:CampaignEnv):Promise<Response>{
+ return campaignApiBoundary(async()=>{
+  if(!slackCampaignAuthorized(request,env)||env.LYNX_CAMPAIGNS_ENABLED!=='true'||!env.injcoedb)return fail('Not found',404);
+  const path=new URL(request.url).pathname;
+  if(path!==SLACK_CAMPAIGN_PATH+'snapshot'&&path!==SLACK_CAMPAIGN_PATH+'submit')return fail('Not found',404);
+  const body=await readBody(request,30000);if(!body)return fail('Invalid bridge request',400);
+  const db=env.injcoedb;
+  if(path===SLACK_CAMPAIGN_PATH+'snapshot'){
+   if(Object.keys(body).length!==1||!validSlackCampaignId(body.campaignId))return fail('Invalid campaign snapshot request',400);
+   const root=await loadRoot(db,body.campaignId);
+   if(!root||isSimulation(root)||!['DRAFT','LIVE','IN_REVIEW'].includes(root.status)||!await activeClient(db,root.client_id))
+    return output({ok:true,campaignId:body.campaignId,eligible:false,tasks:[]});
+   const {state,rows}=await loadWorkflow(db,root,env,true);
+   const tasks=rows.filter(r=>r.record_type==='TASK'),owners=[...new Set(tasks.map(t=>t.owner_user_id).filter(numericId))];
+   const directory=await db.prepare("SELECT DISTINCT u.user_id,u.display_name,u.slack_member_id,u.primary_role_code FROM user_registry u JOIN lynx_otp_identities i ON i.slack_member_id=u.slack_member_id AND i.active=1 WHERE u.operational_active=1 AND u.primary_role_code IN ('PM','ATL') AND u.user_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(owners)).all<{user_id:number;display_name:string;slack_member_id:string;primary_role_code:string}>();
+   if(!directory.success)return fail('Campaign recipient identity unavailable',503);
+   const snapshots=[];
+   for(const row of tasks){
+    const code=String(json(row.payload_json).taskCode||'');
+    if(!isSlackCampaignCode(code)||!validDate(row.due_date)||row.record_id!==root.campaign_id+':TASK:'+code||tasks.filter(r=>json(r.payload_json).taskCode===code).length!==1)continue;
+    const candidates=directory.results.filter(u=>u.user_id===row.owner_user_id&&slackPilotUser(env,u.slack_member_id));
+    if(candidates.length!==1)continue;const u=candidates[0];
+    const actor:Actor={user_id:u.user_id,display_name:u.display_name,role:u.primary_role_code.toLowerCase(),slack_member_id:u.slack_member_id};
+    const authority=completionAuthority(actor,root,row,code);
+    if(!authority||!await db.prepare('SELECT 1 AS ok WHERE '+authority.sql).bind(...authority.args).first())continue;
+    snapshots.push({authorized:true,simulation:false,activeClient:true,campaignStatus:root.status,
+     campaignId:root.campaign_id,clientId:root.client_id,taskId:row.record_id,taskCode:code,
+     taskVersion:row.record_version,rootVersion:root.record_version,mode:slackTaskMode(root,code),
+     assigneeRole:u.primary_role_code,assigneeId:u.user_id,slackUserId:u.slack_member_id,
+     title:row.title,client:root.client_name||String(root.client_id),campaign:root.title,
+     status:row.status,dueDate:row.due_date,validatedComplete:validatedCompletion(code,state),
+     lynxUrl:slackCampaignUrl(root.client_id,root.campaign_id)});
+   }
+   const fresh=await loadRoot(db,root.campaign_id);
+   if(!fresh||fresh.record_version!==root.record_version||fresh.status!==root.status)return fail('Campaign changed during snapshot; refresh',409);
+   const versions=await db.prepare("SELECT record_id,record_version FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='TASK' ORDER BY record_id").bind(root.campaign_id,root.client_id).all<{record_id:string;record_version:number}>();
+   const same=versions.success&&versions.results.length===tasks.length&&tasks.every(t=>versions.results.some(v=>v.record_id===t.record_id&&v.record_version===t.record_version));
+   if(!same)return fail('Campaign tasks changed during snapshot; refresh',409);
+   return output({ok:true,campaignId:root.campaign_id,eligible:true,rootVersion:root.record_version,tasks:snapshots});
+  }
+  if(env.LYNX_CAMPAIGNS_WRITES_ENABLED!=='true')return fail('Campaign writes disabled',403);
+  const submission=parseSlackTaskSubmission(body);if(!submission)return fail('Invalid Slack task submission',400);
+  const actor=await slackCampaignActor(db,env,submission.slackUserId);
+  if(!actor)return fail('Verified pilot employee required',403);
+  const root=await loadRoot(db,submission.campaignId);
+  if(!root||isSimulation(root)||!['DRAFT','LIVE','IN_REVIEW'].includes(root.status)||!await activeClient(db,root.client_id))return fail('Campaign unavailable',404);
+  const row=await db.prepare("SELECT * FROM campaign_records WHERE record_id=? AND campaign_id=? AND client_id=? AND record_type='TASK'").bind(submission.taskId,root.campaign_id,root.client_id).first<BaseRow>();
+  if(!row||row.owner_user_id!==actor.user_id)return fail('Task is not assigned to this employee',403);
+  const code=String(json(row.payload_json).taskCode||'');
+  const auth=completionAuthority(actor,root,row,code);
+  if(!isSlackCampaignCode(code)||!auth||!await db.prepare('SELECT 1 AS ok WHERE '+auth.sql).bind(...auth.args).first())return fail('Current task authority required',403);
+  if(root.record_version!==submission.expectedRootVersion||row.record_version!==submission.expectedTaskVersion)return fail('Task or campaign changed; refresh before submitting',409);
+  if(slackTaskMode(root,code)==='LYNX_ONLY')return fail('Use the native LYNX weekly evidence review',409);
+  if(submission.action==='content'){
+   if(!CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint))return fail('Task does not accept content',400);
+   const kind=code==='CONTENT-01'?'EMAIL_SEQUENCE':code==='CONTENT-02'?'CALL_PLAYBOOK':'BRIEF';
+   const payload={expectedVersion:root.record_version,requestId:submission.requestId,content:submission.content,publish:kind!=='BRIEF',...(kind==='BRIEF'?{briefScope:code==='PLAN-01'?'objective':'targeting'}:{})};
+   return saveContent(db,actor,root,new Request('https://internal.invalid/slack-content',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),kind,env);
+  }
+  if(submission.action==='complete'&&CONTENT_CHECKPOINTS.includes(code as ContentCheckpoint))return fail('Submit the actual deliverable, not a checkbox',409);
+  const payload={expectedVersion:row.record_version,status:submission.action==='block'?'BLOCKED':'COMPLETED',reason:submission.reason,...(submission.actualLaunchDate!==undefined?{actualLaunchDate:submission.actualLaunchDate}:{}),...(submission.decision!==undefined?{decision:submission.decision}:{})};
+  return updateTask(db,actor,root,row.record_id,new Request('https://internal.invalid/slack-task',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),env);
+ });
 }
