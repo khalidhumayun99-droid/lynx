@@ -1173,6 +1173,8 @@ try{
  const leave=daily.getByRole('group',{name:'Mark employee leave',exact:true})
  const mark=leave.getByRole('button',{name:'Mark leave',exact:true})
  const cancel=leave.getByRole('button',{name:'Cancel leave',exact:true})
+ await leave.waitFor({state:'visible'})
+ await mark.waitFor({state:'visible'})
  assert.equal(await leave.getByRole('combobox').count(),2)
  assert.equal(await leave.getByRole('table').count(),0)
  assert.equal(await leave.getByRole('checkbox').count(),0)
