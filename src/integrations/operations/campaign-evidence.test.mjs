@@ -233,7 +233,8 @@ test('PM portfolio collaboration allows completion without claiming assignment',
    assert.equal((await handleCampaignAdmin(new Request('https://lynx.test/admin'),f.db,manager,root(C.campaign_id))).status,403);
   }
   assert.equal(await canReadCampaign(f.db,{role:'apm',user_id:6},root(C.campaign_id)),false);
-  assert.equal((await f.call(C,pm,'POST',f.map('QBO',101))).status,400);
+  assert.equal((await f.call(C,pm,'POST',f.map('QBO',101))).status,200,'Existing PM portfolio permission allows cross-client QBO attribution');
+  assert.equal((await f.call(C,pm)).entries.find(e=>e.link.sourceId===101).link.sourceClientId,2001);
   assert.equal((await f.call(C,pm,'POST',f.map('QBO',103))).status,200);
   assert.equal((await f.call(C,pm,'POST',f.map('WORKBOOK',2002260101001))).status,403);
   assert.equal((await f.call({...C,status:'CLOSED'},pm,'POST',f.map('QBO',103))).status,403);
