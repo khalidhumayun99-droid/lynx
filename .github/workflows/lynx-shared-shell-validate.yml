@@ -61,6 +61,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Compact leave selector and date-aware SDR workload; UI only.
+            if [ "$GITHUB_HEAD_REF" = "karan/compact-leave-workload-20261211" ]; then
+              case "$file" in
+                src/features/prototype/call-allocation-daily.tsx|src/features/prototype/call-allocation.tsx|operations/tests/prototype-roles-browser.mjs|.github/workflows/lynx-shared-shell-validate.yml) continue ;;
+                *) echo "::error file=$file::Outside approved compact leave scope"; exit 1 ;;
+              esac
+            fi
             # Owner-approved combined release: exact union of PRs #252 and #253.
             if [ "$GITHUB_HEAD_REF" = "karan/rolling-leave-cross-client-release-20261211" ]; then
               case "$file" in
