@@ -25,7 +25,7 @@ const hierarchySql="SELECT DISTINCT l.user_id,l.manager_user_id,l.relation_scope
 const actorSql="SELECT u.user_id FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN user_registry u ON u.slack_member_id=i.slack_member_id JOIN org_people p ON p.member_id=i.slack_member_id WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND i.verified_at_utc IS NOT NULL AND p.active=1 AND p.role=? AND p.team='SDR' AND u.operational_active=1 AND u.primary_role_code=? AND u.operational_team='SDR'"
 const ownerSql="SELECT u.user_id FROM lynx_otp_sessions s JOIN lynx_otp_identities i USING(public_id) JOIN user_registry u ON u.slack_member_id=i.slack_member_id JOIN org_people p ON p.member_id=i.slack_member_id JOIN lynx_admin_full_grants g ON g.public_id=i.public_id AND g.revoked_at_utc IS NULL WHERE s.token_hash=? AND s.revoked_ms IS NULL AND i.active=1 AND i.verified_at_utc IS NOT NULL AND p.active=1 AND u.operational_active=1"
 const activeClient="c.operational_active=1 AND lower(trim(c.account_key))<>'test manufacturing'"
-const allRows=async(db:D1Database,sql:string,...args:(string|number)[])=>(await db.prepare(sql).bind(...args).all<Row>()).results
+const allRows=async(db:D1Database,sql:string,...args:(string|number)[])=>{const r=await db.prepare(sql).bind(...args).all<Row>();if(!r.success)throw Error('Allocation evidence unavailable');return r.results}
 /** Dedicated allocation budget; OTP/login limits are never changed.
  * Fallback is restrictive during a rollback or an older test environment. */
 export async function allocationRateLimit(request:Request,env:Pick<OtpEnv,'LYNX_ALLOCATION_RATE_LIMITER'|'LYNX_OTP_RATE_LIMITER'>,hash:string):Promise<Response|null>{
@@ -123,9 +123,9 @@ export async function savePatch(ctx:Context,request:Request){
  const text=await request.text();if(text.length>131072)return fail('Allocation update too large',413)
  let raw:unknown;try{raw=JSON.parse(text)}catch{return fail('Invalid JSON')}
  if(!object(raw)||!keysOnly(raw,['expectedVersion','clients','sdrCapacity','atlCapacity','standard'])||!validVersion(raw.expectedVersion))return fail('Invalid allocation update')
- const nonce=await allocationWriteNonce(actor,manager,owner,raw)
+ const digest=await allocationWriteNonce(actor,manager,owner,raw)
  if(raw.expectedVersion!==config.version){
-  if(config.version===raw.expectedVersion+1&&config.write_nonce===nonce)return reply({ok:true,version:config.version,already:true,plan:{...plan,unassigned:ctx.unassigned}})
+  if(config.version===raw.expectedVersion+1&&config.write_nonce?.startsWith(digest+':'))return reply({ok:true,version:config.version,already:true,plan:{...plan,unassigned:ctx.unassigned}})
   return fail('Allocation changed. Review the latest plan before saving again.',409)
  }
  const allowed=new Set(scope.atls),changed:Changed[]=[],affected=new Set<number>(),clients=raw.clients??[]
@@ -155,7 +155,10 @@ export async function savePatch(ctx:Context,request:Request){
  }
  const capsChanged=standard!==ctx.standard||!same(sdrCaps,ctx.sdrCaps)||!same(atlCaps,ctx.atlCaps)
  if(!changed.length&&!capsChanged)return reply({ok:true,version:config.version,unchanged:true,plan:{...plan,unassigned:ctx.unassigned}})
- const now=new Date().toISOString(),version=config.version+1
+ // Distinct transaction attempt token prevents a concurrent identical replay
+ // from writing child rows if its configuration CAS lost. The digest prefix
+ // is used only to recognize a previously confirmed logical operation.
+ const now=new Date().toISOString(),version=config.version+1,nonce=digest+':'+crypto.randomUUID()
  const historyRows=await allRows(db,"SELECT id,allocation_history,capacity_history FROM sdr_call_allocation WHERE id IN (SELECT value FROM json_each(?))",JSON.stringify([0,...changed.map(c=>c.id)]))
  const histBy=new Map(historyRows.map(r=>[Number(r.id),r]))
  const capHistory=capsChanged?retainedHistory(getHistory(histBy.get(0)?.capacity_history),{at:now,actor,before:{standard:ctx.standard,sdr:ctx.sdrCaps,atl:ctx.atlCaps},after:{standard,sdr:sdrCaps,atl:atlCaps}},now):String(histBy.get(0)?.capacity_history??'[]')
@@ -172,6 +175,7 @@ export async function savePatch(ctx:Context,request:Request){
  const update=db.prepare("UPDATE sdr_call_allocation SET default_sdr_capacity=?,sdr_capacity=?,atl_capacity=?,capacity_history=?,version=?,updated_by=?,updated_at=?,write_nonce=? WHERE id=0 AND version=?"+guard).bind(standard,JSON.stringify(sdrCaps),JSON.stringify(atlCaps),capHistory,version,actor,now,nonce,config.version,...(owner?[hash,actor]:[hash,role,role,actor]),JSON.stringify(checks),JSON.stringify(guardClients))
  const writes=changed.map(c=>db.prepare("INSERT INTO sdr_call_allocation(id,client_id,atl_id,target_calls,current_allocation,allocation_history,version,updated_by,updated_at) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM sdr_call_allocation WHERE id=0 AND version=? AND write_nonce=?) ON CONFLICT(id) DO UPDATE SET atl_id=excluded.atl_id,target_calls=excluded.target_calls,current_allocation=excluded.current_allocation,allocation_history=excluded.allocation_history,version=excluded.version,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(c.id,c.id,c.atlId,c.target,JSON.stringify(c.alloc),c.history!,c.version,actor,now,version,nonce))
  const result=await db.batch([update,...writes])
+ if(result.length!==writes.length+1||result.some(r=>!r.success))return fail('Write verification unavailable. Retry the same draft to verify the saved plan.',503)
  if(result[0].meta.changes!==1)return fail('Allocation or permissions changed. Review the latest plan before saving again.',409)
  if(result.slice(1).some(r=>r.meta.changes!==1))return fail('Write verification unavailable. Refresh to verify the saved plan.',503)
  const nextConfig:Stored={...config,default_sdr_capacity:standard,sdr_capacity:JSON.stringify(sdrCaps),atl_capacity:JSON.stringify(atlCaps),version,write_nonce:nonce}
