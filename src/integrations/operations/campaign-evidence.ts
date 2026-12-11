@@ -1,3 +1,4 @@
+import {isCampaignCollaborator,campaignCollaboratorGuard} from './campaign-collaboration.ts';
 /** Campaign attribution is a link, never a mutation of source QBO/Cleaner records.
  * All operations use the verified campaign actor and existing central client ID.
  */
@@ -72,6 +73,11 @@ export async function evidencePermissions(db:D1Database,actor:EvidenceActor,root
  const denied={qbo:false,workbook:false,correct:false};
  if(root.status==='ARCHIVED'||root.status==='CLOSED'&&actor.role!=='super_admin'||isSimulation(root)&&actor.role!=='super_admin'||!(await db.prepare("SELECT 1 ok FROM client_registry WHERE client_id=? AND operational_active=1").bind(root.client_id).first()))return denied;
  if(actor.role==='super_admin')return {qbo:true,workbook:true,correct:true};
+ let fixed=false;try{fixed=JSON.parse(root.payload_json||'{}').scheduleV2?.policy==='FIXED_WEEKLY'}catch{/* malformed payload */}
+ if(fixed&&isCampaignCollaborator(actor.role)){
+  const guard=campaignCollaboratorGuard(actor,root.client_id),verified=await db.prepare('SELECT 1 ok WHERE '+guard.sql).bind(...guard.args).first();
+  if(verified)return {qbo:isPortfolioManager(actor.role),workbook:true,correct:isPortfolioManager(actor.role)};
+ }
  if(isPortfolioManager(actor.role)){
   const verified=await db.prepare("SELECT 1 ok FROM user_registry WHERE user_id=? AND operational_active=1 AND primary_role_code=?").bind(actor.user_id,actor.role.toUpperCase()).first();
   return verified?{qbo:true,workbook:false,correct:true}:denied;

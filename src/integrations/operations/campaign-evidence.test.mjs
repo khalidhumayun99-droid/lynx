@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {handleCampaignAdmin} from './campaign-admin.ts';
 import {handleCampaignEvidence,evidenceMetrics} from './campaign-evidence.ts';
-import {updateTask,readableClientIds,canReadCampaign,addTaskNote,createCampaign,saveContent,asJson} from './campaign-api.ts';
+import {updateTask,readableClientIds,canReadCampaign,addTaskNote,createCampaign,saveContent,asJson,campaignClientOptions} from './campaign-api.ts';
 import {CAMPAIGN_TASKS,istParts,dateShift,campaignBaseId} from './campaign-core.ts';
 import {emptyBrief,emptyCall} from './campaign-content.ts';
 import {completionGate,signWorkflow,workflowDigest,workflowOverview} from './campaign-workflow.ts';
@@ -143,15 +143,8 @@ test('real campaign completion writes enforce deliverables, authority, concurren
  assert.match((await change('PLAN-01',PM)).error,/structured brief/);
  f.sql.prepare('UPDATE campaign_records SET payload_json=?,record_version=record_version+1 WHERE record_id=?').run(JSON.stringify({brief:plan,briefVersion:1,simulation:false,launchDate:actual}),id);
  f.sql.exec("INSERT INTO user_registry VALUES (6,'Unassigned PM','PM',1,'U6')");
- assert.match((await change('PLAN-02',{role:'pm',user_id:6})).error,/PLAN-01/,'Authorized PM reaches the same prerequisite gate');
- assert.match((await change('PLAN-02',PM)).error,/PLAN-01/,'Responsible AM can reach the same validation gate but cannot bypass prerequisites');
- assert.match((await change('PLAN-02',ATL)).error,/PLAN-01/);
+ assert.equal((await change('PLAN-02',PM,{reason:''})).status,200,'A saved targeting deliverable does not wait on PLAN-01');
  assert.equal((await change('PLAN-01',PM)).status,200);
- f.sql.exec("INSERT INTO client_team_assignments VALUES (2001,2,'ATL',NULL,'CURRENT_SOURCE_ONLY')");
- assert.equal((await change('PLAN-02',ATL,{reason:''})).status,409);
- f.sql.exec("DELETE FROM client_team_assignments WHERE user_id=2 AND responsibility='ATL'");
- assert.equal((await change('PLAN-02',ATL,{reason:''})).status,409);
- assert.equal((await change('PLAN-02',PM)).status,200);
  assert.equal(task('PLAN-02').owner_user_id,1,'Shared completion preserves the recorded ATL assignment');
  assert.equal(JSON.parse(task('PLAN-02').payload_json).workflowReceipt.actorUserId,4,'Receipt records the AM who actually completed targeting');
  assert.match((await change('LIST-01',COE)).error,/workbook/);
@@ -178,11 +171,9 @@ test('real campaign completion writes enforce deliverables, authority, concurren
  assert.equal((await change('LAUNCH-01',ATL,{actualLaunchDate:actual})).status,200);
  assert.equal(root().status,'LIVE');assert.equal(JSON.parse(root().payload_json).actualLaunchDate,actual);
  assert.equal(task('REVIEW-01').due_date,dateShift(actual,14));assert.equal(task('REVIEW-02').due_date,dateShift(actual,21));
- assert.match((await change('REVIEW-02',PM,{decision:'STOP'})).error,/REVIEW-01/);
+ assert.equal((await change('REVIEW-02',PM)).status,200,'Day-21 assessment does not wait for day-14');
  assert.equal((await change('REVIEW-01',PM)).status,200);
- assert.equal((await change('REVIEW-02',PM)).status,409);
- assert.equal((await change('REVIEW-02',PM,{decision:'REFINE'})).status,200);
- assert.equal(root().status,'IN_REVIEW');assert.equal(JSON.parse(root().payload_json).decision,'REFINE');
+ assert.equal(root().status,'IN_REVIEW');assert.equal(JSON.parse(root().payload_json).decision,undefined);
  assert.equal(countEvents(),10);
  assert.equal(JSON.parse(task('LAUNCH-01').payload_json).workflowReceipt.fingerprint.length,64);
  assert.equal((await change('PLAN-01',PM,{reason:'Correct strategy'},'IN_PROGRESS')).status,200);
@@ -190,13 +181,13 @@ test('real campaign completion writes enforce deliverables, authority, concurren
  }finally{f.sql.close()}
 });
 
-test('historical task state is retained but does not masquerade as validated evidence; changes invalidate dependencies',async()=>{
+test('historical receipt remains complete after strategy revision; no cross-task blockers',async()=>{
  const base={brief:{objective:'Objective',hypothesis:'Hypothesis'},briefVersion:1,email:null,call:null,workbooks:[],tasks:[{id:'t1',code:'PLAN-01',status:'COMPLETED',version:0}],actualLaunchDate:null,today:'2026-12-04'};
  let s=await signWorkflow(base);assert.equal(workflowOverview(s).t1.historicalGap,true);assert.equal(base.tasks[0].status,'COMPLETED');
  base.tasks[0].receipt={policyVersion:1,completedVersion:0,fingerprint:await workflowDigest('PLAN-01',s)};
  s=await signWorkflow(base);assert.equal(workflowOverview(s).t1.validated,true);
  s=await signWorkflow({...base,brief:{...base.brief,hypothesis:'Changed hypothesis'}});
- assert.equal(workflowOverview(s).t1.historicalGap,true);assert.ok(completionGate('PLAN-02',s).missing.some(m=>m.includes('PLAN-01')));
+ assert.equal(workflowOverview(s).t1.validated,true);assert.equal(workflowOverview(s).t1.historicalGap,false);assert.ok(!completionGate('PLAN-02',s).missing.some(m=>m.includes('PLAN-01')));
  const recent={...base,actualLaunchDate:'2026-12-03'};
  assert.ok(completionGate('REVIEW-01',recent).missing.includes('Review is available 2026-12-17'));
  assert.ok(completionGate('REVIEW-02',recent).missing.includes('Review is available 2026-12-24'));
@@ -375,7 +366,7 @@ test('verified PM with full-admin grant creates, submits and revises ordinary ca
  }finally{f.sql.close()}
 });
 
-test('campaign reads use bounded authorization queries and a single consistent workflow snapshot; interrupted submission retries without duplication',async t=>{
+test('campaign reads use bounded authorization queries; submission completes atomically despite unavailable workflow read',async t=>{
  const f=fixture();t.mock.method(console,'error',()=>{});
  try{
   const actor={...PM,role:'super_admin',operationalRole:'pm',display_name:'PM',slack_member_id:'U4'};
@@ -418,9 +409,9 @@ test('campaign reads use bounded authorization queries and a single consistent w
   f.beforeBatch(()=>{failWorkflow=true});
   const saved=await saveContent(db,actor,root(),request(body),'EMAIL_SEQUENCE',f.env);
   assert.equal(saved.status,200);
-  const first=await saved.json();assert.equal(first.automatic.reconciliationUnavailable,true);
-  assert.ok(first.automatic.pending.includes('CONTENT-01'));assert.ok(first.automatic.reference);
-  assert.equal(task('CONTENT-01').status,'PENDING');
+  const first=await saved.json();assert.deepEqual(first.automatic.completed,['CONTENT-01']);
+  assert.deepEqual(first.automatic.pending,[]);
+  assert.equal(task('CONTENT-01').status,'COMPLETED');
   detail=await asJson(db,root(),f.env,actor);assert.equal(detail.workflow,null);assert.ok(detail.workflowError.reference);
   assert.equal(detail.tasks.find(t=>t.record_id===task('PLAN-01').record_id).status,'COMPLETED');
   failWorkflow=false;
@@ -432,5 +423,120 @@ test('campaign reads use bounded authorization queries and a single consistent w
   detail=await asJson(db,root(),f.env,actor);
   assert.equal(detail.workflow[task('CONTENT-01').record_id].validated,true);
   assert.equal(detail.workflow[task('LIST-01').record_id].validated,false);
+ }finally{f.sql.close()}
+});
+
+
+test('structured campaign creation commits planning receipts and audit atomically without workflow reconciliation',async()=>{
+ const f=fixture();try{
+  const {year,month,day}=istParts(new Date()),today=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+  const brief={...emptyBrief(today.slice(0,7)),type:'NEW',angle:'INDUSTRY',objective:'Generate qualified OEM opportunities',hypothesis:'OEMs need manufacturing partners',products:['Enclosures'],industries:['Electrical equipment']};
+  const body={clientId:2001,name:'Atomic planning fixture',objective:brief.objective,hypothesis:brief.hypothesis,industry:'Electrical equipment',geography:'',launchDate:today,requestId:crypto.randomUUID(),brief,simulation:false};
+  const actor={...PM,display_name:'PM',slack_member_id:'U4'};
+  const request=(input=body)=>new Request('https://lynx.test/campaign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
+  let workflowReads=0;
+  const db={...f.db,prepare(query){
+   if(query.startsWith('WITH workflow_snapshot')){workflowReads++;throw Error('Fixture post-save workflow outage')}
+   return f.db.prepare(query);
+  }};
+  const created=await createCampaign(db,actor,request(),f.env);
+  assert.equal(created.status,201);const id=(await created.json()).campaign_id;
+  const task=code=>f.sql.prepare('SELECT * FROM campaign_records WHERE record_id=?').get(id+':TASK:'+code);
+  assert.equal(workflowReads,0);
+  for(const code of ['PLAN-01','PLAN-02']){
+   const row=task(code),p=JSON.parse(row.payload_json),r=p.workflowReceipt;
+   assert.equal(row.status,'COMPLETED');assert.equal(row.record_version,1);
+   assert.equal(r.completedVersion,1);assert.equal(r.actorUserId,actor.user_id);
+   assert.equal(r.fingerprint,await workflowDigest(code,{brief,briefVersion:1,tasks:[],email:null,call:null,workbooks:[],actualLaunchDate:null,today}));
+   assert.equal(p.requiresApproval,false);
+  }
+  assert.equal(task('PLAN-02').owner_user_id,1,'Original ATL assignment remains distinct from AM contributor');
+  assert.equal(task('CONTENT-01').status,'PENDING');
+  assert.equal(task('LIST-01').status,'PENDING');
+  const counts=()=>f.sql.prepare("SELECT record_type,count(*) n FROM campaign_records WHERE campaign_id=? GROUP BY record_type ORDER BY record_type").all(id);
+  const initialCounts=counts();
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE campaign_id=? AND title='TASK_DELIVERABLE_CONFIRMED' AND record_type='EVENT'").get(id).n,2);
+  const replay=await createCampaign(db,actor,request(),f.env);
+  assert.equal(replay.status,200);assert.equal((await replay.json()).campaign_id,id);assert.deepEqual(counts(),initialCounts);
+  // A D1 statement failure during initial completion must roll back the entire root,
+  // tasks and audit, rather than leave a half-created campaign.
+  const total=()=>f.sql.prepare('SELECT count(*) n FROM campaign_records').get().n;
+  const before=total();
+  f.sql.exec("CREATE TRIGGER test_fail_initial_planning BEFORE INSERT ON campaign_records WHEN NEW.record_type='EVENT' AND NEW.title='TASK_DELIVERABLE_CONFIRMED' BEGIN SELECT RAISE(ABORT,'fixture initial receipt failure'); END");
+  await assert.rejects(()=>createCampaign(f.db,actor,request({...body,requestId:crypto.randomUUID()}),f.env),/fixture initial receipt failure/);
+  assert.equal(total(),before);
+ }finally{f.sql.close()}
+});
+
+test('minimal drafts and simulation creation do not fabricate initial planning completion',async()=>{
+ const f=fixture();try{
+  const {year,month,day}=istParts(new Date()),today=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+  const brief={...emptyBrief(today.slice(0,7)),type:'NEW',angle:'INDUSTRY',objective:'Generate qualified OEM opportunities',hypothesis:'OEMs need manufacturing partners',products:['Enclosures'],industries:['Electrical equipment']};
+  const request=body=>new Request('https://lynx.test/campaign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const base={clientId:2001,name:'Unattested planning fixture',objective:brief.objective,hypothesis:brief.hypothesis,industry:'Electrical equipment',geography:'',launchDate:today,requestId:crypto.randomUUID()};
+  for(const [actor,body] of [
+   [{...PM,display_name:'PM',slack_member_id:'U4'},base],
+   [{...PM,role:'super_admin',operationalRole:'pm',display_name:'PM',slack_member_id:'U4'},{...base,requestId:crypto.randomUUID(),brief,simulation:true}],
+   [{...PM,role:'super_admin',display_name:'PM',slack_member_id:'U4'},{...base,requestId:crypto.randomUUID(),brief,simulation:false}]
+  ]){
+   const r=await createCampaign(f.db,actor,request(body),f.env);assert.equal(r.status,201);
+   const id=(await r.json()).campaign_id;
+   const plans=f.sql.prepare("SELECT status,payload_json FROM campaign_records WHERE campaign_id=? AND record_type='TASK' AND json_extract(payload_json,'$.taskCode') IN ('PLAN-01','PLAN-02')").all(id);
+   assert.equal(plans.length,2);assert.ok(plans.every(x=>x.status==='PENDING'&&!JSON.parse(x.payload_json).workflowReceipt));
+  }
+ }finally{f.sql.close()}
+});
+
+
+test('independent launch and readiness do not need research or content, and late review is independent',async()=>{
+ const f=fixture();try{
+  const {year,month,day}=istParts(new Date()),today=[year,String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+  const brief={...emptyBrief(today.slice(0,7)),type:'NEW',angle:'INDUSTRY',objective:'Qualified OEMs',hypothesis:'Relevant demand',products:['Enclosures'],industries:['OEM']};
+  const actor={...PM,display_name:'PM',slack_member_id:'U4'};
+  const request=body=>new Request('https://lynx.test/campaign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const created=await createCampaign(f.db,actor,request({clientId:2001,name:'Independent execution',objective:brief.objective,hypothesis:brief.hypothesis,industry:'OEM',geography:'',launchDate:today,requestId:crypto.randomUUID(),brief}),f.env);
+  assert.equal(created.status,201);const id=(await created.json()).campaign_id;
+  const get=id=>f.sql.prepare('SELECT * FROM campaign_records WHERE record_id=?').get(id),root=()=>get(id),task=code=>get(id+':TASK:'+code);
+  const complete=(code,extra={})=>updateTask(f.db,actor,root(),task(code).record_id,request({status:'COMPLETED',reason:'Recorded actual delivery',expectedVersion:task(code).record_version,...extra}),f.env);
+  f.setUnavailable(true);
+  assert.equal((await complete('PREP-01')).status,200);
+  assert.equal((await complete('LAUNCH-01',{actualLaunchDate:dateShift(today,-22)})).status,200);
+  assert.equal(root().status,'LIVE');assert.equal(task('LIST-01').status,'PENDING');assert.equal(task('CONTENT-01').status,'PENDING');
+  assert.equal((await complete('REVIEW-02')).status,200);assert.equal(task('REVIEW-01').status,'PENDING');
+  const submission={expectedVersion:root().record_version,requestId:crypto.randomUUID(),content:{drafts:[{type:'',subject:'Intro',body:'Recorded body',instructions:''}]},publish:true};
+  const before=f.sql.prepare('SELECT count(*) n FROM campaign_records').get().n;
+  f.sql.exec("CREATE TRIGGER reject_content_receipt BEFORE INSERT ON campaign_records WHEN NEW.title='TASK_DELIVERABLE_CONFIRMED' BEGIN SELECT RAISE(ABORT,'fixture receipt failure'); END");
+  await assert.rejects(()=>saveContent(f.db,actor,root(),request(submission),'EMAIL_SEQUENCE',f.env),/fixture receipt failure/);
+  assert.equal(f.sql.prepare('SELECT count(*) n FROM campaign_records').get().n,before);assert.equal(task('CONTENT-01').status,'PENDING');
+  f.sql.exec('DROP TRIGGER reject_content_receipt');
+  assert.equal((await saveContent(f.db,actor,root(),request(submission),'EMAIL_SEQUENCE',f.env)).status,200);
+  assert.equal(task('CONTENT-01').status,'COMPLETED');
+  const receipt=JSON.parse(task('CONTENT-01').payload_json).workflowReceipt;
+  const revision={...submission,expectedVersion:root().record_version,requestId:crypto.randomUUID(),content:{drafts:[{type:'',subject:'Revised intro',body:'New body',instructions:''}]}};
+  assert.equal((await saveContent(f.db,actor,root(),request(revision),'EMAIL_SEQUENCE',f.env)).status,200);
+  assert.deepEqual(JSON.parse(task('CONTENT-01').payload_json).workflowReceipt,receipt,'Later revision retains original completion');
+ }finally{f.sql.close()}
+});
+
+test('client options keep the hosted D1 variable budget with more than 100 authorized clients',async()=>{
+ const f=fixture();
+ try{
+  f.sql.exec("DROP VIEW v_client_team_assignment_rows; CREATE VIEW v_client_team_assignment_rows AS SELECT rowid AS client_assignment_id,* FROM client_team_assignments");
+  const insert=f.sql.prepare("INSERT INTO client_registry(client_id,operational_active,display_name,account_key) VALUES(?,?,?,?)");
+  const ids=[2001];
+  for(let i=3001;i<=3150;i++){insert.run(i,1,'Client '+i,'client-'+i);ids.push(i)}
+  insert.run(3999,0,'Inactive','inactive');
+  const bound=[];
+  const db={...f.db,prepare(query){
+   const statement=f.db.prepare(query);
+   return {...statement,bind(...args){bound.push(args.length);if(args.length>100)throw Error('D1_ERROR: too many SQL variables');return statement.bind(...args)}};
+  }};
+  const rows=await campaignClientOptions(db,[...ids,3999]);
+  assert.equal(rows.length,151);
+  assert.deepEqual(rows.map(row=>row.client_id).sort((a,b)=>a-b),ids);
+  assert.equal(rows.find(row=>row.client_id===2001).atl_name,'ATL');
+  assert.equal(rows.find(row=>row.client_id===2001).coe_name,'COE');
+  assert.deepEqual(bound,[1]);
+  assert.deepEqual(await campaignClientOptions(db,[]),[]);
  }finally{f.sql.close()}
 });

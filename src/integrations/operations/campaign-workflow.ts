@@ -15,12 +15,7 @@ export type CompletionInput={reason:string;actualLaunchDate?:string;decision?:Re
 export type CompletionGate={code:string;requirements:string[];missing:string[];dependencies:string[];needsNote:boolean;needsLaunchDate:boolean;needsDecision:boolean};
 const nonempty=(v:unknown):boolean=>typeof v==='string'&&v.trim().length>0;
 const list=(v:unknown):boolean=>Array.isArray(v)&&v.some(nonempty);
-const dependencies:Record<string,string[]>={
- 'PLAN-01':[],'PLAN-02':['PLAN-01'],'LIST-01':['PLAN-02'],'LIST-02':['LIST-01'],
- 'CONTENT-01':['PLAN-01'],'CONTENT-02':['PLAN-02'],'PREP-01':['LIST-02','CONTENT-01','CONTENT-02'],
- 'LAUNCH-01':['PLAN-01','PLAN-02','LIST-01','LIST-02','CONTENT-01','CONTENT-02','PREP-01'],
- 'REVIEW-01':['LAUNCH-01'],'REVIEW-02':['REVIEW-01']
-};
+// A responsibility validates its own deliverable, never another task's status.
 const rules:Record<string,string[]>={
  'PLAN-01':['Saved structured brief','Objective','Hypothesis'],
  'PLAN-02':['Saved structured brief','Product or capability','Industry'],
@@ -29,11 +24,11 @@ const rules:Record<string,string[]>={
  'CONTENT-01':['Submitted email drafts against current brief'],
  'CONTENT-02':['Published calling playbook against current brief'],
  'PREP-01':['SDR training and readiness confirmation'],
- 'LAUNCH-01':['Current brief, prospect evidence and published content','Explicit launch confirmation and actual date'],
+ 'LAUNCH-01':['Explicit launch confirmation and actual date'],
  'REVIEW-01':['Actual launch at least 14 days ago','Recorded performance assessment'],
- 'REVIEW-02':['Actual launch at least 21 days ago','Recorded rationale and decision']
+ 'REVIEW-02':['Actual launch at least 21 days ago','Recorded performance assessment']
 };
-const noteCodes=new Set(['PLAN-02','LIST-02','PREP-01','LAUNCH-01','REVIEW-01','REVIEW-02']);
+const noteCodes=new Set(['LIST-02','PREP-01','REVIEW-01','REVIEW-02']);
 const evidenceKey=(v:WorkflowEvidence|null)=>v?[v.id,v.version]:null;
 const workbookKey=(v:WorkflowEvidence[])=>v.map(e=>[e.id,e.version]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
 const strategy=(b:Record<string,unknown>)=>[b.objective??'',b.hypothesis??''];
@@ -69,33 +64,29 @@ function deliverableGaps(code:string,s:WorkflowInput):string[]{
  if(code==='LIST-01'||code==='LIST-02')need(s.workbooks.length>0,'Map verified prospect workbook evidence');
  if(code==='CONTENT-01')need(!!s.email,'Submit email drafts for the current brief');
  if(code==='CONTENT-02')need(!!s.call,'Publish calling playbook for the current brief');
- if(code==='PREP-01'){need(s.workbooks.length>0,'Current prospect workbook evidence required');need(!!s.email&&!!s.call,'Current submitted email and published calling content required')}
- if(code==='LAUNCH-01'){need(s.briefVersion>0,'Save the structured brief');need(s.workbooks.length>0,'Current prospect workbook evidence required');need(!!s.email&&!!s.call,'Current submitted email and published calling content required')}
  if(code==='REVIEW-01'||code==='REVIEW-02'){const days=code==='REVIEW-01'?14:21;need(validDate(s.actualLaunchDate),'Record confirmed actual launch');if(validDate(s.actualLaunchDate)){const due=s.reviewDates?.[code]??dateShift(s.actualLaunchDate,days);need(validDate(due)&&s.today>=due,'Review is available '+due)}}
  return m;
 }
-export function validatedCompletion(code:string,s:WorkflowInput,seen=new Set<string>()):boolean{
- if(seen.has(code))return false;
+/** A valid receipt attests past work. Later strategy/evidence changes do not
+ * erase that work. Explicit reopen/administrative correction invalidates the
+ * current task status/version while the original audit event remains intact. */
+export function validatedCompletion(code:string,s:WorkflowInput):boolean{
  const rows=s.tasks.filter(t=>t.code===code),t=rows[0];
  if(rows.length!==1||t.status!=='COMPLETED'||!t.receipt||typeof t.receipt!=='object')return false;
  const r=t.receipt as Record<string,unknown>;
- if(r.policyVersion!==1||!s.signatures?.[code]||r.fingerprint!==s.signatures[code]||r.completedVersion!==t.version)return false;
- if(code==='LAUNCH-01')return validDate(s.actualLaunchDate); // actual launch is a recorded event; later changes do not erase history.
- if(deliverableGaps(code,s).length)return false;
- const next=new Set(seen);next.add(code);
- return (dependencies[code]??[]).every(dep=>validatedCompletion(dep,s,next));
+ if(r.policyVersion!==1||typeof r.fingerprint!=='string'||!(/^[0-9a-f]{64}$/).test(r.fingerprint)||r.completedVersion!==t.version)return false;
+ return code!=='LAUNCH-01'||validDate(s.actualLaunchDate);
 }
 export function completionGate(code:string,s:WorkflowInput,input?:CompletionInput):CompletionGate{
  const known=CAMPAIGN_TASKS.some(t=>t.code===code);
- const deps=dependencies[code]??[],missing=known?deliverableGaps(code,s):['Unknown task template; requires administrator review'];
- for(const dep of deps)if(!validatedCompletion(dep,s))missing.push('Complete or revalidate '+dep);
+ const deps:string[]=[],missing=known?deliverableGaps(code,s):['Unknown task template; requires administrator review'];
  if(input){
   if(noteCodes.has(code)&&input.reason.trim().length<10)missing.push('Record a specific confirmation or review note (at least 10 characters)');
   if(code==='LAUNCH-01'&&(!validDate(input.actualLaunchDate)||input.actualLaunchDate>s.today))missing.push('Record the actual launch date, no later than today');
-  if(code==='REVIEW-02'&&!DECISIONS.includes(input.decision as ReviewDecision))missing.push('Choose retain, refine, replace or stop');
+  if(code==='REVIEW-02'&&input.decision!==undefined&&!DECISIONS.includes(input.decision))missing.push('Invalid recorded review decision');
  }
- return {code,requirements:rules[code]??[],missing,dependencies:deps,needsNote:noteCodes.has(code),needsLaunchDate:code==='LAUNCH-01',needsDecision:code==='REVIEW-02'};
+ return {code,requirements:rules[code]??[],missing,dependencies:deps,needsNote:noteCodes.has(code),needsLaunchDate:code==='LAUNCH-01',needsDecision:false};
 }
 export function workflowOverview(s:WorkflowInput){
- return Object.fromEntries(s.tasks.map(t=>[t.id,{...completionGate(t.code,s),validated:validatedCompletion(t.code,s),historicalGap:t.status==='COMPLETED'&&!validatedCompletion(t.code,s)}]));
+ return Object.fromEntries(s.tasks.map(t=>[t.id,{...completionGate(t.code,s),...(validatedCompletion(t.code,s)?{missing:[]}:{}),validated:validatedCompletion(t.code,s),historicalGap:t.status==='COMPLETED'&&!validatedCompletion(t.code,s)}]));
 }

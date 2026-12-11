@@ -718,7 +718,7 @@ try{
  await inline.getByRole('button',{name:'Close responsibility',exact:true}).click()
  await collaborative.getByRole('button',{name:/Actual launch confirmation/}).click()
  await inline.getByRole('heading',{name:'Confirm actual campaign launch',exact:true}).waitFor()
- assert.equal(await inline.getByRole('button',{name:'Submit deliverable',exact:true}).isDisabled(),true,'Missing prerequisites prevent launch')
+ assert.equal(await inline.getByRole('button',{name:'Start Campaign',exact:true}).isDisabled(),true,'Legacy fixture displays its server-reported missing deliverable')
  await inline.getByText('Report a blocker or request revalidation',{exact:true}).click()
  await inline.getByLabel('Reason',{exact:true}).fill('Waiting for approved prospect evidence')
  await inline.getByRole('button',{name:'Report blocked',exact:true}).click()

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {prepareScheduledCreation,parseScheduleConfig,mutateSchedule,getScheduleDetail,readCoeScheduleRegister} from './campaign-scheduling-api-v2.ts';
+import {prepareScheduledCreation,prepareWeeklyCreation,parseScheduleConfig,mutateSchedule,getScheduleDetail,readCoeScheduleRegister} from './campaign-scheduling-api-v2.ts';
 import {localDate,businessDate,shiftBusiness} from './campaign-schedule-v2.ts';
+import {dateShift} from './campaign-core.ts';
 const foundation=readFileSync(new URL('../../../migrations/lynx-campaign-records-20261127.sql',import.meta.url),'utf8');
 const evidence=readFileSync(new URL('../../../migrations/lynx-campaign-evidence-20261204.sql',import.meta.url),'utf8');
 const PM={role:'pm',user_id:301},COE={role:'coe',user_id:101},OTHER={role:'coe',user_id:102};
@@ -25,10 +26,11 @@ function fixture(){
  async function create(clientId,overrides={},actor=PM){
   const campaignId=clientId+'-01-12-2026',requestId=crypto.randomUUID();
   const input={clientId,campaignId,launchDate:shiftBusiness(today,10),requestId,createdAtUtc:createdAt,simulation:false,config,payload:{requestId,simulation:false,objective:'Fixture strategy',hypothesis:'Test',industry:'Power',geography:'US'},...overrides};
-  const plan=await prepareScheduledCreation(db,env,actor,input);
+  const plan=overrides.fixed?await prepareWeeklyCreation(db,actor,{clientId,campaignId,launchDate:input.launchDate,createdAtUtc:input.createdAtUtc,durationWeeks:3,payload:input.payload}):await prepareScheduledCreation(db,env,actor,input);
   const insert=db.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id,created_at_utc) SELECT ?,?,?,'CAMPAIGN','Fixture',301,'DRAFT',?,?,301,? WHERE "+plan.guard.sql).bind(campaignId,campaignId,clientId,input.launchDate,plan.payload,createdAt,...plan.guard.params);
   const task=db.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id) VALUES(?,?,?,'TASK','Research',101,'PENDING',?, ?,301)").bind(campaignId+':TASK:LIST-01',campaignId,clientId,plan.cycle.deliveries[0].forecastDue?.date??null,JSON.stringify({taskCode:'LIST-01',responsibility:'COE'}));
-  await db.batch([insert,task,...plan.statements]);return campaignId;
+  const tasks=overrides.fixed?['LIST-02','PREP-01','LAUNCH-01','REVIEW-01','REVIEW-02'].map(code=>db.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id) VALUES(?,?,?,'TASK',?,?,'PENDING',?,?,301)").bind(campaignId+':TASK:'+code,campaignId,clientId,code,code==='LIST-02'?201:301,today,JSON.stringify({taskCode:code,responsibility:code==='LIST-02'?'ATL':'PM'}))):[];
+  await db.batch([insert,task,...tasks,...plan.statements]);return campaignId;
  }
  const detail=async(id,actor=PM)=>getScheduleDetail(db,actor,root(id));
  const gate=async(r,a,d,newLinkId)=>({guard:{sql:'1=1',params:[]},writes:g=>[db.prepare("UPDATE campaign_records SET status='COMPLETED',record_version=record_version+1 WHERE record_id=? AND status<>'COMPLETED' AND "+g.sql).bind(r.campaign_id+':TASK:LIST-01',...g.params)]});
@@ -155,5 +157,96 @@ test('stop closes the campaign, cancels unfinished weekly deliveries and preserv
   const c=(await f.detail(id)).cycles[0].cycle;assert.equal(c.deliveries[0].status,'COMPLETED');assert.equal(c.deliveries[0].submissions.length,1);assert.equal(c.deliveries[1].status,'CANCELLED');assert.equal(c.deliveries[1].forecastDue,null);
   assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE record_type='METRIC'").get().n,1);
   assert.equal((await f.detail(id,PM)).permissions.manage,false);
+ }finally{f.sql.close()}
+});
+
+test('standard weekly model: independent start, early and extra sheets, separate verification, extension and stop',async()=>{
+ const f=fixture();try{
+  const id=await f.create(2001,{fixed:true}),initial=(await f.detail(id)).cycles[0].cycle;
+  assert.equal(initial.policy,'FIXED_WEEKLY');
+  assert.equal(initial.deliveries.length,3);
+  assert.deepEqual(initial.deliveries.map(d=>d.forecastDue.date),[6,13,20].map(days=>dateShift(localDate(createdAt),days)));
+  await f.create(2002,{fixed:true});
+  assert.deepEqual((await f.detail(id)).cycles[0].cycle,initial,'Other campaigns never reallocate fixed weekly commitments');
+  assert.equal((await f.change(id,COE,{action:'START'})).status,403);
+  assert.equal((await f.change(id,PM,{action:'START'})).status,200);
+  assert.equal(f.root(id).status,'LIVE');
+  assert.equal(f.root(id+':TASK:LAUNCH-01').status,'COMPLETED');
+  assert.equal(f.root(id+':TASK:LIST-01').status,'PENDING');
+  const active=(await f.detail(id)).cycles[0].cycle;
+  assert.equal(active.actualLaunchDate,today);
+  assert.deepEqual(active.reviews.map(r=>r.forecastDue),[dateShift(today,14),dateShift(today,21)]);
+  const first=active.deliveries[0],future=active.deliveries[2];
+  const map=(deliveryId,workbookId)=>({action:'SUBMIT',deliveryId,workbookId,complete:false});
+  assert.equal((await f.change(id,OTHER,map(future.id,1045))).status,403);
+  assert.equal((await f.change(id,COE,map(future.id,1048))).status,409);
+  assert.equal((await f.change(id,COE,map(future.id,1049))).status,409);
+  const version=(await f.detail(id)).cycles[0].recordVersion;
+  const early={...map(future.id,1045),requestId:crypto.randomUUID(),expectedVersion:version};
+  assert.equal((await f.change(id,COE,early)).status,200);
+  const completed=(await f.detail(id)).cycles[0].cycle.deliveries[2];
+  assert.equal(completed.status,'COMPLETED');assert.equal(completed.submissions.length,1);
+  assert.equal(completed.submissions[0].verification,undefined);
+  assert.equal(f.root(id+':TASK:LIST-01').status,'PENDING');
+  assert.equal((await f.change(id,COE,early)).already,true);
+  assert.equal((await f.change(id,COE,map(first.id,1045))).status,409);
+  assert.equal((await f.change(id,COE,map(future.id,1046))).status,200);
+  const added=(await f.detail(id)).cycles[0].cycle.deliveries[2];
+  assert.equal(added.actualCompletedAtUtc,completed.actualCompletedAtUtc);
+  assert.equal(added.submissions.length,2);
+  const verify={action:'VERIFY',deliveryId:future.id,mappingRecordId:added.submissions[0].mappingRecordId,verification:'VERIFIED'};
+  assert.equal((await f.change(id,COE,verify)).status,403);
+  assert.equal((await f.change(id,PM,verify)).status,200);
+  const checked=(await f.detail(id)).cycles[0].cycle.deliveries[2];
+  assert.equal(checked.submissions[0].verification.actorId,301);
+  assert.equal(checked.submissions[0].verification.assignedReviewerId,201);
+  assert.equal(checked.submissions[1].verification,undefined);
+  const links=()=>f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE campaign_id=? AND record_type='METRIC'").get(id).n;
+  const events=()=>f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE campaign_id=? AND record_type='EVENT'").get(id).n;
+  const prior=[links(),events()];
+  f.beforeBatch(()=>f.sql.prepare("UPDATE campaign_records SET record_version=record_version+1 WHERE record_id=?").run(id));
+  assert.equal((await f.change(id,COE,map(first.id,1047))).status,409);
+  assert.deepEqual([links(),events()],prior,'Stale write cannot commit attribution or audit');
+  assert.equal((await f.change(id,COE,map(first.id,1047))).status,200);
+  assert.equal(f.root(id+':TASK:LIST-01').status,'COMPLETED');
+  assert.equal(f.root(id+':TASK:LIST-02').status,'PENDING');
+  const firstReceipt=(await f.detail(id)).cycles[0].cycle.deliveries[0].submissions[0];
+  assert.equal((await f.change(id,PM,{action:'VERIFY',deliveryId:first.id,mappingRecordId:firstReceipt.mappingRecordId,verification:'VERIFIED'})).status,200);
+  assert.equal(f.root(id+':TASK:LIST-02').status,'COMPLETED');
+  assert.equal(JSON.parse(f.root(id+':TASK:LIST-02').payload_json).workflowReceipt.actorUserId,301);
+  assert.equal((await f.change(id,PM,{action:'EXTEND',durationWeeks:2})).status,200);
+  const extended=await f.detail(id);
+  assert.equal(extended.cycles.length,2);
+  assert.equal(extended.cycles[1].cycle.deliveries.length,2);
+  assert.equal(extended.cycles[1].cycle.startDate,dateShift(today,21));
+  assert.equal(extended.cycles[1].cycle.reviews.length,1);
+  assert.equal(extended.cycles[0].cycle.reviews[0].status,'PENDING');
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE campaign_id=? AND record_type='TASK'").get(id).n,6);
+  assert.equal((await f.change(id,PM,{action:'END',cycleNumber:2})).status,200);
+  assert.equal(f.root(id).status,'CLOSED');
+  const stopped=await f.detail(id);
+  assert.equal(stopped.cycles[0].cycle.deliveries[0].status,'COMPLETED');
+  assert.equal(stopped.cycles[0].cycle.deliveries[1].status,'CANCELLED');
+  assert.equal(stopped.cycles[0].cycle.deliveries[2].submissions.length,2);
+  assert.ok(stopped.cycles[1].cycle.deliveries.every(d=>d.status==='CANCELLED'));
+  assert.equal(stopped.permissions.manage,false);
+  assert.equal(links(),3);
+ }finally{f.sql.close()}
+});
+test('legacy draft adoption is additive, guarded, replayable and leaves existing task evidence unchanged',async()=>{
+ const f=fixture();try{
+  const id='2001-01-12-2026',taskId=id+':TASK:PLAN-01';
+  f.sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,due_date,payload_json,created_by_user_id,created_at_utc) VALUES(?,?,2001,'CAMPAIGN','Existing draft',301,'DRAFT',?,?,301,?)").run(id,id,today,JSON.stringify({briefVersion:1,objective:'Historical direction'}),createdAt);
+  f.sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) VALUES(?,?,2001,'TASK','Planning',301,'COMPLETED',?,301)").run(taskId,id,JSON.stringify({taskCode:'PLAN-01',workflowReceipt:{actorUserId:301}}));
+  const before=f.root(taskId),body={action:'ADOPT',expectedVersion:0,cycleNumber:1,requestId:crypto.randomUUID(),reason:'Use standard weekly model'};
+  const submit=async(actor)=>mutateSchedule(f.db,f.env,actor,f.root(id),new Request('https://lynx.test/schedule',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),f.gate);
+  assert.equal((await submit(COE)).status,403);
+  assert.equal((await submit(PM)).status,200);
+  assert.equal((await f.detail(id)).cycles[0].cycle.deliveries.length,3);
+  assert.equal(f.root(id).status,'DRAFT');
+  assert.equal(JSON.parse(f.root(id).payload_json).objective,'Historical direction');
+  assert.deepEqual(f.root(taskId),before);
+  assert.equal((await (await submit(PM)).json()).already,true);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE campaign_id=? AND record_type='EVENT'").get(id).n,1);
  }finally{f.sql.close()}
 });
