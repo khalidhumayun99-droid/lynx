@@ -61,11 +61,26 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main
           git diff --name-only origin/main...HEAD | while IFS= read -r file; do
+            # Owner-approved combined release: exact union of PRs #252 and #253.
+            if [ "$GITHUB_HEAD_REF" = "karan/rolling-leave-cross-client-release-20261211" ]; then
+              case "$file" in
+                .github/workflows/lynx-shared-shell-validate.yml|docs/LYNX_CROSS_CLIENT_QBO_MAPPING_20261211.md|docs/LYNX_ROLLING_ALLOCATION_20261211.md|operations/schema-plans/sdr-call-allocation-daily-20261211.sql|operations/tests/prototype-roles-browser.mjs|src/features/operations/campaign-client.ts|src/features/operations/campaign-evidence-panel.tsx|src/features/prototype/call-allocation-daily-model.ts|src/features/prototype/call-allocation-daily.tsx|src/features/prototype/call-allocation.tsx|src/features/prototype/story-simple.tsx|src/integrations/operations/call-allocation-api.test.mjs|src/integrations/operations/call-allocation-api.ts|src/integrations/operations/campaign-evidence.test.mjs|src/integrations/operations/campaign-evidence.ts) ;;
+                *) echo "Unexpected file in combined release: $file"; exit 1 ;;
+              esac
+              continue
+            fi
             # Owner-approved three-day operational leave and SDR allocation view.
             if [ "$GITHUB_HEAD_REF" = "karan/rolling-leave-sdr-view-20261211" ]; then
               case "$file" in
                 src/integrations/operations/call-allocation-api.ts|.github/workflows/lynx-shared-shell-validate.yml|src/integrations/operations/call-allocation-api.test.mjs|src/features/prototype/call-allocation-daily-model.ts|operations/schema-plans/sdr-call-allocation-daily-20261211.sql|src/features/prototype/call-allocation-daily.tsx|docs/LYNX_ROLLING_ALLOCATION_20261211.md|src/features/prototype/call-allocation.tsx|src/features/prototype/story-simple.tsx|operations/tests/prototype-roles-browser.mjs|operations/tests/call-allocation-model.test.mjs) continue ;;
                 *) echo "::error file=$file::Outside approved rolling allocation scope"; exit 1 ;;
+              esac
+            fi
+            # Owner-approved QBO attribution across existing client portfolio.
+            if [ "$GITHUB_HEAD_REF" = "karan/campaign-cross-client-qbo-20261211" ]; then
+              case "$file" in
+                src/integrations/operations/campaign-evidence.ts|src/integrations/operations/campaign-evidence.test.mjs|.github/workflows/lynx-shared-shell-validate.yml|src/features/operations/campaign-client.ts|src/features/operations/campaign-evidence-panel.tsx|operations/tests/prototype-roles-browser.mjs|docs/LYNX_CROSS_CLIENT_QBO_MAPPING_20261211.md) continue ;;
+                *) echo "::error file=$file::Outside approved cross-client QBO scope"; exit 1 ;;
               esac
             fi
             # Owner-approved local allocation draft and separate request budget.

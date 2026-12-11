@@ -25,7 +25,7 @@ function fixture(install=true){
  const db={prepare:query=>statement(query),batch:async statements=>{if(beforeBatch){const hook=beforeBatch;beforeBatch=null;hook()}sql.exec('BEGIN');try{const result=statements.map(s=>s._run());sql.exec('COMMIT');return result}catch(e){sql.exec('ROLLBACK');throw e}}};
  let unavailable=false;let books=[{canonical_workbook_id:2001260101001,client_id:2001,workbook_name:'Fixture sheet',processed_at:'2026-01-02T00:00:00Z',total_leads:120,sdr_sharing_status:'SHARED',client_verification_status:'APPROVED'},{canonical_workbook_id:2002260101001,client_id:2002,workbook_name:'Other sheet',total_leads:60},{canonical_workbook_id:null,client_id:2001,workbook_name:'Unverified sheet',total_leads:99}];
  const env={OPS_PILOT_SHARED_SECRET:'fixture-secret-not-production-000000',OPERATIONS_API:{fetch:async()=>unavailable?new Response('',{status:503}):Response.json({ok:true,sheets:books,total:books.length,scan_truncated:false})}};
- const call=async(root,actor,method='GET',value=null,kind=null)=>{const r=await handleCampaignEvidence(new Request('https://lynx.test/api/ops-campaigns/'+root.campaign_id+'/evidence'+(kind?'/choices?kind='+kind:''),{method,headers:method==='POST'?{'Content-Type':'application/json'}:undefined,body:method==='POST'?JSON.stringify(value):undefined}),env,db,actor,root,!!kind);return {status:r.status,...await r.json()}};
+ const call=async(root,actor,method='GET',value=null,kind=null,filters='')=>{const r=await handleCampaignEvidence(new Request('https://lynx.test/api/ops-campaigns/'+root.campaign_id+'/evidence'+(kind?'/choices?kind='+kind+filters:''),{method,headers:method==='POST'?{'Content-Type':'application/json'}:undefined,body:method==='POST'?JSON.stringify(value):undefined}),env,db,actor,root,!!kind);return {status:r.status,...await r.json()}};
  const map=(kind,sourceId,extra={})=>({kind,sourceId,action:'MAP',previousMappingId:null,previousVersion:null,reason:'',requestId:crypto.randomUUID(),...extra});
  const assignResearch=(root,owner=3)=>sql.prepare("INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) VALUES(?,?,?,'TASK','Research',?,'PENDING',?,4)").run(root.campaign_id+':TASK:LIST-01',root.campaign_id,root.client_id,owner,JSON.stringify({taskCode:'LIST-01',responsibility:'COE'}));
  return {sql,db,env,call,map,assignResearch,setUnavailable:v=>unavailable=v,setBooks:v=>books=v,beforeBatch:fn=>beforeBatch=fn};
@@ -35,7 +35,7 @@ test('unique live QBO attribution, replay safety, scoped correction and immutabl
  const first=f.map('QBO',101);
  assert.equal((await f.call(A,{role:'apm',user_id:4},'POST',first)).status,403);
  assert.equal((await f.call(A,COE,'POST',first)).status,403);
- assert.equal((await f.call(A,ATL,'POST',f.map('QBO',103))).status,400);
+ assert.equal((await f.call(A,ATL,'POST',f.map('QBO',999999))).status,400);
  assert.equal((await f.call(A,ATL,'POST',f.map('QBO',105))).status,400);
  assert.equal((await f.call(A,ATL,'POST',first)).status,200);
  assert.equal((await f.call(A,ATL,'POST',first)).already,true);
@@ -233,7 +233,8 @@ test('PM portfolio collaboration allows completion without claiming assignment',
    assert.equal((await handleCampaignAdmin(new Request('https://lynx.test/admin'),f.db,manager,root(C.campaign_id))).status,403);
   }
   assert.equal(await canReadCampaign(f.db,{role:'apm',user_id:6},root(C.campaign_id)),false);
-  assert.equal((await f.call(C,pm,'POST',f.map('QBO',101))).status,400);
+  assert.equal((await f.call(C,pm,'POST',f.map('QBO',101))).status,200,'Existing PM portfolio permission allows cross-client QBO attribution');
+  assert.equal((await f.call(C,pm)).entries.find(e=>e.link.sourceId===101).link.sourceClientId,2001);
   assert.equal((await f.call(C,pm,'POST',f.map('QBO',103))).status,200);
   assert.equal((await f.call(C,pm,'POST',f.map('WORKBOOK',2002260101001))).status,403);
   assert.equal((await f.call({...C,status:'CLOSED'},pm,'POST',f.map('QBO',103))).status,403);
@@ -538,5 +539,49 @@ test('client options keep the hosted D1 variable budget with more than 100 autho
   assert.equal(rows.find(row=>row.client_id===2001).coe_name,'COE');
   assert.deepEqual(bound,[1]);
   assert.deepEqual(await campaignClientOptions(db,[]),[]);
+ }finally{f.sql.close()}
+});
+
+
+test('cross-client QBO batch maps canonical source IDs with original client ownership and no new performance calculation',async()=>{
+ const f=fixture();try{
+  f.sql.exec("UPDATE client_registry SET display_name=CASE WHEN client_id=2001 THEN 'Acro' ELSE 'Sigma' END");
+  const choices=await f.call(A,ATL,'GET',null,'QBO');assert.equal(choices.status,200);assert.ok(choices.choices.some(c=>c.source.id===103));assert.equal(choices.options.clients.length,2);
+  const filtered=await f.call(A,ATL,'GET',null,'QBO','&client=2002&sdr=5&qboType=NDA&dateType=booked&from=2026-01-03&to=2026-01-03&mapping=unmapped');assert.equal(filtered.status,200);assert.deepEqual(filtered.choices.map(c=>c.source.id),[103]);
+  const pending=await f.call(A,ATL,'GET',null,'QBO','&approval=Pending%20%2F%20unverified');assert.deepEqual(pending.choices.map(c=>c.source.id),[104]);
+  const original=f.sql.prepare('SELECT * FROM qbo_records ORDER BY id').all();
+  const body={kind:'QBO',action:'MAP_BATCH',sourceIds:[101,103],requestId:crypto.randomUUID()};
+  assert.equal((await f.call(A,COE,'POST',body)).status,403);
+  const saved=await f.call(A,ATL,'POST',body);assert.equal(saved.status,200);assert.equal(saved.mapped,2);
+  const snapshot=await f.call(A,ATL);assert.equal(snapshot.entries.length,2);
+  const cross=snapshot.entries.find(e=>e.link.sourceId===103);assert.equal(cross.link.client_id,2001);assert.equal(cross.link.sourceClientId,2002);assert.equal(cross.source.clientId,2002);assert.equal(cross.source.clientName,'Sigma');
+  assert.equal(snapshot.metrics.qualifyingQbos,1,'Existing direct-client metrics remain unchanged');
+  assert.deepEqual(f.sql.prepare('SELECT * FROM qbo_records ORDER BY id').all(),original);
+  const replay=await f.call(A,ATL,'POST',body);assert.equal(replay.already,true);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE record_type='EVENT'").get().n,1);
+  const mapped=await f.call(C,TL,'GET',null,'QBO','&client=2002&mapping=mapped');assert.equal(mapped.choices[0].mapping.campaign_id,A.campaign_id);
+  assert.equal((await f.call(B,TL,'POST',{...body,sourceIds:[102,103],requestId:crypto.randomUUID()})).status,409);
+  assert.equal((await f.call(B,TL)).entries.length,0);
+  const move=f.map('QBO',103,{previousMappingId:cross.link.record_id,previousVersion:cross.link.record_version,reason:'Correct destination campaign'});
+  assert.equal((await f.call(C,TL,'POST',move)).status,200);
+  assert.equal((await f.call(A,ATL)).entries.length,1);assert.equal((await f.call(C,TL)).entries[0].source.clientId,2002);
+  const source=f.sql.prepare("SELECT client_id,payload_json FROM campaign_records WHERE record_type='EVENT' AND campaign_id=? AND title='CAMPAIGN_EVIDENCE_MOVED'").get(A.campaign_id);
+  assert.equal(source.client_id,2001);assert.equal(JSON.parse(source.payload_json).sourceClientId,2002);
+ }finally{f.sql.close()}
+});
+test('cross-client attribution guards source identity, active clients, actor changes and batch rollback',async()=>{
+ const f=fixture();try{
+  const patch={kind:'QBO',action:'MAP_BATCH',sourceIds:[101,103],requestId:crypto.randomUUID()};
+  const count=()=>f.sql.prepare("SELECT count(*) n FROM campaign_records WHERE record_type IN ('EVENT','METRIC')").get().n;
+  f.sql.exec("CREATE TRIGGER fail_cross BEFORE INSERT ON campaign_records WHEN NEW.record_type='METRIC' AND json_extract(NEW.payload_json,'$.sourceId')=103 BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
+  assert.equal((await f.call(A,ATL,'POST',patch)).status,409);assert.equal(count(),0);
+  f.sql.exec('DROP TRIGGER fail_cross');
+  f.beforeBatch(()=>f.sql.exec('UPDATE qbo_records SET client_id=2001 WHERE id=103'));
+  assert.equal((await f.call(A,ATL,'POST',patch)).status,409);assert.equal(count(),0);
+  f.sql.exec('UPDATE qbo_records SET client_id=2002 WHERE id=103');
+  f.beforeBatch(()=>f.sql.exec('UPDATE user_registry SET operational_active=0 WHERE user_id=1'));
+  assert.equal((await f.call(A,ATL,'POST',patch)).status,409);assert.equal(count(),0);
+  f.sql.exec('UPDATE user_registry SET operational_active=1 WHERE user_id=1; UPDATE client_registry SET operational_active=0 WHERE client_id=2002');
+  assert.equal((await f.call(A,ATL,'POST',patch)).status,400);assert.equal(count(),0);
  }finally{f.sql.close()}
 });
