@@ -803,8 +803,26 @@ async function ensureManifest(root:BaseRow,env:CampaignEnv):Promise<Response>{
  }),{httpMetadata:{contentType:'application/json'}});
  return output({ok:true,storage_prefix:prefix,storage_status:'INITIALIZED'});
 }
-export async function handleCampaignRequest(request:Request,env:CampaignEnv):Promise<Response>{
- return campaignApiBoundary(()=>dispatchCampaignRequest(request,env));
+async function queueSlackCampaignRefresh(env:CampaignEnv,campaignId:string){
+ if(env.LYNX_CAMPAIGN_SLACK_ENABLED!=='true'||!validSlackCampaignId(campaignId))return;
+ const token=env.LYNX_CAMPAIGN_SLACK_BRIDGE_TOKEN||'';
+ if(!env.CHUCK_OTP_DELIVERY||token.length<32||token.length>512)throw Error('Campaign Slack bridge unavailable');
+ const r=await env.CHUCK_OTP_DELIVERY.fetch('https://chuck.internal/internal/lynx-campaigns/v1/enqueue',{method:'POST',headers:{'content-type':'application/json','x-chuck-campaign-bridge':token},body:JSON.stringify({campaignId})});
+ if(r.status!==202)throw Error('Campaign Slack queue rejected');
+}
+export async function handleCampaignRequest(request:Request,env:CampaignEnv,ctx?:Pick<ExecutionContext,'waitUntil'>):Promise<Response>{
+ const response=await campaignApiBoundary(()=>dispatchCampaignRequest(request,env));
+ if(ctx&&response.ok&&env.LYNX_CAMPAIGN_SLACK_ENABLED==='true'&&['POST','PATCH'].includes(request.method)){
+  const pathname=new URL(request.url).pathname;
+  const job=async()=>{
+   const match=/^\/api\/ops-campaigns\/([^/]+)(?:\/|$)/.exec(pathname);
+   const id=pathname==='/api/ops-campaigns'?(await response.clone().json() as {campaign_id?:string}).campaign_id:match?.[1];
+   if(validSlackCampaignId(id))await queueSlackCampaignRefresh(env,id);
+  };
+  // Slack is a projection, not part of the canonical write transaction.
+  ctx.waitUntil(job().catch(()=>{console.error('Campaign Slack refresh enqueue failed; canonical write retained')}));
+ }
+ return response;
 }
 async function dispatchCampaignRequest(request:Request,env:CampaignEnv):Promise<Response>{
  if(env.LYNX_CAMPAIGNS_ENABLED!=='true')return fail('Campaign Launcher is disabled',404);
