@@ -48,7 +48,7 @@ const DOMAIN_ENGINE_ROUTES = new Set([
   '/api/health',
 ])
 
-async function dispatch(request: Request, env: Env): Promise<Response> {
+async function dispatch(request: Request, env: Env, ctx?:ExecutionContext): Promise<Response> {
     const { pathname } = new URL(request.url)
 
     // Authenticated standalone export selector and CSV. No navigation entry.
@@ -82,7 +82,7 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
 
     // Typed-record Campaign Launcher: direct injcoedb, independent of Cleaner writes.
     if(pathname==='/api/ops-campaigns'||pathname.startsWith('/api/ops-campaigns/'))
-      return handleCampaignRequest(request,env)
+      return handleCampaignRequest(request,env,ctx)
 
     // Preserve the live MI routes while enabling the existing private D1-backed Operations Hub.
     if (isOperationsPath(pathname)) return handleOperationsRequest(request, env)
@@ -132,7 +132,7 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
 }
 
 export default {
- async fetch(request:Request,env:Env):Promise<Response>{
+ async fetch(request:Request,env:Env,ctx:ExecutionContext):Promise<Response>{
   const url=new URL(request.url)
   if(isPreviewPath(url.pathname))return handleOgPreview(request,env,dispatch)
   // Prevent accidental calls from the preview into unprefixed APIs. The actual
@@ -145,6 +145,6 @@ export default {
     }catch{/* original API retains its own authorization */}
    }
   }
-  return dispatch(request,env)
+  return dispatch(request,env,ctx)
  }
 }
