@@ -65,7 +65,7 @@ export function DailyAllocationView({ownerManager,readOnly=false,onPendingChange
     <button type="button" className="ss-primary" disabled={blocked||!leavePerson||!draft.days.includes(day)} onClick={()=>{if(leavePerson)stageLeave({sdrId:leavePerson.id,date:day,onLeave:!selectedLeave})}}>{selectedLeave?'Cancel leave':'Mark leave'}</button>
    </div>
    <p className="ss-foot">Select an SDR and day. Mark or cancel leave, adjust the calls below, then Save Changes.</p>
-  </div>
+  </div>}
   <div className="ss-period">{!editable&&<label>Allocation date <select aria-label="Allocation date" value={day} onChange={e=>setDay(e.target.value)}>{draft.days.map(d=><option key={d} value={d}>{d}{d===draft.today?' · Today':''}</option>)}</select></label>}<label>Employee <select aria-label="Allocation employee" value={employee} onChange={e=>setEmployee(e.target.value)}><option value="">All Team</option>{draft.people.map(p=><option key={p.id} value={p.id}>{p.name}{p.id===draft.viewerId?' (Me)':''}</option>)}</select></label><label>Client <select aria-label="Allocation client" value={client} onChange={e=>setClient(e.target.value)}><option value="">All clients</option>{draft.clients.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label></div>
 
   {!editable&&person&&<p role="status">{person.name} · {person.leave[day]?'On leave':'Available'} · {day}</p>}
