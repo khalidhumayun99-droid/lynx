@@ -54,7 +54,7 @@ const storyMeetingFixtures=()=>bulkScenario?[201,202,203].map(id=>({...storyMeet
 const payload=url=>{const view=url.searchParams.get('view');if(view==='portfolio')return {...data,qbos:[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],outcomes:[{client_id:2001,outcome:'Show',n:1}]};return data}
 let allocationReads=0,allocationWrites=0,allocationPerformanceReads=0,allocationPatch=null,dailyWrites=0
 const dailyDays=[today,dayShift(today,1),dayShift(today,2)]
-let dailyFixture={ok:true,version:2,viewerId:1,canEdit:true,today,days:dailyDays,people:[{id:1,name:'Example SDR',leave:{}},{id:9,name:'Teammate SDR',leave:{}}],clients:[{id:2001,name:'Example Client',editable:true}],rows:[{clientId:2001,sdrId:1,standardCalls:525,overrides:{},editable:true},{clientId:2001,sdrId:9,standardCalls:100,overrides:{},editable:true}]}
+let dailyFixture={ok:true,version:2,viewerId:1,canEdit:true,today,days:dailyDays,people:[{id:1,name:'Example SDR',leave:{[today]:false,[dailyDays[1]]:false,[dailyDays[2]]:false}},{id:9,name:'Teammate SDR',leave:{[today]:false,[dailyDays[1]]:false,[dailyDays[2]]:false}}],clients:[{id:2001,name:'Example Client',editable:true}],rows:[{clientId:2001,sdrId:1,standardCalls:525,overrides:{},editable:true},{clientId:2001,sdrId:9,standardCalls:100,overrides:{},editable:true}]}
 let allocationFixture={ok:true,version:1,standard:350,role:'TL',canEdit:true,canSetDefault:true,warnings:[],unassigned:[],clusters:[{id:2,name:'Example ATL',override:null,incoming:0,outgoing:0}],people:[{id:1,name:'Example SDR',home:2,capacity:350,override:null,outsideAssigned:0,external:[]}],accounts:[{id:2001,name:'Example Client',cluster:2,target:600,alloc:{'1':25},version:1,editable:true}]}
 await page.route(base+'/**',async route=>{
  const url=new URL(route.request().url())
@@ -64,7 +64,7 @@ await page.route(base+'/**',async route=>{
    if(route.request().method()==='POST'){
     assert.ok(['atl','tl'].includes(sessionRole));dailyWrites++
     const p=route.request().postDataJSON();assert.equal(p.expectedVersion,2);assert.deepEqual(p.leaves,[{sdrId:1,date:today,onLeave:true}]);assert.deepEqual(p.allocations,[{clientId:2001,sdrId:1,date:today,calls:0},{clientId:2001,sdrId:9,date:today,calls:625}])
-    dailyFixture={...dailyFixture,version:3,people:[{...dailyFixture.people[0],leave:{[today]:true}},dailyFixture.people[1]],rows:[{...dailyFixture.rows[0],overrides:{[today]:0}},{...dailyFixture.rows[1],overrides:{[today]:625}}]}
+    dailyFixture={...dailyFixture,version:3,people:[{...dailyFixture.people[0],leave:{...dailyFixture.people[0].leave,[today]:true}},dailyFixture.people[1]],rows:[{...dailyFixture.rows[0],overrides:{[today]:0}},{...dailyFixture.rows[1],overrides:{[today]:625}}]}
     return respond({ok:true,version:3,plan:dailyFixture})
    }
    assert.ok(['sdr','atl','tl'].includes(sessionRole))
@@ -1170,17 +1170,54 @@ try{
  console.log('PASS 20 allocation edits use no writes; 429 retains draft; explicit retry returns plan without reload; performance cache reused')
  await page.getByRole('button',{name:'Availability & Leave',exact:true}).click()
  const daily=page.getByRole('region',{name:'Daily allocation editor'})
- await daily.getByRole('checkbox',{name:'Leave Example SDR '+today,exact:true}).check()
+ const leave=daily.getByRole('group',{name:'Mark employee leave',exact:true})
+ const mark=leave.getByRole('button',{name:'Mark leave',exact:true})
+ const cancel=leave.getByRole('button',{name:'Cancel leave',exact:true})
+ assert.equal(await leave.getByRole('combobox').count(),2)
+ assert.equal(await leave.getByRole('table').count(),0)
+ assert.equal(await leave.getByRole('checkbox').count(),0)
+ assert.ok(await mark.isDisabled())
+ await leave.getByRole('combobox',{name:'Select SDR for leave',exact:true}).selectOption('1')
+ const leaveDate=leave.getByRole('combobox',{name:'Leave day',exact:true})
+ assert.equal(await leaveDate.inputValue(),today)
+ assert.equal(await leaveDate.locator('option').count(),3)
+ await leaveDate.selectOption(dailyDays[1])
+ await mark.click()
+ await cancel.waitFor()
+ await daily.getByRole('row').filter({hasText:'Example SDR'}).getByText('On leave',{exact:true}).waitFor()
+ await cancel.click()
+ await mark.waitFor()
+ assert.equal(dailyWrites,0)
+ await leaveDate.selectOption(today)
+ await mark.click()
+ await cancel.waitFor()
+ await daily.getByRole('row').filter({hasText:'Example SDR'}).getByText('On leave',{exact:true}).waitFor()
+ assert.equal(dailyWrites,0)
+ console.log('PASS compact leave selector: two fields, three dates, mark/cancel draft, immediate SDR row status, no immediate write')
  await daily.getByRole('spinbutton',{name:'Daily calls Example Client Example SDR',exact:true}).fill('0')
  await daily.getByRole('spinbutton',{name:'Daily calls Example Client Teammate SDR',exact:true}).fill('625')
  assert.equal(dailyWrites,0)
  await daily.getByRole('button',{name:'Save Changes',exact:true}).click()
  await daily.getByText('Daily changes saved',{exact:true}).waitFor()
  assert.equal(dailyWrites,1)
- await daily.getByRole('combobox',{name:'Allocation date',exact:true}).selectOption(dailyDays[1])
+ await cancel.waitFor()
+ await leaveDate.selectOption(dailyDays[1])
  assert.equal(await daily.getByRole('spinbutton',{name:'Daily calls Example Client Example SDR',exact:true}).inputValue(),'525')
  assert.equal(await daily.getByRole('spinbutton',{name:'Daily calls Example Client Teammate SDR',exact:true}).inputValue(),'100')
  console.log('PASS daily leave and redistribution use one save; next date retains standard plan')
+ await page.getByRole('button',{name:'Standard Plan',exact:true}).click()
+ await page.getByRole('button',{name:'SDR workload',exact:true}).click()
+ const standardAvailability=page.getByRole('combobox',{name:'SDR availability date',exact:true})
+ const standardRow=page.getByRole('row').filter({hasText:'Example SDR'})
+ await standardRow.getByText('On leave',{exact:true}).waitFor()
+ await standardAvailability.selectOption(dailyDays[1])
+ await standardRow.getByText('Available',{exact:true}).waitFor()
+ await page.getByRole('button',{name:'Adjust daily calls',exact:true}).click()
+ const reopenedDate=page.getByRole('combobox',{name:'Leave day',exact:true})
+ await reopenedDate.waitFor()
+ assert.equal(await reopenedDate.inputValue(),dailyDays[1])
+ assert.equal(dailyWrites,1)
+ console.log('PASS standard SDR workload shows dated leave and opens the same date for temporary allocation edits')
  // Tear down the old document before changing the mock authenticated session.
  await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr'
