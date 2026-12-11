@@ -33,13 +33,16 @@ function Pair({a,b,title}:{a:ReactNode;b:ReactNode;title:string}){return <span c
 function Stat({label,value,note,tone='',edit}:{label:string;value:ReactNode;note:ReactNode;tone?:string;edit?:()=>void}){return <div className="ca-stat"><div className="ca-stat-title">{label}</div>{edit&&<button className="ca-edit" onClick={edit}>Edit ↗</button>}<div className={'ca-stat-value '+tone}>{value}</div><div className="ca-muted ca-small">{note}</div></div>}
 function Mini({label,value}:{label:string;value:ReactNode}){return <div className="ca-mini"><small>{label}</small><b>{value}</b></div>}
 function Count({value,save,disabled=false,label}:{value:number|null;save:(v:number|null)=>void;disabled?:boolean;label:string}){
- const [v,set]=useState(value===null?'':String(value)),cancel=useRef(false)
- useEffect(()=>set(value===null?'':String(value)),[value])
- const commit=()=>{if(cancel.current){cancel.current=false;return}const n=v.trim()===''?null:Number(v);if(n===null||validCount(n)){if(n!==value)save(n)}else set(value===null?'':String(value))}
- return <input className="ca-field" aria-label={label} type="number" min={0} max={1000000} value={v} disabled={disabled} onChange={e=>set(e.target.value)} onBlur={commit} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){cancel.current=true;set(value===null?'':String(value));e.currentTarget.blur()}}}/>
+ // A clean field renders the current draft directly. Never copy a prop into
+ // state in an effect, or blur an untouched stale value back into the draft.
+ const [editing,setEditing]=useState<string|null>(null),typed=useRef<string|null>(null)
+ const commit=()=>{const raw=typed.current;typed.current=null;setEditing(null);if(raw===null||disabled)return;const n=raw.trim()===''?null:Number(raw);if(n===null||validCount(n)){if(n!==value)save(n)}}
+ return <input className="ca-field" aria-label={label} type="number" min={0} max={1000000} value={editing??(value===null?'':String(value))} disabled={disabled} onChange={e=>{typed.current=e.target.value;setEditing(e.target.value)}} onBlur={commit} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){typed.current=null;setEditing(null);e.currentTarget.blur()}}}/>
 }
-function Step({value,save,disabled,label}:{value:number;save:(n:number)=>void;disabled:boolean;label:string}){
- return <div className="ca-step"><button type="button" disabled={disabled||value===0} onClick={()=>save(Math.max(0,value-25))} aria-label={'Subtract 25 '+label}>−</button><Count value={value} save={n=>save(n??0)} disabled={disabled} label={label}/><button type="button" disabled={disabled||value>999975} onClick={()=>save(value+25)} aria-label={'Add 25 '+label}>+</button></div>
+type CountUpdate=number|((current:number)=>number)
+function Step({value,save,disabled,label}:{value:number;save:(n:CountUpdate)=>void;disabled:boolean;label:string}){
+ // The operation is a delta, not an absolute count from a rendered closure.
+ return <div className="ca-step"><button type="button" disabled={disabled||value===0} onClick={()=>save(current=>Math.max(0,current-25))} aria-label={'Subtract 25 '+label}>−</button><Count value={value} save={n=>save(n??0)} disabled={disabled} label={label}/><button type="button" disabled={disabled||value>999975} onClick={()=>save(current=>Math.min(1000000,current+25))} aria-label={'Add 25 '+label}>+</button></div>
 }
 function Table({headers,children}:{headers:string[];children:ReactNode}){return <div className="ca-tablewrap"><table><thead><tr>{headers.map((h,i)=><th key={i}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>}
 function Modal({title,desc,children,close,busy,foot,actions}:{title:string;desc:string;children:ReactNode;close:()=>void;busy:boolean;foot?:ReactNode;actions?:ReactNode}){
@@ -167,8 +170,15 @@ export function CallAllocation({ownerManager,onPendingChange}:{ownerManager?:num
  const people=roster.filter(x=>matching(x.name,clusterName(x.home),...p.accounts.filter(a=>a.alloc[key(x.id)]).map(a=>a.name)))
  const scopedFacts=performance?.facts.filter(f=>selected===null||m.accounts.some(a=>a.id===f.clientId))??[]
  const stats=(id:number,isPerson:boolean,global=false)=>performance?performanceTotals((global?performance.facts:scopedFacts).filter(f=>isPerson?f.sdrId===id:f.clientId===id)):null
- const patchAccount=(a:Account,target=a.target,alloc=a.alloc)=>void save({clients:[{clientId:a.id,target,alloc}]})
- const setCalls=(a:Account,id:number,n:number)=>{const current=draftRef.current?.accounts.find(x=>x.id===a.id)??a,alloc={...current.alloc};if(n)alloc[key(id)]=n;else delete alloc[key(id)];patchAccount(current,current.target,alloc)}
+ const patchAccount=(a:Account,target:number|null)=>{const current=draftRef.current?.accounts.find(x=>x.id===a.id);if(current)void save({clients:[{clientId:current.id,target,alloc:{...current.alloc}}]})}
+ const setCalls=(a:Account,id:number,update:CountUpdate)=>{
+  const current=draftRef.current?.accounts.find(x=>x.id===a.id)
+  if(!current)return
+  const alloc={...current.alloc},previous=alloc[key(id)]??0,n=typeof update==='function'?update(previous):update
+  if(!validCount(n))return
+  if(n)alloc[key(id)]=n;else delete alloc[key(id)]
+  void save({clients:[{clientId:current.id,target:current.target,alloc}]})
+ }
  const canChange=(id:number)=>p.role==='TL'||p.clusters.some(c=>c.id===p.people.find(x=>x.id===id)?.home)
  const apply=(moves:Move[])=>{try{void save({clients:applyMoves(p,moves)})}catch(e){setError(String((e as Error).message??e))}}
  const close=()=>{if(!busy)setDrawer(null)}
@@ -178,7 +188,7 @@ export function CallAllocation({ownerManager,onPendingChange}:{ownerManager?:num
  const drawAccount=drawer?.type==='account'?account(drawer.id!):undefined,drawPerson=drawer?.type==='person'?p.people.find(x=>x.id===drawer.id):undefined
  const canUndo=!blocked&&(history.length>0||!dirty&&savedUndo?.version===p.version)
  const status=busy?'Saving verified plan…':conflict?'Plan changed — review required':uncertain?'Save not yet confirmed':retryUntil?'Rate limited — draft retained':dirty?'Unsaved changes':notice||'Live plan'
- const saveActions=<><span className="ca-small ca-muted" role="status">{status}</span>{(conflict||uncertain)&&<button className="ca-secondary" disabled={busy||!!retryUntil} onClick={()=>void reviewLatest()}>Review latest</button>}{dirty&&<button className="ca-quiet" disabled={busy} onClick={discard}>Discard</button>}<button className="ca-primary" disabled={busy||loading||!dirty||!p.canEdit||conflict||!!retryUntil} onClick={()=>void commit()}>{uncertain?'Verify / retry save':'Save Changes'}</button></>
+ const saveActions=<><span className="ca-small ca-muted" role="status">{status}</span>{(conflict||uncertain)&&<button className="ca-secondary" disabled={busy||!!retryUntil} onClick={()=>void reviewLatest()}>Review latest</button>}{dirty&&<button className="ca-quiet" disabled={busy} onClick={discard}>Discard</button>}<button className="ca-primary" disabled={busy||loading||!p.canEdit||conflict||!!retryUntil} onClick={()=>void commit()}>{uncertain?'Verify / retry save':'Save Changes'}</button></>
  const modalActions=<><div className="ca-inline" style={{flex:'1 1 100%',justifyContent:'space-between'}}>{saveActions}</div>{error&&<p className="ca-notice" style={{flex:'1 1 100%',margin:0}} role="alert">{error}</p>}</>
  return <section className="ca-root" aria-busy={busy||loading}>
   <div className="ca-heading"><div><span className="ca-kicker">My workspace / SDR operations</span><h1>Cluster Control Centre</h1><p>Allocate calling capacity. See coverage. Connect effort to outcomes.</p></div><div className="ca-inline">{saveActions}<button className="ca-secondary" disabled={!canUndo} onClick={undo}>↶ Undo</button><button className="ca-primary" disabled={blocked||!suggestion.length} onClick={()=>setDrawer({type:'balance'})}>✧ Balance gaps</button></div></div>
@@ -207,7 +217,7 @@ function Add({options,blocked,onAdd}:{options:{id:number;label:string}[];blocked
  const [id,setId]=useState(''),[n,setN]=useState('25')
  return <div className="ca-add"><select className="ca-field" aria-label="Choose allocation" value={id} onChange={e=>setId(e.target.value)} disabled={blocked}><option value="">Choose…</option>{options.map(o=><option value={o.id} key={o.id}>{o.label}</option>)}</select><div className="ca-inline"><input className="ca-field" type="number" aria-label="Calls to allocate" min={1} max={1000000} value={n} onChange={e=>setN(e.target.value)} disabled={blocked}/><button className="ca-primary" disabled={blocked||!options.some(o=>key(o.id)===id)||!validCount(Number(n))||Number(n)<1} onClick={()=>{onAdd(Number(id),Number(n));setId('')}}>Add allocation</button></div></div>
 }
-function PersonDrawer({p,person:x,fact,blocked,setCalls,save,apply,suggestions}:{p:Plan;person:Person;fact:ReturnType<typeof performanceTotals>|null;blocked:boolean;setCalls:(a:Account,id:number,n:number)=>void;save:(c:Change)=>Promise<void>;apply:(m:Move[])=>void;suggestions:ReactNode}){
+function PersonDrawer({p,person:x,fact,blocked,setCalls,save,apply,suggestions}:{p:Plan;person:Person;fact:ReturnType<typeof performanceTotals>|null;blocked:boolean;setCalls:(a:Account,id:number,n:CountUpdate)=>void;save:(c:Change)=>Promise<void>;apply:(m:Move[])=>void;suggestions:ReactNode}){
  const id=key(x.id),load=globalLoad(p,x.id),owned=p.accounts.filter(a=>a.alloc[id]>0),sources=owned.filter(a=>a.editable),[from,setFrom]=useState<number|null>(sources[0]?.id??null),[to,setTo]=useState<number|null>(null),[n,setN]=useState(25)
  const source=sources.find(a=>a.id===from)??sources[0],destinations=p.accounts.filter(a=>a.editable&&a.id!==source?.id).sort((a,b)=>shortfall(b)-shortfall(a)||a.name.localeCompare(b.name)),destination=destinations.find(a=>a.id===to)??destinations[0],max=source&&destination?Math.min(source.alloc[id]||0,1000000-(destination.alloc[id]||0)):0,amount=Math.min(max,Math.max(0,Math.round(n||0)))
  const cluster=(a:Account)=>p.clusters.find(c=>c.id===a.cluster)?.name??'Shared cluster'

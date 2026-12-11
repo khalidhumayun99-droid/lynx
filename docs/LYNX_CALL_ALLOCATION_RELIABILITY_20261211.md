@@ -13,3 +13,7 @@ Production v373 used the shared OTP limiter (10 requests/60 seconds) with a call
 - Undo applies to recent local edits and can stage reversal of the latest reversible saved batch; new client cluster assignment is not automatically reversed.
 
 Release only after pinned branch and exact-main validation, binding comparison (existing 53 plus one deliberate limiter), preview smoke tests and explicit production approval. Preserve v373 rollback. Real authenticated production acceptance remains required.
+
+## Rapid-edit regression correction
+
+The initial validation exposed a missed increment/late numeric field rendering (500 shown instead of 525). Steppers now apply relative changes to the synchronous draft reference, not a rendered count; pristine numeric fields display the current draft directly and do not write stale values on blur. Text edits commit on blur or Enter and Escape cancels them. Save remains actionable when a field has not yet blurred; an empty patch is still a local no-op. Browser coverage retains the original 20 clicks and adds same-render bursts and a typed edit followed by an increment. No release gate is removed.
