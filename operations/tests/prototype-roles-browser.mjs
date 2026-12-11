@@ -52,9 +52,24 @@ const sdrRow=()=>({id:'101',is_own:1,sdr:'Example SDR',sdr_user_id:1,contact_num
 const storyMeetingFixture=()=>({...data.meetings[0],contact_number:'555-0123',prospect_name:'Example Buyer',prospect_rsvp:'Accepted',client_rsvp:'No response',call_confirmation:'Confirmed',followup_count:1,followup_state:'Call confirmed',sdr_name:'Example SDR',recorded_atl:'Example ATL',time_ct:pmReschedules?'10:00':'09:30',pm:pmAssigned?'Example PM':'Unassigned',outcome:pmOutcome?'Show':'Pending / other',...(sessionRole==='pm'?{assigned:pmAssigned?1:0,assignment_version:pmVersion,assignment_updated_at:pmUpdatedAt()}: {})})
 const storyMeetingFixtures=()=>bulkScenario?[201,202,203].map(id=>({...storyMeetingFixture(),response_id:id,company:'Bulk prospect '+id,outcome:'Pending / other',approval:'Approved',pm:id===203||bulkSaved.has(id)?'Example PM':'Unassigned',assigned:id===203||bulkSaved.has(id)?1:0,assignment_version:bulkSaved.has(id)?2:1,assignment_updated_at:bulkStamp})): [storyMeetingFixture()]
 const payload=url=>{const view=url.searchParams.get('view');if(view==='portfolio')return {...data,qbos:[{client_id:2001,month:today.slice(0,7),qbos:1,approved_meetings:1,ndas:0,rfqs:0}],bookings:[{client_id:2001,booked:2,approved:1,rejected:0}],outcomes:[{client_id:2001,outcome:'Show',n:1}]};return data}
+let allocationReads=0,allocationWrites=0,allocationPerformanceReads=0,allocationPatch=null
+let allocationFixture={ok:true,version:1,standard:350,role:'TL',canEdit:true,canSetDefault:true,warnings:[],unassigned:[],clusters:[{id:2,name:'Example ATL',override:null,incoming:0,outgoing:0}],people:[{id:1,name:'Example SDR',home:2,capacity:350,override:null,outsideAssigned:0,external:[]}],accounts:[{id:2001,name:'Example Client',cluster:2,target:600,alloc:{'1':25},version:1,editable:true}]}
 await page.route(base+'/**',async route=>{
  const url=new URL(route.request().url())
  const respond=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)})
+ if(url.pathname==='/api/lynx-call-allocation'){
+  assert.ok(['atl','tl'].includes(sessionRole))
+  if(url.searchParams.get('view')==='performance'){allocationPerformanceReads++;return respond({ok:true,from:url.searchParams.get('from'),to:url.searchParams.get('to'),facts:[],callNote:'Fixture'})}
+  if(route.request().method()==='POST'){
+   allocationWrites++;const patch=route.request().postDataJSON();assert.equal(patch.expectedVersion,1)
+   if(allocationWrites===1){allocationPatch=patch;return route.fulfill({status:429,headers:{'Retry-After':'1','Content-Type':'application/json'},body:JSON.stringify({ok:false,error:'Allocation request limit reached.'})})}
+   assert.deepEqual(patch,allocationPatch,'Retry uses the same draft and version')
+   assert.deepEqual(patch.clients,[{clientId:2001,atlId:2,target:600,alloc:{'1':525}}])
+   allocationFixture={...allocationFixture,version:2,accounts:[{...allocationFixture.accounts[0],version:2,alloc:{'1':525}}]}
+   return respond({ok:true,version:2,plan:allocationFixture})
+  }
+  allocationReads++;return respond(allocationFixture)
+ }
  if(url.pathname==='/api/lynx-auth/status')return respond({ok:true,enabled:true})
  if(url.pathname==='/api/lynx-auth/session')return signedIn?respond({ok:true,user:{id:'test-employee',name:people.find(p=>p.role.toLowerCase()===sessionRole)?.display_name||'Management viewer',role:sessionRole,admin:mockSuperAdmin,superAdmin:mockSuperAdmin,readOnly:sessionRole==='management'}}):route.fulfill({status:401,contentType:'application/json',body:'{"ok":false}'})
  if(url.pathname==='/api/lynx-auth/directory')return respond({ok:true,people:[{id:'test-employee',name:'Example SDR'}]})
@@ -1082,6 +1097,29 @@ try{
  await page.getByRole('button',{name:'Save target',exact:true}).click()
  await page.getByText('Client target saved as version 2.').waitFor()
  assert.equal(targetWriteCalls,1)
+ await page.goto(base+'/story/workspace',{waitUntil:'domcontentloaded'})
+ await page.getByRole('button',{name:'Call Allocation',exact:true}).click()
+ await page.getByRole('heading',{name:'Cluster Control Centre'}).waitFor()
+ const allocation=page.locator('.ca-root')
+ await allocation.getByRole('button',{name:'Manage',exact:true}).click()
+ const allocationDialog=page.getByRole('dialog',{name:'Example Client'})
+ const increment=allocationDialog.getByRole('button',{name:'Add 25 Example SDR allocation',exact:true})
+ for(let i=0;i<20;i++)await increment.click()
+ assert.equal(await allocationDialog.getByRole('spinbutton',{name:'Example SDR allocation',exact:true}).inputValue(),'525')
+ assert.equal(allocationReads,1);assert.equal(allocationWrites,0)
+ await allocationDialog.getByRole('button',{name:'Save Changes',exact:true}).click()
+ await allocationDialog.getByText('Allocation request limit reached.',{exact:true}).waitFor()
+ assert.equal(await allocationDialog.getByRole('spinbutton',{name:'Example SDR allocation',exact:true}).inputValue(),'525')
+ assert.equal(allocationReads,1);assert.equal(allocationWrites,1)
+ await allocationDialog.getByRole('button',{name:'Save Changes',exact:true}).click({timeout:5000})
+ await allocationDialog.getByText('Changes saved',{exact:true}).waitFor()
+ assert.equal(allocationReads,1);assert.equal(allocationWrites,2)
+ await allocationDialog.getByRole('button',{name:'Done',exact:true}).click()
+ await allocation.getByRole('button',{name:'Performance',exact:true}).click()
+ await allocation.getByText(/Verified data/).waitFor()
+ await allocation.getByRole('button',{name:'SDR workload',exact:true}).click()
+ assert.equal(allocationPerformanceReads,1)
+ console.log('PASS 20 allocation edits use no writes; 429 retains draft; explicit retry returns plan without reload; performance cache reused')
  // Tear down the old document before changing the mock authenticated session.
  await page.goto('about:blank',{waitUntil:'load'})
  sessionRole='sdr'
