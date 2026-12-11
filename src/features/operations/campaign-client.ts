@@ -19,7 +19,7 @@ export type CampaignRecord={
 };
 export type CampaignDetail={
  campaign:CampaignRecord;viewerUserId?:number;tasks:CampaignRecord[];notes:CampaignRecord[];events:CampaignRecord[];canAdmin?:boolean;
- metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;initialBrief?:Brief;schedule?:ScheduleDetail;
+ metrics:CampaignRecord[];documents:CampaignRecord[];scan_truncated:boolean;initialBrief?:Brief;schedule?:ScheduleDetail;weeklyAdoptionAllowed?:boolean;
  taskPermissions?:Record<string,boolean>;
  workflow?:Record<string,CompletionGate&{validated:boolean;historicalGap:boolean}>|null;workflowError?:{reference:string;category:string};
 };

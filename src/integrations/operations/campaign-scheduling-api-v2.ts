@@ -113,7 +113,15 @@ export async function schedulePermissions(db:D1Database,actor:ScheduleActor,root
 export async function getScheduleDetail(db:D1Database,actor:ScheduleActor,root:ScheduleRoot){
  const {cycles,rows}=await readCampaignCycles(db,root.campaign_id,root.client_id);
  const permissions=await schedulePermissions(db,actor,root,cycles);
- return {cycles:cycles.map((cycle,i)=>({cycle,recordVersion:rows[i].record_version})),permissions,today:todayIst(),rootVersion:root.record_version};
+ return {cycles:cycles.map((cycle,i)=>{
+  const value=structuredClone(cycle);
+  if(root.status==='CLOSED'&&value.policy==='FIXED_WEEKLY'){
+   value.state='CANCELLED';
+   for(const d of value.deliveries)if(!['COMPLETED','CANCELLED'].includes(d.status)){d.status='CANCELLED';d.reason='Campaign stopped'}
+   for(const r of value.reviews)if(r.status==='PENDING'){r.status='CANCELLED';r.reason='Campaign stopped'}
+  }
+  return {cycle:value,recordVersion:rows[i].record_version};
+ }),permissions,today:todayIst(),rootVersion:root.record_version};
 }
 /** Authorized COE work queue: all visible cycles, not just one campaign page.
  * Frozen owner and current role scope both apply to individual execution.
@@ -291,7 +299,7 @@ export async function mutateSchedule(db:D1Database,env:ScheduleEnv,actor:Schedul
 type WeeklyTaskRow={record_id:string;record_version:number;status:string;payload_json:string;owner_user_id:number|null};
 const weeklyInsert="INSERT INTO campaign_records(record_id,campaign_id,client_id,record_type,title,owner_user_id,status,payload_json,created_by_user_id) ";
 const weeklyTasks=async(db:D1Database,root:ScheduleRoot)=>{
- const r=await db.prepare("SELECT record_id,record_version,status,payload_json,owner_user_id FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='TASK' AND json_extract(payload_json,'$.taskCode') IN ('LIST-01','LIST-02','LAUNCH-01','REVIEW-01','REVIEW-02')").bind(root.campaign_id,root.client_id).all<WeeklyTaskRow>();
+ const r=await db.prepare("SELECT record_id,record_version,status,payload_json,owner_user_id FROM campaign_records WHERE campaign_id=? AND client_id=? AND record_type='TASK' AND json_extract(payload_json,'$.taskCode') IN ('LIST-01','LIST-02','LAUNCH-01','REVIEW-01','REVIEW-02','PREP-01')").bind(root.campaign_id,root.client_id).all<WeeklyTaskRow>();
  if(!r.success)throw Error('Initial responsibility register unavailable');return r.results;
 };
 /** One local campaign transaction: operation audit, affected cycle, canonical
@@ -311,7 +319,7 @@ export async function mutateWeeklySchedule(db:D1Database,env:ScheduleEnv,actor:S
  const token=crypto.randomUUID(),gate:ScheduleGate={sql:"EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_type='EVENT' AND json_extract(payload_json,'$.attemptToken')=?)",params:[eventId,token]};
  const guards:ScheduleGate[]=[currentRoot(root),authority];
  const writes:D1PreparedStatement[]=[];
- const tasks=await weeklyTasks(db,root);
+ const tasks=await weeklyTasks(db,root),taskCompletions:Record<string,unknown>[]=[];
  const findTask=(code:string)=>{const rows=tasks.filter(t=>JSON.parse(t.payload_json).taskCode===code);return rows.length===1?rows[0]:null};
  const taskGuard=(t:WeeklyTaskRow)=>{guards.push({sql:"EXISTS(SELECT 1 FROM campaign_records WHERE record_id=? AND record_version=? AND record_type='TASK')",params:[t.record_id,t.record_version]})};
  const completeTask=async(code:string,workbooks:{id:string;version:number}[]=[],launch:string|null=null)=>{
@@ -319,6 +327,7 @@ export async function mutateWeeklySchedule(db:D1Database,env:ScheduleEnv,actor:S
   taskGuard(t);
   const state:WorkflowInput={brief:(payload.brief??{}) as Record<string,unknown>,briefVersion:strategyVersion,tasks:[],email:null,call:null,workbooks,actualLaunchDate:launch,today};
   const receipt={policyVersion:1,fingerprint:await workflowDigest(code,state),completedVersion:t.record_version+1,actorUserId:actor.user_id,confirmedAt:at,confirmation:input.reason.trim()||'Recorded weekly operation',briefVersion:strategyVersion,completionSource:'WEEKLY_OPERATION'};
+  taskCompletions.push({taskId:t.record_id,previousStatus:t.status,assignedEmployeeId:t.owner_user_id,receipt});
   writes.push(db.prepare("UPDATE campaign_records SET status='COMPLETED',payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_version=? AND "+gate.sql).bind(JSON.stringify({...JSON.parse(t.payload_json),workflowReceipt:receipt}),actor.user_id,t.record_id,t.record_version,...gate.params));
  };
  const projectDates=(c:Cycle)=>{
@@ -353,7 +362,7 @@ export async function mutateWeeklySchedule(db:D1Database,env:ScheduleEnv,actor:S
     if(idx!==0||!['DRAFT','PLANNING','PROSPECTING'].includes(root.status)||payload.actualLaunchDate)throw Error('Campaign already started');
     const next=anchorWeeklyLaunch(c,today);await completeTask('LAUNCH-01',[],today);projectDates(next);
     writes.push(db.prepare("UPDATE campaign_records SET status='LIVE',payload_json=json_set(payload_json,'$.scheduleV2',json(?),'$.actualLaunchDate',?),record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_version=? AND "+gate.sql).bind(JSON.stringify(next),today,actor.user_id,root.record_id,root.record_version,...gate.params));
-    audit={actualLaunchDate:today,previousSchedule:c,newSchedule:next};
+    audit={actualLaunchDate:today,previousStartDate:c.startDate,reviewDates:next.reviews.map(r=>[r.id,r.forecastDue])};
    }else if(b.action==='EXTEND'){
     if(idx!==cycles.length-1||!['LIVE','IN_REVIEW'].includes(root.status)||!validDate(payload.actualLaunchDate)||!b.durationWeeks||cycles.length>=200)throw Error('Extend an active campaign and its latest cycle');
     const horizon=dateShift(c.startDate,c.durationWeeks*7),start=horizon>today?horizon:today;
@@ -364,15 +373,9 @@ export async function mutateWeeklySchedule(db:D1Database,env:ScheduleEnv,actor:S
     audit={weeks:b.durationWeeks,extension:next.cycleNumber,startDate:start};
    }else if(b.action==='END'){
     if(idx!==cycles.length-1)throw Error('Refresh and stop from the latest cycle');
-    // Root version serializes creation of new cycles. Compare every existing
-    // cycle version before closing; keep every receipt and completed date.
-    for(const [i,old] of cycles.entries()){
-     const next=structuredClone(old);
-     for(const d of next.deliveries)if(!['COMPLETED','CANCELLED'].includes(d.status)){d.status='CANCELLED';d.reason=b.reason.trim()||'Campaign stopped'}
-     for(const r of next.reviews)if(r.status==='PENDING'){r.status='CANCELLED';r.reason=b.reason.trim()||'Campaign stopped'}
-     next.state='CANCELLED';cycleWrite(rows[i].record_id,rows[i].record_version,next);
-    }
-    writes.push(db.prepare("UPDATE campaign_records SET status='CLOSED',record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND "+gate.sql).bind(actor.user_id,root.record_id,...gate.params));
+    // Closing the root is the authoritative cancellation. Reads project
+    // unfinished weekly commitments as cancelled; do not rewrite 200 history rows.
+    writes.push(db.prepare("UPDATE campaign_records SET status='CLOSED',record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_version=? AND "+gate.sql).bind(actor.user_id,root.record_id,root.record_version,...gate.params));
     audit={status:'CLOSED',cycles:cycles.length};
    }else if(b.action==='SUBMIT'){
     if(!await indexReady(db))throw Error('Canonical mapping integrity unavailable');
@@ -413,7 +416,7 @@ export async function mutateWeeklySchedule(db:D1Database,env:ScheduleEnv,actor:S
   }
  }catch(e){return fail(e instanceof Error?e.message:'Weekly action rejected')}
  const guard=and(...guards);
- const event={action:'CAMPAIGN_WEEKLY_'+b.action,actorId:actor.user_id,requestId:b.requestId,fingerprint,attemptToken:token,reason:b.reason.trim(),at,cycleNumber:b.cycleNumber,...audit};
+ const event={action:'CAMPAIGN_WEEKLY_'+b.action,actorId:actor.user_id,requestId:b.requestId,fingerprint,attemptToken:token,reason:b.reason.trim(),at,cycleNumber:b.cycleNumber,taskCompletions,...audit};
  const statement=db.prepare(weeklyInsert+"SELECT ?,?,?,'EVENT','CAMPAIGN_SCHEDULE_OPERATION',?,'RECORDED',?,? WHERE "+guard.sql).bind(eventId,root.campaign_id,root.client_id,actor.user_id,JSON.stringify(event),actor.user_id,...guard.params);
  try{const result=await db.batch([statement,...writes]);if(result.some(r=>r.meta.changes!==1))return fail('Campaign, assignment or evidence changed; refresh')}
  catch{return fail('Weekly transaction rejected; no changes applied')}

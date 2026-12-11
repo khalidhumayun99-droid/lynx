@@ -16,7 +16,7 @@ import {handleCampaignAdmin,isSimulation} from './campaign-admin.ts';
 import {isResearchRole,canUseResearchRegister,researchClientScope,researchScopeIncludes,parseResearchQuery,researchRegisterQuery,RESEARCH_PAGE_SIZE} from './campaign-research.ts';
 import type {OperationsPilotEnv} from './private-gateway.ts';
 import {parseScheduleConfig,prepareWeeklyCreation,hasScheduleV2,hasFixedWeekly,weeklyPermissions,getScheduleDetail,mutateSchedule,readCoeScheduleRegister,type FirstDeliveryGate} from './campaign-scheduling-api-v2.ts';
-import {businessDate,shiftBusiness,projectedTaskDates,anchorWeeklyLaunch,type Cycle,type Delivery} from './campaign-schedule-v2.ts';
+import {shiftBusiness,projectedTaskDates,anchorWeeklyLaunch,type Cycle,type Delivery} from './campaign-schedule-v2.ts';
 import {storeCampaignDocument} from './campaign-documents-v2.ts';
 import {legacyMutation,legacyView,applyLegacy} from './campaign-continuation.ts';
 import type {ScheduleGate} from './campaign-schedule-store-v2.ts';
@@ -442,6 +442,7 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
  if(b.expectedVersion!==row.record_version)return fail('Task changed; refresh before editing',409);
  if(root.status==='CLOSED'||root.status==='ARCHIVED')return fail('Closed or archived campaigns cannot be edited through ordinary tasks',409);
  if(newStatus!=='COMPLETED'&&(b.actualLaunchDate!==undefined||b.decision!==undefined))return fail('Launch date or decision is valid only on the corresponding completion',400);
+ if(hasFixedWeekly(root)&&code==='LAUNCH-01'&&!isPortfolioManager(operationalActor(actor).role))return fail('Campaign manager required to start',403);
  if(hasFixedWeekly(root)&&['LIST-01','LIST-02'].includes(code)||hasScheduleV2(root)&&code==='LIST-01')return fail('Use the weekly workbook mapping and verification controls',409);
  if(hasScheduleV2(root)&&old==='COMPLETED'&&['LAUNCH-01','REVIEW-01','REVIEW-02'].includes(String(json(row.payload_json).taskCode)))return fail('Completed scheduled milestones require an audited schedule correction',409);
  if(newStatus==='COMPLETED'){
@@ -900,8 +901,8 @@ async function dispatchCampaignRequest(request:Request,env:CampaignEnv):Promise<
    const root=await loadRoot(db,scheduleMatch[1]);
    if(!root)return fail('Campaign not found',404);
    if(!await canReadCampaign(db,actor,root))return fail('Campaign access not assigned',403);
-   if(request.method==='GET'){const detail=await getScheduleDetail(db,hasFixedWeekly(root)?operationalActor(actor):actor,root);return output({ok:true,...detail,permissions:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?detail.permissions:{manage:false,submit:false}})}
-   if(request.method==='POST'&&env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false')return mutateSchedule(db,env,hasFixedWeekly(root)||!hasScheduleV2(root)?operationalActor(actor):actor,root,request,(_root,_actor,delivery,newLinkId,reason)=>verifyInitialScheduledDelivery(db,env,root,actor,delivery,newLinkId,reason));
+   if(request.method==='GET'){const detail=await getScheduleDetail(db,hasFixedWeekly(root)&&!isSimulation(root)?operationalActor(actor):actor,root);return output({ok:true,...detail,permissions:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?detail.permissions:{manage:false,submit:false}})}
+   if(request.method==='POST'&&env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false')return mutateSchedule(db,env,(hasFixedWeekly(root)||!hasScheduleV2(root))&&!isSimulation(root)?operationalActor(actor):actor,root,request,(_root,_actor,delivery,newLinkId,reason)=>verifyInitialScheduledDelivery(db,env,root,actor,delivery,newLinkId,reason));
    return fail('Schedule writes unavailable',403);
   }
   const adminMatch=/^\/api\/ops-campaigns\/([^/]+)\/admin$/.exec(path);
@@ -964,6 +965,6 @@ async function dispatchCampaignRequest(request:Request,env:CampaignEnv):Promise<
    if(!match[3]&&request.method==='PATCH')return updateTask(db,actor,root,taskId,request,env);
    return fail('Method not allowed',405);
   }
-  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env,actor),...(hasScheduleV2(root)?{schedule:await getScheduleDetail(db,hasFixedWeekly(root)?operationalActor(actor):actor,root).then(s=>env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?s:{...s,permissions:{manage:false,submit:false}})}:root.status==='DRAFT'?{weeklyAdoptionAllowed:(await weeklyPermissions(db,operationalActor(actor),root)).manage}: {})});
+  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env,actor),...(hasScheduleV2(root)?{schedule:await getScheduleDetail(db,hasFixedWeekly(root)&&!isSimulation(root)?operationalActor(actor):actor,root).then(s=>env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?s:{...s,permissions:{manage:false,submit:false}})}:root.status==='DRAFT'?{weeklyAdoptionAllowed:(await weeklyPermissions(db,operationalActor(actor),root)).manage}: {})});
   return fail('Method not allowed',405);
 }
