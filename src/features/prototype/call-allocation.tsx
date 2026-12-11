@@ -1,7 +1,8 @@
-import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
+import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {applyMoves,proposeBalance,applyAllocationDraft,allocationDraftChanges,rebaseAllocationDraft,allocationPerformanceKey,globalLoad,effectiveCapacity,clusterLocal,metrics,performanceTotals,ratio,shortfall,total,sum,validCount,type Plan,type Patch,type Account,type Person,type Move,type Performance} from './call-allocation-model.ts'
 import {chicagoDay} from './story-simple-model.ts'
 import './call-allocation.css'
+import {DailyAllocationView} from './call-allocation-daily'
 
 const fmt=(n:number|null|undefined)=>n==null?'—':n.toLocaleString('en-US')
 const pct=(n:number|null)=>n==null?'—':n+'%'
@@ -59,6 +60,12 @@ function inverse(plan:Plan,patch:Change):Change{
  return old
 }
 export function CallAllocation({ownerManager,onPendingChange}:{ownerManager?:number;onPendingChange?:(pending:boolean)=>void}){
+ const [mode,setMode]=useState<'standard'|'daily'>('standard'),[pending,setPending]=useState(false)
+ const update=useCallback((value:boolean)=>{setPending(value);onPendingChange?.(value)},[onPendingChange])
+ const select=(next:typeof mode)=>{if(next===mode||pending&&!window.confirm('Leave with unsaved allocation changes?'))return;setMode(next)}
+ return <div><nav className="ss-period" aria-label="Allocation plan mode"><button type="button" aria-pressed={mode==='standard'} onClick={()=>select('standard')}>Standard Plan</button><button type="button" aria-pressed={mode==='daily'} onClick={()=>select('daily')}>Availability &amp; Leave</button></nav>{mode==='standard'?<StandardCallAllocation ownerManager={ownerManager} onPendingChange={update}/>:<DailyAllocationView ownerManager={ownerManager} onPendingChange={update}/>}</div>
+}
+function StandardCallAllocation({ownerManager,onPendingChange}:{ownerManager?:number;onPendingChange?:(pending:boolean)=>void}){
  const params=ownerManager?new URLSearchParams({ownerManage:'1',manager:String(ownerManager)}):new URLSearchParams()
  const scope=params.toString(),path=scope?'?'+scope:'',withQuery=(p:Record<string,string>)=>'?'+new URLSearchParams({...Object.fromEntries(params),...p})
  const [plan,setPlan]=useState<Plan|null>(null),[baseline,setBaseline]=useState<Plan|null>(null),[selected,setSelected]=useState<number|null>(null),[tab,setTab]=useState<Tab>('accounts'),[query,setQuery]=useState(''),[gapsOnly,setGapsOnly]=useState(false),[drawer,setDrawer]=useState<Drawer|null>(null)
