@@ -153,15 +153,18 @@ await page.route(base+'/**',async route=>{
    return respond({ok:true,cycles:[],plannedThrough:null,decision:null,reviewVersion:null,reviewDue:null,canManage:false,expectedVersion:campaignRevision.get(id)||0,today,briefVersion:briefVersion(c)});
   }
    if(rest[0]==='evidence'){
-    const manager=['pm','atl','tl'].includes(sessionRole),permissions={qbo:manager,workbook:sessionRole==='coe',correct:manager},source={id:101,kind:'QBO',label:'Example Prospect',date:today,owner:'Example SDR',qboType:'Meeting',approval:'Approved',outcome:'Show',eligible:true};
-    if(rest[1]==='choices'){assert.ok(manager);return respond({ok:true,choices:[{source,mapping:campaignEvidence.get(101)?.link||null,unavailable:false}],truncated:false})}
+    const manager=['pm','atl','tl'].includes(sessionRole),permissions={qbo:manager,workbook:sessionRole==='coe',correct:manager},source={id:101,kind:'QBO',label:'Example Prospect',date:today,bookedDate:today,clientId:2001,clientName:'Example Client',owner:'Example SDR',ownerId:1,qboType:'Meeting',approval:'Approved',outcome:'Show',eligible:true};
+    const crossSources=[{...source,id:201,label:'Cross-pitch A',clientId:2002,clientName:'Other Client',qboType:'NDA'},{...source,id:202,label:'Cross-pitch B',clientId:2002,clientName:'Other Client',qboType:'RFQ'}];
+    if(rest[1]==='choices'){assert.ok(manager);const found=url.searchParams.get('client')==='2002'?crossSources:[source];return respond({ok:true,choices:found.map(s=>({source:s,mapping:campaignEvidence.get(s.id)?.link||null,unavailable:false})),truncated:false,options:{clients:[{id:2001,name:'Example Client'},{id:2002,name:'Other Client'}],sdrs:[{id:1,name:'Example SDR'}]}})}
     if(route.request().method()==='POST'){
-     assert.ok(manager);const x=route.request().postDataJSON();assert.equal(x.sourceId,101);assert.equal(x.kind,'QBO');
+     assert.ok(manager);const x=route.request().postDataJSON();assert.equal(x.kind,'QBO');
+     if(x.action==='MAP_BATCH'){assert.deepEqual(x.sourceIds,[201,202]);for(const q of crossSources)campaignEvidence.set(q.id,{link:{record_id:id+':METRIC:EVIDENCE:'+x.requestId+':'+q.id,campaign_id:id,client_id:2001,sourceClientId:q.clientId,record_version:0,evidenceKind:'QBO',sourceId:q.id,created_by_user_id:2,mapper:'Example ATL'},source:q});return respond({ok:true,mapped:2})}
+     assert.equal(x.sourceId,101);
      if(x.action==='UNLINK'){assert.equal(x.previousMappingId,campaignEvidence.get(101).link.record_id);campaignEvidence.delete(101)}
      else {assert.equal(x.previousMappingId,campaignEvidence.get(101)?.link.record_id||null);campaignEvidence.set(101,{link:{record_id:id+':METRIC:EVIDENCE:'+x.requestId,campaign_id:id,client_id:2001,record_version:0,evidenceKind:'QBO',sourceId:101,created_by_user_id:2,mapper:'Example ATL'},source})}
      return respond({ok:true})
     }
-    const entries=[...campaignEvidence.values()].filter(e=>e.link.campaign_id===id),n=entries.length;
+    const entries=[...campaignEvidence.values()].filter(e=>e.link.campaign_id===id),n=entries.filter(e=>e.source.clientId===2001).length;
     return respond({ok:true,permissions,integrityReady:true,entries,metrics:{mappedQbos:n,mappedWorkbooks:0,qualifyingQbos:n,meetings:n,ndas:0,rfqs:0,approvalRate:n?100:null,showRate:n?100:null,preparedRows:0,unresolvedQbos:0,unresolvedWorkbooks:0,daily:n?[{day:today,total:n,cumulative:n}]:[]},truncated:false,workbookUnavailable:false})
    }
   if(rest[0]==='content'&&!rest[1])return respond(contentSnapshot(c));
@@ -1039,6 +1042,16 @@ try{
  await directMapping.getByRole('button',{name:'Map to campaign',exact:true}).click()
  await directMapping.getByText('Source mapped to this campaign.',{exact:true}).waitFor()
  assert.equal(campaignEvidence.get(101).link.campaign_id,'2001-01-12-2026')
+ await directMapping.getByRole('button',{name:'+ Map QBO',exact:true}).click()
+ const picker=directMapping.getByRole('region',{name:'Map QBO',exact:true})
+ await picker.getByRole('combobox',{name:'QBO client',exact:true}).selectOption('2002')
+ await picker.getByRole('button',{name:'Search',exact:true}).click()
+ await picker.getByRole('checkbox',{name:'Select QBO 201',exact:true}).check()
+ await picker.getByRole('checkbox',{name:'Select QBO 202',exact:true}).check()
+ await picker.getByRole('button',{name:'Map Selected QBOs',exact:true}).click()
+ await directMapping.getByText('2 QBOs mapped to this campaign.',{exact:true}).waitFor()
+ assert.equal(campaignEvidence.get(201).link.sourceClientId,2002);assert.equal(campaignEvidence.get(202).link.campaign_id,'2001-01-12-2026')
+ console.log('PASS cross-client QBO filter and multi-selection map original client IDs in one batch')
  await directMapping.getByRole('button',{name:'Close outcomes',exact:true}).click()
  await atlJourney.locator('.cj-outcome[data-outcome-date="'+today+'"]').waitFor()
  await atlJourney.getByText('Awaiting launch confirmation',{exact:true}).waitFor()

@@ -100,13 +100,13 @@ export async function getCampaignChoices(clientId:number,signal?:AbortSignal):Pr
  return {campaigns:result.campaigns,scan_truncated:result.scan_truncated};
 }
 
-export type {EvidenceKind,EvidenceEntry,EvidencePermissions,EvidenceSource,EvidenceMutation,EvidenceLink} from '../../integrations/operations/campaign-evidence.ts';
-import type {EvidenceKind,EvidenceEntry,EvidencePermissions,EvidenceSource,EvidenceMutation,EvidenceLink,evidenceMetrics} from '../../integrations/operations/campaign-evidence.ts';
+export type {EvidenceKind,EvidenceEntry,EvidencePermissions,EvidenceSource,EvidenceMutation,EvidenceLink,EvidenceFilters,EvidenceFilterOptions,QboBatchMutation} from '../../integrations/operations/campaign-evidence.ts';
+import type {EvidenceKind,EvidenceEntry,EvidencePermissions,EvidenceSource,EvidenceMutation,EvidenceLink,EvidenceFilters,EvidenceFilterOptions,QboBatchMutation,evidenceMetrics} from '../../integrations/operations/campaign-evidence.ts';
 export type EvidenceSnapshot={entries:EvidenceEntry[];permissions:EvidencePermissions;integrityReady:boolean;metrics:ReturnType<typeof evidenceMetrics>;truncated:boolean;workbookUnavailable:boolean};
 export type EvidenceChoice={source:EvidenceSource;mapping:EvidenceLink|null;unavailable:boolean};
 export async function getCampaignEvidence(id:string,signal?:AbortSignal):Promise<EvidenceSnapshot>{return campaignCall('/'+encodeURIComponent(id)+'/evidence',{signal})}
-export async function getEvidenceChoices(id:string,kind:EvidenceKind,q:string,signal?:AbortSignal):Promise<{choices:EvidenceChoice[];truncated:boolean}>{return campaignCall('/'+encodeURIComponent(id)+'/evidence/choices?'+new URLSearchParams({kind,q}),{signal})}
-export async function changeCampaignEvidence(id:string,value:EvidenceMutation):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/evidence',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
+export async function getEvidenceChoices(id:string,kind:EvidenceKind,q:string,signal?:AbortSignal,filters:EvidenceFilters={}):Promise<{choices:EvidenceChoice[];truncated:boolean;options?:EvidenceFilterOptions}>{const params=new URLSearchParams({kind,q});if(kind==='QBO')for(const [key,value] of Object.entries(filters))if(typeof value==='string'&&value)params.set(key,value);return campaignCall('/'+encodeURIComponent(id)+'/evidence/choices?'+params,{signal})}
+export async function changeCampaignEvidence(id:string,value:EvidenceMutation|QboBatchMutation):Promise<void>{await campaignCall('/'+encodeURIComponent(id)+'/evidence',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)})}
 
 export type CampaignAdminPerson={user_id:number;display_name:string;role:string|null};
 export type CampaignAdminInput={action:'UPDATE_CAMPAIGN'|'UPDATE_TASK'|'ARCHIVE'|'RESTORE';expectedVersion:number;requestId:string;reason:string;taskId?:string;title?:string;ownerUserId?:number|null;status?:string;launchDate?:string;dueDate?:string|null;decision?:string|null;actualLaunchDate?:string|null};
