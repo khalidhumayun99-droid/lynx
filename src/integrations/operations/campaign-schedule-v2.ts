@@ -16,6 +16,7 @@ export type DeliveryStatus='PENDING'|'IN_PROGRESS'|'BLOCKED'|'COMPLETED'|'CANCEL
 export type WorkbookReceipt={
  workbookId:number;mappingRecordId:string;sourceCreatedAtUtc:string;
  submittedAtUtc:string;preparedRows:number;actorId:number;
+ strategyVersion?:number;verification?:{status:'VERIFIED'|'REJECTED';actorId:number;assignedReviewerId:number|null;atUtc:string;reason:string};
 };
 export type Delivery={
  id:string;week:number;releaseDate:string;effortSlots:number;status:DeliveryStatus;
@@ -27,7 +28,7 @@ export type Review={
  status:'PENDING'|'COMPLETED'|'CANCELLED';actualCompletedAtUtc:string|null;actualLaunchDue?:string;decision?:string;reason?:string;briefVersion?:number;
 };
 export type Cycle={
- version:2;campaignId:string;cycleNumber:number;clientId:number;
+ version:2;policy?:'FIXED_WEEKLY';campaignId:string;cycleNumber:number;clientId:number;
  coeId:number|null;atlId:number|null;pmId:number|null;
  createdAtUtc:string;startDate:string;durationWeeks:number;
  plannedLaunchDate?:string;actualLaunchDate?:string;
@@ -140,6 +141,7 @@ export function planCycles(source:readonly Cycle[],today:string):PlanningResult{
  const completedToday=new Set<number>();
  for(const c of cycles){
   requireRule(c.version===2,'Legacy or unknown schedule version');
+  if(c.policy==='FIXED_WEEKLY'){for(const d of c.deliveries)if(!['COMPLETED','CANCELLED'].includes(d.status)&&d.forecastDue&&d.forecastDue.date<today)atRisk.push(d.id);continue}
   for(const d of c.deliveries){
    if(c.coeId!==null&&d.status==='COMPLETED'&&d.actualCompletedAtUtc&&localDate(d.actualCompletedAtUtc)===floor)completedToday.add(c.coeId);
    if(c.state!=='ACTIVE'||d.status==='COMPLETED'||d.status==='CANCELLED')continue;
@@ -183,7 +185,7 @@ export function planCycles(source:readonly Cycle[],today:string):PlanningResult{
    cursor=nextSlot(due);
   }
  }
- for(const c of cycles)if(c.state==='ACTIVE')for(const r of c.reviews){
+ for(const c of cycles)if(c.state==='ACTIVE'&&c.policy!=='FIXED_WEEKLY')for(const r of c.reviews){
   if(r.status!=='PENDING')continue;
   const d=c.deliveries.find(x=>x.id===r.dependsOn);
   if(!d||!d.originalDue)continue;
@@ -199,6 +201,7 @@ export function planCycles(source:readonly Cycle[],today:string):PlanningResult{
 /** Preserve the existing seven-business-day first-list-to-launch dependency,
  * while the explicit actual launch anchor supersedes provisional forecasts. */
 export function projectedLaunchDate(c:Cycle):string|null{
+ if(c.policy==='FIXED_WEEKLY')return c.actualLaunchDate??c.plannedLaunchDate??c.startDate;
  if(c.actualLaunchDate)return businessDate(c.actualLaunchDate);
  if(!c.plannedLaunchDate)return null;
  const first=c.deliveries[0],due=first?.actualCompletedAtUtc?businessDate(localDate(first.actualCompletedAtUtc)):first?.forecastDue?.date;
@@ -208,8 +211,8 @@ export function projectedLaunchDate(c:Cycle):string|null{
 export function projectedTaskDates(c:Cycle):Record<string,string|null>{
  const first=c.deliveries[0],due=first?.actualCompletedAtUtc?businessDate(localDate(first.actualCompletedAtUtc)):first?.forecastDue?.date;
  const launch=projectedLaunchDate(c);
- const dates:Record<string,string|null>={'LIST-01':first?.forecastDue?.date??null,'LIST-02':due?shiftBusiness(due,2):null};
- if(c.plannedLaunchDate){dates['PREP-01']=launch?shiftBusiness(launch,-2):null;dates['LAUNCH-01']=launch}
+ const dates:Record<string,string|null>={'LIST-01':first?.forecastDue?.date??null,'LIST-02':c.policy==='FIXED_WEEKLY'?(first?.forecastDue?.date??null):due?shiftBusiness(due,2):null};
+ if(c.plannedLaunchDate){dates['PREP-01']=launch?(c.policy==='FIXED_WEEKLY'?launch:shiftBusiness(launch,-2)):null;dates['LAUNCH-01']=launch}
  for(const r of c.reviews)if(r.id.endsWith(':REVIEW:REVIEW-01')||r.id.endsWith(':REVIEW:REVIEW-02'))dates[r.id.endsWith(':REVIEW:REVIEW-01')?'REVIEW-01':'REVIEW-02']=r.forecastDue;
  return dates;
 }
@@ -238,5 +241,49 @@ export function submitWorkbook(source:Cycle,id:string,receipt:WorkbookReceipt,co
   d.status='COMPLETED';d.actualCompletedAtUtc=receipt.submittedAtUtc;d.reason=reason.trim()||null;
  }else if(d.status!=='COMPLETED'){d.status='IN_PROGRESS'}
  // An additional workbook is a new receipt, never a rewrite of completion.
+ return c;
+}
+
+
+/** One calendar-week commitment per sheet. Keep the existing cycle storage
+ * format and stable delivery IDs; capacity forecasts are not a write policy. */
+export function createWeeklyCycle(input:Omit<CycleInput,'reviews'>):Cycle{
+ const c=createCycle({...input,reviews:[]});
+ c.policy='FIXED_WEEKLY';c.startDate=input.startDate;c.plannedLaunchDate=input.plannedLaunchDate;
+ for(const d of c.deliveries){
+  d.releaseDate=dateShift(c.startDate,(d.week-1)*7);
+  d.originalStart={date:d.releaseDate,half:0};d.forecastStart={...d.originalStart};
+  d.originalDue={date:dateShift(d.releaseDate,6),half:1};d.forecastDue={...d.originalDue};
+ }
+ const keys=c.cycleNumber===1?[['REVIEW-01',14],['REVIEW-02',21]] as const:[['EXTENSION',c.durationWeeks*7]] as const;
+ c.reviews=keys.map(([key,offset])=>({id:cycleId(c)+':REVIEW:'+key,dependsOn:'',originalDue:dateShift(c.startDate,offset),forecastDue:dateShift(c.startDate,offset),status:'PENDING',actualCompletedAtUtc:null}));
+ return c;
+}
+export function anchorWeeklyLaunch(source:Cycle,date:string):Cycle{
+ requireRule(source.policy==='FIXED_WEEKLY'&&source.cycleNumber===1&&validDate(date)&&!source.actualLaunchDate,'Invalid or repeated campaign start');
+ const c=structuredClone(source);c.actualLaunchDate=date;c.startDate=date;
+ for(const d of c.deliveries)if(d.status!=='COMPLETED'&&d.status!=='CANCELLED'){
+  d.releaseDate=dateShift(date,(d.week-1)*7);d.forecastStart={date:d.releaseDate,half:0};d.forecastDue={date:dateShift(d.releaseDate,6),half:1};
+ }
+ for(const r of c.reviews)if(r.status==='PENDING'){r.actualLaunchDue=dateShift(date,r.id.endsWith('REVIEW-01')?14:21);r.forecastDue=r.actualLaunchDue}
+ return c;
+}
+export function appendWeeklyWorkbook(source:Cycle,id:string,receipt:WorkbookReceipt):Cycle{
+ requireRule(source.policy==='FIXED_WEEKLY'&&source.state==='ACTIVE','Weekly cycle unavailable');
+ requireRule(numericId(receipt.workbookId)&&numericId(receipt.actorId)&&whole(receipt.preparedRows,1,1000000)&&receipt.mappingRecordId.startsWith(source.campaignId+':METRIC:'),'Invalid workbook receipt');
+ requireRule(stamp(receipt.sourceCreatedAtUtc)&&stamp(receipt.submittedAtUtc)&&Date.parse(receipt.submittedAtUtc)>=Date.parse(receipt.sourceCreatedAtUtc),'Invalid source timestamp');
+ const c=structuredClone(source),d=c.deliveries.find(d=>d.id===id);
+ requireRule(d&&d.status!=='CANCELLED','Delivery unavailable');if(!d)throw Error('Delivery unavailable');
+ requireRule(d.submissions.length<64&&!c.deliveries.some(x=>x.submissions.some(r=>r.workbookId===receipt.workbookId||r.mappingRecordId===receipt.mappingRecordId)),'Duplicate workbook or receipt limit');
+ d.submissions.push({...receipt});
+ if(d.status!=='COMPLETED'){d.status='COMPLETED';d.actualCompletedAtUtc=receipt.submittedAtUtc;d.reason=null}
+ return c;
+}
+export function verifyWeeklyWorkbook(source:Cycle,deliveryId:string,mappingRecordId:string,verification:NonNullable<WorkbookReceipt['verification']>):Cycle{
+ requireRule(source.policy==='FIXED_WEEKLY'&&source.state==='ACTIVE','Weekly cycle unavailable');
+ const c=structuredClone(source),d=c.deliveries.find(x=>x.id===deliveryId),r=d?.submissions.find(x=>x.mappingRecordId===mappingRecordId);
+ requireRule(d?.status==='COMPLETED'&&r&&numericId(verification.actorId)&&stamp(verification.atUtc)&&['VERIFIED','REJECTED'].includes(verification.status),'Invalid workbook verification');
+ if(!r)throw Error('Workbook receipt unavailable');
+ r.verification={...verification};
  return c;
 }

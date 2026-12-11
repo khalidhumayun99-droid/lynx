@@ -15,8 +15,8 @@ import {completionGate,validatedCompletion,workflowOverview,workflowDigest,signW
 import {handleCampaignAdmin,isSimulation} from './campaign-admin.ts';
 import {isResearchRole,canUseResearchRegister,researchClientScope,researchScopeIncludes,parseResearchQuery,researchRegisterQuery,RESEARCH_PAGE_SIZE} from './campaign-research.ts';
 import type {OperationsPilotEnv} from './private-gateway.ts';
-import {parseScheduleConfig,prepareScheduledCreation,hasScheduleV2,getScheduleDetail,mutateSchedule,readCoeScheduleRegister,type FirstDeliveryGate} from './campaign-scheduling-api-v2.ts';
-import {businessDate,shiftBusiness,projectedTaskDates,type Cycle,type Delivery} from './campaign-schedule-v2.ts';
+import {parseScheduleConfig,prepareWeeklyCreation,hasScheduleV2,hasFixedWeekly,weeklyPermissions,getScheduleDetail,mutateSchedule,readCoeScheduleRegister,type FirstDeliveryGate} from './campaign-scheduling-api-v2.ts';
+import {businessDate,shiftBusiness,projectedTaskDates,anchorWeeklyLaunch,type Cycle,type Delivery} from './campaign-schedule-v2.ts';
 import {storeCampaignDocument} from './campaign-documents-v2.ts';
 import {legacyMutation,legacyView,applyLegacy} from './campaign-continuation.ts';
 import type {ScheduleGate} from './campaign-schedule-store-v2.ts';
@@ -295,9 +295,9 @@ export async function createCampaign(db:D1Database,actor:Actor,req:Request,env:C
  if(body.simulation!==undefined&&typeof body.simulation!=='boolean')return fail('Invalid simulation flag',400);
  if(body.simulation===true&&actor.role!=='super_admin')return fail('Verified Super Admin required for simulation',403);
  const simulation=body.simulation===true;
- const schedulingEnabled=env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'&&(isPortfolioManager(actor.role)||actor.role==='super_admin');
+ if(env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED==='false')return fail('Campaign creation temporarily unavailable',503);
  const schedule=body.schedule===undefined?null:parseScheduleConfig(body.schedule);
- if(body.schedule!==undefined&&(!schedulingEnabled||!schedule))return fail('Invalid or unavailable V2 scheduling configuration',400);
+ if(body.schedule!==undefined&&!schedule)return fail('Invalid weekly duration configuration',400);
  if(!numericId(clientId)||!isText(name,160,3)||!isText(objective,2000)||
   !isText(hypothesis,6000)||!isText(industry,500)||!isText(geography,500)||
   !validDate(launchDate)||!isText(requestId,36,36)||
@@ -353,7 +353,7 @@ export async function createCampaign(db:D1Database,actor:Actor,req:Request,env:C
     ...(brief?{brief,briefVersion:1,objective:brief.objective,hypothesis:brief.hypothesis,
      industry:brief.industries.join(', '),geography:brief.geographies.join(', '),...(ordinaryGuard?{contentSubmissions:initialSubmissions}:{})}:{})};
   const scheduledActor=ordinaryGuard&&isPortfolioManager(op.role)?op:actor;
-  const scheduled=schedule?await prepareScheduledCreation(db,env,scheduledActor,{clientId,campaignId:candidate,launchDate,requestId,createdAtUtc:stamp,simulation,config:schedule,payload}):null;
+  const scheduled=await prepareWeeklyCreation(db,scheduledActor,{clientId,campaignId:candidate,launchDate,createdAtUtc:stamp,durationWeeks:schedule?.durationWeeks??3,payload});
   const createGuard=scheduled&&ordinaryGuard?{sql:'('+scheduled.guard.sql+') AND ('+ordinaryGuard.sql+')',params:[...scheduled.guard.params,...ordinaryGuard.args]}:scheduled?.guard??(ordinaryGuard?{sql:ordinaryGuard.sql,params:ordinaryGuard.args}:null);
   const statements=[
    db.prepare("INSERT INTO campaign_records"+
@@ -365,7 +365,8 @@ export async function createCampaign(db:D1Database,actor:Actor,req:Request,env:C
   for(const task of CAMPAIGN_TASKS){
    const user=defaultCampaignTaskOwner(task.responsibility,initialPm,scheduled?.cycle.atlId??assigned('ATL'),scheduled?.cycle.coeId??assigned('COE'));
    const projected=scheduled?projectedTaskDates(scheduled.cycle):{};
-   const due=scheduled?(Object.hasOwn(projected,task.code)?projected[task.code]:shiftBusiness(businessDate(launchDate),task.daysFromLaunch)):dateShift(launchDate,task.daysFromLaunch);
+   const suggested=dateShift(launchDate,task.daysFromLaunch);
+   const due=Object.hasOwn(projected,task.code)?projected[task.code]:suggested<istDay()?istDay():suggested;
    // The already validated structured brief is the planning deliverable.
    // Commit its receipts with creation, not through a second workflow read/write.
    // The root insertion carries the live ordinary actor/client guard; a full-admin
@@ -441,7 +442,7 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
  if(b.expectedVersion!==row.record_version)return fail('Task changed; refresh before editing',409);
  if(root.status==='CLOSED'||root.status==='ARCHIVED')return fail('Closed or archived campaigns cannot be edited through ordinary tasks',409);
  if(newStatus!=='COMPLETED'&&(b.actualLaunchDate!==undefined||b.decision!==undefined))return fail('Launch date or decision is valid only on the corresponding completion',400);
- if(hasScheduleV2(root)&&json(row.payload_json).taskCode==='LIST-01')return fail('Use the weekly delivery controls for scheduled research',409);
+ if(hasFixedWeekly(root)&&['LIST-01','LIST-02'].includes(code)||hasScheduleV2(root)&&code==='LIST-01')return fail('Use the weekly workbook mapping and verification controls',409);
  if(hasScheduleV2(root)&&old==='COMPLETED'&&['LAUNCH-01','REVIEW-01','REVIEW-02'].includes(String(json(row.payload_json).taskCode)))return fail('Completed scheduled milestones require an audited schedule correction',409);
  if(newStatus==='COMPLETED'){
   if((b.actualLaunchDate!==undefined&&code!=='LAUNCH-01')||(b.decision!==undefined&&code!=='REVIEW-02'))return fail('Unexpected deliverable field',400);
@@ -459,8 +460,8 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
   if(gate.missing.length)return fail('Cannot complete: '+gate.missing.join('; '),409);
   const completeState={...state,actualLaunchDate:code==='LAUNCH-01'?submitted.actualLaunchDate!:state.actualLaunchDate};
   const v2=hasScheduleV2(root)?structuredClone(json(root.payload_json).scheduleV2 as Cycle):null;
-  if(v2&&code==='LAUNCH-01'){v2.actualLaunchDate=submitted.actualLaunchDate!;for(const r of v2.reviews){if(r.status==='PENDING'){r.actualLaunchDue=shiftBusiness(submitted.actualLaunchDate!,r.id.endsWith(':REVIEW:REVIEW-01')?14:21);r.forecastDue=r.actualLaunchDue}}}
-  if(v2&&['REVIEW-01','REVIEW-02'].includes(code)){const r=v2.reviews.find(r=>r.id.endsWith(':REVIEW:'+code));if(r&&r.status==='PENDING'){r.status='COMPLETED';r.actualCompletedAtUtc=new Date().toISOString();r.reason=submitted.reason;r.decision=submitted.decision;r.briefVersion=state.briefVersion;if(v2.deliveries.every(d=>d.status==='COMPLETED')&&v2.reviews.every(r=>r.status==='COMPLETED'))v2.state='COMPLETED'}}
+  if(v2&&code==='LAUNCH-01'){if(v2.policy==='FIXED_WEEKLY'){Object.assign(v2,anchorWeeklyLaunch(v2,submitted.actualLaunchDate!))}else{v2.actualLaunchDate=submitted.actualLaunchDate!;for(const r of v2.reviews){if(r.status==='PENDING'){r.actualLaunchDue=shiftBusiness(submitted.actualLaunchDate!,r.id.endsWith(':REVIEW:REVIEW-01')?14:21);r.forecastDue=r.actualLaunchDue}}}}
+  if(v2&&['REVIEW-01','REVIEW-02'].includes(code)){const r=v2.reviews.find(r=>r.id.endsWith(':REVIEW:'+code));if(r&&r.status==='PENDING'){r.status='COMPLETED';r.actualCompletedAtUtc=new Date().toISOString();r.reason=submitted.reason;r.decision=submitted.decision;r.briefVersion=state.briefVersion;if(v2.policy!=='FIXED_WEEKLY'&&v2.deliveries.every(d=>d.status==='COMPLETED')&&v2.reviews.every(r=>r.status==='COMPLETED'))v2.state='COMPLETED'}}
   const reviewSchedule=code==='LAUNCH-01'?rows.filter(r=>r.record_type==='TASK'&&r.status!=='COMPLETED'&&['REVIEW-01','REVIEW-02'].includes(String(json(r.payload_json).taskCode))).map(r=>({id:r.record_id,version:r.record_version,previous:r.due_date,next:v2?.reviews.find(x=>x.id.endsWith(':REVIEW:'+String(json(r.payload_json).taskCode)))?.forecastDue??dateShift(submitted.actualLaunchDate!,json(r.payload_json).taskCode==='REVIEW-01'?14:21)})).filter(r=>r.previous!==r.next):[];
   const receipt={policyVersion:1,fingerprint:await workflowDigest(code,completeState),completedVersion:row.record_version+1,actorUserId:actor.user_id,confirmedAt:new Date().toISOString(),confirmation:submitted.reason,briefVersion:state.briefVersion,...(automatic?{completionSource:'CONTENT_SUBMISSION',submittedAtUtc:automatic.submittedAtUtc}:{}),...(submitted.actualLaunchDate?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(submitted.decision?{decision:submitted.decision}:{})};
   const eventId=root.campaign_id+':EVENT:'+crypto.randomUUID();
@@ -478,7 +479,7 @@ export async function updateTask(db:D1Database,actor:Actor,root:BaseRow,taskId:s
   ];
   if(code==='LAUNCH-01'||code==='REVIEW-01'||code==='REVIEW-02'){
    const next={...json(root.payload_json),...(v2?{scheduleV2:v2}:{}),...(code==='LAUNCH-01'?{actualLaunchDate:submitted.actualLaunchDate}:{}),...(code==='REVIEW-02'&&submitted.decision?{decision:submitted.decision}:{} )};
-   const lifecycle=code==='LAUNCH-01'?'LIVE':'IN_REVIEW';
+   const lifecycle=code==='LAUNCH-01'?'LIVE':hasFixedWeekly(root)?root.status:'IN_REVIEW';
    statements.push(db.prepare("UPDATE campaign_records SET status=?,payload_json=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND record_type='CAMPAIGN' AND record_version=? AND "+eventGuard).bind(lifecycle,JSON.stringify(next),actor.user_id,root.record_id,root.record_version,eventId));
   }
   for(const review of reviewSchedule)statements.push(db.prepare("UPDATE campaign_records SET due_date=?,record_version=record_version+1,updated_by_user_id=?,updated_at_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE record_id=? AND campaign_id=? AND record_type='TASK' AND record_version=? AND "+eventGuard).bind(review.next,actor.user_id,review.id,root.campaign_id,review.version,eventId));
@@ -646,8 +647,8 @@ export async function saveContent(db:D1Database,actor:Actor,root:BaseRow,req:Req
   completionRows.push({row,code,fingerprint:await workflowDigest(code,completeInput)});
  }
  const automatic={completed:completionRows.map(x=>x.code),pending};
- const documentRef=hasScheduleV2(root)?(env?.CAMPAIGN_ARCHIVE_BUCKET?await storeCampaignDocument(env.CAMPAIGN_ARCHIVE_BUCKET,{clientId:root.client_id,campaignId:root.campaign_id,kind,version:kind==='BRIEF'?briefVersion:revision},value):null):null;
- if(hasScheduleV2(root)&&!documentRef)return fail('Private campaign archive unavailable',503);
+ const documentRef=hasScheduleV2(root)&&!hasFixedWeekly(root)?(env?.CAMPAIGN_ARCHIVE_BUCKET?await storeCampaignDocument(env.CAMPAIGN_ARCHIVE_BUCKET,{clientId:root.client_id,campaignId:root.campaign_id,kind,version:kind==='BRIEF'?briefVersion:revision},value):null):null;
+ if(hasScheduleV2(root)&&!hasFixedWeekly(root)&&!documentRef)return fail('Private campaign archive unavailable',503);
  const event={briefScope,atomicCompletion:automatic,submittedCheckpoints:operationalSubmission?codes:[],operationMode:operationalSubmission?'OPERATIONAL':'ADMINISTRATIVE',requestFingerprint,action:kind==='BRIEF'?'CAMPAIGN_BRIEF_REVISED':b.publish?'CAMPAIGN_CONTENT_PUBLISHED':'CAMPAIGN_CONTENT_DRAFT_SAVED',kind,revision,briefVersion,
   actorUserId:actor.user_id,...(documentRef?{documentRef}:{}),...(kind==='BRIEF'?{previous:currentBrief(root).brief,content:value}:{})};
  const validAuth=writeAuth.filter((a):a is TaskAuthority=>!!a);
@@ -899,8 +900,8 @@ async function dispatchCampaignRequest(request:Request,env:CampaignEnv):Promise<
    const root=await loadRoot(db,scheduleMatch[1]);
    if(!root)return fail('Campaign not found',404);
    if(!await canReadCampaign(db,actor,root))return fail('Campaign access not assigned',403);
-   if(request.method==='GET'){const detail=await getScheduleDetail(db,actor,root);return output({ok:true,...detail,permissions:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?detail.permissions:{manage:false,submit:false}})}
-   if(request.method==='POST'&&env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false')return mutateSchedule(db,env,actor,root,request,(_root,_actor,delivery,newLinkId,reason)=>verifyInitialScheduledDelivery(db,env,root,actor,delivery,newLinkId,reason));
+   if(request.method==='GET'){const detail=await getScheduleDetail(db,hasFixedWeekly(root)?operationalActor(actor):actor,root);return output({ok:true,...detail,permissions:env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?detail.permissions:{manage:false,submit:false}})}
+   if(request.method==='POST'&&env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false')return mutateSchedule(db,env,hasFixedWeekly(root)||!hasScheduleV2(root)?operationalActor(actor):actor,root,request,(_root,_actor,delivery,newLinkId,reason)=>verifyInitialScheduledDelivery(db,env,root,actor,delivery,newLinkId,reason));
    return fail('Schedule writes unavailable',403);
   }
   const adminMatch=/^\/api\/ops-campaigns\/([^/]+)\/admin$/.exec(path);
@@ -963,6 +964,6 @@ async function dispatchCampaignRequest(request:Request,env:CampaignEnv):Promise<
    if(!match[3]&&request.method==='PATCH')return updateTask(db,actor,root,taskId,request,env);
    return fail('Method not allowed',405);
   }
-  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env,actor),...(hasScheduleV2(root)?{schedule:await getScheduleDetail(db,actor,root).then(s=>env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?s:{...s,permissions:{manage:false,submit:false}})}:{})});
+  if(request.method==='GET')return output({ok:true,canAdmin:actor.role==='super_admin',...await asJson(db,root,env,actor),...(hasScheduleV2(root)?{schedule:await getScheduleDetail(db,hasFixedWeekly(root)?operationalActor(actor):actor,root).then(s=>env.LYNX_CAMPAIGN_SCHEDULING_V2_ENABLED!=='false'?s:{...s,permissions:{manage:false,submit:false}})}:root.status==='DRAFT'?{weeklyAdoptionAllowed:(await weeklyPermissions(db,operationalActor(actor),root)).manage}: {})});
   return fail('Method not allowed',405);
 }
